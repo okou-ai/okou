@@ -382,6 +382,7 @@ class RemoteDeviceActionLayoutTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun serviceScopedApprovalShowsServiceLabelDuringLoadAndApprovesService() {
+        val durations = mutableListOf<String>()
         val reading = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
         val serviceGrants = mutableListOf<Triple<String, RemoteDeviceAccessTarget, String>>()
         var execAction = RemoteDevicePolicyAction.ASK
@@ -407,6 +408,7 @@ class RemoteDeviceActionLayoutTest {
             )
         val service =
             remoteDeviceService(
+                recordDuration = { durations += it },
                 directory = {
                     if (!reading.isCompleted) reading.await() else directory(execAction)
                 },
@@ -437,7 +439,10 @@ class RemoteDeviceActionLayoutTest {
         }
         compose.onNodeWithText("Build Mac in the North Room").assertIsDisplayed()
         compose.onNodeWithText("Run commands").assertIsDisplayed()
-        val allow = compose.onNodeWithText("Allow for 1 hour").assertIsDisplayed()
+        compose.onNodeWithText("1 hour").assertIsDisplayed().performClick()
+        compose.onNodeWithText("24 hours").performClick()
+        compose.onNodeWithText("24 hours").assertIsDisplayed()
+        val allow = compose.onNodeWithText("Allow").assertIsDisplayed()
         val cancel = compose.onNodeWithText("Cancel").assertIsDisplayed()
         assertTrue(allow.getUnclippedBoundsInRoot().right <= 272.dp)
         assertTrue(cancel.getUnclippedBoundsInRoot().right <= 272.dp)
@@ -446,10 +451,36 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Access allowed").assertIsDisplayed()
         compose.onNodeWithText("Run commands").assertIsDisplayed()
         cancel.assertDoesNotExist()
+        assertEquals(listOf("24h"), durations)
         assertEquals(
             listOf(Triple(deviceId, RemoteDeviceAccessTarget.EXEC, threadId)),
             serviceGrants,
         )
+    }
+
+    @Test
+    fun aTighterLimitLetsTheUserReplaceAnInvalidSelectionBeforeApproving() {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var limits = listOf("1h", "24h")
+        val desktop = serviceItem(RemoteDevicePolicyService.DESKTOP, RemoteDevicePolicyAction.ASK)
+        val service =
+            remoteDeviceService(
+                directory = {
+                    val host = device(services = listOf(desktop)).copy(accessDurations = limits)
+                    RemoteDeviceDirectorySnapshot(listOf(host))
+                },
+            )
+        setApprovalCard(service, request(service = RemoteDeviceService.DESKTOP), changes = changes)
+        compose.onNodeWithText("1 hour").performClick()
+        compose.onNodeWithText("24 hours").performClick()
+        compose.runOnIdle {
+            limits = listOf("1h")
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText("Allow").assertIsNotEnabled()
+        compose.onNodeWithText("Access duration").performClick()
+        compose.onNodeWithText("1 hour").performClick()
+        compose.onNodeWithText("Allow for 1 hour").assertIsEnabled()
     }
 
     @Test
@@ -484,7 +515,7 @@ class RemoteDeviceActionLayoutTest {
             changes = changes,
         )
         compose.onNodeWithText("Action unavailable").assertIsDisplayed()
-        compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+        compose.onNodeWithText("Allow").assertDoesNotExist()
 
         compose.runOnIdle {
             action = RemoteDevicePolicyAction.ASK
@@ -492,7 +523,7 @@ class RemoteDeviceActionLayoutTest {
         }
         compose.onNodeWithText("Build Mac").assertIsDisplayed()
         compose.onNodeWithText("Remote desktop").assertIsDisplayed()
-        compose.onNodeWithText("Allow for 1 hour").assertIsDisplayed()
+        compose.onNodeWithText("Allow").assertIsDisplayed()
     }
 
     @Test
@@ -541,7 +572,7 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Build Mac").assertIsDisplayed()
         compose.onNodeWithText("Resources").assertIsDisplayed()
         compose.onNodeWithText("Read CPU and memory").assertIsDisplayed()
-        compose.onNodeWithText("Allow for 1 hour").performClick()
+        compose.onNodeWithText("Allow").performClick()
         compose.onNodeWithText("Access allowed").assertIsDisplayed()
         assertEquals(
             listOf(Triple(deviceId, RemoteDeviceAccessTarget.RESOURCES, threadId)),
@@ -610,7 +641,7 @@ class RemoteDeviceActionLayoutTest {
                 .assertIsDisplayed()
         val reason = compose.onNodeWithText("Check the desktop").assertIsDisplayed()
         assertTrue(scope.getUnclippedBoundsInRoot().bottom <= reason.getUnclippedBoundsInRoot().top)
-        val allow = compose.onNodeWithText("Allow for 1 hour").performScrollTo().assertIsDisplayed()
+        val allow = compose.onNodeWithText("Allow").performScrollTo().assertIsDisplayed()
         val cancel = compose.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
         assertTrue(allow.getUnclippedBoundsInRoot().right <= 272.dp)
         assertTrue(cancel.getUnclippedBoundsInRoot().right <= 272.dp)
@@ -832,6 +863,7 @@ class RemoteDeviceActionLayoutTest {
         approveConnection: suspend (String, String) -> ApprovedRemoteDevice = { _, _ ->
             error("Unexpected connection approval")
         },
+        recordDuration: (String) -> Unit = {},
         approveService: suspend (String, RemoteDeviceAccessTarget, String) -> Unit = { _, _, _ ->
             error("Unexpected service approval")
         },
@@ -849,7 +881,12 @@ class RemoteDeviceActionLayoutTest {
                 deviceId: String,
                 target: RemoteDeviceAccessTarget,
                 threadId: String,
-            ) = approveService(deviceId, target, threadId)
+                duration: String,
+                batch: ai.okou.android.chat.RemoteDeviceRequest?,
+            ) {
+                recordDuration(duration)
+                approveService(deviceId, target, threadId)
+            }
         }
 
     private fun setApprovalCard(
@@ -925,6 +962,7 @@ class RemoteDeviceActionLayoutTest {
                                 scope,
                                 {},
                                 {},
+                                batchEnabled = { true },
                             ),
                     )
                 }

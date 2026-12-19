@@ -22,7 +22,11 @@ import {
 import { durationUnitFormats$ } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { now } from "../../../../lib/time.ts";
-import { permissionGrantExpiryText } from "../../../../signals/permission-allow/permission-grant-expiration.ts";
+import { allowDurationMenuLabel } from "../../../computer-access-duration.ts";
+import {
+  permissionGrantExpiryText,
+  USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS,
+} from "../../../../signals/permission-allow/permission-grant-expiration.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { useConnectorAccountLabel } from "./use-connector-account-label.ts";
 
@@ -80,33 +84,10 @@ export function useAccessPolicyOptions(): readonly (readonly [
   ConnectorAccountPolicyChoice,
   string,
 ])[] {
-  const { t } = useTranslation();
-  return [
-    [
-      "allow-always",
-      t(($) => {
-        return $.connectors.permissions.allowDuration.always;
-      }),
-    ],
-    [
-      "allow-1h",
-      t(($) => {
-        return $.connectors.permissions.allowDuration.oneHour;
-      }),
-    ],
-    [
-      "allow-24h",
-      t(($) => {
-        return $.connectors.permissions.allowDuration.twentyFourHours;
-      }),
-    ],
-    [
-      "allow-7d",
-      t(($) => {
-        return $.connectors.permissions.allowDuration.sevenDays;
-      }),
-    ],
-  ];
+  useTranslation();
+  return USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS.map((value) => {
+    return [`allow-${value}`, allowDurationMenuLabel(value)] as const;
+  });
 }
 
 function FullWidthAccessSelect({

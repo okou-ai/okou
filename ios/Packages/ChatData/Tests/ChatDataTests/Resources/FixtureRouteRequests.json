@@ -165,6 +165,7 @@
   {"method":"PUT","route":"/api/remote-devices/:deviceId/access","target":"/api/remote-devices/53000000-0000-4000-8000-000000000019/access","body":{"mode":"denied"}},
   {"method":"PUT","route":"/api/remote-devices/:deviceId/channels/:kind/:channelId","target":"/api/remote-devices/53000000-0000-4000-8000-000000000019/channels/desktop/53000000-0000-4000-8000-000000000019"},
   {"method":"PUT","route":"/api/remote-devices/:deviceId/connections/:kind/:connectionId","target":"/api/remote-devices/53000000-0000-4000-8000-000000000019/connections/desktop/53000000-0000-4000-8000-000000000019"},
+  {"method":"POST","route":"/api/remote-devices/batch-approval","body":{"actionId":"53000000-0000-4000-8000-000000000019","threadId":"53000000-0000-4000-8000-000000000018","callbackPrompt":"Continue","items":"[{\"deviceId\":\"53000000-0000-4000-8000-000000000019\",\"service\":\"network\",\"operations\":[\"forward\"],\"reason\":\"Preview\"}]","expiresIn":"1h"}},
   {"method":"PUT","route":"/api/remote-devices/:deviceId/service-access","target":"/api/remote-devices/53000000-0000-4000-8000-000000000019/service-access","body":{"service":"control","action":"approve","threadId":"53000000-0000-4000-8000-000000000018"}},
   {"method":"GET","route":"/api/remote-devices/directory"},
   {"method":"GET","route":"/api/remotes/overview"},

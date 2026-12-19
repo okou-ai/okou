@@ -12,4 +12,18 @@
     <string name="chat_remote_service_forward">Teruskan port TCP apa pun yang dapat dijangkau</string>
     <string name="chat_remote_service_desktop">Desktop jarak jauh</string>
     <string name="chat_remote_service_resources">Sumber daya</string>
+    <string name="chat_remote_review">Tinjau</string>
+    <string name="chat_remote_allow">Izinkan</string>
+    <string name="chat_remote_hour">1 jam</string>
+    <string name="chat_remote_day">24 jam</string>
+    <string name="chat_remote_week">7 hari</string>
+    <string name="chat_remote_always">Selalu</string>
+    <string name="chat_remote_fortnight">14 hari</string>
+    <string name="chat_remote_month">30 hari</string>
+    <plurals name="chat_remote_devices">
+        <item quantity="other">%1$d perangkat</item>
+    </plurals>
+    <plurals name="chat_remote_permissions">
+        <item quantity="other">%1$d izin</item>
+    </plurals>
 </resources>

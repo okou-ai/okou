@@ -17,7 +17,6 @@
     <string name="chat_connector_saved">Demande enregistrée</string>
     <string name="chat_connector_saving">Enregistrement de la demande…</string>
     <string name="chat_connector_followup_failed">Impossible d’envoyer le message de suivi.</string>
-    <string name="chat_connector_access_duration">Durée de l’accès</string>
     <string name="chat_connector_already_allowed">Déjà autorisé</string>
     <string name="chat_connector_already_denied">Déjà refusé</string>
     <string name="chat_connector_grant_expires">L’accès expire le %1$s</string>

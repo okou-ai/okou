@@ -86,6 +86,17 @@ function serviceTargets(
   return { batch, legacyNode, control, targets, selected };
 }
 
+function serviceGrantHours(change: ServiceChange) {
+  if (change.action === "approve") {
+    return "expiresIn" in change && change.expiresIn
+      ? computerAccessHours[change.expiresIn]
+      : 1;
+  }
+  return change.action === "allow"
+    ? computerAccessHours[change.expiresIn]
+    : null;
+}
+
 function servicePolicyChange(
   owner: RemoteDeviceOwner,
   deviceId: string,
@@ -97,11 +108,7 @@ function servicePolicyChange(
 ) {
   const approval = change.action === "approve";
   const action = approval ? "allow" : change.action;
-  const duration = approval
-    ? 1
-    : change.action === "allow"
-      ? computerAccessHours[change.expiresIn]
-      : null;
+  const duration = serviceGrantHours(change);
   const timestamp = remoteDeviceStatementTime();
   const expiry =
     duration === null
@@ -173,8 +180,11 @@ function servicePolicyChange(
     targets,
     mayApprove,
     legacyNode,
-    // A group confirmation gives an hour without shortening longer grants.
-    replaceThrough: legacyNode || control ? expiry : timestamp,
+    // Existing clients grant one hour. Never shorten a longer grant.
+    replaceThrough:
+      legacyNode || (control && approval && !("expiresIn" in change))
+        ? expiry
+        : timestamp,
     memberMayApprove:
       control && approval
         ? sql`NOT EXISTS (

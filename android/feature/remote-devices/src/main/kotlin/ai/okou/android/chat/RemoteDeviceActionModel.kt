@@ -18,6 +18,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 
+data class RemoteBatchItem(
+    val deviceId: String,
+    val service: RemoteDeviceService,
+    val reason: String,
+    val operations: List<RemoteDeviceService>,
+)
+
+data class RemoteBatch(val encoded: String, val items: List<RemoteBatchItem>)
+
 data class RemoteDeviceRequest(
     val threadId: String,
     val deviceId: String,
@@ -25,6 +34,7 @@ data class RemoteDeviceRequest(
     val reason: String,
     val callbackPrompt: String?,
     val service: RemoteDeviceService? = null,
+    val batch: RemoteBatch? = null,
 ) {
     val key: Pair<String, String>
         get() = threadId to actionId
@@ -36,6 +46,7 @@ class RemoteDeviceActionModel(
     private val scope: CoroutineScope,
     private val onContinuationAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
+    private val batchEnabled: suspend () -> Boolean,
     private val clock: Clock = Clock.System,
 ) {
     enum class DirectoryStatus {
@@ -71,6 +82,9 @@ class RemoteDeviceActionModel(
         val deviceName: String?,
         val unifiedAccess: Boolean,
         val available: Boolean,
+        val durations: List<String> = emptyList(),
+        val names: Map<String, String> = emptyMap(),
+        val granted: Set<RemoteBatchItem> = emptySet(),
         val followup: FollowupState = FollowupState.Idle,
     ) {
         val hasLoadedDirectory: Boolean
@@ -112,6 +126,7 @@ class RemoteDeviceActionModel(
         val evaluatedAt: Instant = Instant.DISTANT_PAST,
         val entries: Map<Pair<String, String>, Entry> = emptyMap(),
         val lastPublishedEpoch: Long = 0L,
+        val batchesEnabled: Boolean = false,
     ) {
         fun entryFor(request: RemoteDeviceRequest): Entry? =
             entries[request.key]?.takeIf { it.request == request }
@@ -162,6 +177,7 @@ class RemoteDeviceActionModel(
 
     fun activate(request: RemoteDeviceRequest) {
         val firstVisibleCard = !hasVisibleRequest()
+        val firstBatch = request.batch != null && visible.keys.none { it.batch != null }
         if (!visible.enter(request)) return
         retained.markActive(request.key)
         advanceClock()
@@ -169,6 +185,7 @@ class RemoteDeviceActionModel(
         if (snapshot.isPermanentlyUnavailable(request)) return
         if (
             firstVisibleCard ||
+                firstBatch ||
                 (snapshot.directoryStatus == DirectoryStatus.Initial &&
                     !directoryReads.hasJob(Unit))
         ) {
@@ -204,8 +221,13 @@ class RemoteDeviceActionModel(
         ) {
             mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) }
             val epoch = directoryEpoch.incrementAndGet()
+            var batchesEnabled = false
             val directory =
                 try {
+                    if (visible.keys.any { it.batch != null }) {
+                        batchesEnabled = batchEnabled()
+                        ensureActive()
+                    }
                     readWithBoundedRetry({ scope.isActive && hasVisibleRequest() }) {
                         remoteDevices.remoteDeviceDirectory()
                     }
@@ -233,6 +255,7 @@ class RemoteDeviceActionModel(
                     }
                 snapshot.copy(
                     devices = devices,
+                    batchesEnabled = batchesEnabled,
                     directoryStatus = status,
                     evaluatedAt = maxOf(snapshot.evaluatedAt, now),
                     lastPublishedEpoch = nextEpoch,
@@ -269,13 +292,13 @@ class RemoteDeviceActionModel(
         }
     }
 
-    fun allow(request: RemoteDeviceRequest) {
+    fun allow(request: RemoteDeviceRequest, duration: String = "1h") {
         val current = currentState(request, advanceClock())
         if (current.status == Status.Allowed) {
             continueAccess(request)
             return
         }
-        if (!current.canAllow) return
+        if (!current.canAllow || duration !in current.durations) return
         val device = mutable.value.devices[request.deviceId] ?: return
         val target = device.approvalTarget(request.service)
         retained.launchExclusive(
@@ -290,6 +313,8 @@ class RemoteDeviceActionModel(
                         request.deviceId,
                         target,
                         request.threadId,
+                        duration,
+                        request.takeIf { it.batch != null },
                     )
                     val freshDevices =
                         try {
@@ -307,10 +332,14 @@ class RemoteDeviceActionModel(
                             return@launchExclusive
                         }
                     if (
-                        freshDevices[request.deviceId]?.hasActiveAccess(
-                            request.service,
-                            clock.now(),
-                        ) == true
+                        request.batch?.items?.all {
+                            freshDevices[it.deviceId]?.hasActiveAccess(it.service, clock.now()) ==
+                                true
+                        }
+                            ?: (freshDevices[request.deviceId]?.hasActiveAccess(
+                                request.service,
+                                clock.now(),
+                            ) == true)
                     ) {
                         settleGrant(request)
                     } else if (!publishRecorded(request)) {
@@ -481,8 +510,30 @@ class RemoteDeviceActionModel(
         val existing = snapshot.entries[request.key]
         val conflicting = existing != null && existing.request != request
         val policy = if (conflicting) null else device?.policyStatus(request.service)
-        val available = policy != null
-        val activeAccess = policy?.isActiveAt(now) == true
+        val items = request.batch?.items.orEmpty()
+        val granted =
+            items
+                .filter { snapshot.devices[it.deviceId]?.hasActiveAccess(it.service, now) == true }
+                .toSet()
+        val available =
+            (request.batch == null || snapshot.batchesEnabled) &&
+                policy != null &&
+                items.all { item ->
+                    val host = snapshot.devices[item.deviceId]
+                    host != null && host.policyStatus(item.service) != null && host.matches(item)
+                }
+        val activeAccess = policy?.isActiveAt(now) == true && granted.size == items.size
+        val pending =
+            if (items.isEmpty()) listOfNotNull(device)
+            else (items - granted).mapNotNull { snapshot.devices[it.deviceId] }
+        val durations =
+            if (device?.services == null) listOf("1h")
+            else
+                listOf("1h", "24h", "7d", "14d", "30d", "always").filter { d ->
+                    pending.all { host ->
+                        host.accessDurations?.contains(d) ?: (d != "14d" && d != "30d")
+                    }
+                }
         val unifiedAccess =
             !conflicting && request.service == null && device?.isUnifiedAccess() == true
         val approval = existing?.approval ?: ApprovalState.Idle
@@ -517,7 +568,15 @@ class RemoteDeviceActionModel(
             directoryStatus = snapshot.directoryStatus,
             deviceName = device?.displayName,
             unifiedAccess = unifiedAccess,
-            available = available,
+            available = available && durations.isNotEmpty(),
+            durations = durations,
+            granted = granted,
+            names =
+                items
+                    .mapNotNull { item ->
+                        snapshot.devices[item.deviceId]?.let { it.id to it.displayName }
+                    }
+                    .toMap(),
             followup = effectiveFollowup,
         )
     }
@@ -615,4 +674,11 @@ private fun RemoteDeviceDirectoryEntry.approvalTarget(
 
 private fun parseExpiry(value: String?): Instant? = value?.let {
     runCatching { Instant.parse(it) }.getOrNull() ?: Instant.DISTANT_PAST
+}
+
+private fun RemoteDeviceDirectoryEntry.matches(item: RemoteBatchItem): Boolean {
+    val names = services.orEmpty().map { it.service.name }.toMutableSet()
+    if (resourcePolicy != null) names.add("RESOURCES")
+    val scope = names.filter { (it == "FORWARD") == (item.service == RemoteDeviceService.NETWORK) }
+    return scope.toSet() == item.operations.map { it.name }.toSet()
 }

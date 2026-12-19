@@ -776,8 +776,8 @@
       "durationOptions": {
         "always": "Selalu",
         "oneHour": "1 jam",
-        "sevenDays": "7 hari",
-        "twentyFourHours": "24 jam"
+        "twentyFourHours": "24 jam",
+        "twoHours": "2 jam"
       },
       "errors": {
         "loadGrants": "Gagal memuat pemberian izin",
@@ -1509,8 +1509,6 @@
       "institutionFallback": "Institusi keuangan",
       "loadFailed": "Tidak dapat memuat akses perbankan",
       "noAccounts": "Tidak ada rekening aktif yang tersedia. Hubungkan kembali atau perbaiki institusi terlebih dahulu.",
-      "oneDay": "24 jam",
-      "oneHour": "1 jam",
       "popupBlocked": "Izinkan pop-up untuk {{assistantName}}, lalu coba lagi.",
       "readOnly": "Rekening, saldo, dan transaksi · hanya baca",
       "repair": "Perbaiki",
@@ -1518,8 +1516,6 @@
       "revoke": "Cabut",
       "revokeConfirm": "Cabut akses perbankan untuk ruang kerja ini?",
       "selectAccounts": "Pilih rekening",
-      "sevenDays": "7 hari",
-      "thirtyDays": "30 hari",
       "title": "Permintaan akses perbankan",
       "waiting": "Menunggu Mastercard Data Connect. Selesaikan proses di sana, lalu kembali ke Chat."
     },
@@ -1796,7 +1792,6 @@
       "accountFallback": "Akun konektor",
       "actionFailed": "Akses akun tidak dapat dikonfirmasi.",
       "allowed": "Akses ke {{account}} diizinkan",
-      "allowForHour": "Izinkan selama 1 jam",
       "continuationSent": "Permintaan untuk melanjutkan dikirim",
       "continue": "Lanjutkan",
       "continuing": "Melanjutkan…",
@@ -3391,10 +3386,7 @@
         "mixed": "Campuran"
       },
       "allowDuration": {
-        "always": "Selalu izinkan",
-        "oneHour": "Izinkan 1 jam",
-        "sevenDays": "Izinkan 7 hari",
-        "twentyFourHours": "Izinkan 24 jam"
+        "always": "Selalu izinkan"
       },
       "allowOptions": "Opsi izinkan {{permission}}",
       "always": "Selalu",
@@ -5233,7 +5225,6 @@
     "addNode": "Tambahkan node",
     "agentAccess": "Izin agen",
     "allowDuration": "Izinkan {{duration}}",
-    "allowOneHour": "Izinkan selama 1 jam",
     "alwaysAllowed": "Selalu diizinkan",
     "approval": "Akses perangkat jarak jauh",
     "approvalReason": "Alasan akses",
@@ -5241,6 +5232,8 @@
     "approved": "Akses perangkat diberikan",
     "ask": "Selalu tanyakan",
     "authorizedCount": "{{value}} diizinkan",
+    "batchDevices_other": "Perangkat: {{count}}",
+    "batchScope": "Berlaku untuk semua obrolan. Masa berlaku izin yang ada tidak berubah.",
     "blockAccess": "Blokir akses",
     "blocked": "Diblokir",
     "cancel": "Batal",

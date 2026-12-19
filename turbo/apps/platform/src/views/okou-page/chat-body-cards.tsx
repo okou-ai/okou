@@ -1,3 +1,4 @@
+import { RemoteBatchContent } from "../permission-allow/remote-batch-content.tsx";
 import { GmailAttachmentCard } from "./gmail-attachment-card.tsx";
 import type { Computed } from "ccstate";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
@@ -327,7 +328,14 @@ function renderMarkdownActionCard(
       return <ConnectorAccountActionCard signals={card.signals} />;
     }
     case "remote-device-approval": {
-      return <RemoteDeviceApprovalCard signals={card.signals} />;
+      return card.signals.batch ? (
+        <RemoteBatchContent
+          signals={card.signals.batch}
+          href={card.signals.action.originalUrl}
+        />
+      ) : (
+        <RemoteDeviceApprovalCard signals={card.signals} />
+      );
     }
     case "permission-action": {
       return <PermissionActionCard signals={card.signals} />;

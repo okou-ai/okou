@@ -124,7 +124,6 @@
     <string name="banking_repair">Ripara</string>
     <string name="banking_no_accounts">Nessun conto disponibile. Collega o ripara una banca per continuare.</string>
     <string name="banking_last_four">Termina con %1$s</string>
-    <string name="banking_duration">Durata accesso</string>
     <string name="banking_change">Modifica</string>
     <string name="banking_revoke">Revoca</string>
     <string name="banking_revoke_title">Revocare l’accesso bancario?</string>

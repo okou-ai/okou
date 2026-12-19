@@ -985,6 +985,13 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: remoteDevicesContract.approveConnection,
   },
   {
+    name: "approveRemoteBatch",
+    domain: "remote-devices",
+    request: "ApproveRemoteBatchRequest",
+    response: "Unit",
+    route: remoteDevicesContract.approveBatch,
+  },
+  {
     name: "setRemoteDeviceServiceAccess",
     domain: "remote-devices",
     request: "SetRemoteDeviceServiceAccessRequest",
@@ -2338,6 +2345,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "ApproveRemoteConnectionRequest",
     domain: "remote-devices",
     schema: remoteDevicesContract.approveConnection.body,
+    direction: "input",
+  },
+  {
+    name: "ApproveRemoteBatchRequest",
+    domain: "remote-devices",
+    schema: remoteDevicesContract.approveBatch.body,
     direction: "input",
   },
   {

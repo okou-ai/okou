@@ -224,6 +224,25 @@ data class ApproveRemoteConnectionRequest(
     val `deviceId`: String,
 )
 
+@Serializable
+enum class ApproveRemoteBatchRequestExpiresIn {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("14d") VALUE_14D,
+    @SerialName("30d") VALUE_30D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
+data class ApproveRemoteBatchRequest(
+    val `actionId`: String,
+    val `threadId`: String,
+    val `items`: String,
+    val `callbackPrompt`: String,
+    val `expiresIn`: ApproveRemoteBatchRequestExpiresIn,
+)
+
 @Serializable(with = SetRemoteDeviceServiceAccessRequestSerializer::class)
 sealed interface SetRemoteDeviceServiceAccessRequest
 
@@ -326,9 +345,20 @@ enum class SetRemoteDeviceServiceAccessRequestVariant4Action {
 }
 
 @Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("14d") VALUE_14D,
+    @SerialName("30d") VALUE_30D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
 data class SetRemoteDeviceServiceAccessRequestVariant4(
     val `service`: SetRemoteDeviceServiceAccessRequestVariant4Service,
     val `action`: SetRemoteDeviceServiceAccessRequestVariant4Action,
+    val `expiresIn`: SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn? = null,
     val `threadId`: String,
 ) : SetRemoteDeviceServiceAccessRequest
 

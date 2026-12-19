@@ -10,6 +10,8 @@ final class RemoteDeviceApprovalStore {
 
   struct Presentation: Equatable {
     var outcome: Outcome = .requested
+    var duration: ChatRemoteDevices.Policy = .oneHour
+    var enabled = false
     var working = false
     var failed = false
   }
@@ -29,7 +31,7 @@ final class RemoteDeviceApprovalStore {
 
   init(
     action: ChatRemoteDeviceApprovalAction, resources: RemoteDeviceResources,
-    graph: CCState.Store, thread: ChatThread, commands: ChatCommands,
+    graph: CCState.Store, thread: ChatThread, batchEnabled: Computed<Bool>, commands: ChatCommands,
     didContinue: @escaping @MainActor () async -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     didInteract: @escaping @MainActor (RemoteDeviceApprovalStore) -> Void
@@ -43,7 +45,11 @@ final class RemoteDeviceApprovalStore {
     self.didFail = didFail
     self.didInteract = didInteract
     let state = state
-    presentation = Computed { try $0(state) }
+    presentation = Computed { get in
+      var value = try get(state)
+      value.enabled = action.batch == nil ? true : try get(batchEnabled)
+      return value
+    }
   }
 
   func activate() { active = true }
@@ -57,6 +63,11 @@ final class RemoteDeviceApprovalStore {
     guard active, task == nil, (try? graph.get(state).outcome) == .requested else { return }
     didInteract(self)
     update { $0.outcome = .cancelled }
+  }
+
+  func select(_ duration: ChatRemoteDevices.Policy) {
+    guard active, task == nil else { return }
+    update { $0.duration = duration }
   }
 
   func confirm() async {
@@ -78,9 +89,11 @@ final class RemoteDeviceApprovalStore {
     }
     defer { update { $0.working = false } }
     do {
-      let outcome = try graph.get(state).outcome
+      let current = try graph.get(presentation)
+      guard current.enabled else { return }
+      let outcome = current.outcome
       if outcome == .requested {
-        try await resources.approve(action)
+        try await resources.approve(action, duration: current.duration)
         update { $0.outcome = .allowed }
       } else if outcome != .allowed {
         return
@@ -146,17 +159,28 @@ private struct RemoteDeviceApprovalCardContent: View {
 
   var body: some View {
     let value = presentation ?? .init()
+    if value.enabled {
+      review(value)
+    } else {
+      ChatCardSummary(
+        title: String(localized: "Remote device access"), icon: "monitor",
+        subtitle: nil, status: String(localized: "This device is unavailable."),
+        showsDisclosure: false)
+    }
+  }
+
+  private func review(_ value: RemoteDeviceApprovalStore.Presentation) -> some View {
     Button {
       showsDetails = true
     } label: {
       ChatCardSummary(
         title: String(localized: "Remote device access"), icon: "monitor",
-        subtitle: device?.displayName, status: status(value))
+        subtitle: summary, status: status(value), wrapsDetails: store.action.batch != nil)
     }
     .buttonStyle(.plain)
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(
-        title: String(localized: "Remote device access")
+        title: String(localized: "Remote device access"), detents: [.large]
       ) {
         if value.failed {
           Section {
@@ -177,22 +201,55 @@ private struct RemoteDeviceApprovalCardContent: View {
               message: String(localized: "Cancelled"), icon: "circle-x", tone: .muted)
           }
         }
-        Section {
-          if let device {
-            OkouApprovalDetailRow(title: "Device", value: device.displayName)
+        if let batch = store.action.batch {
+          ForEach(deviceIDs, id: \.self) { id in
+            let host = devices.first { $0.id == id }
+            Section {
+              ForEach(batch.items.filter { $0.deviceId == id }, id: \.service) { item in
+                VStack(alignment: .leading, spacing: OkouSpace.sm) {
+                  Text(item.operations.map(operationTitle).joined(separator: " · "))
+                  Text(verbatim: item.reason).font(.okou(.footnote)).textSelection(.enabled)
+                  if let host, let grants = item.grants(on: host) {
+                    if grants.allSatisfy({ $0.action == "allow" }) {
+                      Text("Device access granted").okouSectionNote()
+                    }
+                  } else {
+                    Text("This device is unavailable.").okouSectionNote()
+                  }
+                }
+              }
+            } header: {
+              Text(verbatim: host?.displayName ?? id.uuidString).okouSectionHeader()
+            }
           }
-          OkouApprovalDetailRow(
-            title: "Access scope",
-            value: accessScope)
-        }
-        Section {
-          Text(verbatim: store.action.reason)
-            .font(.okou(.body))
-            .textSelection(.enabled)
-        } header: {
-          Text("Purpose").okouSectionHeader()
+        } else {
+          Section {
+            if let device { OkouApprovalDetailRow(title: "Device", value: device.displayName) }
+            OkouApprovalDetailRow(title: "Access scope", value: accessScope)
+          }
+          Section {
+            Text(verbatim: store.action.reason).font(.okou(.body)).textSelection(.enabled)
+          } header: {
+            Text("Purpose").okouSectionHeader()
+          }
         }
       } footer: {
+        if value.outcome == .requested && !choices.isEmpty {
+          LabeledContent("Allow for") {
+            Picker(
+              "",
+              selection: Binding(get: { value.duration }, set: { store.select($0) })
+            ) {
+              ForEach(choices, id: \.self) { option in
+                Text(durationTitle(option)).tag(option)
+              }
+            }
+            .labelsHidden()
+            .okouValuePicker()
+            .disabled(value.working || choices == [value.duration])
+          }
+          Text("Allow across your chats.").okouSectionNote()
+        }
         actions(value)
       }
     }
@@ -206,7 +263,10 @@ private struct RemoteDeviceApprovalCardContent: View {
     case .requested:
       if value.working { return String(localized: "Updating access…") }
       if value.failed { return String(localized: "Check request status") }
-      if device != nil { return String(localized: "Waiting for your confirmation") }
+      if store.action.batchGranted(in: devices) {
+        return String(localized: "Device access granted")
+      }
+      if !choices.isEmpty { return String(localized: "Waiting for your confirmation") }
       if case .loading = directory { return String(localized: "Loading request…") }
       return String(localized: "This device is unavailable.")
     }
@@ -215,8 +275,11 @@ private struct RemoteDeviceApprovalCardContent: View {
   @ViewBuilder private func actions(_ value: RemoteDeviceApprovalStore.Presentation) -> some View {
     switch value.outcome {
     case .requested:
-      if device != nil {
-        decisionButtons(working: value.working)
+      if store.action.batchGranted(in: devices) {
+        Button("Done") { showsDetails = false }
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
+      } else if !choices.isEmpty {
+        decisionButtons(working: value.working || !choices.contains(value.duration))
       } else if case .loading = directory {
         OkouLoadingRow("Loading request…")
       } else {
@@ -237,11 +300,54 @@ private struct RemoteDeviceApprovalCardContent: View {
     }
   }
 
-  private var accessScope: String {
-    if store.action.service == .network {
-      return String(localized: "Forward TCP ports for 1 hour")
+  private var devices: [ChatRemoteDevice] {
+    guard case .hasData(let rows) = directory else { return [] }
+    return rows
+  }
+
+  private var choices: [ChatRemoteDevices.Policy] {
+    store.action.choices(in: devices)
+  }
+
+  private var deviceIDs: [UUID] {
+    var seen = Set<UUID>()
+    return (store.action.batch?.items ?? []).compactMap { item in
+      seen.insert(item.deviceId).inserted ? item.deviceId : nil
     }
-    return String(localized: "Control this computer for 1 hour")
+  }
+
+  private var summary: String? {
+    guard let batch = store.action.batch else { return device?.displayName }
+    return String(localized: "\(deviceIDs.count) devices · \(batch.items.count) permissions")
+  }
+
+  private func durationTitle(_ policy: ChatRemoteDevices.Policy) -> LocalizedStringKey {
+    switch policy {
+    case .oneHour: "1 hour"
+    case .twentyFourHours: "24 hours"
+    case .sevenDays: "\(7) days"
+    case .fourteenDays: "\(14) days"
+    case .thirtyDays: "\(30) days"
+    case .always: "Always"
+    case .denied: "Deny"
+    }
+  }
+
+  private func operationTitle(_ name: String) -> String {
+    switch name {
+    case "exec": String(localized: "Run commands")
+    case "fs": String(localized: "Access files")
+    case "forward": String(localized: "Forward any reachable TCP port")
+    case "desktop": String(localized: "Remote desktop")
+    case "resources": String(localized: "Resources")
+    default: name
+    }
+  }
+
+  private var accessScope: String {
+    if store.action.service == .network { return operationTitle("forward") }
+    return (device?.control ?? []).map { operationTitle($0.service ?? "resources") }
+      .joined(separator: " · ")
   }
 
   private var device: ChatRemoteDevice? {
@@ -260,7 +366,7 @@ private struct RemoteDeviceApprovalCardContent: View {
       Button {
         requireAIDataSharing { Task { await store.confirm() } }
       } label: {
-        ChatSettingsActionLabel(title: "Allow for 1 hour", isBusy: working)
+        ChatSettingsActionLabel(title: "Allow", isBusy: working)
       }
       .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
       .disabled(working)

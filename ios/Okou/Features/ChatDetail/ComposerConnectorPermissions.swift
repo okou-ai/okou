@@ -185,7 +185,7 @@ private struct ComposerConnectorPermissionsContent: View {
       ) {
         Text("1 hour").tag("1h")
         Text("24 hours").tag("24h")
-        Text("7 days").tag("7d")
+        Text("\(7) days").tag("7d")
         Text("Always").tag("always")
       }.okouValuePicker().disabled(busy)
       Menu("Set all permissions") {

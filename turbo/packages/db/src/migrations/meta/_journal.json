@@ -5083,6 +5083,13 @@
       "when": 1797611467226,
       "tag": "1804_realtime_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 1805,
+      "version": "7",
+      "when": 1797645533437,
+      "tag": "1805_remote_approval_requests",
+      "breakpoints": true
     }
   ]
 }

@@ -781,8 +781,8 @@
       "durationOptions": {
         "always": "Toujours",
         "oneHour": "1 heure",
-        "sevenDays": "7 jours",
-        "twentyFourHours": "24 heures"
+        "twentyFourHours": "24 heures",
+        "twoHours": "2 heures"
       },
       "errors": {
         "loadGrants": "Échec du chargement des autorisations",
@@ -1532,8 +1532,6 @@
       "institutionFallback": "Établissement financier",
       "loadFailed": "Impossible de charger l'accès bancaire",
       "noAccounts": "Aucun compte actif n'est disponible. Reconnectez ou réparez d'abord l'établissement.",
-      "oneDay": "24 heures",
-      "oneHour": "1 heure",
       "popupBlocked": "Autorisez les fenêtres contextuelles pour {{assistantName}}, puis réessayez.",
       "readOnly": "Comptes, soldes et transactions · lecture seule",
       "repair": "Réparer",
@@ -1541,8 +1539,6 @@
       "revoke": "Révoquer",
       "revokeConfirm": "Révoquer l’accès bancaire de cet espace de travail ?",
       "selectAccounts": "Sélectionner les comptes",
-      "sevenDays": "7 jours",
-      "thirtyDays": "30 jours",
       "title": "Demande d'accès bancaire",
       "waiting": "En attente de Mastercard Data Connect. Terminez l'opération là-bas, puis revenez au Chat."
     },
@@ -1819,7 +1815,6 @@
       "accountFallback": "Compte du connecteur",
       "actionFailed": "Impossible de confirmer l’accès au compte.",
       "allowed": "Accès à {{account}} autorisé",
-      "allowForHour": "Autoriser pendant 1 h",
       "continuationSent": "Demande de reprise envoyée",
       "continue": "Continuer",
       "continuing": "Reprise en cours…",
@@ -3465,10 +3460,7 @@
         "mixed": "Mixte"
       },
       "allowDuration": {
-        "always": "Toujours autoriser",
-        "oneHour": "Autoriser pendant 1h",
-        "sevenDays": "Autoriser pendant 7 jours",
-        "twentyFourHours": "Autoriser pendant 24h"
+        "always": "Toujours autoriser"
       },
       "allowOptions": "Options d'autorisation pour {{permission}}",
       "always": "Toujours",
@@ -5322,7 +5314,6 @@
     "addNode": "Ajouter un nœud",
     "agentAccess": "Autorisations de l’agent",
     "allowDuration": "Autoriser {{duration}}",
-    "allowOneHour": "Autoriser pendant 1 heure",
     "alwaysAllowed": "Toujours autorisé",
     "approval": "Accès à un appareil distant",
     "approvalReason": "Motif de la demande",
@@ -5330,6 +5321,10 @@
     "approved": "Accès à l’appareil accordé",
     "ask": "Toujours demander",
     "authorizedCount": "{{value}} avec accès",
+    "batchDevices_one": "Appareils : {{count}}",
+    "batchDevices_many": "Appareils : {{count}}",
+    "batchDevices_other": "Appareils : {{count}}",
+    "batchScope": "Valable dans toutes vos discussions. Les autorisations existantes restent inchangées.",
     "blockAccess": "Bloquer l’accès",
     "blocked": "Accès bloqué",
     "cancel": "Annuler",

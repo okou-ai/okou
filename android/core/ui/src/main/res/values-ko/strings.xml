@@ -55,4 +55,5 @@
     <string name="conversation_action_check_failed">이 요청을 확인할 수 없습니다.</string>
     <string name="conversation_action_continue">계속</string>
     <string name="composer_sending">전송 중…</string>
+    <string name="access_duration">액세스 기간</string>
 </resources>

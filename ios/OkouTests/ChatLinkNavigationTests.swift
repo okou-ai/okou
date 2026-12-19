@@ -8,6 +8,28 @@ import XCTest
 
 @MainActor
 final class ChatLinkNavigationTests: XCTestCase {
+  func testRemoteBatchFromTheCLIOpensOnlyInItsOwnPreview() throws {
+    let thread = UUID().uuidString
+    var link = try XCTUnwrap(
+      URLComponents(string: "https://pr-42-app.omby.ai/remote/permissions/batch"))
+    let items = """
+      [{"deviceId":"\(UUID())","service":"network","reason":"Preview","operations":["forward"]}]
+      """
+    link.queryItems = [
+      URLQueryItem(name: "actionId", value: UUID().uuidString),
+      URLQueryItem(name: "threadId", value: thread),
+      URLQueryItem(name: "callbackPrompt", value: "Continue"),
+      URLQueryItem(name: "items", value: items)
+    ]
+    let value = try XCTUnwrap(link.string)
+    func approval(in preview: String) throws -> ChatRemoteDeviceApprovalAction? {
+      let config = try AppConfiguration(environment: ["OKOU_PREVIEW_PR_NUMBER": preview])
+      return ChatRemoteDeviceApprovalAction.parse(value, webURL: config.webURL, threadID: thread)
+    }
+    XCTAssertEqual(try approval(in: "42")?.batch?.items.count, 1)
+    XCTAssertNil(try approval(in: "43"))
+  }
+
   func testOnlyCanonicalChatAndWorkflowLinksUseNativeNavigation() throws {
     let web = URL(string: "https://app.example.invalid")!
     let chat = web.appending(path: "chats/\(ChatLinkFixture.sourceID)")

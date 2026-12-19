@@ -533,6 +533,7 @@ private constructor(
                                 scope,
                                 onContinuationAccepted = chats::refreshAfterSend,
                                 onSessionFailure = onSessionFailure,
+                                batchEnabled = { "remoteBatchApproval" in featureSwitches.read() },
                                 clock = clock,
                             )
                         },

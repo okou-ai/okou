@@ -595,7 +595,7 @@ test("a local folder opens the bound terminal and desktop and grants an hour of 
   click(await findFastControl("button", "gfw"));
   const menu = within(await screen.findByRole("dialog"));
   expect(menu.getByText("Build Mac")).toBeInTheDocument();
-  click(await menu.findByText("Allow for 1h"));
+  click(await menu.findByText("Allow for 1 hour"));
   await waitFor(() => {
     expect(expiresAt).not.toBeNull();
   });
@@ -830,7 +830,7 @@ test("the project menu manages this user's permissions on the bound shared compu
   await user.keyboard("{ArrowDown}");
   expect(permissions).toHaveFocus();
   await user.keyboard("{Enter}");
-  await user.click(await findFastControl("menuitem", "Allow for 1h"));
+  await user.click(await findFastControl("menuitem", "Allow for 1 hour"));
   await waitFor(() => {
     expect(fileAccess.expiresAt).not.toBeNull();
   });

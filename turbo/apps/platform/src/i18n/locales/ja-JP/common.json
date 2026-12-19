@@ -776,8 +776,8 @@
       "durationOptions": {
         "always": "いつも",
         "oneHour": "1時間",
-        "sevenDays": "7日間",
-        "twentyFourHours": "24時間"
+        "twentyFourHours": "24時間",
+        "twoHours": "2 時間"
       },
       "errors": {
         "loadGrants": "権限付与のロードに失敗しました",
@@ -1509,8 +1509,6 @@
       "institutionFallback": "金融機関",
       "loadFailed": "銀行アクセスを読み込めませんでした",
       "noAccounts": "利用可能な正常な口座がありません。まず金融機関を再接続または修復してください。",
-      "oneDay": "24時間",
-      "oneHour": "1時間",
       "popupBlocked": "{{assistantName}}のポップアップを許可してから、もう一度お試しください。",
       "readOnly": "口座、残高、取引 · 読み取り専用",
       "repair": "修復",
@@ -1518,8 +1516,6 @@
       "revoke": "取り消す",
       "revokeConfirm": "このワークスペースの銀行アクセスを取り消しますか？",
       "selectAccounts": "口座を選択",
-      "sevenDays": "7日間",
-      "thirtyDays": "30日間",
       "title": "銀行アクセスのリクエスト",
       "waiting": "Mastercard Data Connectでの操作を待っています。そこで完了してから、チャットに戻ってください。"
     },
@@ -1796,7 +1792,6 @@
       "accountFallback": "コネクターアカウント",
       "actionFailed": "アカウントへのアクセスを確認できませんでした。",
       "allowed": "{{account}} へのアクセスを許可済み",
-      "allowForHour": "1時間許可",
       "continuationSent": "続行リクエストを送信しました",
       "continue": "続ける",
       "continuing": "続行中…",
@@ -3391,10 +3386,7 @@
         "mixed": "混合"
       },
       "allowDuration": {
-        "always": "常に許可する",
-        "oneHour": "1時間お待ちください",
-        "sevenDays": "7日ほどお待ちください",
-        "twentyFourHours": "24時間待つ"
+        "always": "常に許可する"
       },
       "allowOptions": "{{permission}} 許可オプション",
       "always": "いつも",
@@ -5233,7 +5225,6 @@
     "addNode": "ノードを追加",
     "agentAccess": "エージェントの権限",
     "allowDuration": "{{duration}} 許可",
-    "allowOneHour": "1 時間許可",
     "alwaysAllowed": "常に許可",
     "approval": "リモートデバイスへのアクセス",
     "approvalReason": "アクセスの理由",
@@ -5241,6 +5232,8 @@
     "approved": "デバイスへのアクセスを許可しました",
     "ask": "毎回確認する",
     "authorizedCount": "{{value}} 台を許可済み",
+    "batchDevices_other": "デバイス {{count}} 台",
+    "batchScope": "すべてのチャットに適用されます。既存の権限の有効期限は変わりません。",
     "blockAccess": "アクセスをブロック",
     "blocked": "ブロック中",
     "cancel": "キャンセル",

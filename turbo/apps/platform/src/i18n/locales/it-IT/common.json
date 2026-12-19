@@ -781,8 +781,8 @@
       "durationOptions": {
         "always": "Sempre",
         "oneHour": "1 ora",
-        "sevenDays": "7 giorni",
-        "twentyFourHours": "24 ore"
+        "twentyFourHours": "24 ore",
+        "twoHours": "2 ore"
       },
       "errors": {
         "loadGrants": "Impossibile caricare le concessioni di autorizzazioni",
@@ -1532,8 +1532,6 @@
       "institutionFallback": "Istituto finanziario",
       "loadFailed": "Impossibile caricare l'accesso bancario",
       "noAccounts": "Non sono disponibili conti attivi. Ricollega o ripara prima l'istituto.",
-      "oneDay": "24 ore",
-      "oneHour": "1 ora",
       "popupBlocked": "Consenti i popup per {{assistantName}} e riprova.",
       "readOnly": "Conti, saldi e transazioni · sola lettura",
       "repair": "Ripara",
@@ -1541,8 +1539,6 @@
       "revoke": "Revoca",
       "revokeConfirm": "Revocare l’accesso bancario di questo spazio di lavoro?",
       "selectAccounts": "Seleziona conti",
-      "sevenDays": "7 giorni",
-      "thirtyDays": "30 giorni",
       "title": "Richiesta di accesso bancario",
       "waiting": "In attesa di Mastercard Data Connect. Completa la procedura lì, quindi torna alla Chat."
     },
@@ -1819,7 +1815,6 @@
       "accountFallback": "Account del connettore",
       "actionFailed": "Impossibile confermare l’accesso all’account.",
       "allowed": "Accesso a {{account}} consentito",
-      "allowForHour": "Consenti per 1 ora",
       "continuationSent": "Richiesta di continuare inviata",
       "continue": "Continua",
       "continuing": "Continuazione…",
@@ -3465,10 +3460,7 @@
         "mixed": "Misto"
       },
       "allowDuration": {
-        "always": "Consenti sempre",
-        "oneHour": "Consentire 1 ora",
-        "sevenDays": "Consentire 7 giorni",
-        "twentyFourHours": "Consentire 24 ore"
+        "always": "Consenti sempre"
       },
       "allowOptions": "{{permission}} consenti opzioni",
       "always": "Sempre",
@@ -5322,7 +5314,6 @@
     "addNode": "Aggiungi nodo",
     "agentAccess": "Permessi dell’agente",
     "allowDuration": "Consenti {{duration}}",
-    "allowOneHour": "Consenti per 1 ora",
     "alwaysAllowed": "Sempre consentito",
     "approval": "Accesso a un dispositivo remoto",
     "approvalReason": "Motivo dell’accesso",
@@ -5330,6 +5321,10 @@
     "approved": "Accesso al dispositivo concesso",
     "ask": "Chiedi ogni volta",
     "authorizedCount": "{{value}} con accesso",
+    "batchDevices_one": "Dispositivi: {{count}}",
+    "batchDevices_many": "Dispositivi: {{count}}",
+    "batchDevices_other": "Dispositivi: {{count}}",
+    "batchScope": "Vale per tutte le chat. Le autorizzazioni esistenti mantengono la scadenza.",
     "blockAccess": "Blocca accesso",
     "blocked": "Bloccato",
     "cancel": "Annulla",

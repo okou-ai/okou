@@ -17,7 +17,6 @@
     <string name="chat_connector_saved">Anfrage gespeichert</string>
     <string name="chat_connector_saving">Anfrage wird gespeichert…</string>
     <string name="chat_connector_followup_failed">Die Folgenachricht konnte nicht gesendet werden.</string>
-    <string name="chat_connector_access_duration">Zugriffsdauer</string>
     <string name="chat_connector_already_allowed">Bereits erlaubt</string>
     <string name="chat_connector_already_denied">Bereits verweigert</string>
     <string name="chat_connector_grant_expires">Zugriff läuft am %1$s ab</string>

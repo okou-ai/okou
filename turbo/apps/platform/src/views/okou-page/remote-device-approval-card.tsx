@@ -1,3 +1,6 @@
+import { GrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
+import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
+import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import type { remoteApprovalScope } from "@okouai/api-contracts/validators/remote-device-approval";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import {
@@ -66,12 +69,14 @@ function RemoteDeviceApprovalStatus({
 }
 
 function RemoteDeviceApprovalActions({
+  signals,
   confirmAccess,
   pending,
   presentation,
   onCancel,
   onConfirm,
 }: {
+  readonly signals: RemoteDeviceApprovalSignals;
   readonly confirmAccess: boolean;
   readonly pending: boolean;
   readonly presentation: "inline" | "dialog";
@@ -79,6 +84,10 @@ function RemoteDeviceApprovalActions({
   readonly onConfirm: () => void;
 }) {
   const { t } = useTranslation();
+  const duration = useGet(signals.duration$);
+  const select = useSet(signals.duration$);
+  const status = useLastResolved(signals.status$);
+  const choices = accessDurations(status?.device?.accessDurations);
   const actionClassName =
     presentation === "inline" ? "flex-1 @[640px]:flex-none" : undefined;
   const buttonSize = presentation === "inline" ? "sm" : "default";
@@ -93,6 +102,17 @@ function RemoteDeviceApprovalActions({
   }
   return (
     <>
+      {status?.scope && (
+        <GrantDurationSelect
+          options={choices}
+          value={duration}
+          disabled={pending}
+          onValueChange={select}
+          ariaLabel={t(($) => {
+            return $.authorization.permission.durationLabel;
+          })}
+        />
+      )}
       <Button
         size={buttonSize}
         variant="quiet"
@@ -108,11 +128,10 @@ function RemoteDeviceApprovalActions({
         size={buttonSize}
         pending={pending}
         className={actionClassName}
+        disabled={Boolean(status?.scope) && !choices.includes(duration)}
         onClick={onConfirm}
       >
-        {t(($) => {
-          return $.remoteDevices.allowOneHour;
-        })}
+        {allowDurationMenuLabel(duration)}
       </Button>
     </>
   );
@@ -357,6 +376,7 @@ function useApprovalActions({
   const canContinue = allowed && needsContinuation;
   const actions = (canApprove || (canContinue && !pending)) && (
     <RemoteDeviceApprovalActions
+      signals={signals}
       confirmAccess={canApprove}
       pending={pending}
       presentation={presentation}

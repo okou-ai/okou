@@ -41,6 +41,29 @@ internal typealias RemoteWireResourceAction = RemoteDevicePolicyAction
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
     @Test
+    fun batchSwitchDoesNotDisableSingleApprovals() = runFixture { fixture ->
+        fixture.batchesEnabled = false
+        fixture.servicePolicies =
+            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+        val single = serviceRequest(RemoteDeviceService.CONTROL)
+        val item =
+            RemoteBatchItem(
+                single.deviceId,
+                RemoteDeviceService.CONTROL,
+                single.reason,
+                listOf(RemoteDeviceService.EXEC),
+            )
+        val batch = single.copy(actionId = "other", batch = RemoteBatch("[]", listOf(item)))
+        fixture.activate(single)
+        fixture.activate(batch)
+        assertTrue(fixture.state(single).canAllow)
+        assertEquals(Status.Unavailable, fixture.status(batch))
+        fixture.batchesEnabled = true
+        fixture.emitDirectoryChange()
+        assertTrue(fixture.state(batch).canAllow)
+    }
+
+    @Test
     fun offscreenEntriesKeepInFlightApprovalsAndOnlyRecentSettledCards() = runFixture { fixture ->
         val model = fixture.model
         val holdGrant = CompletableDeferred<Unit>()
@@ -659,6 +682,7 @@ internal abstract class RemoteDeviceActionFixture {
                 unifiedAccess = unifiedAccess,
             )
         }
+        var batchesEnabled = true
         var directoryReads = 0
         val model = newOwner()
 
@@ -672,6 +696,7 @@ internal abstract class RemoteDeviceActionFixture {
                     ownerScope,
                     { refreshedChats += it },
                     { onSessionFailure(it) },
+                    batchEnabled = { batchesEnabled },
                     clock = clock,
                 )
             ownerScope.launch { directoryChanges.collect { created.onDirectoryInvalidated() } }
@@ -812,6 +837,8 @@ internal abstract class RemoteDeviceActionFixture {
             deviceId: String,
             target: RemoteDeviceAccessTarget,
             threadId: String,
+            duration: String,
+            batch: ai.okou.android.chat.RemoteDeviceRequest?,
         ) {
             serviceGrants += Triple(deviceId, target, threadId)
             beforeServiceGrant(target)

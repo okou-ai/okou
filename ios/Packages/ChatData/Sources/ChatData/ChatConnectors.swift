@@ -270,15 +270,22 @@ public struct ChatConnectorService: Sendable {
     return try await client.hasSubmittedInput(threadID: threadID, requestID: requestID)
   }
 
-  public func approve(_ action: ChatConnectorAction, status: ChatConnectorStatus) async throws {
+  public func approve(
+    _ action: ChatConnectorAction, status: ChatConnectorStatus,
+    duration: ChatPermissionAction.Duration = .hour
+  ) async throws {
     guard case .memberApproval(let target, let id, _) = action.kind, target == status.target else {
       throw APIClientError.invalidResponse
     }
-    struct Body: Encodable { let target: ChatConnectorTarget }
+    struct Body: Encodable {
+      let target: ChatConnectorTarget
+      let expiresIn: String?
+    }
     try await client.reverify()
     let result: ChatConnectorAccountPolicy = try await client.request(
       "/api/connector-account-access/\(id)/approve", method: "POST",
-      body: JSONEncoder().encode(Body(target: target)))
+      body: JSONEncoder().encode(
+        Body(target: target, expiresIn: duration == .hour ? nil : duration.rawValue)))
     guard result.connectionId.lowercased() == id.lowercased(), result.enabled else {
       throw APIClientError.invalidResponse
     }

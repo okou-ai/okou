@@ -55,4 +55,5 @@
     <string name="conversation_action_check_failed">Diese Anfrage konnte nicht geprüft werden.</string>
     <string name="conversation_action_continue">Weiter</string>
     <string name="composer_sending">Wird gesendet…</string>
+    <string name="access_duration">Zugriffsdauer</string>
 </resources>

@@ -12,4 +12,22 @@
     <string name="chat_remote_service_forward">Inoltra qualsiasi porta TCP raggiungibile</string>
     <string name="chat_remote_service_desktop">Desktop remoto</string>
     <string name="chat_remote_service_resources">Risorse</string>
+    <string name="chat_remote_review">Verifica</string>
+    <string name="chat_remote_allow">Consenti</string>
+    <string name="chat_remote_hour">1 ora</string>
+    <string name="chat_remote_day">24 ore</string>
+    <string name="chat_remote_week">7 giorni</string>
+    <string name="chat_remote_always">Sempre</string>
+    <string name="chat_remote_fortnight">14 giorni</string>
+    <string name="chat_remote_month">30 giorni</string>
+    <plurals name="chat_remote_devices">
+        <item quantity="one">%1$d dispositivo</item>
+        <item quantity="many">%1$d dispositivi</item>
+        <item quantity="other">%1$d dispositivi</item>
+    </plurals>
+    <plurals name="chat_remote_permissions">
+        <item quantity="one">%1$d autorizzazione</item>
+        <item quantity="many">%1$d autorizzazioni</item>
+        <item quantity="other">%1$d autorizzazioni</item>
+    </plurals>
 </resources>

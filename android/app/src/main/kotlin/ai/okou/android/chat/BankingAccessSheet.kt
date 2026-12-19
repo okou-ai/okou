@@ -6,9 +6,7 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
-import ai.okou.android.connectors.ConnectorPolicyMenuRow
 import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ListItem
@@ -191,24 +189,13 @@ internal fun BankingAccessSheet(
                     model.toggleAccount(key, account.id, next)
                 }
             }
-            ConnectorPolicyMenuRow(
+            AccessDurationRow(
+                options = SaveBankingGrantRequestDuration.entries,
+                value = duration,
                 enabled = enabled,
-                supportingContent = { Text(stringResource(duration.label)) },
-                items = { close ->
-                    SaveBankingGrantRequestDuration.entries.map { choice ->
-                        WorkspaceMenuItem(
-                            stringResource(choice.label),
-                            selected = choice == duration,
-                            key = choice,
-                        ) {
-                            close()
-                            model.selectDuration(key, choice)
-                        }
-                    }
-                },
-            ) {
-                Text(stringResource(R.string.banking_duration))
-            }
+                label = { it.label },
+                onSelect = { model.selectDuration(key, it) },
+            )
         }
         if (activeGrant != null) {
             val revokeLabel = stringResource(R.string.banking_revoke)

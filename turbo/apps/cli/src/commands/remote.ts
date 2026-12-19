@@ -17,11 +17,15 @@ import {
   computerServiceSchema,
   remoteApprovalScope,
   remoteDeviceApprovalSchema,
+  remoteBatchPath,
+  remoteBatchItems,
+  type RemoteBatchItem,
   deviceApprovalKey,
   type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { Command, InvalidArgumentError } from "commander";
-import { uuid } from "zod";
+import { readFile } from "node:fs/promises";
+import { uuid, array, object, string } from "zod";
 import { getClientConfig, handleError } from "../lib/api/core/client-factory";
 import { decodeSandboxTokenPayload } from "../lib/api/sandbox-token";
 import { withErrorHandler } from "../lib/command/with-error-handler";
@@ -245,6 +249,202 @@ function approvalService(
     );
   }
   return scope.target === "forward" ? "network" : "control";
+}
+
+interface ApprovalOptions {
+  readonly batchFile?: string;
+  readonly reason?: string;
+  readonly service?: string;
+  readonly callbackPrompt?: string;
+  readonly json?: boolean;
+}
+
+async function readBatch(
+  batchFile: string,
+  connections: readonly ResolvedConnection[],
+) {
+  const input: unknown = JSON.parse(await readFile(batchFile, "utf8"));
+  const rows = array(
+    object({
+      connectionId: uuid(),
+      service: computerServiceSchema,
+      reason: string().trim().min(1).max(500),
+    }).strict(),
+  )
+    .min(1)
+    .max(20)
+    .parse(input);
+  const unique = new Map<string, RemoteBatchItem>();
+  for (const row of rows) {
+    const id = row.connectionId.toLowerCase();
+    const device = connections.find((d) => {
+      return d.id === id;
+    });
+    if (!device)
+      throw new Error(
+        "Remote Device is unavailable in this Run. Select an exact ID from okou remote list --json.",
+      );
+    const service = approvalService(device, row.service);
+    const scope = remoteApprovalScope(device, row.service);
+    if (!scope) throw new Error("This service is unavailable");
+    if (
+      scope.services.every((p) => {
+        return p.action === "allow";
+      })
+    )
+      continue;
+    const key = id + ":" + service;
+    const previous = unique.get(key);
+    const reason =
+      previous && previous.reason !== row.reason
+        ? previous.reason + "\n" + row.reason
+        : row.reason;
+    unique.set(key, {
+      deviceId: id,
+      service,
+      reason,
+      operations: scope.services.map((p) => {
+        return p.service;
+      }),
+    });
+  }
+  return unique;
+}
+
+function validateAccessOptions(
+  deviceId: string | undefined,
+  options: ApprovalOptions,
+) {
+  const { batchFile } = options;
+  if (
+    batchFile !== undefined &&
+    (deviceId !== undefined ||
+      options.service !== undefined ||
+      options.reason !== undefined)
+  ) {
+    throw new Error(
+      "Use --batch-file without a connection ID, --reason or --service.",
+    );
+  }
+  if (batchFile === undefined && (!deviceId || !options.reason))
+    throw new Error("Supply a connection ID and --reason, or --batch-file.");
+  return batchFile;
+}
+
+async function requestAccess(
+  deviceId: string | undefined,
+  options: ApprovalOptions,
+) {
+  const batchFile = validateAccessOptions(deviceId, options);
+  const { chatThreadId, connections } = await readDirectory();
+  const actionId = randomUUID();
+  const origin = await getPlatformOrigin();
+  let single = {
+    id: deviceId,
+    service: options.service,
+    reason: options.reason,
+  };
+  if (batchFile !== undefined) {
+    const unique = await readBatch(batchFile, connections);
+    if (!unique.size) {
+      console.log(
+        options.json
+          ? JSON.stringify({ alreadyAllowed: true })
+          : "All requested services are already allowed.",
+      );
+      return;
+    }
+    const items = remoteBatchItems.parse([...unique.values()]);
+    if (items.length > 1) {
+      const url = new URL(remoteBatchPath, origin);
+      url.searchParams.set("actionId", actionId);
+      const encoded = JSON.stringify(items);
+      url.searchParams.set("items", encoded);
+      const authorizationUrl = finalizeActionUrl(
+        url,
+        options.callbackPrompt,
+        () => {
+          return chatThreadId;
+        },
+      );
+      if (Buffer.byteLength(authorizationUrl) > 8192)
+        throw new Error(
+          "Approval URL exceeds 8192 bytes. Shorten the reasons or split the batch.",
+        );
+      const callbackPrompt = new URL(authorizationUrl).searchParams.get(
+        "callbackPrompt",
+      );
+      if (!callbackPrompt) throw new Error("Supply --callback-prompt");
+      const client = initClient(remoteDevicesContract, await getClientConfig());
+      const result = await client.requestBatch({
+        body: {
+          threadId: chatThreadId,
+          actionId,
+          items: encoded,
+          callbackPrompt,
+        },
+      });
+      if (result.status !== 204)
+        handleError(result, "Cannot request remote device access");
+      if (options.json)
+        console.log(JSON.stringify({ items, authorizationUrl }));
+      else {
+        console.log(authorizationUrl);
+        printCallbackTurnInstruction();
+      }
+      return;
+    }
+    const first = items[0];
+    if (!first) return;
+    single = {
+      id: first.deviceId,
+      service: first.service,
+      reason: first.reason,
+    };
+  }
+  const action = remoteDeviceApprovalSchema.parse({
+    deviceId: single.id?.toLowerCase(),
+    service: single.service,
+    actionId,
+    reason: single.reason,
+  });
+
+  const device = connections.find(({ id }) => {
+    return id === action.deviceId;
+  });
+  if (!device) {
+    throw new Error(
+      "Remote Device is unavailable in this Run. Select an exact ID from okou remote list --json.",
+    );
+  }
+  const service = approvalService(device, action.service);
+  const url = new URL(`/chats/${chatThreadId}`, origin);
+  url.searchParams.set(deviceApprovalKey, device.id);
+  url.searchParams.set("remoteService", service);
+  url.searchParams.set("reason", action.reason);
+  url.searchParams.set("actionId", action.actionId);
+  const authorizationUrl = finalizeActionUrl(
+    url,
+    options.callbackPrompt,
+    () => {
+      return chatThreadId;
+    },
+  );
+  if (options.json) {
+    console.log(
+      JSON.stringify({
+        connectionId: device.id,
+        displayName: device.displayName,
+        authorizationUrl,
+      }),
+    );
+    return;
+  }
+  console.log(
+    `Review ${service === "network" ? "Network" : "Control"} access to ${device.displayName}:`,
+  );
+  console.log(authorizationUrl);
+  printCallbackTurnInstruction();
 }
 
 interface Delegation {
@@ -703,17 +903,17 @@ export function createRemoteCommand(): Command {
   remote
     .command("request-access")
     .description(
-      "Ask the current user for one hour of Control or Network access across chats",
+      "Ask the user to choose how long to allow Control or Network across chats",
     )
     .argument(
-      "<connection-id>",
+      "[connection-id]",
       "Exact connection ID from okou remote list --json",
     )
     .option(
       "--service <service>",
       "control (default) for computer access or network for TCP forwarding only.",
     )
-    .requiredOption(
+    .option(
       "--reason <reason>",
       "Why the task needs this device (1–500 characters)",
     )
@@ -722,66 +922,11 @@ export function createRemoteCommand(): Command {
       "Required. Describe the task and next step after approval (max 200 characters)",
     )
     .option("--json", "Print the exact review URL as JSON")
-    .action(
-      withErrorHandler(
-        async (
-          deviceId: string,
-          options: {
-            readonly reason: string;
-            readonly service?: string;
-            readonly callbackPrompt?: string;
-            readonly json?: boolean;
-          },
-        ) => {
-          const action = remoteDeviceApprovalSchema.parse({
-            deviceId: deviceId.toLowerCase(),
-            service: options.service,
-            actionId: randomUUID(),
-            reason: options.reason,
-          });
-          const { chatThreadId, connections } = await readDirectory();
-          const device = connections.find(({ id }) => {
-            return id === action.deviceId;
-          });
-          if (!device) {
-            throw new Error(
-              "Remote Device is unavailable in this Run. Select an exact ID from okou remote list --json.",
-            );
-          }
-          const service = approvalService(device, action.service);
-          const url = new URL(
-            `/chats/${chatThreadId}`,
-            await getPlatformOrigin(),
-          );
-          url.searchParams.set(deviceApprovalKey, device.id);
-          url.searchParams.set("remoteService", service);
-          url.searchParams.set("reason", action.reason);
-          url.searchParams.set("actionId", action.actionId);
-          const authorizationUrl = finalizeActionUrl(
-            url,
-            options.callbackPrompt,
-            () => {
-              return chatThreadId;
-            },
-          );
-          if (options.json) {
-            console.log(
-              JSON.stringify({
-                connectionId: device.id,
-                displayName: device.displayName,
-                authorizationUrl,
-              }),
-            );
-            return;
-          }
-          console.log(
-            `Review one hour of ${service === "network" ? "Network" : "Control"} access to ${device.displayName}:`,
-          );
-          console.log(authorizationUrl);
-          printCallbackTurnInstruction();
-        },
-      ),
-    );
+    .option(
+      "--batch-file <path>",
+      "JSON array of 1–20 {connectionId, service: control|network, reason} requests. One review and one callback.",
+    )
+    .action(withErrorHandler(requestAccess));
 
   remote
     .command("exec")

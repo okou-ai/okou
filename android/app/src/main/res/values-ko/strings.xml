@@ -122,7 +122,6 @@
     <string name="banking_repair">복구</string>
     <string name="banking_no_accounts">사용 가능한 계좌가 없습니다. 은행을 연결하거나 복구하세요.</string>
     <string name="banking_last_four">끝자리 %1$s</string>
-    <string name="banking_duration">접근 기간</string>
     <string name="banking_change">변경</string>
     <string name="banking_revoke">철회</string>
     <string name="banking_revoke_title">은행 접근 권한을 철회할까요?</string>

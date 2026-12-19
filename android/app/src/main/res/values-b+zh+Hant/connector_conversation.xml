@@ -17,7 +17,6 @@
     <string name="chat_connector_saved">請求已儲存</string>
     <string name="chat_connector_saving">正在儲存請求…</string>
     <string name="chat_connector_followup_failed">無法傳送後續訊息。</string>
-    <string name="chat_connector_access_duration">授權時長</string>
     <string name="chat_connector_already_allowed">已允許</string>
     <string name="chat_connector_already_denied">已拒絕</string>
     <string name="chat_connector_grant_expires">存取權限於 %1$s 到期</string>

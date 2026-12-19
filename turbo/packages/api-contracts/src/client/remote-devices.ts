@@ -133,6 +133,29 @@ export const remoteDevicesContract: ClientDescriptor<
       503: true,
     },
   },
+  requestBatch: {
+    method: "POST",
+    path: "/api/run/remote-devices/approval-requests",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  approveBatch: {
+    method: "POST",
+    path: "/api/remote-devices/batch-approval",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
   setServiceAccess: {
     method: "PUT",
     path: "/api/remote-devices/:deviceId/service-access",

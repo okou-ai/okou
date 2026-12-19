@@ -10,6 +10,7 @@ final class ConnectorAuthorizationFlow: Identifiable {
   let action: ChatConnectorAction
   let status: ChatConnectorStatus
   fileprivate(set) var memberAccessAllowed: Bool
+  var duration: ChatPermissionAction.Duration = .hour
   var methodID: String
   var values: [String: String] = [:]
   var options: [String: String] = [:]
@@ -255,7 +256,7 @@ final class ConnectorActionStore {
       flow.memberAccessAllowed = current.memberAccessAllowed
       if !current.memberAccessAllowed {
         guard grantConfirmed else { return }
-        try await service.approve(flow.action, status: current)
+        try await service.approve(flow.action, status: current, duration: flow.duration)
         try check(flow)
         flow.memberAccessAllowed = true
       }

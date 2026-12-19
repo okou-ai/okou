@@ -55,4 +55,5 @@
     <string name="conversation_action_check_failed">リクエストを確認できませんでした。</string>
     <string name="conversation_action_continue">続行</string>
     <string name="composer_sending">送信中…</string>
+    <string name="access_duration">アクセス期間</string>
 </resources>

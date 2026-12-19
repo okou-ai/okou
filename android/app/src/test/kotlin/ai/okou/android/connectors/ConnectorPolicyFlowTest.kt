@@ -32,6 +32,7 @@ import java.util.concurrent.CountDownLatch
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,7 +69,10 @@ class ConnectorPolicyFlowTest {
             .assertIsDisplayed()
             .assertIsEnabled()
             .performClick()
-        compose.onNodeWithText("Allow for 1h").assertIsDisplayed()
+        val choices =
+            listOf("Allow for 1 hour", "Allow for 24 hours", "Allow for 7 days", "Allow always")
+        val positions = choices.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot().top }
+        assertTrue(positions.zipWithNext().all { (first, second) -> first < second })
     }
 
     @Test
@@ -92,7 +96,7 @@ class ConnectorPolicyFlowTest {
                         hasText("Allow always") and hasAnyAncestor(hasTestTag("workspace_popup")),
                     )
                     .assertIsSelected()
-                compose.onNodeWithText("Allow for 1h").performClick()
+                compose.onNodeWithText("Allow for 1 hour").performClick()
                 compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
                 compose
                     .onNode(policyRow("Allowed · 1 hour remaining"))
@@ -174,12 +178,12 @@ class ConnectorPolicyFlowTest {
                 compose.onNodeWithText("Deny").performClick()
                 compose.waitUntil(10_000) { firstStarted.count == 0L }
                 compose.onNode(policyRow("Deny")).assertIsDisplayed().performClick()
-                compose.onNodeWithText("Allow for 1h").performClick()
+                compose.onNodeWithText("Allow for 1 hour").performClick()
                 compose
                     .onNode(policyRow("Allowed · 1 hour remaining"))
                     .assertIsDisplayed()
                     .performClick()
-                compose.onNodeWithText("Allow for 7d").performClick()
+                compose.onNodeWithText("Allow for 7 days").performClick()
                 compose.onNode(policyRow("Allowed · 7 days remaining")).assertIsDisplayed()
                 fixture.onPolicyWriteReply = null
             } finally {
@@ -235,7 +239,7 @@ class ConnectorPolicyFlowTest {
             fixture.policyWriteReplyGate = gate
             try {
                 compose.onNode(allowAlways).performClick()
-                compose.onNodeWithText("Allow for 1h").performClick()
+                compose.onNodeWithText("Allow for 1 hour").performClick()
                 compose.waitUntilDoesNotExist(hasText(policyError), 10_000)
                 compose.waitUntilAtLeastOneExists(
                     hasText(refreshError) and hasAnyAncestor(isPopup()),

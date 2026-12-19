@@ -467,7 +467,7 @@ test("Manage device permissions from a collapsed sidebar row without losing the 
     panel,
   );
   await userEvent.click(permissions);
-  await findFastControl("menuitem", "Allow for 1h");
+  await findFastControl("menuitem", "Allow for 1 hour");
   await userEvent.keyboard("{Escape}");
   await waitFor(() => {
     expect(permissions).toHaveFocus();

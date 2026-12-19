@@ -12,4 +12,18 @@
     <string name="chat_remote_service_forward">转发任意可达的 TCP 端口</string>
     <string name="chat_remote_service_desktop">远程桌面</string>
     <string name="chat_remote_service_resources">资源</string>
+    <string name="chat_remote_review">审阅</string>
+    <string name="chat_remote_allow">允许</string>
+    <string name="chat_remote_hour">1 小时</string>
+    <string name="chat_remote_day">24 小时</string>
+    <string name="chat_remote_week">7 天</string>
+    <string name="chat_remote_always">永久</string>
+    <string name="chat_remote_fortnight">14 天</string>
+    <string name="chat_remote_month">30 天</string>
+    <plurals name="chat_remote_devices">
+        <item quantity="other">%1$d 台设备</item>
+    </plurals>
+    <plurals name="chat_remote_permissions">
+        <item quantity="other">%1$d 项权限</item>
+    </plurals>
 </resources>

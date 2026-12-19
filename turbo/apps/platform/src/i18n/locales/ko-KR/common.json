@@ -776,8 +776,8 @@
       "durationOptions": {
         "always": "항상",
         "oneHour": "1시간",
-        "sevenDays": "7일",
-        "twentyFourHours": "24시간"
+        "twentyFourHours": "24시간",
+        "twoHours": "2시간"
       },
       "errors": {
         "loadGrants": "권한 부여 로드 실패",
@@ -1509,8 +1509,6 @@
       "institutionFallback": "금융 기관",
       "loadFailed": "뱅킹 접근을 불러오지 못했습니다",
       "noAccounts": "사용 가능한 정상 계좌가 없습니다. 먼저 금융 기관을 다시 연결하거나 복구하세요.",
-      "oneDay": "24시간",
-      "oneHour": "1시간",
       "popupBlocked": "{{assistantName}}의 팝업을 허용한 후 다시 시도해 주세요.",
       "readOnly": "계좌, 잔액 및 거래 · 읽기 전용",
       "repair": "복구",
@@ -1518,8 +1516,6 @@
       "revoke": "철회",
       "revokeConfirm": "이 워크스페이스의 뱅킹 접근 권한을 철회하시겠습니까?",
       "selectAccounts": "계좌 선택",
-      "sevenDays": "7일",
-      "thirtyDays": "30일",
       "title": "뱅킹 접근 요청",
       "waiting": "Mastercard Data Connect에서 완료하기를 기다리고 있습니다. 완료한 후 채팅으로 돌아오세요."
     },
@@ -1796,7 +1792,6 @@
       "accountFallback": "커넥터 계정",
       "actionFailed": "계정 접근을 확인하지 못했습니다.",
       "allowed": "{{account}} 접근 허용됨",
-      "allowForHour": "1시간 동안 허용",
       "continuationSent": "계속 진행 요청을 보냈습니다",
       "continue": "계속",
       "continuing": "계속하는 중…",
@@ -3391,10 +3386,7 @@
         "mixed": "혼합"
       },
       "allowDuration": {
-        "always": "항상 허용",
-        "oneHour": "1시간 동안 허용",
-        "sevenDays": "7일 동안 허용",
-        "twentyFourHours": "24시간 동안 허용"
+        "always": "항상 허용"
       },
       "allowOptions": "{{permission}} 허용 옵션",
       "always": "항상",
@@ -5233,7 +5225,6 @@
     "addNode": "노드 추가",
     "agentAccess": "에이전트 권한",
     "allowDuration": "{{duration}} 허용",
-    "allowOneHour": "1시간 동안 허용",
     "alwaysAllowed": "항상 허용",
     "approval": "원격 기기 액세스",
     "approvalReason": "접근 사유",
@@ -5241,6 +5232,8 @@
     "approved": "기기 액세스가 허용되었습니다",
     "ask": "매번 묻기",
     "authorizedCount": "{{value}}대 허용됨",
+    "batchDevices_other": "기기 {{count}}대",
+    "batchScope": "모든 채팅에 적용됩니다. 기존 권한의 만료일은 변경되지 않습니다.",
     "blockAccess": "접근 차단",
     "blocked": "차단됨",
     "cancel": "취소",

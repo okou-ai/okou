@@ -776,8 +776,8 @@
       "durationOptions": {
         "always": "永久",
         "oneHour": "1 小時",
-        "sevenDays": "7 天",
-        "twentyFourHours": "24 小時"
+        "twentyFourHours": "24 小時",
+        "twoHours": "2 小時"
       },
       "errors": {
         "loadGrants": "載入權限授予失敗",
@@ -1509,8 +1509,6 @@
       "institutionFallback": "銀行機構",
       "loadFailed": "無法載入銀行訪問權限",
       "noAccounts": "暫時沒有狀態正常的帳戶。請先重新連線或修復該銀行機構。",
-      "oneDay": "24 小時",
-      "oneHour": "1 小時",
       "popupBlocked": "請允許 {{assistantName}} 開啟彈出視窗，然後重試。",
       "readOnly": "帳戶、餘額和交易記錄 · 只讀",
       "repair": "修復",
@@ -1518,8 +1516,6 @@
       "revoke": "撤銷",
       "revokeConfirm": "撤銷此工作區的銀行存取權限？",
       "selectAccounts": "選擇帳戶",
-      "sevenDays": "7 天",
-      "thirtyDays": "30 天",
       "title": "銀行訪問請求",
       "waiting": "正在等待 Mastercard Data Connect。在那邊完成後，回到聊天繼續。"
     },
@@ -1796,7 +1792,6 @@
       "accountFallback": "連接器帳戶",
       "actionFailed": "無法確認帳號權限。",
       "allowed": "已允許使用 {{account}}",
-      "allowForHour": "允許 1 小時",
       "continuationSent": "已傳送繼續請求",
       "continue": "繼續",
       "continuing": "正在繼續…",
@@ -3391,10 +3386,7 @@
         "mixed": "部分允許"
       },
       "allowDuration": {
-        "always": "始終允許",
-        "oneHour": "允許 1 小時",
-        "sevenDays": "允許 7 天",
-        "twentyFourHours": "允許 24 小時"
+        "always": "始終允許"
       },
       "allowOptions": "{{permission}}的允許選項",
       "always": "始終",
@@ -5233,7 +5225,6 @@
     "addNode": "新增節點",
     "agentAccess": "Agent 存取權限",
     "allowDuration": "允許 {{duration}}",
-    "allowOneHour": "允許 1 小時",
     "alwaysAllowed": "一律允許",
     "approval": "遠端裝置存取",
     "approvalReason": "存取原因",
@@ -5241,6 +5232,8 @@
     "approved": "已授權",
     "ask": "每次先詢問我",
     "authorizedCount": "{{value}} 台已授權",
+    "batchDevices_other": "{{count}} 部裝置",
+    "batchScope": "授權適用於所有對話，現有授權的到期時間不變。",
     "blockAccess": "禁止存取，不再詢問",
     "blocked": "禁止存取",
     "cancel": "取消",

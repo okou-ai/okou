@@ -12,4 +12,20 @@
     <string name="chat_remote_service_forward">किसी भी उपलब्ध TCP पोर्ट को फ़ॉरवर्ड करें</string>
     <string name="chat_remote_service_desktop">रिमोट डेस्कटॉप</string>
     <string name="chat_remote_service_resources">संसाधन</string>
+    <string name="chat_remote_review">समीक्षा करें</string>
+    <string name="chat_remote_allow">अनुमति दें</string>
+    <string name="chat_remote_hour">1 घंटा</string>
+    <string name="chat_remote_day">24 घंटे</string>
+    <string name="chat_remote_week">7 दिन</string>
+    <string name="chat_remote_always">हमेशा</string>
+    <string name="chat_remote_fortnight">14 दिन</string>
+    <string name="chat_remote_month">30 दिन</string>
+    <plurals name="chat_remote_devices">
+        <item quantity="one">%1$d डिवाइस</item>
+        <item quantity="other">%1$d डिवाइस</item>
+    </plurals>
+    <plurals name="chat_remote_permissions">
+        <item quantity="one">%1$d अनुमति</item>
+        <item quantity="other">%1$d अनुमतियाँ</item>
+    </plurals>
 </resources>

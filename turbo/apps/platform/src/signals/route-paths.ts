@@ -1,3 +1,4 @@
+import { remoteBatchPath } from "@okouai/api-contracts/validators/remote-device-approval";
 import { MCP_ELICITATION_PATH_PREFIX } from "@okouai/api-contracts/validators/mcp-elicitation";
 import {
   CONNECTOR_PERMISSION_PATHS,
@@ -34,6 +35,7 @@ export const ROUTES = {
   browserAuthorize: "/browser/authorize/:requestToken",
   ideas: "/ideas",
   connectors: "/connectors",
+  remoteBatch: remoteBatchPath,
   computers: "/computers",
   connectorPermissions: CONNECTOR_PERMISSION_PATHS.single,
   connectorPermissionsBatch: CONNECTOR_PERMISSION_PATHS.batch,

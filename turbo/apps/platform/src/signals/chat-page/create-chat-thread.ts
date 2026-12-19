@@ -1581,7 +1581,8 @@ function createPagedEventResources({
       threadConnectors,
       connectorCardSignals,
       connectorAccountActionCardSignals,
-      remoteDeviceApprovalSignals: createRemoteDeviceApprovalRegistry(),
+      remoteDeviceApprovalSignals:
+        createRemoteDeviceApprovalRegistry(receipts$),
       permissionCardSignals,
       permissionBatchCardSignals,
       bankingCardSignals,

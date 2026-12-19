@@ -12,4 +12,22 @@
     <string name="chat_remote_service_forward">Reenviar cualquier puerto TCP accesible</string>
     <string name="chat_remote_service_desktop">Escritorio remoto</string>
     <string name="chat_remote_service_resources">Recursos</string>
+    <string name="chat_remote_review">Revisar</string>
+    <string name="chat_remote_allow">Permitir</string>
+    <string name="chat_remote_hour">1 hora</string>
+    <string name="chat_remote_day">24 horas</string>
+    <string name="chat_remote_week">7 días</string>
+    <string name="chat_remote_always">Siempre</string>
+    <string name="chat_remote_fortnight">14 días</string>
+    <string name="chat_remote_month">30 días</string>
+    <plurals name="chat_remote_devices">
+        <item quantity="one">%1$d dispositivo</item>
+        <item quantity="many">%1$d dispositivos</item>
+        <item quantity="other">%1$d dispositivos</item>
+    </plurals>
+    <plurals name="chat_remote_permissions">
+        <item quantity="one">%1$d permiso</item>
+        <item quantity="many">%1$d permisos</item>
+        <item quantity="other">%1$d permisos</item>
+    </plurals>
 </resources>

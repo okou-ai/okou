@@ -144,9 +144,9 @@ fun formatConnectorPolicyDuration(locale: Locale, remaining: Duration): String {
 
 private val policyChoices =
     listOf(
-        ConnectorAccountPolicyChoice.AllowAlways to R.string.connector_access_allow_always,
         ConnectorAccountPolicyChoice.AllowHour to R.string.connector_access_allow_hour,
         ConnectorAccountPolicyChoice.AllowDay to R.string.connector_access_allow_day,
         ConnectorAccountPolicyChoice.AllowWeek to R.string.connector_access_allow_week,
+        ConnectorAccountPolicyChoice.AllowAlways to R.string.connector_access_allow_always,
         ConnectorAccountPolicyChoice.Deny to R.string.connector_access_deny,
     )

@@ -198,7 +198,7 @@ class ConnectorDirectoryNavigationTest {
         directoryPermissionRow().performClick()
         waitText("Apply")
         compose.onNodeWithText("读取日历与日程").performClick()
-        compose.onNodeWithText("Allow for 1h").performClick()
+        compose.onNodeWithText("Allow for 1 hour").performClick()
         val apply = compose.onNodeWithText("Apply").assertIsEnabled()
         val back = PredictiveBackGesture(compose)
         val bounds = permissionsScreen.getUnclippedBoundsInRoot()

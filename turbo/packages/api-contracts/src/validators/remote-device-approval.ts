@@ -3,7 +3,14 @@ import type {
   RemoteDeviceWireItem,
   RemoteServicePolicy,
 } from "../contracts/remote-devices";
-import { object, string, uuid, enum as zEnum, type infer as Infer } from "zod";
+import {
+  array,
+  object,
+  string,
+  uuid,
+  enum as zEnum,
+  type infer as Infer,
+} from "zod";
 
 export const remoteServiceSchema = zEnum([
   "exec",
@@ -142,4 +149,45 @@ export function readDirectoryItem({
     ...device,
     services: [...device.services, { service: "resources", ...resourcePolicy }],
   };
+}
+
+export const remoteBatchPath = "/remote/permissions/batch";
+export const remoteBatchItems = array(
+  object({
+    deviceId: uuid(),
+    service: computerServiceSchema,
+    reason: string().trim().min(1).max(500),
+    operations: array(remoteServiceSchema).min(1).max(5),
+  }).strict(),
+)
+  .min(1)
+  .max(20)
+  .refine((items) => {
+    const keys = new Set<string>();
+    for (const item of items) {
+      const key = item.deviceId + ":" + item.service;
+      if (
+        keys.has(key) ||
+        new Set(item.operations).size !== item.operations.length ||
+        item.operations.some((op) => {
+          return remoteServiceGroup(op) !== remoteServiceGroup(item.service);
+        })
+      )
+        return false;
+      keys.add(key);
+    }
+    return true;
+  });
+export type RemoteBatchItem = Infer<typeof remoteBatchItems>[number];
+
+export function matchesRemoteScope(
+  item: RemoteBatchItem,
+  policies: readonly RemoteServicePolicy[],
+) {
+  return (
+    policies.length === item.operations.length &&
+    policies.every((p) => {
+      return item.operations.includes(p.service);
+    })
+  );
 }

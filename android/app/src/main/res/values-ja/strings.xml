@@ -122,7 +122,6 @@
     <string name="banking_repair">修復</string>
     <string name="banking_no_accounts">利用可能な口座がありません。銀行を接続または修復してください。</string>
     <string name="banking_last_four">末尾 %1$s</string>
-    <string name="banking_duration">アクセス期間</string>
     <string name="banking_change">変更</string>
     <string name="banking_revoke">取り消す</string>
     <string name="banking_revoke_title">銀行アクセスを取り消しますか？</string>

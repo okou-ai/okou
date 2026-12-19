@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1158,5 +1158,87 @@ it("shows each service once and keeps partial, expired and denied grants distinc
         { service: "network", action: "allow", expiresAt: until },
       ],
     });
+  }
+});
+
+it("registers the same deduplicated, scoped remote request it links to", async () => {
+  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+  const dir = mkdtempSync(join(tmpdir(), "remote-approval-"));
+  const file = join(dir, "batch.json");
+  const control = {
+    connectionId: buildConnectionId,
+    service: "control",
+    reason: "Check + build",
+  };
+  writeFileSync(
+    file,
+    JSON.stringify([
+      control,
+      control,
+      { ...control, service: "network", reason: "Transfer" },
+    ]),
+  );
+  let posted: unknown;
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [
+          {
+            ...devices[1],
+            services: ["exec", "fs", "forward"].map((service) => {
+              return {
+                service,
+                action: "ask",
+                expiresAt: null,
+              };
+            }),
+          },
+        ],
+      });
+    }),
+    http.post(
+      "http://localhost:3000/api/run/remote-devices/approval-requests",
+      async ({ request }) => {
+        posted = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+  );
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    await createRemoteCommand().parseAsync(
+      [
+        "request-access",
+        "--batch-file",
+        file,
+        "--callback-prompt",
+        "Resume",
+        "--json",
+      ],
+      { from: "user" },
+    );
+    const { authorizationUrl } = JSON.parse(String(log.mock.lastCall?.[0]));
+    const url = new URL(authorizationUrl);
+    expect(url.pathname).toBe("/remote/permissions/batch");
+    expect(posted).toEqual(Object.fromEntries(url.searchParams));
+    expect(JSON.parse(url.searchParams.get("items") ?? "")).toEqual([
+      {
+        deviceId: buildConnectionId,
+        service: "control",
+        reason: "Check + build",
+        operations: ["exec", "fs"],
+      },
+      {
+        deviceId: buildConnectionId,
+        service: "network",
+        reason: "Transfer",
+        operations: ["forward"],
+      },
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
