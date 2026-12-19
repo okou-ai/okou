@@ -64,10 +64,6 @@ actor AttachmentFileImporter {
     guard let resource = current ?? (asset.hasAdjustments ? nil : original) else {
       throw ChatError.invalidContract("This photo or video could not be loaded. Select it again.")
     }
-    if #available(iOS 27, *), let size = resource.dataSize, size > ChatAttachment.maximumUploadSize
-    {
-      throw ChatError.invalidContract("File too large (max 512 MB).")
-    }
     let manager = PHAssetResourceManager.default()
     let options = PHAssetResourceRequestOptions()
     options.isNetworkAccessAllowed = true
@@ -75,6 +71,9 @@ actor AttachmentFileImporter {
     let source = original ?? resource
     let name: String
     if #available(iOS 27, *) {
+      if let size = resource.dataSize, size > ChatAttachment.maximumUploadSize {
+        throw ChatError.invalidContract("File too large (max 512 MB).")
+      }
       name = source.filename ?? "Video"
     } else {
       name = source.originalFilename
