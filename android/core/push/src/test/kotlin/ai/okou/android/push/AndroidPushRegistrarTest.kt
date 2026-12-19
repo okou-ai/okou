@@ -497,21 +497,21 @@ class AndroidPushRegistrarTest {
         ) { _, auth, service, origin ->
             val scopeJob = SupervisorJob()
             val scope = CoroutineScope(Dispatchers.Default + scopeJob)
-            val storeFile = temporary.newFolder().resolve("push-shared-service.preferences_pb")
-            val store = AndroidPushStore.create(scope, { "install-shared" }) { storeFile }
-            val registrar =
-                AndroidPushRegistrar(
-                    authentication = auth,
-                    store = store,
-                    service = service,
-                    tokenProvider = { PushTokenResult.Available("fcm-shared") },
-                    apiOrigin = origin,
-                    applicationId = PushApplicationId.AI_OKOU_ANDROID,
-                    notificationsEnabled = { true },
-                    ensureChannel = {},
-                    scope = scope,
-                )
             try {
+                val storeFile = temporary.newFolder().resolve("push-shared-service.preferences_pb")
+                val store = AndroidPushStore.create(scope, { "install-shared" }) { storeFile }
+                val registrar =
+                    AndroidPushRegistrar(
+                        authentication = auth,
+                        store = store,
+                        service = service,
+                        tokenProvider = { PushTokenResult.Available("fcm-shared") },
+                        apiOrigin = origin,
+                        applicationId = PushApplicationId.AI_OKOU_ANDROID,
+                        notificationsEnabled = { true },
+                        ensureChannel = {},
+                        scope = scope,
+                    )
                 val session = checkNotNull(auth.state.value.session)
                 registrar.syncNow()
                 assertTrue(registrar.state.value is PushRegistrationState.Registered)

@@ -80,26 +80,30 @@ internal abstract class AssistantRecoveryTestFixture {
         block: suspend TestScope.(Fixture) -> Unit,
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
-        val journal = ComposerJournalStore(context, directory, dispatcher)
         val controlOwners = RunControlOwners()
         val owners = ViewModelStore()
         val auth = AtomicBoolean(true)
         val retired = CompletableDeferred<Unit>()
+        var cacheRef: ChatCacheStore? = null
+        var journalRef: ComposerJournalStore? = null
         var ownedApi: ChatListApiFixture? = null
         var lease: ChatCacheStore.Lease? = null
         var history: ConversationHistoryModel? = null
+        Dispatchers.setMain(dispatcher)
         withCleanups(
             { owners.clear() },
             { if (lease != null) history?.close() },
             { lease?.close() },
             { ownedApi?.close() },
-            { journal.close() },
-            { cache.close() },
+            { journalRef?.close() },
+            { cacheRef?.close() },
             { Dispatchers.resetMain() },
         ) {
+            val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+            val cache =
+                ChatCacheStore(context, temporary.newFolder(), dispatcher).also { cacheRef = it }
+            val journal =
+                ComposerJournalStore(context, directory, dispatcher).also { journalRef = it }
             val api = sharedApi ?: ChatListApiFixture().also { ownedApi = it }
             val remote = RecoveryApiFixture(api)
             remote.set(recoveryInput(), recoveryFailure())

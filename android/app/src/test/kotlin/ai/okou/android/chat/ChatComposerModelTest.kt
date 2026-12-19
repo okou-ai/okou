@@ -963,6 +963,51 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun realDiskReopenKeepsTargetsAndAccountsSeparateAndCorruptionDoesNotResetInput() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val root = temporary.newFolder()
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        suspend fun withJournalStore(block: suspend (ComposerJournalStore) -> Unit) {
+            val store = ComposerJournalStore(context, root, dispatcher)
+            try {
+                block(store)
+            } finally {
+                withContext(NonCancellable) { store.close() }
+            }
+        }
+        val journal =
+            ComposerJournal(
+                entries =
+                    mapOf(
+                        existing.key to ComposerEntry("saved existing"),
+                        "new:$CHAT_PROJECT" to ComposerEntry("项目 draft"),
+                    ),
+            )
+        withJournalStore { store ->
+            store.persist(identity, journal)
+            runCurrent()
+        }
+        withJournalStore { store ->
+            assertEquals(journal, store.journal(identity.copy(sessionId = "another")))
+            for (other in
+                listOf(
+                    identity.copy(userId = "user-b"),
+                    identity.copy(workspaceId = "org-b"),
+                    identity.copy(apiOrigin = "https://other.example/"),
+                )) assertTrue(store.journal(other).entries.isEmpty())
+        }
+        val file = checkNotNull(root.listFiles()).single { it.extension == "json" }
+        file.writeText("broken input evidence")
+        withJournalStore { store ->
+            try {
+                store.load(identity)
+                fail("Corrupt intent cannot be reset")
+            } catch (_: Exception) {}
+            assertEquals("broken input evidence", file.readText())
+        }
+    }
+
+    @Test
     fun customDirectionSkipDiscardsFailedStagedFileKeepsUploadedSiblingAndRejectsStaleSkip() =
         check(wallMillis = { 10_000L }) { service, store, create ->
             val uploadedId = "12391eff-72d2-4c18-ac1a-acbb18e471c0"
@@ -1360,6 +1405,22 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(Disposition.Queued, model.messages().single().disposition)
             assertEquals(Disposition.Queued, model.entry().receipt!!.disposition)
             assertEquals("new draft", model.entry().text)
+        }
+
+    @Test
+    fun processRestartLoadsTheDraftWithoutReplayingThePendingSend() =
+        check { service, store, create ->
+            var model = openModel(create)
+            service.write = { throw networkError() }
+            editAndSend(model, existing, "in-flight")
+            model.edit(existing, "newer draft")
+            runCurrent()
+            assertNull(store.journal().entries[existing.key]?.pending)
+            model = openModel(create, replace = true)
+            advance(60_000)
+            assertEquals(1, service.requests.size)
+            assertNull(model.entry().pending)
+            assertEquals("newer draft", model.entry().text)
         }
 
     @Test

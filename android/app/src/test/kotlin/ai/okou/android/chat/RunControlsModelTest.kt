@@ -165,42 +165,44 @@ internal abstract class RunControlsModelTestFixture {
             suspend TestScope.(ConversationHistoryModel, RunControlsModel, ViewModelStore) -> Unit,
     ) {
         val lease = cache.open(api.identity, authorized)
-        val history =
-            ConversationHistoryModel(
-                api.service,
-                lease,
-                backgroundScope,
-                authorized,
-                { throw it },
-                {},
-                dispatcher,
-            )
         val owners = ViewModelStore()
+        var history: ConversationHistoryModel? = null
         try {
+            val activeHistory =
+                ConversationHistoryModel(
+                    api.service,
+                    lease,
+                    backgroundScope,
+                    authorized,
+                    { throw it },
+                    {},
+                    dispatcher,
+                )
+            history = activeHistory
             val controls =
                 RunControlsModel(
                         api.service,
                         registry,
                         api.identity,
-                        history,
+                        activeHistory,
                         authorized,
                         { onAuthFailure(owners, it) },
                         dispatcher,
                     )
                     .also { owners.put("controls", it) }
-            history.open(thread())
+            activeHistory.open(thread())
             beforeWait(controls)
-            history.uiState.first {
+            activeHistory.uiState.first {
                 it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
             }
             runCurrent()
-            block(history, controls, owners)
+            block(activeHistory, controls, owners)
         } finally {
             try {
                 owners.clear()
             } finally {
                 try {
-                    history.close()
+                    history?.close()
                 } finally {
                     lease.close()
                 }
@@ -221,50 +223,50 @@ internal abstract class RunControlsModelTestFixture {
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
-        val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
-        val registry = RunControlOwners()
-        val auth = AtomicBoolean(true)
-        val retired = CompletableDeferred<Unit>()
         try {
-            ChatListApiFixture().use { api ->
-                val remote = Remote(api).apply { set(*initial.toTypedArray()) }
-                withOwnerSession(
-                    api,
-                    cache,
-                    registry,
-                    dispatcher,
-                    auth::get,
-                    { owners, e ->
-                        if (!retireOnFailure) throw e
-                        auth.set(false)
-                        owners.clear()
-                        retired.complete(Unit)
-                    },
-                    beforeWait = { it.showActionFeedbackFor(CHAT_PERSONAL) },
-                ) { history, controls, owners ->
-                    block(
-                        Fixture(
-                            api,
-                            remote,
-                            history,
-                            controls,
-                            registry,
-                            owners,
-                            auth,
-                            retired,
-                            dispatcher,
-                            cache,
-                        ),
-                    )
+            val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+            val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
+            try {
+                val registry = RunControlOwners()
+                val auth = AtomicBoolean(true)
+                val retired = CompletableDeferred<Unit>()
+                ChatListApiFixture().use { api ->
+                    val remote = Remote(api).apply { set(*initial.toTypedArray()) }
+                    withOwnerSession(
+                        api,
+                        cache,
+                        registry,
+                        dispatcher,
+                        auth::get,
+                        { owners, e ->
+                            if (!retireOnFailure) throw e
+                            auth.set(false)
+                            owners.clear()
+                            retired.complete(Unit)
+                        },
+                        beforeWait = { it.showActionFeedbackFor(CHAT_PERSONAL) },
+                    ) { history, controls, owners ->
+                        block(
+                            Fixture(
+                                api,
+                                remote,
+                                history,
+                                controls,
+                                registry,
+                                owners,
+                                auth,
+                                retired,
+                                dispatcher,
+                                cache,
+                            ),
+                        )
+                    }
                 }
+            } finally {
+                withContext(NonCancellable) { cache.close() }
             }
         } finally {
-            try {
-                withContext(NonCancellable) { cache.close() }
-            } finally {
-                Dispatchers.resetMain()
-            }
+            Dispatchers.resetMain()
         }
     }
 
