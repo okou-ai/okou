@@ -10,13 +10,6 @@ internal const val secondMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23112"
 internal const val mailBatchId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23113"
 internal const val unavailableMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23114"
 
-internal val mailBounce =
-    MailDraftBounce(
-        recipient = "recipient@example.com",
-        reason = MailDraftBounceReason.MAILBOX_FULL,
-        bouncedAt = "2026-12-10T12:00:00.000Z",
-    )
-
 internal fun mailBatch(drafts: Map<String, MailDraft?>) =
     MailDraftBatch(
         "Release campaign",

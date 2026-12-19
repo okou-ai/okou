@@ -45,6 +45,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,17 +61,13 @@ import org.robolectric.annotation.Config
 internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() {
     @Test
     fun directGoogleNativeAuthorizationExchangesCodeViaCallbackAndConfirmsViaReceipt() =
-        withModel("gmail", configure = { it.enableAndroidGoogleNative = true }) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
+        withGoogleNativeModel { fixture, model ->
+            val step = model.startGoogleNative(begin = false)
             assertEquals("oauth", step.methodId)
             assertEquals(CONNECTOR_OAUTH_ATTEMPT, step.attemptId)
             assertEquals(CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID, step.serverClientId)
             assertEquals(CONNECTOR_GOOGLE_NATIVE_STATE, step.state)
+            assertTrue("https://www.googleapis.com/auth/gmail.modify" in step.scopes)
             assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
             assertFalse(model.beginGoogleNativeAuthorization(step.attemptId))
 
@@ -92,16 +89,8 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
 
     @Test
     fun resolutionDeliveredWhilePausedStillCompletesGoogleNativeReconnect() =
-        withModel(CONNECTOR_CALENDAR, configure = { it.enableAndroidGoogleNative = true }) {
-            fixture,
-            model ->
-            model.startAuthorization(CONNECTOR_CALENDAR_SECONDARY, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
-            assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
+        withGoogleNativeModel(slug = CONNECTOR_CALENDAR) { fixture, model ->
+            val step = model.startGoogleNative(accountId = CONNECTOR_CALENDAR_SECONDARY)
 
             // Simulate Activity stopping for Play Services resolution and delivering the result
             // before ON_RESUME runs.
@@ -119,14 +108,8 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
 
     @Test
     fun cancelledGoogleNativeAuthorizationReturnsIdleRetryableStateWithoutBrowser() =
-        withModel("gmail", configure = { it.enableAndroidGoogleNative = true }) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
-            assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
+        withGoogleNativeModel { fixture, model ->
+            val step = model.startGoogleNative()
 
             model.cancelGoogleNativeAuthorization(step.attemptId)
             val idle = model.await { it.action == null }
@@ -145,53 +128,13 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
         }
 
     @Test
-    fun unavailablePlayServicesStartsBrowserDirectlyWithoutNativeNegotiation() =
-        withModel("gmail", configure = { it.enableAndroidGoogleNative = true }) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap(), allowNativeApp = false)
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.Browser
-            }
-            val browserStep = pending.action?.authorization as ConnectorAuthorization.Browser
-            assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
-            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
-            assertEquals(listOf("gmail" to null), fixture.oauthStartNativeAuthorizations.toList())
-            assertEquals(0, fixture.googleNativeCallbackRequests.size)
-        }
-
-    @Test
-    fun nonGoogleConnectorOmitsNativeAppAuthorization() =
-        withModel("slack", configure = { it.enableAndroidGoogleNative = true }) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.Browser
-            }
-            val browserStep = pending.action?.authorization as ConnectorAuthorization.Browser
-            assertEquals(CONNECTOR_OAUTH_ATTEMPT, browserStep.attemptId)
-            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
-            assertEquals(listOf("slack" to null), fixture.oauthStartNativeAuthorizations.toList())
-            assertEquals(0, fixture.googleNativeCallbackRequests.size)
-        }
-
-    @Test
     fun fallbackToBrowserStartsFreshNonNativeAttemptWithoutReverifyingAgain() {
         val reverifyCalls = AtomicInteger()
-        withModel(
-            "gmail",
-            configure = {
-                it.enableAndroidGoogleNative = true
-                it.onReverify = { reverifyCalls.incrementAndGet() }
-            },
-        ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
+        withGoogleNativeModel(configure = { it.onReverify = { reverifyCalls.incrementAndGet() } }) {
+            fixture,
+            model ->
+            val step = model.startGoogleNative()
             assertEquals(1, reverifyCalls.get())
-            assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
 
             model.fallbackNativeToBrowser(step.attemptId)
             val fallback = model.await {
@@ -222,59 +165,13 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
     }
 
     @Test
-    fun uncertainGoogleNativeCallbackRecoversViaVerificationReceipt() =
-        withModel(
-            "gmail",
-            configure = {
-                it.enableAndroidGoogleNative = true
-                it.loseFirstGoogleNativeCallbackReply = true
-            },
-        ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
-            assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
-
-            model.completeGoogleNativeAuthorization(step.attemptId, CONNECTOR_GOOGLE_NATIVE_CODE)
-            val verifying = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNativeVerification &&
-                    it.action.problem == ConnectorProblem.VerificationPending
-            }
-            assertEquals(
-                step.attemptId,
-                (verifying.action?.authorization as ConnectorAuthorization.GoogleNativeVerification)
-                    .attemptId,
-            )
-
-            model.checkAuthorization()
-            val authorized = model.awaitAuthorized()
-            assertEquals(CONNECTOR_GMAIL_ACCOUNT, authorized.action?.target?.connectionId)
-            assertEquals(1, fixture.googleNativeCallbackRequests.size)
-            assertTrue(fixture.oauthCompletionRequests.get() >= 1)
-        }
-
-    @Test
     fun uncertainGoogleNativeCallbackAfterStartDeadlineStillRecoversViaReceipt() {
         val clock = TestTimeSource()
-        withModel(
-            "gmail",
-            configure = {
-                it.enableAndroidGoogleNative = true
-                it.loseFirstGoogleNativeCallbackReply = true
-            },
+        withGoogleNativeModel(
+            configure = { it.loseFirstGoogleNativeCallbackReply = true },
             clock = clock,
         ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
-            assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
+            val step = model.startGoogleNative()
 
             val started = CountDownLatch(1)
             fixture.googleNativeCallbackStarted = started
@@ -303,27 +200,20 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
             model.checkAuthorization()
             val authorized = model.awaitAuthorized()
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, authorized.action?.target?.connectionId)
+            assertEquals(1, fixture.googleNativeCallbackRequests.size)
             assertTrue(fixture.oauthCompletionRequests.get() >= 1)
         }
     }
 
     @Test
     fun definitiveGoogleNativeCallbackErrorClearsStepToRetryableErrorState() =
-        withModel(
-            "gmail",
+        withGoogleNativeModel(
             configure = {
-                it.enableAndroidGoogleNative = true
                 it.googleNativeCallbackErrorMessage =
                     "Authorize all requested access to connect this account for background use."
             },
         ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
-            assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
+            val step = model.startGoogleNative()
 
             model.completeGoogleNativeAuthorization(step.attemptId, CONNECTOR_GOOGLE_NATIVE_CODE)
             val failed = model.awaitProblem(ConnectorProblem.Failed)
@@ -335,14 +225,8 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
 
     @Test
     fun onResumeDuringPendingGoogleNativeDoesNotPollOauthCompletion() =
-        withModel("gmail", configure = { it.enableAndroidGoogleNative = true }) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
-            assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
+        withGoogleNativeModel { fixture, model ->
+            model.startGoogleNative()
 
             model.pauseAndResume()
             assertEquals(0, fixture.oauthCompletionRequests.get())
@@ -351,6 +235,36 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
             )
             assertTrue(model.uiState.value.action?.googleNativeLaunched == true)
         }
+
+    private fun withGoogleNativeModel(
+        slug: String = "gmail",
+        configure: (ConnectorApiFixture) -> Unit = {},
+        clock: TimeSource = TimeSource.Monotonic,
+        exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) =
+        withModel(
+            slug,
+            configure = {
+                it.enableAndroidGoogleNative = true
+                configure(it)
+            },
+            clock = clock,
+            exercise = exercise,
+        )
+
+    private suspend fun ConnectorModel.startGoogleNative(
+        accountId: String? = null,
+        begin: Boolean = true,
+    ): ConnectorAuthorization.GoogleNative {
+        startAuthorization(accountId, "oauth", emptyMap())
+        val pending = await {
+            it.action?.busy == false &&
+                it.action.authorization is ConnectorAuthorization.GoogleNative
+        }
+        val step = pending.action?.authorization as ConnectorAuthorization.GoogleNative
+        if (begin) assertTrue(beginGoogleNativeAuthorization(step.attemptId))
+        return step
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -370,11 +284,7 @@ internal class GoogleNativeAuthorizationSheetTest {
                     },
                 ),
         ) { fixture, model ->
-            val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
-            compose
-                .onNode(hasText("Continue to provider") and hasClickAction() and inActions)
-                .assertIsEnabled()
-                .performClick()
+            clickContinueToProvider()
 
             awaitCondition("google native authorization to complete") {
                 model.uiState.value.action?.result == ConnectorResult.Authorized
@@ -398,17 +308,15 @@ internal class GoogleNativeAuthorizationSheetTest {
                     },
                 ),
         ) { fixture, model ->
-            val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
-            compose
-                .onNode(hasText("Continue to provider") and hasClickAction() and inActions)
-                .assertIsEnabled()
-                .performClick()
+            clickContinueToProvider()
 
-            awaitCondition("browser step to open directly when Play Services is unavailable") {
-                val action = model.uiState.value.action
-                action?.authorization is ConnectorAuthorization.Browser &&
-                    (action.browserOpened || action.problem == ConnectorProblem.BrowserUnavailable)
-            }
+            val browserStep =
+                awaitBrowserStep(
+                    model,
+                    "browser step to open directly when Play Services is unavailable",
+                )
+            assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
+            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
             assertEquals(0, authorizeCalls.get())
             assertEquals(listOf("gmail" to null), fixture.oauthStartNativeAuthorizations.toList())
             assertEquals(0, fixture.googleNativeCallbackRequests.size)
@@ -433,17 +341,12 @@ internal class GoogleNativeAuthorizationSheetTest {
                     },
                 ),
         ) { fixture, model ->
-            val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
-            compose
-                .onNode(hasText("Continue to provider") and hasClickAction() and inActions)
-                .assertIsEnabled()
-                .performClick()
+            clickContinueToProvider()
 
-            awaitCondition("browser step to open directly for non-Google connector") {
-                val action = model.uiState.value.action
-                action?.authorization is ConnectorAuthorization.Browser &&
-                    (action.browserOpened || action.problem == ConnectorProblem.BrowserUnavailable)
-            }
+            val browserStep =
+                awaitBrowserStep(model, "browser step to open directly for non-Google connector")
+            assertEquals(CONNECTOR_OAUTH_ATTEMPT, browserStep.attemptId)
+            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
             assertEquals(0, availabilityChecks.get())
             assertEquals(0, authorizeCalls.get())
             assertEquals(listOf("slack" to null), fixture.oauthStartNativeAuthorizations.toList())
@@ -463,10 +366,7 @@ internal class GoogleNativeAuthorizationSheetTest {
                     },
                 ),
         ) { fixture, model ->
-            val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
-            val submit =
-                compose.onNode(hasText("Continue to provider") and hasClickAction() and inActions)
-            submit.assertIsEnabled().performClick()
+            val submit = clickContinueToProvider()
 
             awaitCondition("google native cancellation to reset sheet") {
                 authorizeCalls.get() == 1 && model.uiState.value.action == null
@@ -489,19 +389,9 @@ internal class GoogleNativeAuthorizationSheetTest {
                     },
                 ),
         ) { fixture, model ->
-            val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
-            compose
-                .onNode(hasText("Continue to provider") and hasClickAction() and inActions)
-                .assertIsEnabled()
-                .performClick()
+            clickContinueToProvider()
 
-            awaitCondition("google native fallback to open browser step") {
-                val action = model.uiState.value.action
-                action?.authorization is ConnectorAuthorization.Browser &&
-                    (action.browserOpened || action.problem == ConnectorProblem.BrowserUnavailable)
-            }
-            val browserStep =
-                model.uiState.value.action?.authorization as ConnectorAuthorization.Browser
+            val browserStep = awaitBrowserStep(model, "google native fallback to open browser step")
             assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
             assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
             assertEquals(1, authorizeCalls.get())
@@ -540,11 +430,7 @@ internal class GoogleNativeAuthorizationSheetTest {
                 ),
             activityResultRegistry = resolutionRegistry,
         ) { fixture, model ->
-            val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
-            compose
-                .onNode(hasText("Continue to provider") and hasClickAction() and inActions)
-                .assertIsEnabled()
-                .performClick()
+            clickContinueToProvider()
 
             awaitCondition("google native authorization to complete") {
                 model.uiState.value.action?.result == ConnectorResult.Authorized
@@ -574,10 +460,7 @@ internal class GoogleNativeAuthorizationSheetTest {
                 ),
             activityResultRegistry = resolutionRegistry,
         ) { fixture, model ->
-            val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
-            val submit =
-                compose.onNode(hasText("Continue to provider") and hasClickAction() and inActions)
-            submit.assertIsEnabled().performClick()
+            val submit = clickContinueToProvider()
 
             awaitCondition("google native resolution cancellation to reset sheet") {
                 parseCalls.get() == 1 && model.uiState.value.action == null
@@ -600,19 +483,9 @@ internal class GoogleNativeAuthorizationSheetTest {
                 ),
             activityResultRegistry = resolutionRegistry,
         ) { fixture, model ->
-            val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
-            compose
-                .onNode(hasText("Continue to provider") and hasClickAction() and inActions)
-                .assertIsEnabled()
-                .performClick()
+            clickContinueToProvider()
 
-            awaitCondition("google native fallback to open browser step") {
-                val action = model.uiState.value.action
-                action?.authorization is ConnectorAuthorization.Browser &&
-                    (action.browserOpened || action.problem == ConnectorProblem.BrowserUnavailable)
-            }
-            val browserStep =
-                model.uiState.value.action?.authorization as ConnectorAuthorization.Browser
+            val browserStep = awaitBrowserStep(model, "google native fallback to open browser step")
             assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
             assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
             assertEquals(
@@ -621,6 +494,28 @@ internal class GoogleNativeAuthorizationSheetTest {
             )
             assertEquals(0, fixture.googleNativeCallbackRequests.size)
         }
+    }
+
+    private fun clickContinueToProvider() =
+        compose
+            .onNode(
+                hasText("Continue to provider") and
+                    hasClickAction() and
+                    hasAnyAncestor(hasTestTag("connector-authorization-actions")),
+            )
+            .assertIsEnabled()
+            .performClick()
+
+    private fun awaitBrowserStep(
+        model: ConnectorModel,
+        description: String,
+    ): ConnectorAuthorization.Browser {
+        awaitCondition(description) {
+            val action = model.uiState.value.action
+            action?.authorization is ConnectorAuthorization.Browser &&
+                (action.browserOpened || action.problem == ConnectorProblem.BrowserUnavailable)
+        }
+        return model.uiState.value.action?.authorization as ConnectorAuthorization.Browser
     }
 
     private fun testIntentSender() =

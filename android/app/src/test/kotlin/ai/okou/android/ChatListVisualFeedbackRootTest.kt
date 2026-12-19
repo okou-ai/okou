@@ -9,15 +9,17 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,24 +28,38 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w1000dp-h800dp-mdpi",
-    application = ChatListApplication::class,
-)
+@Config(sdk = [35], application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ChatListRowFeedbackTest : ChatListRootTestFixture() {
+internal class ChatListVisualFeedbackRootTest : ChatListRootTestFixture() {
     @Test
-    fun rowHoverAndKeyboardFocusKeepTheirOwnFeedback() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        compose.activityRule.scenario.recreate()
-        val app = compose.activity.application as ChatListApplication
-        app.responseGate.countDown()
-        awaitListAndNames()
+    @Config(qualifiers = "en-rUS-w440dp-h900dp-440dpi")
+    fun scaledSkeletonMatchesLoadedProjectAndChatRows() =
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
+            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+            compose.mainClock.advanceTimeBy(320)
+            val placeholders =
+                compose.onAllNodesWithTag("chat_list_skeleton_row", useUnmergedTree = true)
+            val projectSlot = placeholders[0].assertIsDisplayed().getUnclippedBoundsInRoot()
+            val chatSlot = placeholders[1].assertIsDisplayed().getUnclippedBoundsInRoot()
+            startList()
+            val project = text("Research").getUnclippedBoundsInRoot()
+            val chat = chatRow().getUnclippedBoundsInRoot()
+            assertEquals(projectSlot.top, project.top)
+            assertEquals(projectSlot.bottom, project.bottom)
+            assertEquals(chatSlot.top, chat.top)
+            assertEquals(chatSlot.bottom, chat.bottom)
+            assertTrue(
+                "Expected a scaled placeholder row: $projectSlot",
+                projectSlot.bottom - projectSlot.top > 56.dp,
+            )
+        }
 
-        val chat = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
-        val project = compose.onNodeWithText("Research")
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp-mdpi")
+    fun rowHoverAndKeyboardFocusKeepTheirOwnFeedback() = withKeyboardMode {
+        startList()
+        val chat = chatRow()
+        val project = text("Research")
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val ordinaryHover = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
         val selectedHover =
@@ -55,11 +71,6 @@ internal class ChatListRowFeedbackTest : ChatListRootTestFixture() {
                     abs(expected.green - actual.green) <= 1.01f / 255 &&
                     abs(expected.blue - actual.blue) <= 1.01f / 255
             assertTrue("Row pixel expected $expected but was $actual", sameColor)
-        }
-
-        fun assertTopColor(row: SemanticsNodeInteraction, expected: Color) {
-            val pixels = row.captureToImage().toPixelMap()
-            assertColor(pixels[pixels.width / 2, 0], expected)
         }
 
         fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, outline: Color) {
@@ -79,7 +90,8 @@ internal class ChatListRowFeedbackTest : ChatListRootTestFixture() {
         chat.performMouseInput { moveTo(center) }
         project.assertIsFocused()
         assertFocusOutline(project, colors.surface, colors.onSurface)
-        assertTopColor(chat, ordinaryHover)
+        val chatPixels = chat.captureToImage().toPixelMap()
+        assertColor(chatPixels[chatPixels.width / 2, 0], ordinaryHover)
         chat.performMouseInput { exit() }
         // Keep the native press ripple out of the hover and focus captures.
         chat

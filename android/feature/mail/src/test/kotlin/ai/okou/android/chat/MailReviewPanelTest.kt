@@ -8,10 +8,7 @@ import android.provider.Settings
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -26,7 +23,6 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -35,20 +31,16 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocusable
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -232,11 +224,15 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     @Test
     fun initialReadFailureShowsOneMessageAndRecoversOnReopening() =
         withMailFixture(false, readFailure = ApiFailure.IncompatibleResponse()) { fixture ->
+            waitNode(hasText("Couldn’t load this draft.") and !inPanel)
+            node(hasTestTag("mail-review-timeout-retry")).assertDoesNotExist()
+            assertTextNotShown("Try again")
             openDraft()
             val failure = hasText("Couldn’t load this draft.") and inPanel
             waitNode(failure)
             compose.onAllNodes(failure).assertCountEquals(1)
-            assertTextNotShown("Check status", "Send")
+            node(hasTestTag("mail-review-timeout-retry")).assertDoesNotExist()
+            assertTextNotShown("Check status", "Send", "Try again")
             clickBack()
             onIdle { fixture.readFailure = null }
             openDraft()
@@ -366,22 +362,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     }
 
     @Test
-    fun sendingDraftOffersCheckStatusInReviewPanel() {
-        val sending = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
-        withMailFixture(false, sending.copy(status = MailDraftStatus.SENDING)) { fixture ->
-            waitText("Sending…")
-            openDraft()
-            text("Check status").assertIsDisplayed()
-            onIdle { fixture.setFirstDraft(sending.copy(status = MailDraftStatus.SENT)) }
-            text("Check status").performClick()
-            waitNode(hasText("Sent") and inPanel)
-            text("Sent email").assertIsDisplayed()
-            assertTextNotShown("Check status")
-        }
-    }
-
-    @Test
-    fun checkStatusShowsDisabledCheckingLabelWhileInFlight() {
+    fun checkStatusShowsDisabledCheckingLabelWhileInFlightAndTransitionsToSent() {
         val sending = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
         withMailFixture(false, sending.copy(status = MailDraftStatus.SENDING)) { fixture ->
             waitText("Sending…")
@@ -399,6 +380,14 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             release.complete(Unit)
             waitNode(hasText("Check status") and isEnabled())
             assertTextNotShown("Checking…")
+            onIdle {
+                fixture.firstDraftReadGate = null
+                fixture.setFirstDraft(sending.copy(status = MailDraftStatus.SENT))
+            }
+            text("Check status").performClick()
+            waitNode(hasText("Sent") and inPanel)
+            text("Sent email").assertIsDisplayed()
+            assertTextNotShown("Check status")
         }
     }
 
@@ -523,30 +512,6 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
         }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun aLargeBatchStreamsHeadersAcrossPagesAndLoadsDetailLazily() {
-        val additional = (1..24).associate { "additional-$it" to mailDraft("Additional email $it") }
-        withMailFixture(true, moreDrafts = additional) { fixture ->
-            openBatch()
-            waitText("Additional email 18")
-            text("Page 1 of 2").assertIsDisplayed()
-            assertTextNotShown("Additional email 19")
-            onIdle {
-                assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
-                assertEquals(listOf(firstMailId), fixture.reads)
-            }
-            text("Next").performClick()
-            waitText("Additional email 24")
-            text("Page 2 of 2").assertIsDisplayed()
-            assertTextNotShown("Additional email 18")
-            onIdle { assertEquals(listOf(firstMailId), fixture.reads) }
-            text("Additional email 24").performScrollTo().performClick()
-            waitText(REVIEW_BODY)
-            onIdle { assertEquals(listOf(firstMailId, "additional-24"), fixture.reads) }
-        }
-    }
-
-    @Test
     fun unavailableSingleDraftCardHasNoActionAndCcBccDraftShowsBothRecipients() {
         val draft =
             mailDraft()
@@ -599,51 +564,6 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
     }
 
     @Test
-    fun nativeBodyStripsNonBodyMarkupAndKeepsFormattingAndAuthorizedCidParts() {
-        val known = MailDraftImage("known", "part-1", "Inline diagram")
-        val rendered =
-            nativeMailBody(
-                "Plain fallback",
-                """
-                <!DOCTYPE html><html><head><title>Hidden title</title>
-                <style>p { color: red; }</style></head><body>
-                <h2>Important</h2><style type="text/css">Hidden style</style>
-                <script>Hidden script</script><template>Hidden template</template>
-                <blockquote><p>Quoted line</p><ul><li>A bullet</li></ul></blockquote>
-                <p><strong>Bold</strong> <a href="https://example.com/path?a=1&amp;b=2">Safe link</a>
-                <a href="javascript:void(0)">Unsupported link</a>
-                <a href="https://accounts.google.com@evil.example/">Credential link</a>
-                <a href="https://:%70ass@evil.example/">Password-only link</a>
-                <img src="cid:known"><img src="cid:unknown"><img src="https://example.com/pixel"></p>
-                </body></html>
-                """
-                    .trimIndent(),
-                listOf(known),
-            )
-        val body = rendered.text.text
-        assertTrue(body.startsWith("Important"))
-        listOf("Hidden", "color: red").forEach { assertFalse(it, it in body) }
-        listOf("│ Quoted line", "• A bullet", "Credential link", "Password-only link").forEach {
-            assertTrue(it, it in body)
-        }
-        assertTrue(rendered.text.spanStyles.any { it.start == 0 && it.item.fontSize.value > 1f })
-        val link = rendered.text.getLinkAnnotations(0, rendered.text.length).single()
-        assertEquals("Safe link", body.substring(link.start, link.end))
-        assertEquals("https://example.com/path?a=1&b=2", (link.item as LinkAnnotation.Url).url)
-        assertEquals(listOf(known), rendered.images.values.toList())
-        assertTrue(
-            nativeMailBody(
-                    "Untrusted title from HTML conversion",
-                    "<title>Untrusted title from HTML conversion</title><body></body>",
-                    emptyList(),
-                )
-                .text
-                .text
-                .isBlank(),
-        )
-    }
-
-    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun inlineImageUsesItsAspectRatioReusesTheMessageAndReportsReplacementFailure() {
@@ -684,36 +604,6 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             waitText("Image unavailable")
             onIdle { assertEquals(listOf("figure", "figure"), fixture.partReads) }
         }
-    }
-
-    @Test
-    fun providerHandoffUsesTheGmailAccountAndMessageOrTheOutlookWebLink() {
-        val draft =
-            mailDraft()
-                .copy(
-                    from = "sender+work@example.com",
-                    gmailDraftId = "draft-id",
-                    gmailMessageId = "message/id",
-                    gmailThreadId = "thread/id",
-                )
-        val gmail = checkNotNull(draft.providerReviewUrl(MailDraftStatus.DRAFT))
-        assertEquals("mail.google.com", gmail.host)
-        assertEquals(draft.from, gmail.queryParameter("authuser"))
-        assertEquals("drafts?compose=message%2Fid", gmail.encodedFragment)
-        assertEquals(
-            "all/thread%2Fid",
-            draft.providerReviewUrl(MailDraftStatus.SENT)?.encodedFragment,
-        )
-        assertNull(draft.providerReviewUrl(MailDraftStatus.DELETED))
-        val link = "https://outlook.office.com/mail/deeplink/read/2?itemId=message%2Fid"
-        val outlook = mailDraft(provider = MailDraftProvider.OUTLOOK)
-        assertEquals(
-            link,
-            outlook.copy(outlookWebLink = link).providerReviewUrl(MailDraftStatus.SENT).toString(),
-        )
-        assertNull(
-            outlook.copy(outlookWebLink = "file:///mail").providerReviewUrl(MailDraftStatus.DRAFT),
-        )
     }
 }
 
@@ -966,76 +856,8 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
     }
 }
 
-private const val REVIEW_BODY = "Review this email before sending."
 private const val QUEUED_NOTICE = "Queued to send shortly. Status updates automatically once sent."
 private const val BOUNCE_REASON = "recipient@example.com · Mailbox full"
 
-private val mailCard: SemanticsMatcher = hasTestTag("mail-review-card")
-private val campaignCard: SemanticsMatcher = mailCard and hasText("Release campaign")
-private val batchRow: SemanticsMatcher = hasTestTag("mail-review-batch-row")
-internal val inPanel: SemanticsMatcher = hasAnyAncestor(hasTestTag("mail-review-panel"))
-private val politeLiveRegion: SemanticsMatcher =
-    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
-
-private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
-
 private fun bounce(to: String, reason: BounceReason = mailBounce.reason) =
     mailBounce.copy(recipient = to, reason = reason)
-
-private fun MailReviewPanelFixture.node(matcher: SemanticsMatcher) = compose.onNode(matcher)
-
-private fun MailReviewPanelFixture.openDraft() {
-    compose.onNodeWithTag("mail-review-card").performClick()
-}
-
-private fun MailReviewPanelFixture.assertPanelVisible() {
-    compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-}
-
-private fun MailReviewPanelFixture.assertPanelClosed() {
-    compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
-}
-
-private fun MailReviewPanelFixture.clickBack() =
-    compose.onNodeWithContentDescription("Back").performClick()
-
-private fun MailReviewPanelFixture.text(label: String, substring: Boolean = false) =
-    compose.onNodeWithText(label, substring = substring)
-
-private fun MailReviewPanelFixture.scrollDisplayedText(label: String) =
-    text(label).performScrollTo().assertIsDisplayed()
-
-private fun MailReviewPanelFixture.panelText(label: String) = node(hasText(label) and inPanel)
-
-private fun MailReviewPanelFixture.batchRowText(label: String) = node(batchRow and hasText(label))
-
-private fun <T> MailReviewPanelFixture.onIdle(block: () -> T): T = compose.runOnIdle(block)
-
-private fun MailReviewPanelFixture.waitNode(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
-    compose.waitUntilAtLeastOneExists(matcher, timeoutMs)
-
-private fun MailReviewPanelFixture.waitDisplayed(m: SemanticsMatcher, ms: Long = 10_000) =
-    waitNode(m, ms).also { node(m).assertIsDisplayed() }
-
-private fun MailReviewPanelFixture.waitText(text: String, timeoutMs: Long = 10_000) =
-    waitNode(hasText(text), timeoutMs)
-
-private fun MailReviewPanelFixture.assertTextNotShown(vararg labels: String) = labels.forEach {
-    compose.onNodeWithText(it).assertDoesNotExist()
-}
-
-private fun <T> MailReviewPanelFixture.pauseAndResume(whilePaused: () -> T): T {
-    val scenario = compose.activityRule.scenario
-    scenario.moveToState(Lifecycle.State.STARTED)
-    val result = whilePaused()
-    scenario.moveToState(Lifecycle.State.RESUMED)
-    return result
-}
-
-private fun MailReviewPanelFixture.confirmDeleteDraft() =
-    node(
-            hasText("Delete") and
-                hasClickAction() and
-                hasAnyAncestor(hasAnyDescendant(hasText("Delete email draft?"))),
-        )
-        .performClick()

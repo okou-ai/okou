@@ -58,6 +58,8 @@ internal abstract class ConnectorModelTestFixture {
         clock: TimeSource = TimeSource.Monotonic,
         isAuthorized: () -> Boolean = { true },
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+        realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
+        onAccountChanged: ((ConnectorTarget, String?) -> Unit)? = null,
         onPermissionsSaved: () -> Unit = {},
         onSessionFailure: (Exception) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
@@ -82,6 +84,8 @@ internal abstract class ConnectorModelTestFixture {
                                                 clock = clock,
                                                 snapshotClock = clock,
                                                 permissionInvalidations = permissionInvalidations,
+                                                realtimeInvalidations = realtimeInvalidations,
+                                                onAccountChanged = onAccountChanged,
                                                 onPermissionsSaved = onPermissionsSaved,
                                                 sessionFailure = onSessionFailure,
                                             )

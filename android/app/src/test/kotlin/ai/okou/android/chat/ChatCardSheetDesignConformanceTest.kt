@@ -27,8 +27,9 @@ import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
 import ai.okou.android.connectors.CustomConnectorAuthorizationState
 import ai.okou.android.connectors.CustomConnectorDefinition
+import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
-import android.provider.Settings
+import ai.okou.android.withKeyboardInput
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -61,12 +62,10 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.minutes
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -93,23 +92,13 @@ class ChatCardSheetDesignConformanceTest {
 
     @Test
     fun builtinConnectorOAuthStartUsesInButtonPendingStateRetainsFocusAndReservesFooterSpace() =
-        withNonTouchMode {
+        compose.withKeyboardInput {
             ConnectorApiFixture().use { fixture ->
                 val target = ConnectorAccountTarget(ConnectorTarget.Builtin("sample"), null)
                 val detail =
                     ConnectorServiceDetail(
                         entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null),
-                        methods =
-                            listOf(
-                                ConnectorAuthMethod(
-                                    id = "oauth",
-                                    label = "OAuth",
-                                    description = null,
-                                    grantKind = ConnectorAuthGrantKind.AuthCode,
-                                    manualFields = emptyList(),
-                                    startOptions = emptyList(),
-                                ),
-                            ),
+                        methods = listOf(oauthMethod()),
                         googleSecurityWarning = false,
                         hasPermissions = false,
                     )
@@ -121,9 +110,7 @@ class ChatCardSheetDesignConformanceTest {
                         ConnectorModel(
                             fixture.service,
                             authorized = { true },
-                            sessionFailure = {
-                                throw it
-                            },
+                            sessionFailure = { throw it },
                         )
                     }
                     OkouTheme(dark = false) {
@@ -190,7 +177,7 @@ class ChatCardSheetDesignConformanceTest {
 
     @Test
     fun customConnectorOAuthStartUsesInButtonPendingStateRetainsFocusAndReservesFooterSpace() =
-        withNonTouchMode {
+        compose.withKeyboardInput {
             ConnectorApiFixture().use { fixture ->
                 val connector =
                     CustomConnectorDefinition(
@@ -264,31 +251,8 @@ class ChatCardSheetDesignConformanceTest {
         val detailGate = CountDownLatch(1)
         ConnectorApiFixture().use { fixture ->
             fixture.detailReplyGate = detailGate
-            try {
-                compose.setContent {
-                    val model =
-                        viewModel(key = "host-loading") {
-                            ConnectorModel(
-                                    fixture.service,
-                                    authorized = { true },
-                                    sessionFailure = {
-                                        throw it
-                                    },
-                                )
-                                .apply {
-                                    setOpen(true, loadBrowse = false)
-                                    select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
-                                }
-                        }
-                    OkouTheme(dark = false) {
-                        ConnectorAccountAuthorizationHost(
-                            authorization = model,
-                            slug = CONNECTOR_CALENDAR,
-                            connectionId = null,
-                            close = {},
-                        )
-                    }
-                }
+            releaseLatches(detailGate) {
+                mountConnectorAuthorization(fixture, key = "host-loading")
                 compose.runOnIdle {}
                 compose.waitUntilAtLeastOneExists(hasTestTag("connector-sheet"), 5_000)
                 compose.onNode(hasText("Connect account") and onSheet).assertIsDisplayed()
@@ -305,8 +269,6 @@ class ChatCardSheetDesignConformanceTest {
                     10_000,
                 )
                 assertSame(loadingDialog, ShadowDialog.getLatestDialog())
-            } finally {
-                detailGate.countDown()
             }
         }
 
@@ -314,30 +276,11 @@ class ChatCardSheetDesignConformanceTest {
         // notice.
         compose.activityRule.scenario.recreate()
         ConnectorApiFixture().use { fixture ->
-            compose.setContent {
-                val model =
-                    viewModel(key = "host-missing") {
-                        ConnectorModel(
-                                fixture.service,
-                                authorized = { true },
-                                sessionFailure = {
-                                    throw it
-                                },
-                            )
-                            .apply {
-                                setOpen(true, loadBrowse = false)
-                                select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
-                            }
-                    }
-                OkouTheme(dark = false) {
-                    ConnectorAccountAuthorizationHost(
-                        authorization = model,
-                        slug = CONNECTOR_CALENDAR,
-                        connectionId = "missing-account-id",
-                        close = {},
-                    )
-                }
-            }
+            mountConnectorAuthorization(
+                fixture,
+                key = "host-missing",
+                connectionId = "missing-account-id",
+            )
             compose.waitUntilAtLeastOneExists(
                 hasText("This account is no longer available.") and onSheet,
                 10_000,
@@ -350,30 +293,7 @@ class ChatCardSheetDesignConformanceTest {
         compose.activityRule.scenario.recreate()
         ConnectorApiFixture().use { fixture ->
             fixture.denyCatalogDetail = true
-            compose.setContent {
-                val model =
-                    viewModel(key = "host-failure") {
-                        ConnectorModel(
-                                fixture.service,
-                                authorized = { true },
-                                sessionFailure = {
-                                    throw it
-                                },
-                            )
-                            .apply {
-                                setOpen(true, loadBrowse = false)
-                                select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
-                            }
-                    }
-                OkouTheme(dark = false) {
-                    ConnectorAccountAuthorizationHost(
-                        authorization = model,
-                        slug = CONNECTOR_CALENDAR,
-                        connectionId = null,
-                        close = {},
-                    )
-                }
-            }
+            mountConnectorAuthorization(fixture, key = "host-failure")
             compose.waitUntilAtLeastOneExists(
                 hasText("Couldn’t load connectors.") and onSheet,
                 10_000,
@@ -386,29 +306,12 @@ class ChatCardSheetDesignConformanceTest {
     @Test
     fun connectorAccountAuthorizationHostKeepsFormAndActiveStepOnBackgroundAccountReadFailure() {
         ConnectorApiFixture().use { fixture ->
-            lateinit var model: ConnectorModel
-            compose.setContent {
-                model =
-                    viewModel(key = "host-bg-failure") {
-                        ConnectorModel(
-                                fixture.service,
-                                authorized = { true },
-                                sessionFailure = { throw it },
-                            )
-                            .apply {
-                                setOpen(true, loadBrowse = false)
-                                select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
-                            }
-                    }
-                OkouTheme(dark = false) {
-                    ConnectorAccountAuthorizationHost(
-                        authorization = model,
-                        slug = CONNECTOR_CALENDAR,
-                        connectionId = CONNECTOR_CALENDAR_SECONDARY,
-                        close = {},
-                    )
-                }
-            }
+            val model =
+                mountConnectorAuthorization(
+                    fixture,
+                    key = "host-bg-failure",
+                    connectionId = CONNECTOR_CALENDAR_SECONDARY,
+                )
 
             compose.waitUntilAtLeastOneExists(
                 hasText("Continue to provider") and isEnabled() and onSheet,
@@ -439,15 +342,7 @@ class ChatCardSheetDesignConformanceTest {
     @Test
     fun builtinConnectorSheetSecuresSecretFieldsAndClearsSecretsOnDispose() {
         ConnectorApiFixture().use { fixture ->
-            val oauthMethod =
-                ConnectorAuthMethod(
-                    id = "oauth",
-                    label = "OAuth",
-                    description = null,
-                    grantKind = ConnectorAuthGrantKind.AuthCode,
-                    manualFields = emptyList(),
-                    startOptions = emptyList(),
-                )
+            val oauth = oauthMethod()
             val manualPasswordMethod =
                 ConnectorAuthMethod(
                     id = "manual",
@@ -467,7 +362,7 @@ class ChatCardSheetDesignConformanceTest {
                     startOptions = emptyList(),
                 )
             val entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null)
-            var methods by mutableStateOf(listOf(oauthMethod))
+            var methods by mutableStateOf(listOf(oauth))
             var action by mutableStateOf<ConnectorAction?>(null)
             var visible by mutableStateOf(true)
 
@@ -476,9 +371,7 @@ class ChatCardSheetDesignConformanceTest {
                     ConnectorModel(
                         fixture.service,
                         authorized = { true },
-                        sessionFailure = {
-                            throw it
-                        },
+                        sessionFailure = { throw it },
                     )
                 }
                 OkouTheme(dark = false) {
@@ -542,7 +435,7 @@ class ChatCardSheetDesignConformanceTest {
                         ),
                 )
             compose.runOnIdle {
-                methods = listOf(oauthMethod)
+                methods = listOf(oauth)
                 action = externalAction
             }
             val codeInput = compose.onNode(hasTestTag("connector-input") and hasSetTextAction())
@@ -623,54 +516,8 @@ class ChatCardSheetDesignConformanceTest {
     }
 
     @Test
-    fun mailBounceDetailsExpandsAndCollapsesUnderNormalAndReducedMotion() {
-        val bounces =
-            listOf(
-                    "one@example.com",
-                    "two@example.com",
-                    "three@example.com",
-                    "four@example.com",
-                )
-                .map { recipient ->
-                    MailDraftBounce(
-                        recipient = recipient,
-                        reason = MailDraftBounceReason.MAILBOX_FULL,
-                        bouncedAt = "2026-12-10T12:00:00.000Z",
-                    )
-                }
-        val draft = mailDraft("Bounce test").copy(bounces = bounces)
-        val resolver = compose.activity.contentResolver
-        val previousScale =
-            Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        try {
-            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-            compose.setContent { OkouTheme(dark = false) { MailBounceDetails(draft) } }
-            compose.onNodeWithText("three@example.com", substring = true).assertDoesNotExist()
-            compose.onNodeWithText("2 more bounced addresses").performClick()
-            compose.onNodeWithText("three@example.com", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("four@example.com", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("Show less").performClick()
-            compose.onNodeWithText("three@example.com", substring = true).assertDoesNotExist()
-
-            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
-            compose.activityRule.scenario.recreate()
-            compose.setContent { OkouTheme(dark = false) { MailBounceDetails(draft) } }
-            compose.onNodeWithText("2 more bounced addresses").performClick()
-            compose.onNodeWithText("four@example.com", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("Show less").performClick()
-            compose.onNodeWithText("four@example.com", substring = true).assertDoesNotExist()
-        } finally {
-            Settings.Global.putFloat(
-                resolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                previousScale,
-            )
-        }
-    }
-
-    @Test
     fun conversationResourceCardAndMessageArtifactCardGateFocusAndClicksOnInteractive() =
-        withNonTouchMode {
+        compose.withKeyboardInput {
             var interactive by mutableStateOf(false)
             var cardClicks = 0
             val openedArtifacts = mutableListOf<String>()
@@ -758,6 +605,47 @@ class ChatCardSheetDesignConformanceTest {
             deletedCard.assertIsFocused()
         }
 
+    private fun oauthMethod() =
+        ConnectorAuthMethod(
+            id = "oauth",
+            label = "OAuth",
+            description = null,
+            grantKind = ConnectorAuthGrantKind.AuthCode,
+            manualFields = emptyList(),
+            startOptions = emptyList(),
+        )
+
+    private fun mountConnectorAuthorization(
+        fixture: ConnectorApiFixture,
+        key: String,
+        connectionId: String? = null,
+    ): ConnectorModel {
+        lateinit var model: ConnectorModel
+        compose.setContent {
+            model =
+                viewModel(key = key) {
+                    ConnectorModel(
+                            fixture.service,
+                            authorized = { true },
+                            sessionFailure = { throw it },
+                        )
+                        .apply {
+                            setOpen(true, loadBrowse = false)
+                            select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
+                        }
+                }
+            OkouTheme(dark = false) {
+                ConnectorAccountAuthorizationHost(
+                    authorization = model,
+                    slug = CONNECTOR_CALENDAR,
+                    connectionId = connectionId,
+                    close = {},
+                )
+            }
+        }
+        return model
+    }
+
     private fun latestDialogHasFlagSecure(): Boolean {
         var secured = false
         compose.runOnIdle {
@@ -767,16 +655,5 @@ class ChatCardSheetDesignConformanceTest {
                     WindowManager.LayoutParams.FLAG_SECURE != 0
         }
         return secured
-    }
-
-    private fun withNonTouchMode(block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
     }
 }

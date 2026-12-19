@@ -23,21 +23,33 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,6 +68,19 @@ import org.junit.Rule
 
 private const val TestWebOrigin = "https://app.okou.ai"
 private const val TestApiOrigin = "https://api.okou.ai"
+internal const val REVIEW_BODY = "Review this email before sending."
+
+internal val mailCard: SemanticsMatcher = hasTestTag("mail-review-card")
+internal val campaignCard: SemanticsMatcher = mailCard and hasText("Release campaign")
+internal val batchRow: SemanticsMatcher = hasTestTag("mail-review-batch-row")
+internal val inPanel: SemanticsMatcher = hasAnyAncestor(hasTestTag("mail-review-panel"))
+internal val politeLiveRegion: SemanticsMatcher =
+    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+
+internal fun batchRow(vararg texts: String): SemanticsMatcher =
+    texts.fold(batchRow) { acc, text -> acc and hasText(text) }
+
+internal fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
 
 internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
     val layouts = mutableListOf<TextLayoutResult>()
@@ -74,9 +99,9 @@ internal inline fun withTouchModeDisabled(block: () -> Unit) {
     }
 }
 
-internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) {
+internal inline fun <T> ComposeTestRule.runWithManualClock(block: () -> T): T {
     mainClock.autoAdvance = false
-    try {
+    return try {
         block()
     } finally {
         mainClock.autoAdvance = true
@@ -127,7 +152,6 @@ abstract class MailReviewPanelFixture {
     protected fun withMailFixture(
         batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
-        reconnectHost: MailReconnectHost? = null,
         readFailure: ApiFailure? = null,
         batchFailure: ApiFailure? = null,
         sendFailure: ApiFailure? = null,
@@ -148,7 +172,6 @@ abstract class MailReviewPanelFixture {
             Fixture(
                 batchEnabled = batchEnabled,
                 draft = draft,
-                reconnectHost = reconnectHost,
                 readFailure = readFailure,
                 batchFailure = batchFailure,
                 sendFailure = sendFailure,
@@ -194,10 +217,65 @@ abstract class MailReviewPanelFixture {
     }
 
     protected fun openBatch() {
-        val card = hasTestTag("mail-review-card") and hasText("Release campaign")
-        compose.waitUntilAtLeastOneExists(card, 10_000)
-        compose.onNode(card).performClick()
+        waitNode(campaignCard)
+        node(campaignCard).performClick()
     }
+
+    protected fun node(matcher: SemanticsMatcher) = compose.onNode(matcher)
+
+    protected fun openDraft() {
+        compose.onNodeWithTag("mail-review-card").performClick()
+    }
+
+    protected fun assertPanelVisible() {
+        compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+    }
+
+    protected fun assertPanelClosed() {
+        compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+    }
+
+    protected fun clickBack() = compose.onNodeWithContentDescription("Back").performClick()
+
+    protected fun text(label: String, substring: Boolean = false) =
+        compose.onNodeWithText(label, substring = substring)
+
+    protected fun scrollDisplayedText(label: String) =
+        text(label).performScrollTo().assertIsDisplayed()
+
+    protected fun panelText(label: String) = node(hasText(label) and inPanel)
+
+    protected fun batchRowText(label: String) = node(batchRow and hasText(label))
+
+    protected fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
+
+    protected fun waitNode(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
+        compose.waitUntilAtLeastOneExists(matcher, timeoutMs)
+
+    protected fun waitDisplayed(m: SemanticsMatcher, ms: Long = 10_000) =
+        waitNode(m, ms).also { node(m).assertIsDisplayed() }
+
+    protected fun waitText(text: String, timeoutMs: Long = 10_000) =
+        waitNode(hasText(text), timeoutMs)
+
+    protected fun assertTextNotShown(vararg labels: String) =
+        labels.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+
+    protected fun <T> pauseAndResume(whilePaused: () -> T): T {
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.STARTED)
+        val result = whilePaused()
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        return result
+    }
+
+    protected fun confirmDeleteDraft() =
+        node(
+                hasText("Delete") and
+                    hasClickAction() and
+                    hasAnyAncestor(hasAnyDescendant(hasText("Delete email draft?"))),
+            )
+            .performClick()
 
     protected fun content(
         fixture: Fixture,
@@ -370,7 +448,6 @@ abstract class MailReviewPanelFixture {
     protected class Fixture(
         var batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
-        reconnectHost: MailReconnectHost? = null,
         var readFailure: ApiFailure? = null,
         private val batchFailure: ApiFailure? = null,
         var sendFailure: ApiFailure? = null,
@@ -412,6 +489,7 @@ abstract class MailReviewPanelFixture {
         var switchGate: CompletableDeferred<Unit>? = null
         var switchFailure: ApiFailure? = null
         var switchReads = 0
+        var includeUnavailable = true
         var showConversation by mutableStateOf(true)
         var showReview by mutableStateOf(true)
         var partBytes: ByteArray? = null
@@ -442,7 +520,6 @@ abstract class MailReviewPanelFixture {
                             featureSwitches = featureSwitches,
                             onSessionFailure = { throw AssertionError(it) },
                             scope = viewModelScope,
-                            reconnectHost = reconnectHost,
                         )
 
                     init {
@@ -486,28 +563,26 @@ abstract class MailReviewPanelFixture {
             return drafts[id] ?: throw ApiFailure.Http(404, null, null, null)
         }
 
+        private fun batchMembers(): Map<String, MailDraft?> =
+            if (singleMemberBatch) mapOf(firstMailId to drafts[firstMailId])
+            else
+                precedingUnavailable.associateWith { null } +
+                    drafts +
+                    if (includeUnavailable) mapOf(unavailableMailId to null) else emptyMap()
+
         override suspend fun getBatch(id: String): MailDraftBatch {
             batchReads += id
             batchReadGate?.await()
             batchFailure?.let { throw it }
-            if (singleMemberBatch) return mailBatch(mapOf(firstMailId to drafts[firstMailId]))
-            return mailBatch(
-                precedingUnavailable.associateWith { null } + drafts + (unavailableMailId to null),
-            )
+            return mailBatch(batchMembers())
         }
 
         override fun reviewBatch(id: String): Flow<MailReviewItem> {
             batchReviewStreams += id
             val handler = reviewStreamHandler
             if (handler != null) return handler(id)
-            val members =
-                if (singleMemberBatch) mapOf(firstMailId to drafts[firstMailId])
-                else
-                    precedingUnavailable.associateWith { null } +
-                        drafts +
-                        (unavailableMailId to null)
             return flow {
-                for ((memberId, draft) in members) {
+                for ((memberId, draft) in batchMembers()) {
                     emit(MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()))
                 }
             }

@@ -9,8 +9,9 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
-import ai.okou.android.preferences.timezoneOptions
+import ai.okou.android.releaseLatches
 import ai.okou.android.testPreferences
+import ai.okou.android.withKeyboardInput
 import android.icu.util.TimeZone
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
@@ -46,9 +47,6 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
-import java.time.Instant
-import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -90,8 +88,11 @@ class ProactiveSettingsPageTest {
     @After
     fun cleanup() {
         val application = app
-        compose.activityRule.scenario.close()
-        application.transport.close()
+        try {
+            compose.activityRule.scenario.close()
+        } finally {
+            application.transport.close()
+        }
     }
 
     @Test
@@ -99,21 +100,17 @@ class ProactiveSettingsPageTest {
         val fixture = app.proactive
         val release = CountDownLatch(1)
         fixture.beforeMorningRead = { check(release.await(10, TimeUnit.SECONDS)) }
-        try {
-            withKeyboardMode {
-                openOverview()
-                assertTrue(fixture.reads.isEmpty())
-                val entry = compose.onNodeWithText(title).performScrollTo().requestFocus()
-                val entryBounds = entry.assertIsFocused().getUnclippedBoundsInRoot()
-                entry.performKeyInput { pressKey(Key.Enter) }
+        releaseLatches(release) {
+            withKeyboardProactiveReturn(
+                beforeEnter = { assertTrue(fixture.reads.isEmpty()) },
+                afterReturn = {
+                    compose.onNodeWithContentDescription("Back").performClick()
+                    compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
+                },
+            ) {
                 compose.onNodeWithText(title).assertIsDisplayed()
                 compose.onNodeWithText("These settings apply in “Workspace A”.").assertIsDisplayed()
-                compose.waitUntil("Morning Brief request reaches the fixture", 10_000) {
-                    // The cache read resumes on Android's main looper, outside the Compose test
-                    // clock.
-                    shadowOf(Looper.getMainLooper()).idle()
-                    "morning-brief" in fixture.reads
-                }
+                awaitFixtureRead("morning-brief")
                 compose.onNodeWithText("Morning Brief").assertDoesNotExist()
 
                 release.countDown()
@@ -122,14 +119,7 @@ class ProactiveSettingsPageTest {
                 val bounds = morning.getUnclippedBoundsInRoot()
                 assertEquals(24.dp, bounds.left)
                 assertTrue(bounds.bottom - bounds.top >= 72.dp)
-                compose.onNodeWithContentDescription("Back").performClick()
-                entry.assertIsFocused().assertIsDisplayed()
-                assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
-                compose.onNodeWithContentDescription("Back").performClick()
-                compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
             }
-        } finally {
-            release.countDown()
         }
     }
 
@@ -141,17 +131,10 @@ class ProactiveSettingsPageTest {
         fixture.beforeSourcesReadResponse = { check(read.await(10, TimeUnit.SECONDS)) }
         fixture.beforeSourceWriteResponse = { check(write.await(10, TimeUnit.SECONDS)) }
         fixture.sourceWriteStatus = 400
-        try {
-            withKeyboardMode {
-                openOverview()
-                val entry = compose.onNodeWithText(title).performScrollTo().requestFocus()
-                val entryBounds = entry.assertIsFocused().getUnclippedBoundsInRoot()
-                entry.performKeyInput { pressKey(Key.Enter) }
+        releaseLatches(read, write) {
+            withKeyboardProactiveReturn {
                 waitForNode(switchMatcher("Morning Brief"))
-                compose.waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    "feed-sources" in fixture.reads
-                }
+                awaitFixtureRead("feed-sources")
                 val sourceTitles = listOf("What’s new", "Offers", "System updates")
                 sourceTitles.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
                 read.countDown()
@@ -174,13 +157,7 @@ class ProactiveSettingsPageTest {
                 compose.onNodeWithText(app.getString(UiR.string.retry)).assertDoesNotExist()
                 offers.assertIsOn().assertIsFocused().assertTextContains(detail)
                 assertEquals(listOf(ProactiveSetting.Offers to false), fixture.writes)
-                compose.onNodeWithContentDescription("Back").performClick()
-                entry.assertIsFocused().assertIsDisplayed()
-                assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
             }
-        } finally {
-            read.countDown()
-            write.countDown()
         }
     }
 
@@ -188,7 +165,7 @@ class ProactiveSettingsPageTest {
     fun missingTimezoneOpensTheCurrentSelectionAndSavesAStandardRegionOutsideTheOldList() {
         val fixture = app.proactive
         fixture.morningNeedsTimezone = true
-        withKeyboardMode {
+        compose.withKeyboardInput {
             openProactive()
             waitForNode(switchMatcher("Morning Brief")).assertIsNotEnabled().assertIsOff()
             val trigger = compose.onNodeWithText("Time zone").assertIsDisplayed().focusAndEnter()
@@ -227,13 +204,11 @@ class ProactiveSettingsPageTest {
         fixture.suggestionsEnabled = true
         fixture.cardsEnabled = true
         fixture.suggestionsNeedsTimezone = true
-        withKeyboardMode {
+        compose.withKeyboardInput {
             openProactive()
             waitForNode(hasText("Time zone")).focusAndEnter()
-            val choice = timezoneChoice("Shanghai (UTC+8)")
             fixture.suggestionsNeedsTimezone = false
-            choice.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            compose.waitUntilDoesNotExist(hasText("Time zone"), 10_000)
+            confirmFocusedShanghaiTimezone()
             compose.onNode(switchMatcher("Suggestions")).assertIsFocused()
         }
     }
@@ -242,16 +217,13 @@ class ProactiveSettingsPageTest {
     fun confirmingTimezoneReturnsFocusToMorningBriefWhenSuggestionsDisappears() {
         val fixture = app.proactive
         fixture.suggestionsNeedsTimezone = true
-        withKeyboardMode {
+        compose.withKeyboardInput {
             openProactive()
             val morning = switchMatcher("Morning Brief")
             waitForNode(morning)
             waitForNode(hasText("Time zone")).focusAndEnter()
             fixture.suggestionsEligible = false
-            timezoneChoice("Shanghai (UTC+8)").assertIsFocused().performKeyInput {
-                pressKey(Key.Enter)
-            }
-            compose.waitUntilDoesNotExist(hasText("Time zone"), 10_000)
+            confirmFocusedShanghaiTimezone()
             compose.onNode(switchMatcher("Suggestions")).assertDoesNotExist()
             compose.onNode(morning).assertIsFocused()
         }
@@ -263,26 +235,21 @@ class ProactiveSettingsPageTest {
         val release = CountDownLatch(1)
         fixture.suggestionsNeedsTimezone = true
         fixture.beforeMorningRead = { check(release.await(10, TimeUnit.SECONDS)) }
-        try {
-            withKeyboardMode {
+        releaseLatches(release) {
+            compose.withKeyboardInput {
                 openProactive()
                 val morning = switchMatcher("Morning Brief")
                 val trigger = waitForNode(hasText("Time zone"))
                 compose.onNode(morning).assertDoesNotExist()
                 trigger.focusAndEnter()
                 fixture.suggestionsEligible = false
-                timezoneChoice("Shanghai (UTC+8)").assertIsFocused().performKeyInput {
-                    pressKey(Key.Enter)
-                }
-                compose.waitUntilDoesNotExist(hasText("Time zone"), 10_000)
+                confirmFocusedShanghaiTimezone()
                 compose.onNode(switchMatcher("Suggestions")).assertDoesNotExist()
                 compose.onNode(morning).assertDoesNotExist()
 
                 release.countDown()
                 waitForNode(morning).assertIsFocused()
             }
-        } finally {
-            release.countDown()
         }
     }
 
@@ -358,50 +325,6 @@ class ProactiveSettingsPageTest {
     }
 
     @Test
-    fun timezoneOrderAccountsForDaylightSavingAndSortsEqualOffsetsByCity() {
-        val utcName = app.getString(UiR.string.settings_timezone_utc)
-        val winter =
-            timezoneOptions(
-                "Europe/London",
-                Locale.US,
-                utcName,
-                Instant.parse("2026-01-15T12:00:00Z").toEpochMilli(),
-            )
-        val summer =
-            timezoneOptions(
-                "Europe/London",
-                Locale.US,
-                utcName,
-                Instant.parse("2026-07-15T12:00:00Z").toEpochMilli(),
-            )
-        val londonInWinter = winter.indexOfFirst { it.id == "Europe/London" }
-        val monroviaInWinter = winter.indexOfFirst { it.id == "Africa/Monrovia" }
-        val londonInSummer = summer.indexOfFirst { it.id == "Europe/London" }
-        val monroviaInSummer = summer.indexOfFirst { it.id == "Africa/Monrovia" }
-        assertEquals(0, winter[londonInWinter].offsetMinutes)
-        assertEquals(0, winter[monroviaInWinter].offsetMinutes)
-        assertTrue(londonInWinter < monroviaInWinter)
-        assertEquals(60, summer[londonInSummer].offsetMinutes)
-        assertEquals(0, summer[monroviaInSummer].offsetMinutes)
-        assertTrue(monroviaInSummer < londonInSummer)
-        val offsets = summer.mapNotNull { it.offsetMinutes }
-        assertEquals(offsets.sorted(), offsets)
-    }
-
-    @Test
-    @Config(sdk = [28, 35])
-    fun savedIanaAliasUsesTheLocalizedNameOfItsCanonicalZone() {
-        val saved = "Asia/Kathmandu"
-        val canonical = TimeZone.getCanonicalID(saved)
-        val options = timezoneOptions(saved, Locale.SIMPLIFIED_CHINESE, "协调世界时")
-        assertTrue(options.any { it.id == "Pacific/Chatham" })
-        assertTrue(options.any { it.id == "Etc/UTC" })
-        val matching = options.filter { TimeZone.getCanonicalID(it.id) == canonical }
-        assertEquals(saved, matching.single().id)
-        assertEquals("加德满都", matching.single().name)
-    }
-
-    @Test
     fun optimisticTogglesKeepTheirDescriptionsAndReportRejectionWithSnackbar() {
         val started = CountDownLatch(2)
         val release = CountDownLatch(1)
@@ -421,7 +344,7 @@ class ProactiveSettingsPageTest {
             }
             previous(request)
         }
-        try {
+        releaseLatches(release) {
             openProactive()
             val morning = waitForNode(switchMatcher("Morning Brief", enabled = true))
             val suggestions = waitForNode(switchMatcher("Suggestions", enabled = true))
@@ -441,8 +364,6 @@ class ProactiveSettingsPageTest {
             waitForNode(hasText(app.getString(SettingsR.string.settings_morning_brief_save_failed)))
             morning.assertIsOff().assertTextContains(morningDetail)
             suggestions.assertIsOn().assertTextContains(suggestionsDetail)
-        } finally {
-            release.countDown()
         }
     }
 
@@ -455,7 +376,7 @@ class ProactiveSettingsPageTest {
             started.countDown()
             check(release.await(10, TimeUnit.SECONDS))
         }
-        try {
+        releaseLatches(release) {
             openProactive()
             waitForNode(switchMatcher("Morning Brief", enabled = true)).performClick().assertIsOn()
             assertTrue(started.await(5, TimeUnit.SECONDS))
@@ -465,8 +386,6 @@ class ProactiveSettingsPageTest {
 
             release.countDown()
             waitForNode(hasText(app.getString(SettingsR.string.settings_morning_brief_save_failed)))
-        } finally {
-            release.countDown()
         }
     }
 
@@ -485,7 +404,7 @@ class ProactiveSettingsPageTest {
 
     @Test
     fun partialSuggestionsSheetFocusesFirstOptionOnlyInKeyboardMode() {
-        withKeyboardMode {
+        compose.withKeyboardInput {
             app.proactive.cardsEnabled = true
             openProactive()
             waitForNode(hasText("Partially enabled")).performClick()
@@ -493,15 +412,36 @@ class ProactiveSettingsPageTest {
         }
     }
 
-    private fun withKeyboardMode(block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
+    private fun withKeyboardProactiveReturn(
+        beforeEnter: () -> Unit = {},
+        afterReturn: () -> Unit = {},
+        block: () -> Unit,
+    ) {
+        compose.withKeyboardInput {
+            openOverview()
+            beforeEnter()
+            val entry = compose.onNodeWithText(title).performScrollTo().requestFocus()
+            val entryBounds = entry.assertIsFocused().getUnclippedBoundsInRoot()
+            entry.performKeyInput { pressKey(Key.Enter) }
             block()
-        } finally {
-            instrumentation.resetInTouchMode()
+            compose.onNodeWithContentDescription("Back").performClick()
+            entry.assertIsFocused().assertIsDisplayed()
+            assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
+            afterReturn()
         }
+    }
+
+    private fun awaitFixtureRead(name: String) {
+        compose.waitUntil("$name request reaches the fixture", 10_000) {
+            // The cache read resumes on Android's main looper, outside the Compose test clock.
+            shadowOf(Looper.getMainLooper()).idle()
+            name in app.proactive.reads
+        }
+    }
+
+    private fun confirmFocusedShanghaiTimezone() {
+        timezoneChoice("Shanghai (UTC+8)").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        compose.waitUntilDoesNotExist(hasText("Time zone"), 10_000)
     }
 
     private fun waitForNode(matcher: SemanticsMatcher): SemanticsNodeInteraction {

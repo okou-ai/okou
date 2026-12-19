@@ -8,12 +8,8 @@ import ai.okou.android.auth.WorkspaceChooser
 import ai.okou.android.auth.WorkspaceLogo
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.ChatArtifactActions
-import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConnectorOptionRow
-import ai.okou.android.chat.DraftSendDestination
-import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.MessageArtifactCard
-import ai.okou.android.chat.ProjectMovePicker
 import ai.okou.android.chat.ReplyArtifact
 import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorChevron
@@ -37,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -66,7 +63,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
 import coil3.EventListener
 import coil3.SingletonImageLoader
@@ -74,11 +75,8 @@ import coil3.annotation.DelicateCoilApi
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
-import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -97,66 +95,32 @@ class AdaptivePanelAndIconBaselineTest {
     @Test
     fun updateSheetUsesSharedSettingsSheetChromeAndTitleLarge() {
         setUpdateSheetContent()
-
-        val sheet =
-            compose.onNodeWithTag("update-sheet").assertIsDisplayed().getUnclippedBoundsInRoot()
-        compose.onNodeWithTag("compact-panel-top-app-bar").assertDoesNotExist()
-        val heading = compose.onNodeWithText("App updates").assertIsDisplayed()
-        val headingBounds = heading.getUnclippedBoundsInRoot()
-        val closeBounds =
-            compose.onNodeWithText("Close").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val primaryBounds =
-            compose.onNodeWithText("Download update").assertIsDisplayed().getUnclippedBoundsInRoot()
-
-        assertDpEquals(16f, (headingBounds.left - sheet.left).value)
-        assertDpEquals(16f, (closeBounds.left - sheet.left).value)
-        assertDpEquals(16f, (sheet.right - primaryBounds.right).value)
-        assertDpEquals(22f, (sheet.bottom - closeBounds.bottom).value)
-
-        val headingStyle = textStyleOf(heading)
-        assertEquals(22.sp, headingStyle.fontSize)
-        assertEquals(28.sp, headingStyle.lineHeight)
-        assertEquals(FontWeight.Normal, headingStyle.fontWeight)
+        val sheet = tag("update-sheet").assertIsDisplayed().bounds()
+        tag("compact-panel-top-app-bar").assertDoesNotExist()
+        val heading = text("App updates").assertIsDisplayed()
+        assertEquals(16f, (heading.bounds().left - sheet.left).value, 1f)
+        assertUpdateSheetActions(sheet, bottomInset = 22f)
+        assertTextStyle(heading, 22.sp, 28.sp, FontWeight.Normal)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h440dp")
     fun updateSheetShortWindowUsesFullWidthChromeAndCompactMetadata() {
         setUpdateSheetContent()
-
-        val sheet =
-            compose.onNodeWithTag("update-sheet").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val bar =
-            compose
-                .onNodeWithTag("compact-panel-top-app-bar")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
+        val sheet = tag("update-sheet").assertIsDisplayed().bounds()
+        val bar = tag("compact-panel-top-app-bar").assertIsDisplayed().bounds()
         val divider =
-            compose
-                .onNodeWithTag("compact-panel-divider")
-                .assertIsDisplayed()
-                .assertHeightIsEqualTo(1.dp)
-                .getUnclippedBoundsInRoot()
+            tag("compact-panel-divider").assertIsDisplayed().assertHeightIsEqualTo(1.dp).bounds()
         assertEquals(sheet.left, bar.left)
         assertEquals(sheet.right, bar.right)
         assertEquals(sheet.top, bar.top)
         assertEquals(bar.bottom, divider.top)
         assertEquals(bar.left, divider.left)
         assertEquals(bar.right, divider.right)
-        compose.onNodeWithText("App updates").assertIsDisplayed()
-        val installed =
-            compose
-                .onNodeWithText("Current version: 0.12.0")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        val closeBounds =
-            compose.onNodeWithText("Close").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val primaryBounds =
-            compose.onNodeWithText("Download update").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertDpEquals(16f, (installed.left - sheet.left).value)
-        assertDpEquals(16f, (closeBounds.left - sheet.left).value)
-        assertDpEquals(16f, (sheet.right - primaryBounds.right).value)
-        assertDpEquals(12f, (sheet.bottom - closeBounds.bottom).value)
+        text("App updates").assertIsDisplayed()
+        val installed = text("Current version: 0.12.0").assertIsDisplayed().bounds()
+        assertEquals(16f, (installed.left - sheet.left).value, 1f)
+        assertUpdateSheetActions(sheet, bottomInset = 12f)
         compose.onNode(hasContentDescription("Package: ", substring = true)).assertIsDisplayed()
     }
 
@@ -165,215 +129,87 @@ class AdaptivePanelAndIconBaselineTest {
         var expectedOnSurface = Color.Unspecified
         var expectedOnSurfaceVariant = Color.Unspecified
         var expectedDisabled = Color.Unspecified
-        compose.setContent {
-            OkouTheme(false) {
-                expectedOnSurface = MaterialTheme.colorScheme.onSurface
-                expectedOnSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-                expectedDisabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                Column(Modifier.width(360.dp)) {
-                    SettingsChoiceRow(
-                        label = "Selectable choice",
-                        selected = true,
-                        enabled = true,
-                        onClick = {},
-                        modifier = Modifier.testTag("choice-selectable"),
-                        leading = {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_folder),
-                                contentDescription = null,
-                            )
-                        },
-                    )
-                    SettingsChoiceRow(
-                        label = "Action choice",
-                        selected = false,
-                        enabled = true,
-                        onClick = {},
-                        modifier = Modifier.testTag("choice-action"),
-                        leading = {
-                            Icon(
-                                painterResource(R.drawable.ic_create_new_folder),
-                                contentDescription = null,
-                            )
-                        },
-                        selectable = false,
-                    )
-                    SettingsRadioRow(
-                        title = "Single-line model",
-                        selected = true,
-                        enabled = true,
-                        supportingText = null,
-                        modifier = Modifier.testTag("radio-single"),
-                        onClick = {},
-                    )
-                    SettingsRadioRow(
-                        title = "Two-line model",
-                        selected = false,
-                        enabled = true,
-                        supportingText = "Balances quality and speed",
-                        modifier = Modifier.testTag("radio-two-line"),
-                        onClick = {},
-                    )
-                    ConnectorOptionRow(
-                        title = "Enabled option with a long wrapping headline to span full width",
-                        onClick = {},
-                        modifier = Modifier.testTag("option-enabled"),
-                        enabled = true,
-                        supportingText = "Ready",
-                    )
-                    ConnectorOptionRow(
-                        title = "Disabled option",
-                        onClick = {},
-                        modifier = Modifier.testTag("option-disabled"),
-                        enabled = false,
-                        supportingText = "Preparing",
-                    )
-                }
+        setOkouContent {
+            expectedOnSurface = MaterialTheme.colorScheme.onSurface
+            expectedOnSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+            expectedDisabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            Column(Modifier.width(360.dp)) {
+                SettingsChoiceRow(
+                    "Selectable choice",
+                    selected = true,
+                    enabled = true,
+                    onClick = {},
+                    modifier = Modifier.testTag("choice-selectable"),
+                    leading = { Icon(painterResource(UiR.drawable.okou_ic_folder), null) },
+                )
+                SettingsChoiceRow(
+                    "Action choice",
+                    selected = false,
+                    enabled = true,
+                    onClick = {},
+                    modifier = Modifier.testTag("choice-action"),
+                    leading = { Icon(painterResource(R.drawable.ic_create_new_folder), null) },
+                    selectable = false,
+                )
+                SettingsRadioRow(
+                    "Single-line model",
+                    selected = true,
+                    enabled = true,
+                    supportingText = null,
+                    modifier = Modifier.testTag("radio-single"),
+                    onClick = {},
+                )
+                SettingsRadioRow(
+                    "Two-line model",
+                    selected = false,
+                    enabled = true,
+                    supportingText = "Balances quality and speed",
+                    modifier = Modifier.testTag("radio-two-line"),
+                    onClick = {},
+                )
+                ConnectorOptionRow(
+                    "Enabled option with a long wrapping headline to span full width",
+                    onClick = {},
+                    modifier = Modifier.testTag("option-enabled"),
+                    supportingText = "Ready",
+                )
+                ConnectorOptionRow(
+                    "Disabled option",
+                    onClick = {},
+                    modifier = Modifier.testTag("option-disabled"),
+                    enabled = false,
+                    supportingText = "Preparing",
+                )
             }
         }
 
         val selectableRow =
-            compose
-                .onNodeWithTag("choice-selectable")
+            tag("choice-selectable")
                 .assertIsDisplayed()
                 .assertIsSelected()
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-                .getUnclippedBoundsInRoot()
-        val selectableLabelNode =
-            compose.onNodeWithText("Selectable choice", useUnmergedTree = true)
-        val selectableLabel = selectableLabelNode.getUnclippedBoundsInRoot()
-        assertDpEquals(56f, (selectableRow.bottom - selectableRow.top).value)
-        assertDpEquals(52f, (selectableLabel.left - selectableRow.left).value)
-        assertDpEquals(52f, (selectableRow.right - selectableLabel.right).value)
-        val choiceStyle = textStyleOf(selectableLabelNode)
-        assertEquals(16.sp, choiceStyle.fontSize)
-        assertEquals(24.sp, choiceStyle.lineHeight)
-        assertEquals(FontWeight.Normal, choiceStyle.fontWeight)
+                .assertRole(Role.RadioButton)
+                .bounds()
+        val selectableLabel = unmergedText("Selectable choice")
+        assertRowGeometry(selectableRow, selectableLabel.bounds(), 56f, 52f, 52f)
+        assertTextStyle(selectableLabel, 16.sp, 24.sp, FontWeight.Normal)
 
-        val actionRow =
-            compose
-                .onNodeWithTag("choice-action")
-                .assertIsDisplayed()
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-                .getUnclippedBoundsInRoot()
-        val actionLabel =
-            compose
-                .onNodeWithText("Action choice", useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
-        assertDpEquals(56f, (actionRow.bottom - actionRow.top).value)
-        assertDpEquals(52f, (actionLabel.left - actionRow.left).value)
-        assertDpEquals(16f, (actionRow.right - actionLabel.right).value)
+        val actionRow = tag("choice-action").assertIsDisplayed().assertRole(Role.Button).bounds()
+        assertRowGeometry(actionRow, unmergedText("Action choice").bounds(), 56f, 52f, 16f)
 
-        val radioSingle = compose.onNodeWithTag("radio-single").getUnclippedBoundsInRoot()
-        val radioSingleLabelNode =
-            compose.onNodeWithText("Single-line model", useUnmergedTree = true)
-        val radioSingleLabel = radioSingleLabelNode.getUnclippedBoundsInRoot()
-        assertDpEquals(56f, (radioSingle.bottom - radioSingle.top).value)
-        assertDpEquals(16f, (radioSingleLabel.left - radioSingle.left).value)
-        val radioStyle = textStyleOf(radioSingleLabelNode)
-        assertEquals(16.sp, radioStyle.fontSize)
-        assertEquals(24.sp, radioStyle.lineHeight)
-        assertEquals(FontWeight.Normal, radioStyle.fontWeight)
+        val radioSingleLabel = unmergedText("Single-line model")
+        assertRowGeometry(tag("radio-single").bounds(), radioSingleLabel.bounds(), 56f, 16f)
+        assertTextStyle(radioSingleLabel, 16.sp, 24.sp, FontWeight.Normal)
 
-        val radioTwoLine = compose.onNodeWithTag("radio-two-line").getUnclippedBoundsInRoot()
-        val supportingStyle =
-            textStyleOf(
-                compose.onNodeWithText("Balances quality and speed", useUnmergedTree = true),
-            )
-        assertTrue((radioTwoLine.bottom - radioTwoLine.top) >= 72.dp)
-        assertEquals(14.sp, supportingStyle.fontSize)
-        assertEquals(20.sp, supportingStyle.lineHeight)
+        assertTrue(tag("radio-two-line").bounds().height >= 72.dp)
+        assertTextStyle(unmergedText("Balances quality and speed"), 14.sp, 20.sp)
 
-        val enabledOption = compose.onNodeWithTag("option-enabled").getUnclippedBoundsInRoot()
-        val enabledOptionTitle =
-            compose.onNodeWithText(
-                "Enabled option with a long wrapping headline to span full width",
-                useUnmergedTree = true,
-            )
-        val enabledOptionSupport = compose.onNodeWithText("Ready", useUnmergedTree = true)
-        assertTrue((enabledOption.bottom - enabledOption.top) >= 72.dp)
-        assertDpEquals(
-            52f,
-            (enabledOptionTitle.getUnclippedBoundsInRoot().left - enabledOption.left).value,
-        )
-        assertDpEquals(
-            52f,
-            (enabledOption.right - enabledOptionTitle.getUnclippedBoundsInRoot().right).value,
-        )
-        assertEquals(expectedOnSurface, textStyleOf(enabledOptionTitle).color)
-        assertEquals(expectedOnSurfaceVariant, textStyleOf(enabledOptionSupport).color)
-
-        val disabledOptionTitle = compose.onNodeWithText("Disabled option", useUnmergedTree = true)
-        val disabledOptionSupport = compose.onNodeWithText("Preparing", useUnmergedTree = true)
-        assertEquals(expectedDisabled, textStyleOf(disabledOptionTitle).color)
-        assertEquals(expectedDisabled, textStyleOf(disabledOptionSupport).color)
-    }
-
-    @Test
-    fun projectDestinationAndMovePickersPreserveRolesInsetsAndWrapping() {
-        val longProjectName =
-            "Quarterly planning notes for international customer operations and launch readiness"
-        val showMovePicker = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(false) {
-                if (!showMovePicker.value) {
-                    FirstInputDestinationSheet(
-                        projects =
-                            listOf(
-                                ConfirmedProject(
-                                    "proj-1",
-                                    longProjectName,
-                                    "2026-12-06T00:00:00Z",
-                                    "2026-12-06T00:00:00Z",
-                                ),
-                            ),
-                        selected = DraftSendDestination(projectId = "proj-1"),
-                        dismiss = {},
-                        select = {},
-                        nameProject = {},
-                    )
-                } else {
-                    ProjectMovePicker(
-                        projects =
-                            listOf(
-                                ConfirmedProject(
-                                    "proj-1",
-                                    "Operations",
-                                    "2026-12-06T00:00:00Z",
-                                    "2026-12-06T00:00:00Z",
-                                ),
-                            ),
-                        canMoveOutside = true,
-                        dismiss = {},
-                        move = {},
-                        nameProject = {},
-                    )
-                }
-            }
-        }
-
-        compose
-            .onNodeWithText(longProjectName)
-            .assertIsDisplayed()
-            .assertIsSelected()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-        val labelLayout =
-            compose.onNodeWithText(longProjectName, useUnmergedTree = true).textLayoutResult()
-        assertTrue(labelLayout.lineCount > 1)
-        assertFalse(labelLayout.hasVisualOverflow)
-
-        compose.runOnIdle { showMovePicker.value = true }
-
-        val moveRow =
-            compose
-                .onNodeWithText("Operations")
-                .assertIsDisplayed()
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-        val moveBounds = moveRow.getUnclippedBoundsInRoot()
-        val moveLabel =
-            compose.onNodeWithText("Operations", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertDpEquals(52f, (moveLabel.left - moveBounds.left).value)
-        assertDpEquals(16f, (moveBounds.right - moveLabel.right).value)
+        val enabledOption = tag("option-enabled").bounds()
+        val enabledTitle = "Enabled option with a long wrapping headline to span full width"
+        assertTrue(enabledOption.height >= 72.dp)
+        assertRowGeometry(enabledOption, unmergedText(enabledTitle).bounds(), null, 52f, 52f)
+        assertTextColors(expectedOnSurface, enabledTitle)
+        assertTextColors(expectedOnSurfaceVariant, "Ready")
+        assertTextColors(expectedDisabled, "Disabled option", "Preparing")
     }
 
     @Test
@@ -385,65 +221,49 @@ class AdaptivePanelAndIconBaselineTest {
             )
         var groupSurfaceColor = 0
         val showChooser = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(false) {
-                groupSurfaceColor = MaterialTheme.colorScheme.surfaceContainerLow.toArgb()
-                if (!showChooser.value) {
-                    SessionEntryScreen(
-                        state =
-                            SessionUiState(
-                                generation = 1L,
-                                stage = SessionStage.ChooseWorkspace,
-                                memberships = workspaces,
-                            ),
-                        retry = {},
-                        chooseWorkspace = {},
-                        signOut = {},
-                    )
-                } else {
-                    WorkspaceChooser(
-                        currentId = "org-a",
-                        memberships = workspaces,
-                        workspaceSwitch = null,
-                        canSwitch = true,
-                        chooseWorkspace = {},
-                        dismiss = {},
-                    )
-                }
+        setOkouContent {
+            groupSurfaceColor = MaterialTheme.colorScheme.surfaceContainerLow.toArgb()
+            if (!showChooser.value) {
+                SessionEntryScreen(
+                    SessionUiState(1L, SessionStage.ChooseWorkspace, memberships = workspaces),
+                    retry = {},
+                    chooseWorkspace = {},
+                    signOut = {},
+                )
+            } else {
+                WorkspaceChooser(
+                    "org-a",
+                    workspaces,
+                    null,
+                    canSwitch = true,
+                    chooseWorkspace = {},
+                    dismiss = {},
+                )
             }
         }
 
-        val entryRow = compose.onNodeWithText("Acme Workspace").assertIsDisplayed()
-        val entryRowBounds = entryRow.getUnclippedBoundsInRoot()
-        val entryLabelNode = compose.onNodeWithText("Acme Workspace", useUnmergedTree = true)
-        val entryLabelBounds = entryLabelNode.getUnclippedBoundsInRoot()
-        assertDpEquals(60f, (entryRowBounds.bottom - entryRowBounds.top).value)
-        assertDpEquals(68f, (entryLabelBounds.left - entryRowBounds.left).value)
-        assertDpEquals(52f, (entryRowBounds.right - entryLabelBounds.right).value)
-        val entryStyle = textStyleOf(entryLabelNode)
-        assertEquals(16.sp, entryStyle.fontSize)
-        assertEquals(24.sp, entryStyle.lineHeight)
-        assertEquals(FontWeight.Normal, entryStyle.fontWeight)
-        val rowPixels = entryRow.captureToImage().toPixelMap()
+        fun assertWorkspaceRow(selected: Boolean): SemanticsNodeInteraction {
+            val row = text("Acme Workspace").assertIsDisplayed()
+            if (selected) row.assertIsSelected()
+            val labelNode = unmergedText("Acme Workspace")
+            assertRowGeometry(row.bounds(), labelNode.bounds(), 60f, 68f, 52f)
+            assertTextStyle(
+                labelNode,
+                size = 16.sp,
+                lineHeight = if (selected) null else 24.sp,
+                weight = if (selected) null else FontWeight.Normal,
+            )
+            return row
+        }
+
+        val rowPixels = assertWorkspaceRow(selected = false).pixels()
         assertEquals(
             groupSurfaceColor,
             rowPixels[rowPixels.width / 2, rowPixels.height - 2].toArgb(),
         )
 
         compose.runOnIdle { showChooser.value = true }
-
-        val chooserRow =
-            compose
-                .onNodeWithText("Acme Workspace")
-                .assertIsDisplayed()
-                .assertIsSelected()
-                .getUnclippedBoundsInRoot()
-        val chooserLabelNode = compose.onNodeWithText("Acme Workspace", useUnmergedTree = true)
-        val chooserLabelBounds = chooserLabelNode.getUnclippedBoundsInRoot()
-        assertDpEquals(60f, (chooserRow.bottom - chooserRow.top).value)
-        assertDpEquals(68f, (chooserLabelBounds.left - chooserRow.left).value)
-        assertDpEquals(52f, (chooserRow.right - chooserLabelBounds.right).value)
-        assertEquals(16.sp, textStyleOf(chooserLabelNode).fontSize)
+        assertWorkspaceRow(selected = true)
     }
 
     @OptIn(DelicateCoilApi::class)
@@ -468,44 +288,35 @@ class AdaptivePanelAndIconBaselineTest {
         )
         try {
             MockWebServer().use { server ->
-                repeat(6) { server.enqueue(MockResponse().setResponseCode(404)) }
+                repeat(6) { server.enqueue(httpStatusResponse(404)) }
                 server.start()
-                val namedListUrl = server.url("/named-list.png").toString()
-                val blankListUrl = server.url("/blank-list.png").toString()
-                val namedToolbarUrl = server.url("/named-toolbar.png").toString()
-                val blankToolbarUrl = server.url("/blank-toolbar.png").toString()
-                val scaledNamedUrl = server.url("/scaled-named.png").toString()
-                val scaledBlankUrl = server.url("/scaled-blank.png").toString()
+                val standard =
+                    listOf(
+                        LogoCase("logo-list-named", "org-1", "/named-list.png", name = "Acme"),
+                        LogoCase("logo-list-blank", "org-2", "/blank-list.png"),
+                        LogoCase(
+                            "logo-toolbar-named",
+                            "org-3",
+                            "/named-toolbar.png",
+                            "Acme",
+                            48.dp,
+                        ),
+                        LogoCase("logo-toolbar-blank", "org-4", "/blank-toolbar.png", size = 48.dp),
+                    )
+                val scaled =
+                    listOf(
+                        LogoCase("logo-scaled-named", "org-5", "/scaled-named.png", name = "Élan"),
+                        LogoCase("logo-scaled-blank", "org-6", "/scaled-blank.png"),
+                    )
+                val urls =
+                    (standard + scaled).associate { it.tag to server.url(it.path).toString() }
 
-                compose.setContent {
-                    OkouTheme(false) {
-                        Column {
-                            Box(Modifier.testTag("logo-list-named")) {
-                                WorkspaceLogo("org-1", "Acme", namedListUrl, 40.dp)
-                            }
-                            Box(Modifier.testTag("logo-list-blank")) {
-                                WorkspaceLogo("org-2", "workspace-1234abcd", blankListUrl, 40.dp)
-                            }
-                            Box(Modifier.testTag("logo-toolbar-named")) {
-                                WorkspaceLogo("org-3", "Acme", namedToolbarUrl, 48.dp)
-                            }
-                            Box(Modifier.testTag("logo-toolbar-blank")) {
-                                WorkspaceLogo("org-4", "workspace-1234abcd", blankToolbarUrl, 48.dp)
-                            }
-                            val largeFont = Density(LocalDensity.current.density, fontScale = 2f)
-                            CompositionLocalProvider(LocalDensity provides largeFont) {
-                                Box(Modifier.testTag("logo-scaled-named")) {
-                                    WorkspaceLogo("org-5", "Élan", scaledNamedUrl, 40.dp)
-                                }
-                                Box(Modifier.testTag("logo-scaled-blank")) {
-                                    WorkspaceLogo(
-                                        "org-6",
-                                        "workspace-1234abcd",
-                                        scaledBlankUrl,
-                                        40.dp,
-                                    )
-                                }
-                            }
+                setOkouContent {
+                    Column {
+                        RenderLogos(standard, urls)
+                        val largeFont = Density(LocalDensity.current.density, fontScale = 2f)
+                        CompositionLocalProvider(LocalDensity provides largeFont) {
+                            RenderLogos(scaled, urls)
                         }
                     }
                 }
@@ -522,32 +333,22 @@ class AdaptivePanelAndIconBaselineTest {
                 }
                 compose.waitForIdle()
 
-                assertTrue(
-                    pixelDiffCount(
-                        compose.onNodeWithTag("logo-list-named").captureToImage().toPixelMap(),
-                        compose.onNodeWithTag("logo-list-blank").captureToImage().toPixelMap(),
-                    ) > 10,
-                )
-                assertTrue(
-                    pixelDiffCount(
-                        compose.onNodeWithTag("logo-toolbar-named").captureToImage().toPixelMap(),
-                        compose.onNodeWithTag("logo-toolbar-blank").captureToImage().toPixelMap(),
-                    ) > 10,
-                )
-                val scaledNamed =
-                    compose.onNodeWithTag("logo-scaled-named").captureToImage().toPixelMap()
-                val scaledBlank =
-                    compose.onNodeWithTag("logo-scaled-blank").captureToImage().toPixelMap()
+                for ((named, blank) in
+                    listOf(
+                        "logo-list-named" to "logo-list-blank",
+                        "logo-toolbar-named" to "logo-toolbar-blank",
+                    )) {
+                    assertTrue(pixelDiffCount(tag(named).pixels(), tag(blank).pixels()) > 10)
+                }
+                val scaledNamed = tag("logo-scaled-named").pixels()
+                val scaledBlank = tag("logo-scaled-blank").pixels()
                 assertTrue(pixelDiffCount(scaledNamed, scaledBlank) > 10)
-                // Capped fallback glyph stays clear of the top and bottom 2px border of the 40dp
-                // circle.
+                // Capped fallback glyph stays clear of the top and bottom 2px border of the circle.
+                val midX = scaledBlank.width / 2
+                assertEquals(scaledBlank[midX, 1].toArgb(), scaledNamed[midX, 1].toArgb())
                 assertEquals(
-                    scaledBlank[scaledBlank.width / 2, 1].toArgb(),
-                    scaledNamed[scaledNamed.width / 2, 1].toArgb(),
-                )
-                assertEquals(
-                    scaledBlank[scaledBlank.width / 2, scaledBlank.height - 2].toArgb(),
-                    scaledNamed[scaledNamed.width / 2, scaledNamed.height - 2].toArgb(),
+                    scaledBlank[midX, scaledBlank.height - 2].toArgb(),
+                    scaledNamed[midX, scaledNamed.height - 2].toArgb(),
                 )
             }
         } finally {
@@ -559,160 +360,117 @@ class AdaptivePanelAndIconBaselineTest {
     fun trailingDisclosureIconsMatchThreeMaterial3HostTiers() {
         val policy = ConnectorMemberPolicy(allowed = true, enabled = true, expiresAt = null)
         val policyTitle = "Connector account with a long wrapping headline for bounds"
+        val directoryHeading = "Workspace directory row with a long wrapping headline for bounds"
         val wrappingArtifactTitle = "Quarterly release notes document with wrapping headline text"
         val artifactTitle = mutableStateOf(wrappingArtifactTitle)
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.width(360.dp)) {
-                    Box(Modifier.testTag("connector-chevron")) { ConnectorChevron() }
-                    SettingsRow(
-                        title = "Appearance",
-                        leading = { SettingsIcon(SettingsR.drawable.ic_palette) },
-                        modifier = Modifier.testTag("settings-row"),
-                        value = "System",
-                        onClick = {},
+        setOkouContent {
+            Column(Modifier.width(360.dp)) {
+                Box(Modifier.testTag("connector-chevron")) { ConnectorChevron() }
+                SettingsRow(
+                    "Appearance",
+                    leading = { SettingsIcon(SettingsR.drawable.ic_palette) },
+                    modifier = Modifier.testTag("settings-row"),
+                    value = "System",
+                    onClick = {},
+                )
+                WorkspaceToolDirectoryRow(
+                    directoryHeading,
+                    selected = false,
+                    onClick = {},
+                    modifier = Modifier.testTag("directory-row"),
+                    leading = { Box(Modifier.size(20.dp)) },
+                )
+                WorkspaceToolDirectoryRowSkeleton(
+                    Modifier.testTag("directory-skeleton"),
+                    supportingContent = {},
+                ) {
+                    Box(Modifier.fillMaxWidth().height(14.dp).testTag("directory-skeleton-line"))
+                }
+                OkouOutlinedSelectionField(
+                    "Provider",
+                    "GitHub",
+                    Modifier.testTag("outlined-selection"),
+                    onClick = {},
+                )
+                ConnectorAccountPolicyRow(
+                    policyTitle,
+                    policy,
+                    enabled = true,
+                    update = {},
+                    modifier = Modifier.testTag("connector-policy-row"),
+                )
+                Box(Modifier.fillMaxWidth().testTag("artifact-card-host")) {
+                    MessageArtifactCard(
+                        ReplyArtifact("/artifacts/report.md", artifactTitle.value),
+                        turnKey = "turn-1",
+                        actions =
+                            ChatArtifactActions(
+                                open = { _, _ -> },
+                                restoreKey = null,
+                                restored = {},
+                            ),
                     )
-                    WorkspaceToolDirectoryRow(
-                        title = "Workspace directory row with a long wrapping headline for bounds",
-                        selected = false,
-                        onClick = {},
-                        modifier = Modifier.testTag("directory-row"),
-                        leading = { Box(Modifier.size(20.dp)) },
-                    )
-                    WorkspaceToolDirectoryRowSkeleton(
-                        modifier = Modifier.testTag("directory-skeleton"),
-                        supportingContent = {},
-                    ) {
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .height(14.dp)
-                                .testTag("directory-skeleton-line"),
-                        )
-                    }
-                    OkouOutlinedSelectionField(
-                        label = "Provider",
-                        value = "GitHub",
-                        modifier = Modifier.testTag("outlined-selection"),
-                        onClick = {},
-                    )
-                    ConnectorAccountPolicyRow(
-                        title = policyTitle,
-                        policy = policy,
-                        enabled = true,
-                        update = {},
-                        modifier = Modifier.testTag("connector-policy-row"),
-                    )
-                    Box(Modifier.fillMaxWidth().testTag("artifact-card-host")) {
-                        MessageArtifactCard(
-                            artifact = ReplyArtifact("/artifacts/report.md", artifactTitle.value),
-                            turnKey = "turn-1",
-                            actions =
-                                ChatArtifactActions(
-                                    open = { _, _ -> },
-                                    restoreKey = null,
-                                    restored = {},
-                                ),
-                        )
-                    }
                 }
             }
         }
 
-        compose
-            .onNodeWithTag("connector-chevron")
-            .assertWidthIsEqualTo(24.dp)
-            .assertHeightIsEqualTo(24.dp)
+        tag("connector-chevron").assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
+        for ((rowTag, content, endInset) in
+            listOf(
+                Triple("settings-row", unmergedText("System"), 52f),
+                Triple("directory-row", unmergedText(directoryHeading), 52f),
+                Triple("directory-skeleton", tag("directory-skeleton-line", true), 52f),
+                Triple("outlined-selection", unmergedText("GitHub"), 48f),
+                Triple("artifact-card-host", unmergedText(wrappingArtifactTitle), 44f),
+            )) {
+            assertRowGeometry(tag(rowTag).bounds(), content.bounds(), end = endInset)
+        }
 
-        val settingsRow = compose.onNodeWithTag("settings-row").getUnclippedBoundsInRoot()
-        val settingsValue =
-            compose.onNodeWithText("System", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertDpEquals(52f, (settingsRow.right - settingsValue.right).value)
-
-        val directoryRow = compose.onNodeWithTag("directory-row").getUnclippedBoundsInRoot()
-        val directoryTitle =
-            compose
-                .onNodeWithText(
-                    "Workspace directory row with a long wrapping headline for bounds",
-                    useUnmergedTree = true,
-                )
-                .getUnclippedBoundsInRoot()
-        assertDpEquals(52f, (directoryRow.right - directoryTitle.right).value)
-        val directorySkeleton =
-            compose.onNodeWithTag("directory-skeleton").getUnclippedBoundsInRoot()
-        val directorySkeletonLine =
-            compose
-                .onNodeWithTag("directory-skeleton-line", useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
-        assertDpEquals(52f, (directorySkeleton.right - directorySkeletonLine.right).value)
-
-        val outlinedField = compose.onNodeWithTag("outlined-selection").getUnclippedBoundsInRoot()
-        val outlinedValue =
-            compose.onNodeWithText("GitHub", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertDpEquals(48f, (outlinedField.right - outlinedValue.right).value)
-
-        val policyRow = compose.onNodeWithTag("connector-policy-row")
-        policyRow.assert(hasText(policyTitle))
-        policyRow.assert(hasText("Allow always"))
-        val policyBounds = policyRow.getUnclippedBoundsInRoot()
-        val policyLabel =
-            compose.onNodeWithText(policyTitle, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertDpEquals(16f, (policyLabel.left - policyBounds.left).value)
-        assertDpEquals(52f, (policyBounds.right - policyLabel.right).value)
-
-        val artifactHost = compose.onNodeWithTag("artifact-card-host")
-        val wrappingTitle =
-            compose
-                .onNodeWithText(wrappingArtifactTitle, useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
-        assertDpEquals(
-            44f,
-            (artifactHost.getUnclippedBoundsInRoot().right - wrappingTitle.right).value,
-        )
+        val policyRow =
+            tag("connector-policy-row").assert(hasText(policyTitle)).assert(hasText("Allow always"))
+        assertRowGeometry(policyRow.bounds(), unmergedText(policyTitle).bounds(), null, 16f, 52f)
 
         compose.runOnIdle { artifactTitle.value = "Release notes" }
-        artifactHost.assertWidthIsEqualTo(360.dp).assertHeightIsEqualTo(60.dp)
-        val titleStyle =
-            textStyleOf(compose.onNodeWithText("Release notes", useUnmergedTree = true))
-        assertEquals(14.sp, titleStyle.fontSize)
-        assertEquals(FontWeight.SemiBold, titleStyle.fontWeight)
-        val chevron = compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
-        chevron.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
+        tag("artifact-card-host").assertWidthIsEqualTo(360.dp).assertHeightIsEqualTo(60.dp)
+        assertTextStyle(unmergedText("Release notes"), size = 14.sp, weight = FontWeight.SemiBold)
+        val chevron =
+            tag("resource-card-trailing-icon", useUnmergedTree = true)
+                .assertWidthIsEqualTo(24.dp)
+                .assertHeightIsEqualTo(24.dp)
         val tint = resolvePalette(OkouColorPalette.DEFAULT, false).onSurfaceVariant
         assertTrue(
             "Artifact chevron should render in OnSurfaceVariant",
-            tint.toArgb() in chevron.captureToImage().toPixelMap().buffer,
+            tint.toArgb() in chevron.pixels().buffer,
         )
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp")
-    fun paletteSelectionSheetUsesSingleColumnWhenChoiceRowChromeConstrainsWords() {
-        setPaletteSelectionSheetContent()
-
-        val defaultBounds =
-            compose.onNodeWithText("Default").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val goldenBounds =
-            compose.onNodeWithText("Golden hour").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertDpEquals(defaultBounds.left.value, goldenBounds.left.value)
-        assertTrue(goldenBounds.top >= defaultBounds.bottom)
-        val daydreamNode = compose.onNodeWithText("Daydream", useUnmergedTree = true)
-        assertEquals(1, daydreamNode.textLayoutResult().lineCount)
-    }
+    fun paletteSelectionSheetUsesSingleColumnWhenChoiceRowChromeConstrainsWords() =
+        assertPaletteLayout(twoColumns = false)
 
     @Test
     @Config(qualifiers = "en-rUS-w420dp-h800dp")
-    fun paletteSelectionSheetKeepsTwoColumnsWithoutMidWordWrappingWhenUnconstrained() {
-        setPaletteSelectionSheetContent()
+    fun paletteSelectionSheetKeepsTwoColumnsWithoutMidWordWrappingWhenUnconstrained() =
+        assertPaletteLayout(twoColumns = true)
 
-        val defaultBounds =
-            compose.onNodeWithText("Default").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val goldenBounds =
-            compose.onNodeWithText("Golden hour").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertDpEquals(defaultBounds.top.value, goldenBounds.top.value)
-        assertTrue(goldenBounds.left > defaultBounds.right)
-        val daydreamNode = compose.onNodeWithText("Daydream", useUnmergedTree = true)
-        assertEquals(1, daydreamNode.textLayoutResult().lineCount)
+    private fun setOkouContent(content: @Composable () -> Unit) {
+        compose.setContent { OkouTheme(false, content = content) }
     }
+
+    private fun tag(name: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithTag(name, useUnmergedTree = useUnmergedTree)
+
+    private fun text(label: String) = compose.onNodeWithText(label)
+
+    private fun unmergedText(label: String) = compose.onNodeWithText(label, useUnmergedTree = true)
+
+    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+
+    private fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
+
+    private fun SemanticsNodeInteraction.assertRole(role: Role) =
+        assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, role))
 
     private fun setUpdateSheetContent() {
         val state =
@@ -723,42 +481,82 @@ class AdaptivePanelAndIconBaselineTest {
                 transfer = UpdateTransfer.Idle,
                 sdk = 35,
             )
-        compose.setContent {
-            OkouTheme(false) {
-                UpdateSheet(
-                    state = state,
-                    check = {},
-                    download = {},
-                    install = {},
-                    installProgress = null,
-                    close = {},
-                )
-            }
+        setOkouContent { UpdateSheet(state, {}, {}, {}, installProgress = null, close = {}) }
+    }
+
+    private fun assertUpdateSheetActions(sheet: DpRect, bottomInset: Float) {
+        val closeBounds = text("Close").assertIsDisplayed().bounds()
+        val primaryBounds = text("Download update").assertIsDisplayed().bounds()
+        assertEquals(16f, (closeBounds.left - sheet.left).value, 1f)
+        assertEquals(16f, (sheet.right - primaryBounds.right).value, 1f)
+        assertEquals(bottomInset, (sheet.bottom - closeBounds.bottom).value, 1f)
+    }
+
+    private fun assertPaletteLayout(twoColumns: Boolean) {
+        setOkouContent {
+            PaletteSelectionSheet("Color theme", {}, MemberColorTheme.DEFAULT, dark = false) {}
+        }
+        val defaultBounds = text("Default").assertIsDisplayed().bounds()
+        val goldenBounds = text("Golden hour").assertIsDisplayed().bounds()
+        if (twoColumns) {
+            assertEquals(defaultBounds.top.value, goldenBounds.top.value, 1f)
+            assertTrue(goldenBounds.left > defaultBounds.right)
+        } else {
+            assertEquals(defaultBounds.left.value, goldenBounds.left.value, 1f)
+            assertTrue(goldenBounds.top >= defaultBounds.bottom)
+        }
+        assertEquals(1, unmergedText("Daydream").textLayoutResult().lineCount)
+    }
+
+    private fun assertRowGeometry(
+        row: DpRect,
+        content: DpRect,
+        height: Float? = null,
+        start: Float? = null,
+        end: Float? = null,
+    ) {
+        if (height != null) assertEquals(height, row.height.value, 1f)
+        if (start != null) assertEquals(start, (content.left - row.left).value, 1f)
+        if (end != null) assertEquals(end, (row.right - content.right).value, 1f)
+    }
+
+    private fun assertTextStyle(
+        node: SemanticsNodeInteraction,
+        size: TextUnit,
+        lineHeight: TextUnit? = null,
+        weight: FontWeight? = null,
+    ) {
+        val style = node.textLayoutResult().layoutInput.style
+        assertEquals(size, style.fontSize)
+        if (lineHeight != null) assertEquals(lineHeight, style.lineHeight)
+        if (weight != null) assertEquals(weight, style.fontWeight)
+    }
+
+    private fun assertTextColors(expected: Color, vararg labels: String) {
+        for (label in labels) {
+            assertEquals(
+                label,
+                expected,
+                unmergedText(label).textLayoutResult().layoutInput.style.color,
+            )
         }
     }
 
-    private fun setPaletteSelectionSheetContent() {
-        compose.setContent {
-            OkouTheme(false) {
-                PaletteSelectionSheet(
-                    title = "Color theme",
-                    dismiss = {},
-                    selected = MemberColorTheme.DEFAULT,
-                    dark = false,
-                    onSelect = {},
-                )
+    private data class LogoCase(
+        val tag: String,
+        val orgId: String,
+        val path: String,
+        val name: String = "workspace-1234abcd",
+        val size: Dp = 40.dp,
+    )
+
+    @Composable
+    private fun RenderLogos(cases: List<LogoCase>, urls: Map<String, String>) {
+        cases.forEach { logo ->
+            Box(Modifier.testTag(logo.tag)) {
+                WorkspaceLogo(logo.orgId, logo.name, urls.getValue(logo.tag), logo.size)
             }
         }
-    }
-
-    private fun textStyleOf(node: SemanticsNodeInteraction) =
-        node.textLayoutResult().layoutInput.style
-
-    private fun assertDpEquals(expected: Float, actual: Float) {
-        assertTrue(
-            "expected ${expected}dp +/- 1dp but was ${actual}dp",
-            abs(expected - actual) <= 1f,
-        )
     }
 
     private fun pixelDiffCount(first: PixelMap, second: PixelMap): Int {

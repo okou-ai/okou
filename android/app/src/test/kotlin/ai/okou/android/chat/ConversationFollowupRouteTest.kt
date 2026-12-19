@@ -62,50 +62,99 @@ internal abstract class ConversationRouteTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     protected val owners = ViewModelStore()
     protected val fixture = ChatListApiFixture()
-    private var cache: ChatCacheStore? = null
-    private var ownerJob: Job? = null
+    protected var cache: ChatCacheStore? = null
+    private val trackedJobs = mutableListOf<Job>()
 
     protected fun scrollEventId(sequence: Long) =
         "aaaaaaaa-aaaa-4aaa-8aaa-${sequence.toString().padStart(12, '0')}"
 
-    protected fun openRoute(
-        waitForIdle: Boolean = false,
-        content: @Composable (ChatListModel, State<ChatListUiState>) -> Unit,
-    ): ChatListModel {
-        val model = compose.runOnUiThread {
-            val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
-            cache = storage
+    protected fun scrollEventId(sequence: Int) = scrollEventId(sequence.toLong())
+
+    protected fun createListModel(
+        wallMillis: () -> Long = System::currentTimeMillis,
+        realtime: RealtimeService? = null,
+    ): ChatListModel = compose.runOnUiThread {
+        val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
+        cache = storage
+        ViewModelProvider(
+                owners,
+                viewModelFactory {
+                    initializer {
+                        ChatListModel(
+                            fixture.service,
+                            storage,
+                            fixture.identity,
+                            { true },
+                            {},
+                            realtime = realtime,
+                            wallMillis = wallMillis,
+                        )
+                    }
+                },
+            )[ChatListModel::class.java]
+            .also {
+                it.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add)
+                it.refresh()
+            }
+    }
+
+    protected fun createRunControlsModel(history: ConversationHistoryModel): RunControlsModel =
+        compose.runOnUiThread {
             ViewModelProvider(
                     owners,
                     viewModelFactory {
                         initializer {
-                            ChatListModel(fixture.service, storage, fixture.identity, { true }, {})
+                            RunControlsModel(
+                                fixture.service,
+                                RunControlOwners(),
+                                fixture.identity,
+                                history,
+                                { true },
+                                {},
+                            )
                         }
                     },
-                )[ChatListModel::class.java]
-                .also {
-                    ownerJob = it.viewModelScope.coroutineContext[Job]
-                    it.refresh()
-                }
+                )[RunControlsModel::class.java]
+                .also { it.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add) }
         }
+
+    protected fun openRoute(
+        threadId: String = CHAT_PERSONAL,
+        waitForIdle: Boolean = false,
+        wallMillis: () -> Long = System::currentTimeMillis,
+        realtime: RealtimeService? = null,
+        timeoutMs: Long = 10_000,
+        content: @Composable (ChatListModel, State<ChatListUiState>) -> Unit,
+    ): ChatListModel {
+        val model = createListModel(wallMillis = wallMillis, realtime = realtime)
         compose.setContent {
             val list = model.uiState.collectAsStateWithLifecycle()
             content(model, list)
         }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
-        }
-        compose.runOnIdle {
-            model.history.open(model.uiState.value.threads.single { it.id == CHAT_PERSONAL })
-        }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
-        }
+        awaitOpen(model, threadId, timeoutMs)
         if (waitForIdle) compose.waitForIdle()
         return model
     }
 
+    protected fun awaitOpen(
+        model: ChatListModel,
+        threadId: String = CHAT_PERSONAL,
+        timeoutMs: Long = 10_000,
+    ) {
+        compose.waitUntil(timeoutMs) {
+            compose.runOnIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
+        }
+        compose.runOnIdle {
+            model.history.open(model.uiState.value.threads.single { it.id == threadId })
+        }
+        compose.waitUntil(timeoutMs) {
+            compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
+        }
+    }
+
     protected open fun beforeClose() = Unit
+
+    protected open fun awaitCleared(): Boolean = trackedJobs.all(Job::isCompleted)
 
     @After
     fun close() {
@@ -115,11 +164,10 @@ internal abstract class ConversationRouteTestFixture {
                 { beforeClose() },
                 { compose.runOnUiThread { owners.clear() } },
                 {
-                    val job = ownerJob
-                    if (job != null) {
+                    if (!awaitCleared()) {
                         compose.waitUntil(10_000) {
                             shadowOf(Looper.getMainLooper()).idle()
-                            job.isCompleted
+                            awaitCleared()
                         }
                     }
                 },

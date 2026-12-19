@@ -39,35 +39,38 @@ internal abstract class PersonalInstructionsModelTestFixture {
     protected val PersonalInstructionsModel.state
         get() = uiState.value
 
-    protected fun TestScope.advance(ms: Long) {
-        advanceTimeBy(ms)
-        runCurrent()
-    }
-
-    protected fun TestScope.openModel(
-        create: (Boolean) -> PersonalInstructionsModel,
-        clearPrevious: Boolean = false,
-    ) =
-        create(clearPrevious).apply {
-            open()
-            runCurrent()
-        }
-
-    protected suspend fun PersonalInstructionsDraftStore.savedDraft() = load(identity).draft
-
     protected fun httpError(code: Int, errorCode: String? = null, message: String? = null) =
         ApiFailure.Http(code, errorCode, message, null)
 
     protected fun networkError(message: String) = ApiFailure.Network(IOException(message))
 
+    protected fun assertDurableAttempt(
+        draft: InstructionsDraft?,
+        content: String,
+        version: String,
+    ) {
+        val durable = checkNotNull(draft)
+        assertTrue(durable.attempted)
+        assertEquals(content, durable.content)
+        assertEquals(version, durable.base.version)
+    }
+
     protected class Service : PersonalInstructionsService {
         var saved =
             PersonalInstructions("org-a", "user-a", "Original", "2026-11-14T00:00:00Z", "v1")
+        var reads = 0
         val writes = mutableListOf<Pair<String, String>>()
         var read: suspend () -> PersonalInstructions = { saved }
         var write: suspend (String, String) -> PersonalInstructions = { content, version ->
             if (version != saved.version) throw ApiFailure.Http(409, null, null, null)
-            saved.copy(content = content, version = saved.version + "-next").also { saved = it }
+            updateSaved(content = content, version = saved.version + "-next")
+        }
+
+        fun updateSaved(
+            content: String = saved.content,
+            version: String = saved.version,
+        ): PersonalInstructions = saved.copy(content = content, version = version).also {
+            saved = it
         }
 
         fun holdRead() =
@@ -75,7 +78,10 @@ internal abstract class PersonalInstructionsModelTestFixture {
                 read = { deferred.await() }
             }
 
-        override suspend fun personalInstructions() = read()
+        override suspend fun personalInstructions(): PersonalInstructions {
+            reads++
+            return read()
+        }
 
         override suspend fun updatePersonalInstructions(
             content: String,
@@ -86,15 +92,69 @@ internal abstract class PersonalInstructionsModelTestFixture {
         }
     }
 
+    protected inner class InstructionsEnv(
+        private val scope: TestScope,
+        val service: Service,
+        val store: PersonalInstructionsDraftStore,
+        val failures: MutableList<Exception>,
+        private val creator: (Boolean) -> PersonalInstructionsModel,
+    ) {
+        fun create(clearPrevious: Boolean = false) = creator(clearPrevious)
+
+        fun openModel(clearPrevious: Boolean = false) =
+            create(clearPrevious).also {
+                it.open()
+                runCurrent()
+            }
+
+        fun advanceTimeBy(ms: Long) = scope.advanceTimeBy(ms)
+
+        fun runCurrent() = scope.runCurrent()
+
+        fun advance(ms: Long) {
+            scope.advanceTimeBy(ms)
+            scope.runCurrent()
+        }
+
+        fun PersonalInstructionsModel.refreshNow() {
+            refresh()
+            runCurrent()
+        }
+
+        fun PersonalInstructionsModel.saveNow() {
+            save()
+            runCurrent()
+        }
+
+        fun PersonalInstructionsModel.editNow(content: String) {
+            edit(content)
+            runCurrent()
+        }
+
+        fun PersonalInstructionsModel.reopen() {
+            closePanel()
+            open()
+            runCurrent()
+        }
+
+        fun <T> CompletableDeferred<T>.completeNow(value: T) {
+            complete(value)
+            runCurrent()
+        }
+
+        suspend fun savedDraft() = store.load(identity).draft
+
+        suspend fun assertNoDraft() = assertNull(savedDraft())
+
+        fun assertNoWrites() = assertTrue(service.writes.isEmpty())
+
+        fun PersonalInstructionsModel.assertPhase(expected: InstructionsPhase) =
+            assertEquals(expected, state.phase)
+    }
+
     protected fun check(
         directory: () -> File = { temporary.newFolder() },
-        action:
-            suspend TestScope.(
-                Service,
-                PersonalInstructionsDraftStore,
-                (Boolean) -> PersonalInstructionsModel,
-                MutableList<Exception>,
-            ) -> Unit,
+        action: suspend InstructionsEnv.() -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
@@ -121,158 +181,133 @@ internal abstract class PersonalInstructionsModelTestFixture {
             )[PersonalInstructionsModel::class.java]
         }
         try {
-            action(service, store, ::model, failures)
+            InstructionsEnv(this, service, store, failures, ::model).action()
         } finally {
-            viewModels.forEach { it.clear() }
-            runCurrent()
-            store.close()
-            Dispatchers.resetMain()
+            try {
+                try {
+                    viewModels.forEach(ViewModelStore::clear)
+                    runCurrent()
+                } finally {
+                    store.close()
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
         }
     }
 }
 
-private fun TestScope.refreshAndRun(model: PersonalInstructionsModel) {
-    model.refresh()
-    runCurrent()
-}
-
-private fun TestScope.saveAndRun(model: PersonalInstructionsModel) {
-    model.save()
-    runCurrent()
-}
-
-private fun TestScope.editAndRun(model: PersonalInstructionsModel, content: String) {
-    model.edit(content)
-    runCurrent()
-}
-
-private fun <T> TestScope.completeAndRun(deferred: CompletableDeferred<T>, value: T) {
-    deferred.complete(value)
-    runCurrent()
-}
-
-private fun assertDurableAttempt(
-    draft: InstructionsDraft?,
-    content: String,
-    version: String,
+private inline fun <T> withDeferred(
+    fallback: T,
+    onFinally: () -> Unit = {},
+    block: (CompletableDeferred<T>) -> Unit,
 ) {
-    val durable = checkNotNull(draft)
-    assertTrue(durable.attempted)
-    assertEquals(content, durable.content)
-    assertEquals(version, durable.base.version)
+    val deferred = CompletableDeferred<T>()
+    try {
+        block(deferred)
+    } finally {
+        deferred.complete(fallback)
+        onFinally()
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixture() {
     @Test
-    fun workspaceEvictionRetiresAnAttachedWindowsReadBeforeRecovery() =
-        check { service, store, create, _ ->
-            val window = openModel(create)
-            window.edit("Unsaved edit")
-
-            val oldResponse = CompletableDeferred<PersonalInstructions>()
+    fun workspaceEvictionRetiresAnAttachedWindowsReadBeforeRecovery() = check {
+        val window = openModel()
+        window.edit("Unsaved edit")
+        withDeferred(service.saved) { oldResponse ->
             service.read = { withContext(NonCancellable) { oldResponse.await() } }
-            try {
-                refreshAndRun(window)
-                assertEquals(InstructionsRequest.Refreshing, window.state.request)
-                store.forgetConfirmed(identity)
-                assertNull(window.state.saved)
-                assertEquals("Unsaved edit", window.state.content)
-                assertFalse(window.state.busy)
+            window.refreshNow()
+            assertEquals(InstructionsRequest.Refreshing, window.state.request)
+            store.forgetConfirmed(identity)
+            assertNull(window.state.saved)
+            assertEquals("Unsaved edit", window.state.content)
+            assertFalse(window.state.busy)
 
-                service.read = { service.saved.copy(version = "recovered") }
-                refreshAndRun(window)
-                assertEquals("recovered", window.state.saved?.version)
-                completeAndRun(oldResponse, service.saved)
-                assertEquals("recovered", store.freshConfirmed(identity)?.version)
-                assertEquals("recovered", window.state.saved?.version)
-                assertEquals("Unsaved edit", window.state.content)
-            } finally {
-                oldResponse.complete(service.saved)
-            }
+            service.read = { service.saved.copy(version = "recovered") }
+            window.refreshNow()
+            assertEquals("recovered", window.state.saved?.version)
+            oldResponse.completeNow(service.saved)
+            assertEquals("recovered", store.freshConfirmed(identity)?.version)
+            assertEquals("recovered", window.state.saved?.version)
+            assertEquals("Unsaved edit", window.state.content)
         }
+    }
 
     @Test
-    fun freshReopenAndJoiningAnOpenPanelKeepContentButExpiredReopenLoads() =
-        check { service, store, create, _ ->
-            val model = create(false)
-            assertEquals(InstructionsPhase.Idle, model.state.phase)
-            assertNull(model.state.initialReadStartedAt)
-            model.open()
-            assertEquals(InstructionsPhase.Loading, model.state.phase)
-            assertNotNull(model.state.initialReadStartedAt)
-            runCurrent()
-            assertNull(model.state.initialReadStartedAt)
-            advanceTimeBy(599_999)
-            val response = service.holdRead()
-            model.closePanel()
-            model.open()
-            runCurrent()
-            assertEquals("Original", model.state.content)
-            assertTrue(model.state.canEdit)
-            advanceTimeBy(1)
-            val other = create(false)
-            other.open()
-            assertEquals("Original", model.state.content)
-            model.edit("Edit while refreshing")
-            assertTrue(model.state.canSave)
-            assertEquals("Edit while refreshing", other.state.content)
-            assertNull(store.savedDraft())
-            completeAndRun(
-                response,
-                service.saved.copy(content = "Updated elsewhere", version = "v2"),
-            )
-            assertEquals(InstructionsPhase.Ready, model.state.phase)
-            assertEquals("Edit while refreshing", model.state.content)
-            assertEquals("v2", model.state.saved?.version)
-            assertTrue(model.state.canSave)
-            assertTrue(model.discardEdits(model.state.draftRevision))
-            assertEquals("Updated elsewhere", model.state.content)
+    fun freshReopenAndJoiningAnOpenPanelKeepContentButExpiredReopenLoads() = check {
+        val model = create()
+        model.assertPhase(InstructionsPhase.Idle)
+        assertNull(model.state.initialReadStartedAt)
+        model.open()
+        model.assertPhase(InstructionsPhase.Loading)
+        assertNotNull(model.state.initialReadStartedAt)
+        runCurrent()
+        assertNull(model.state.initialReadStartedAt)
+        advanceTimeBy(599_999)
+        val response = service.holdRead()
+        model.reopen()
+        assertEquals("Original", model.state.content)
+        assertTrue(model.state.canEdit)
+        advanceTimeBy(1)
+        val other = create()
+        other.open()
+        assertEquals("Original", model.state.content)
+        model.edit("Edit while refreshing")
+        assertTrue(model.state.canSave)
+        assertEquals("Edit while refreshing", other.state.content)
+        assertNoDraft()
+        response.completeNow(service.saved.copy(content = "Updated elsewhere", version = "v2"))
+        model.assertPhase(InstructionsPhase.Ready)
+        assertEquals("Edit while refreshing", model.state.content)
+        assertEquals("v2", model.state.saved?.version)
+        assertTrue(model.state.canSave)
+        assertTrue(model.discardEdits(model.state.draftRevision))
+        assertEquals("Updated elsewhere", model.state.content)
 
-            other.closePanel()
-            advanceTimeBy(600_000)
-            val next = service.holdRead()
-            other.open()
-            runCurrent()
-            assertEquals(InstructionsRequest.Refreshing, model.state.request)
-            assertEquals("Updated elsewhere", model.state.content)
-            assertEquals("Updated elsewhere", other.state.content)
-            assertTrue(model.state.canEdit)
-            completeAndRun(next, service.saved.copy(content = "Latest", version = "v3"))
-            assertEquals("Latest", model.state.content)
+        other.closePanel()
+        advanceTimeBy(600_000)
+        val next = service.holdRead()
+        other.open()
+        runCurrent()
+        assertEquals(InstructionsRequest.Refreshing, model.state.request)
+        assertEquals("Updated elsewhere", model.state.content)
+        assertEquals("Updated elsewhere", other.state.content)
+        assertTrue(model.state.canEdit)
+        next.completeNow(service.saved.copy(content = "Latest", version = "v3"))
+        assertEquals("Latest", model.state.content)
 
-            model.closePanel()
-            other.closePanel()
-            advanceTimeBy(600_000)
-            val reopened = service.holdRead()
-            model.open()
-            runCurrent()
-            assertEquals(InstructionsPhase.Loading, model.state.phase)
-            assertNull(model.state.saved)
-            assertFalse(model.state.canEdit)
-            completeAndRun(reopened, service.saved.copy(content = "Reopened", version = "v4"))
-            assertEquals("Reopened", model.state.content)
-        }
+        model.closePanel()
+        other.closePanel()
+        advanceTimeBy(600_000)
+        val reopened = service.holdRead()
+        model.open()
+        runCurrent()
+        model.assertPhase(InstructionsPhase.Loading)
+        assertNull(model.state.saved)
+        assertFalse(model.state.canEdit)
+        reopened.completeNow(service.saved.copy(content = "Reopened", version = "v4"))
+        assertEquals("Reopened", model.state.content)
+    }
 
     @Test
-    fun backgroundRetriesKeepOpenContentButAccessLossEvictsIt() = check { service, _, create, _ ->
-        val model = openModel(create)
-        var refreshAttempts = 0
-        service.read = {
-            refreshAttempts++
-            throw networkError("refresh unavailable")
-        }
+    fun backgroundRetriesKeepOpenContentButAccessLossEvictsIt() = check {
+        val model = openModel()
+        service.reads = 0
+        service.read = { throw networkError("refresh unavailable") }
         advanceTimeBy(599_999)
         model.open()
         runCurrent()
-        assertEquals(1, refreshAttempts)
+        assertEquals(1, service.reads)
         assertEquals(InstructionsRequest.Refreshing, model.state.request)
         assertEquals("Original", model.state.content)
         assertTrue(model.state.canEdit)
         advance(6_000)
-        assertEquals(3, refreshAttempts)
-        assertEquals(InstructionsPhase.Ready, model.state.phase)
+        assertEquals(3, service.reads)
+        model.assertPhase(InstructionsPhase.Ready)
         assertEquals(InstructionsRead.RefreshFailed, model.state.read)
         assertEquals("Original", model.state.content)
         model.edit("Edit from the confirmed value")
@@ -280,268 +315,253 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         assertTrue(model.discardEdits(model.state.draftRevision))
 
         service.read = { throw httpError(403) }
-        refreshAndRun(model)
-        assertEquals(InstructionsPhase.Unavailable, model.state.phase)
+        model.refreshNow()
+        model.assertPhase(InstructionsPhase.Unavailable)
         assertFalse(model.state.canEdit)
 
         val response = service.holdRead()
         model.open()
         runCurrent()
-        assertEquals(InstructionsPhase.Loading, model.state.phase)
+        model.assertPhase(InstructionsPhase.Loading)
         assertNull(model.state.saved)
         response.completeExceptionally(networkError("cold read unavailable"))
         runCurrent()
-        assertEquals(InstructionsPhase.Loading, model.state.phase)
+        model.assertPhase(InstructionsPhase.Loading)
         advance(6_000)
-        assertEquals(InstructionsPhase.Failed, model.state.phase)
+        model.assertPhase(InstructionsPhase.Failed)
     }
 
     @Test
-    fun editsSurviveRefreshAndConditionalClearUsesTheLatestVersion() =
-        check { service, store, create, _ ->
-            val model = openModel(create)
-            model.edit("本地 **draft** 👋\nsecond line")
-            assertEquals("本地 **draft** 👋\nsecond line", model.state.content)
-            service.saved = service.saved.copy(content = "Changed on Web", version = "external")
-            refreshAndRun(model)
-            assertEquals(InstructionsPhase.Ready, model.state.phase)
-            assertEquals("本地 **draft** 👋\nsecond line", model.state.content)
-            assertEquals("external", model.state.saved?.version)
-            assertTrue(model.state.canSave)
-            advanceTimeBy(599_999)
-            model.edit("")
-            service.write = { content, version ->
-                assertDurableAttempt(store.savedDraft(), content, version)
-                service.saved.copy(content = content, version = "cleared").also {
-                    service.saved = it
-                }
-            }
-            model.save()
-            saveAndRun(model)
-            assertEquals(listOf("" to "external"), service.writes)
-            assertEquals("", service.saved.content)
-            assertNull(model.state.draft)
-            assertNull(store.savedDraft())
-
-            advanceTimeBy(1)
-            assertNull(store.freshConfirmed(identity.copy(workspaceId = "org-b")))
-            assertNull(store.freshConfirmed(identity.copy(userId = "user-b")))
-            val response = service.holdRead()
-            model.closePanel()
-            model.open()
-            runCurrent()
-            assertEquals(InstructionsRequest.Refreshing, model.state.request)
-            assertEquals("", model.state.saved?.content)
-            assertTrue(model.state.canEdit)
-            completeAndRun(response, service.saved)
+    fun editsSurviveRefreshAndConditionalClearUsesTheLatestVersion() = check {
+        val model = openModel()
+        model.edit("本地 **draft** 👋\nsecond line")
+        assertEquals("本地 **draft** 👋\nsecond line", model.state.content)
+        service.updateSaved("Changed on Web", "external")
+        model.refreshNow()
+        model.assertPhase(InstructionsPhase.Ready)
+        assertEquals("本地 **draft** 👋\nsecond line", model.state.content)
+        assertEquals("external", model.state.saved?.version)
+        assertTrue(model.state.canSave)
+        advanceTimeBy(599_999)
+        model.edit("")
+        service.write = { content, version ->
+            assertDurableAttempt(savedDraft(), content, version)
+            service.updateSaved(content = content, version = "cleared")
         }
+        model.save()
+        model.saveNow()
+        assertEquals(listOf("" to "external"), service.writes)
+        assertEquals("", service.saved.content)
+        assertNull(model.state.draft)
+        assertNoDraft()
+
+        advanceTimeBy(1)
+        assertNull(store.freshConfirmed(identity.copy(workspaceId = "org-b")))
+        assertNull(store.freshConfirmed(identity.copy(userId = "user-b")))
+        val response = service.holdRead()
+        model.reopen()
+        assertEquals(InstructionsRequest.Refreshing, model.state.request)
+        assertEquals("", model.state.saved?.content)
+        assertTrue(model.state.canEdit)
+        response.completeNow(service.saved)
+    }
 
     @Test
-    fun refreshClearsAnEditThatExactlyMatchesTheNewServerValue() =
-        check { service, store, create, _ ->
-            val model = openModel(create)
-            model.edit("Same new text")
-            service.saved = service.saved.copy(content = "Same new text", version = "v2")
-            refreshAndRun(model)
-            assertEquals("Same new text", model.state.content)
-            assertEquals("v2", model.state.saved?.version)
-            assertNull(model.state.draft)
-            assertNull(store.savedDraft())
-            assertFalse(model.state.canSave)
-            saveAndRun(model)
-            assertTrue(service.writes.isEmpty())
-        }
+    fun refreshClearsAnEditThatExactlyMatchesTheNewServerValue() = check {
+        val model = openModel()
+        model.edit("Same new text")
+        service.updateSaved("Same new text", "v2")
+        model.refreshNow()
+        assertEquals("Same new text", model.state.content)
+        assertEquals("v2", model.state.saved?.version)
+        assertNull(model.state.draft)
+        assertNoDraft()
+        assertFalse(model.state.canSave)
+        model.saveNow()
+        assertNoWrites()
+    }
 
     @Test
-    fun staleSaveRequiresAnotherExplicitSaveAgainstTheLatestVersion() =
-        check { service, store, create, _ ->
-            val model = openModel(create)
-            val old = service.saved
-            service.saved = service.saved.copy(content = "Changed on Web", version = "v2")
-            val heldRefresh = CompletableDeferred<PersonalInstructions>()
-            var reads = 0
-            service.read = { if (reads++ == 0) heldRefresh.await() else service.saved }
-            val write = service.write
-            service.write = { content, version ->
-                assertDurableAttempt(store.savedDraft(), content, version)
-                write(content, version)
-            }
-            refreshAndRun(model)
+    fun staleSaveRequiresAnotherExplicitSaveAgainstTheLatestVersion() = check {
+        val model = openModel()
+        val old = service.saved
+        service.updateSaved("Changed on Web", "v2")
+        service.reads = 0
+        val defaultWrite = service.write
+        service.write = { content, version ->
+            assertDurableAttempt(savedDraft(), content, version)
+            defaultWrite(content, version)
+        }
+        withDeferred(old) { heldRefresh ->
+            service.read = { if (service.reads == 1) heldRefresh.await() else service.saved }
+            model.refreshNow()
             model.edit("My local edit")
             assertTrue(model.state.canSave)
-            saveAndRun(model)
-            completeAndRun(heldRefresh, old)
-            assertEquals(1, reads)
-            assertEquals(listOf("My local edit" to "v1"), service.writes)
-            assertEquals("My local edit", model.state.content)
-            assertTrue(model.state.saveRejected)
-            assertTrue(model.state.canSave)
-            saveAndRun(model)
-            assertEquals(2, reads)
-            assertEquals(listOf("My local edit" to "v1", "My local edit" to "v2"), service.writes)
-            assertEquals("My local edit", model.state.content)
-            assertEquals("My local edit", service.saved.content)
-            assertNull(store.savedDraft())
-
-            model.edit("New edit")
-            service.write = { _, _ -> throw httpError(409) }
-            saveAndRun(model)
-            assertEquals(3, service.writes.size)
-            assertEquals(2, reads)
-            assertTrue(model.state.saveRejected)
-            assertEquals("New edit", model.state.content)
-            assertTrue(model.state.canSave)
-            assertNull(store.savedDraft())
+            model.saveNow()
+            heldRefresh.completeNow(old)
         }
+        assertEquals(1, service.reads)
+        assertEquals(listOf("My local edit" to "v1"), service.writes)
+        assertEquals("My local edit", model.state.content)
+        assertTrue(model.state.saveRejected)
+        assertTrue(model.state.canSave)
+        model.saveNow()
+        assertEquals(2, service.reads)
+        assertEquals(listOf("My local edit" to "v1", "My local edit" to "v2"), service.writes)
+        assertEquals("My local edit", model.state.content)
+        assertEquals("My local edit", service.saved.content)
+        assertNoDraft()
+
+        model.edit("New edit")
+        service.write = { _, _ -> throw httpError(409) }
+        model.saveNow()
+        assertEquals(3, service.writes.size)
+        assertEquals(2, service.reads)
+        assertTrue(model.state.saveRejected)
+        assertEquals("New edit", model.state.content)
+        assertTrue(model.state.canSave)
+        assertNoDraft()
+    }
 
     @Test
-    fun anAcceptedButDisconnectedSaveStaysEditableUntilANormalRead() =
-        check { service, store, create, _ ->
-            val model = openModel(create)
-            var reads = 0
-            service.read = { service.saved.also { reads++ } }
-            model.edit("New Instructions")
-            service.write = { content, _ ->
-                service.saved = service.saved.copy(content = content, version = "committed")
-                throw networkError("response lost")
-            }
-            saveAndRun(model)
-            assertEquals(InstructionsPhase.Ready, model.state.phase)
-            assertEquals("New Instructions", model.state.content)
-            assertEquals("Original", model.state.saved?.content)
-            assertTrue(model.state.canSave)
-            assertTrue(model.state.saveRejected)
-            assertFalse(model.state.saveConfirmed)
-            assertEquals(0, reads)
-            assertEquals(1, service.writes.size)
-            refreshAndRun(model)
-            assertEquals(1, reads)
-            assertNull(model.state.draft)
-            assertFalse(model.state.saveConfirmed)
-            assertNull(store.savedDraft())
-            assertEquals(1, service.writes.size)
+    fun anAcceptedButDisconnectedSaveStaysEditableUntilANormalRead() = check {
+        val model = openModel()
+        service.reads = 0
+        model.edit("New Instructions")
+        service.write = { content, _ ->
+            service.updateSaved(content = content, version = "committed")
+            throw networkError("response lost")
         }
+        model.saveNow()
+        model.assertPhase(InstructionsPhase.Ready)
+        assertEquals("New Instructions", model.state.content)
+        assertEquals("Original", model.state.saved?.content)
+        assertTrue(model.state.canSave)
+        assertTrue(model.state.saveRejected)
+        assertFalse(model.state.saveConfirmed)
+        assertEquals(0, service.reads)
+        assertEquals(1, service.writes.size)
+        model.refreshNow()
+        assertEquals(1, service.reads)
+        assertNull(model.state.draft)
+        assertFalse(model.state.saveConfirmed)
+        assertNoDraft()
+        assertEquals(1, service.writes.size)
+    }
 
     @Test
-    fun failedSaveRestoresEditingAndNextTapRefreshesTheBase() = check { service, store, create, _ ->
-        val model = openModel(create)
+    fun failedSaveRestoresEditingAndNextTapRefreshesTheBase() = check {
+        val model = openModel()
         model.edit("Frozen intent")
         service.write = { _, _ -> throw networkError("unknown outcome") }
-        var reads = 0
-        service.read = { service.saved.also { reads++ } }
-        saveAndRun(model)
-        assertEquals(0, reads)
-        assertEquals(InstructionsPhase.Ready, model.state.phase)
+        service.reads = 0
+        model.saveNow()
+        assertEquals(0, service.reads)
+        model.assertPhase(InstructionsPhase.Ready)
         assertEquals(InstructionsRead.Ready, model.state.read)
         assertTrue(model.state.saveRejected)
         assertTrue(model.state.canEdit)
         assertTrue(model.state.canSave)
         assertEquals("Frozen intent", model.state.content)
         assertEquals(1, service.writes.size)
-        assertNull(store.savedDraft())
+        assertNoDraft()
         model.edit("Edited after failure")
         assertFalse(model.state.saveRejected)
         assertEquals(InstructionsRead.Ready, model.state.read)
-        service.saved = service.saved.copy(content = "Changed on Web", version = "v2")
+        service.updateSaved("Changed on Web", "v2")
         service.write = { content, version ->
             assertEquals("v2", version)
-            service.saved.copy(content = content, version = "confirmed").also { service.saved = it }
+            service.updateSaved(content = content, version = "confirmed")
         }
         model.save()
-        saveAndRun(model)
+        model.saveNow()
         assertEquals(2, service.writes.size)
-        assertEquals(1, reads)
+        assertEquals(1, service.reads)
         assertNull(model.state.draft)
         assertEquals("Edited after failure", service.saved.content)
     }
 
     @Test
-    fun aRetryWithAnUnavailableBaseRetainsTheEditWithoutSubmitting() =
-        check { service, store, create, _ ->
-            val model = openModel(create)
-            model.edit("My edit")
-            service.write = { _, _ -> throw networkError("response lost") }
-            saveAndRun(model)
-            var reads = 0
-            service.read = {
-                reads++
-                throw networkError("offline")
-            }
-            saveAndRun(model)
-            assertEquals(1, reads)
-            assertEquals(InstructionsPhase.Ready, model.state.phase)
-            assertEquals("My edit", model.state.content)
-            assertEquals("Original", model.state.saved?.content)
-            assertTrue(model.state.saveRejected)
-            assertTrue(model.state.canSave)
-            assertNull(store.savedDraft())
-            assertEquals(listOf("My edit" to "v1"), service.writes)
-        }
+    fun aRetryWithAnUnavailableBaseRetainsTheEditWithoutSubmitting() = check {
+        val model = openModel()
+        model.edit("My edit")
+        service.write = { _, _ -> throw networkError("response lost") }
+        model.saveNow()
+        service.reads = 0
+        service.read = { throw networkError("offline") }
+        model.saveNow()
+        assertEquals(1, service.reads)
+        model.assertPhase(InstructionsPhase.Ready)
+        assertEquals("My edit", model.state.content)
+        assertEquals("Original", model.state.saved?.content)
+        assertTrue(model.state.saveRejected)
+        assertTrue(model.state.canSave)
+        assertNoDraft()
+        assertEquals(listOf("My edit" to "v1"), service.writes)
+    }
 
     @Test
-    fun featureLocal403DoesNotRetireWorkspaceAndNulNeverBecomesASave() =
-        check { service, store, create, failures ->
-            service.read = { throw httpError(403, "FORBIDDEN", "Unavailable") }
-            val model = openModel(create)
-            assertEquals(InstructionsPhase.Unavailable, model.state.phase)
-            assertTrue(failures.isEmpty())
-            service.read = { service.saved }
-            refreshAndRun(model)
-            model.edit("bad\u0000text")
-            saveAndRun(model)
-            assertFalse(model.state.canSave)
-            assertTrue(service.writes.isEmpty())
-            model.edit("Write denied")
-            service.write = { _, _ -> throw httpError(403, "FORBIDDEN", "Unavailable") }
-            saveAndRun(model)
-            assertEquals(InstructionsPhase.Unavailable, model.state.phase)
-            assertNull(store.freshConfirmed(identity))
-            assertTrue(failures.isEmpty())
-            service.read = { throw httpError(401) }
-            refreshAndRun(model)
-            assertEquals(1, failures.size)
-        }
+    fun featureLocal403DoesNotRetireWorkspaceAndNulNeverBecomesASave() = check {
+        service.read = { throw httpError(403, "FORBIDDEN", "Unavailable") }
+        val model = openModel()
+        model.assertPhase(InstructionsPhase.Unavailable)
+        assertTrue(failures.isEmpty())
+        service.read = { service.saved }
+        model.refreshNow()
+        model.edit("bad\u0000text")
+        model.saveNow()
+        assertFalse(model.state.canSave)
+        assertNoWrites()
+        model.edit("Write denied")
+        service.write = { _, _ -> throw httpError(403, "FORBIDDEN", "Unavailable") }
+        model.saveNow()
+        model.assertPhase(InstructionsPhase.Unavailable)
+        assertNull(store.freshConfirmed(identity))
+        assertTrue(failures.isEmpty())
+        service.read = { throw httpError(401) }
+        model.refreshNow()
+        assertEquals(1, failures.size)
+    }
 
     @Test
-    fun localIntentRestoresWhenTheInstructionsReadFails() =
-        check { service, store, create, failures ->
-            openModel(create)
-            store.persist(identity, InstructionsDraft("Keep my offline draft 👋", service.saved))
-            runCurrent()
-            advanceTimeBy(600_000)
-            service.read = { throw networkError("offline") }
-            val model = openModel(create, clearPrevious = true)
-            advance(6_000)
-            assertEquals(InstructionsPhase.Failed, model.state.phase)
-            assertEquals("Keep my offline draft 👋", model.state.content)
-            assertEquals("v1", model.state.draft?.base?.version)
-            editAndRun(model, service.saved.content)
-            assertEquals(service.saved.content, model.state.content)
-            assertTrue(model.state.canEdit)
-            assertNotNull(model.state.draft)
-            service.read = { service.saved }
-            refreshAndRun(model)
-            assertEquals(InstructionsPhase.Ready, model.state.phase)
-            assertNull(model.state.draft)
-            assertNull(store.savedDraft())
-            service.read = { throw networkError("offline again") }
-            refreshAndRun(model)
-            advance(6_000)
-            editAndRun(model, "Continue editing offline")
-            assertNull(store.savedDraft())
-            assertTrue(service.writes.isEmpty())
-            assertTrue(failures.isEmpty())
-            service.read = { service.saved }
-            refreshAndRun(model)
-            saveAndRun(model)
-            assertEquals(listOf("Continue editing offline" to "v1"), service.writes)
-            assertNull(store.savedDraft())
-        }
+    fun localIntentRestoresWhenTheInstructionsReadFails() = check {
+        openModel()
+        store.persist(identity, InstructionsDraft("Keep my offline draft 👋", service.saved))
+        runCurrent()
+        advanceTimeBy(600_000)
+        service.read = { throw networkError("offline") }
+        val model = openModel(clearPrevious = true)
+        advance(6_000)
+        model.assertPhase(InstructionsPhase.Failed)
+        assertEquals("Keep my offline draft 👋", model.state.content)
+        assertEquals("v1", model.state.draft?.base?.version)
+        model.editNow(service.saved.content)
+        assertEquals(service.saved.content, model.state.content)
+        assertTrue(model.state.canEdit)
+        assertNotNull(model.state.draft)
+        service.read = { service.saved }
+        model.refreshNow()
+        model.assertPhase(InstructionsPhase.Ready)
+        assertNull(model.state.draft)
+        assertNoDraft()
+        service.read = { throw networkError("offline again") }
+        model.refreshNow()
+        advance(6_000)
+        model.editNow("Continue editing offline")
+        assertNoDraft()
+        assertNoWrites()
+        assertTrue(failures.isEmpty())
+        service.read = { service.saved }
+        model.refreshNow()
+        model.saveNow()
+        assertEquals(listOf("Continue editing offline" to "v1"), service.writes)
+        assertNoDraft()
+    }
 
     @Test
-    fun aFailedAtomicCommitCannotAuthorizeARemoteSave() = check { service, store, create, _ ->
-        val model = openModel(create)
-        editAndRun(model, "Must be durable before save")
+    fun aFailedAtomicCommitCannotAuthorizeARemoteSave() = check {
+        val model = openModel()
+        model.editNow("Must be durable before save")
         assertEquals(InstructionsCommit.Committed, store.persist(identity, null).await())
         val directory = temporary.root.listFiles()!!.single()
         val document = directory.listFiles()!!.single()
@@ -551,36 +571,24 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         val obstruction = document.resolve("blocked")
         obstruction.writeText("The atomic destination cannot be replaced")
 
-        saveAndRun(model)
-        assertTrue(service.writes.isEmpty())
+        model.saveNow()
+        assertNoWrites()
         assertEquals("Original", service.saved.content)
         assertTrue(model.state.localFailure)
         assertEquals("Must be durable before save", model.state.content)
-        assertNull(store.savedDraft())
+        assertNoDraft()
         assertFalse(store.load(identity).durable)
 
         assertTrue(obstruction.delete())
         assertTrue(document.delete())
         assertTrue(retained.renameTo(document))
         assertTrue(model.state.canSave)
-        saveAndRun(model)
+        model.saveNow()
         assertFalse(model.state.localFailure)
         assertEquals(listOf("Must be durable before save" to "v1"), service.writes)
         assertEquals("Must be durable before save", service.saved.content)
-        assertNull(store.savedDraft())
+        assertNoDraft()
     }
-
-    @Test
-    fun persistenceFailureKeepsTheOnlyIntentAndPreventsRemoteMutation() =
-        check({ temporary.newFile() }) { service, store, create, _ ->
-            val model = openModel(create)
-            editAndRun(model, "Never lose this")
-            saveAndRun(model)
-            assertTrue(service.writes.isEmpty())
-            assertEquals("Never lose this", model.state.content)
-            assertNull(store.savedDraft())
-            assertFalse(store.load(identity).durable)
-        }
 
     @Test
     fun aFailedJournalWriteStillRejectsSaveWhenCleanupSucceeds() =
@@ -594,267 +602,244 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
                     return false
                 }
             }
-        }) { service, store, create, _ ->
-            val model = openModel(create)
+        }) {
+            val model = openModel()
             model.edit("Keep this edit")
-            saveAndRun(model)
-
+            model.saveNow()
             val failed = model.state
             assertTrue(store.load(identity).durable)
             assertFalse(failed.localFailure)
             assertTrue(failed.saveRejected)
             assertEquals("Keep this edit", failed.content)
             assertTrue(failed.canSave)
-            assertTrue(service.writes.isEmpty())
+            assertNoWrites()
 
-            saveAndRun(model)
+            model.saveNow()
             assertEquals(listOf("Keep this edit" to "v1"), service.writes)
             assertTrue(model.state.saveConfirmed)
         }
 
     @Test
-    fun neverDispatchedSaveDoesNotRestoreAnUnsubmittedDraftAfterOwnerReplacement() =
-        check({ temporary.newFile() }) { service, store, create, _ ->
-            var model = openModel(create)
-            model.edit("Never dispatched")
-            saveAndRun(model)
-            assertTrue(service.writes.isEmpty())
+    fun persistenceFailurePreventsRemoteSaveAndDoesNotRestoreAfterOwnerReplacement() =
+        check({ temporary.newFile() }) {
+            var model = openModel()
+            model.editNow("Never dispatched")
+            model.saveNow()
+            assertNoWrites()
+            assertEquals("Never dispatched", model.state.content)
             assertTrue(model.state.canEdit)
-            assertNull(store.savedDraft())
+            assertNoDraft()
+            assertFalse(store.load(identity).durable)
 
-            model = openModel(create, clearPrevious = true)
+            model = openModel(clearPrevious = true)
             assertEquals("Original", model.state.content)
             assertTrue(model.state.canEdit)
             assertTrue(model.state.localFailure)
-            editAndRun(model, "Continue editing")
-            assertNull(store.savedDraft())
-            assertTrue(service.writes.isEmpty())
+            model.editNow("Continue editing")
+            assertNoDraft()
+            assertNoWrites()
 
-            editAndRun(model, service.saved.content)
+            model.editNow(service.saved.content)
             assertTrue(model.state.localFailure)
             assertTrue(temporary.root.listFiles()!!.single().delete())
-            model.closePanel()
-            model.open()
-            runCurrent()
+            model.reopen()
             assertFalse(model.state.localFailure)
             assertEquals(RestoredInstructionsDraft(null, true), store.load(identity))
-            assertTrue(service.writes.isEmpty())
+            assertNoWrites()
         }
 
     @Test
-    fun currentControllersShareTheFrozenSaveAndRetainTheNextAcceptedDraft() =
-        check { service, store, create, _ ->
-            val first = create(false)
-            val second = create(false)
-            first.open()
-            second.open()
-            runCurrent()
-            first.edit("First draft")
-            second.edit("Latest accepted draft")
-            assertEquals("Latest accepted draft", first.state.content)
+    fun currentControllersShareTheFrozenSaveAndRetainTheNextAcceptedDraft() = check {
+        val first = create()
+        val second = create()
+        first.open()
+        second.open()
+        runCurrent()
+        first.edit("First draft")
+        second.edit("Latest accepted draft")
+        assertEquals("Latest accepted draft", first.state.content)
 
-            val held = CompletableDeferred<Unit>()
+        withDeferred(Unit) { held ->
             service.write = { content, version ->
-                assertDurableAttempt(store.savedDraft(), content, version)
+                assertDurableAttempt(savedDraft(), content, version)
                 held.await()
-                service.saved.copy(content = content, version = "v2").also { service.saved = it }
+                service.updateSaved(content = content, version = "v2")
             }
-            try {
-                first.save()
-                second.edit("Not accepted while saving")
-                second.save()
-                assertFalse(second.state.canEdit)
-                runCurrent()
-                assertEquals(listOf("Latest accepted draft" to "v1"), service.writes)
-                val live = openModel(create, clearPrevious = true)
-                assertEquals(InstructionsPhase.Saving, live.state.phase)
-                completeAndRun(held, Unit)
-                assertEquals("Latest accepted draft", live.state.content)
-                editAndRun(live, "Next accepted draft")
-                assertEquals("Next accepted draft", first.state.content)
-                assertNull(store.savedDraft())
-                val replacement = openModel(create, clearPrevious = true)
-                assertEquals("Next accepted draft", replacement.state.content)
-            } finally {
-                held.complete(Unit)
-            }
+            first.save()
+            second.edit("Not accepted while saving")
+            second.save()
+            assertFalse(second.state.canEdit)
+            runCurrent()
+            assertEquals(listOf("Latest accepted draft" to "v1"), service.writes)
+            val live = openModel(clearPrevious = true)
+            live.assertPhase(InstructionsPhase.Saving)
+            held.completeNow(Unit)
+            assertEquals("Latest accepted draft", live.state.content)
+            live.editNow("Next accepted draft")
+            assertEquals("Next accepted draft", first.state.content)
+            assertNoDraft()
+            val replacement = openModel(clearPrevious = true)
+            assertEquals("Next accepted draft", replacement.state.content)
         }
+    }
 
     @Test
-    fun retiringTheSendingControllerKeepsSharedRecoveryAndFencesItsLateResponse() =
-        check { service, store, create, _ ->
-            val observer = openModel(create)
-            val sender = create(false)
-            sender.edit("Committed before cancellation")
-            val response = CompletableDeferred<Unit>()
+    fun retiringTheSendingControllerKeepsSharedRecoveryAndFencesItsLateResponse() = check {
+        val observer = openModel()
+        val sender = create()
+        sender.edit("Committed before cancellation")
+        withDeferred(Unit) { response ->
             service.write = { content, _ ->
-                val committed = service.saved.copy(content = content, version = "v2")
-                service.saved = committed
+                val committed = service.updateSaved(content = content, version = "v2")
                 withContext(NonCancellable) {
                     response.await()
                     committed
                 }
             }
-            try {
-                saveAndRun(sender)
-                val replacement = create(true)
-                assertEquals(InstructionsPhase.Ready, observer.state.phase)
-                assertTrue(observer.state.canEdit)
-                assertTrue(observer.state.saveRejected)
-                assertTrue(checkNotNull(store.savedDraft()).attempted)
-                refreshAndRun(replacement)
-                assertEquals("Committed before cancellation", observer.state.content)
-                assertTrue(observer.state.canEdit)
-                editAndRun(observer, "Newer unsaved input")
-                completeAndRun(response, Unit)
-                assertEquals("Newer unsaved input", replacement.state.content)
-                assertNull(store.savedDraft())
-                assertEquals(1, service.writes.size)
-            } finally {
-                response.complete(Unit)
-            }
+            sender.saveNow()
+            val replacement = create(clearPrevious = true)
+            observer.assertPhase(InstructionsPhase.Ready)
+            assertTrue(observer.state.canEdit)
+            assertTrue(observer.state.saveRejected)
+            assertTrue(checkNotNull(savedDraft()).attempted)
+            replacement.refreshNow()
+            assertEquals("Committed before cancellation", observer.state.content)
+            assertTrue(observer.state.canEdit)
+            observer.editNow("Newer unsaved input")
+            response.completeNow(Unit)
+            assertEquals("Newer unsaved input", replacement.state.content)
+            assertNoDraft()
+            assertEquals(1, service.writes.size)
         }
+    }
 
     @Test
-    fun retirementBeforeDispatchUnfreezesTheSharedIntentWithoutLosingNewInput() =
-        check { service, store, create, _ ->
-            val first = openModel(create)
-            first.edit("Save cancelled in preparation")
-            first.save()
-            // Retire before the IO dispatcher can acknowledge preparation or start HTTP.
-            val replacement = openModel(create, clearPrevious = true)
-            assertTrue(replacement.state.canEdit)
-            assertNull(store.savedDraft())
-            editAndRun(replacement, "Replacement input")
-            assertNull(store.savedDraft())
-            assertTrue(service.writes.isEmpty())
-        }
+    fun retirementBeforeDispatchUnfreezesTheSharedIntentWithoutLosingNewInput() = check {
+        val first = openModel()
+        first.edit("Save cancelled in preparation")
+        first.save()
+        // Retire before the IO dispatcher can acknowledge preparation or start HTTP.
+        val replacement = openModel(clearPrevious = true)
+        assertTrue(replacement.state.canEdit)
+        assertNoDraft()
+        replacement.editNow("Replacement input")
+        assertNoDraft()
+        assertNoWrites()
+    }
 
     @Test
-    fun retiringARefreshKeepsAnOfflineUndoProvisionalForTheRemainingController() =
-        check { service, store, create, _ ->
-            val observer = openModel(create)
-            val reader = create(false)
-            observer.edit("Local draft")
-            val response = service.holdRead()
-            try {
-                refreshAndRun(reader)
-                val _ = create(true)
-                assertEquals(InstructionsPhase.Failed, observer.state.phase)
-                editAndRun(observer, "Original")
-                assertNotNull(observer.state.draft)
-                assertNull(store.savedDraft())
-                assertFalse(observer.state.canSave)
-                service.saved = service.saved.copy(content = "Changed on Web", version = "v2")
-                service.read = { service.saved }
-                refreshAndRun(observer)
-                assertEquals(InstructionsPhase.Ready, observer.state.phase)
-                assertEquals("Original", observer.state.content)
-                assertTrue(observer.state.canSave)
-                assertTrue(service.writes.isEmpty())
-            } finally {
-                response.complete(service.saved)
-            }
+    fun retiringARefreshKeepsAnOfflineUndoProvisionalForTheRemainingController() = check {
+        val observer = openModel()
+        val reader = create()
+        observer.edit("Local draft")
+        withDeferred(service.saved) { response ->
+            service.read = { response.await() }
+            reader.refreshNow()
+            val _ = create(clearPrevious = true)
+            observer.assertPhase(InstructionsPhase.Failed)
+            observer.editNow("Original")
+            assertNotNull(observer.state.draft)
+            assertNoDraft()
+            assertFalse(observer.state.canSave)
+            service.updateSaved("Changed on Web", "v2")
+            service.read = { service.saved }
+            observer.refreshNow()
+            observer.assertPhase(InstructionsPhase.Ready)
+            assertEquals("Original", observer.state.content)
+            assertTrue(observer.state.canSave)
+            assertNoWrites()
         }
+    }
 
     @Test
-    fun retiredSaveCannotClearAReplacementEditorsRecoveryDocument() =
-        check { service, store, create, _ ->
-            val old = openModel(create)
-            old.edit("Accepted later")
-            val held = CompletableDeferred<Unit>()
+    fun retiredSaveCannotClearAReplacementEditorsRecoveryDocument() = check {
+        val old = openModel()
+        old.edit("Accepted later")
+        withDeferred(Unit, onFinally = { runCurrent() }) { held ->
             service.write = { content, _ ->
                 withContext(NonCancellable) {
                     held.await()
-                    service.saved.copy(content = content, version = "late-server").also {
-                        service.saved = it
-                    }
+                    service.updateSaved(content = content, version = "late-server")
                 }
             }
-            try {
-                saveAndRun(old)
-                service.read = { throw networkError("read unavailable") }
-                val fresh = openModel(create, clearPrevious = true)
-                advance(6_000)
-                assertEquals(InstructionsPhase.Ready, fresh.state.phase)
-                assertTrue(fresh.state.saveRejected)
-                completeAndRun(held, Unit)
-                assertTrue(checkNotNull(store.savedDraft()).attempted)
-                service.read = { service.saved }
-                refreshAndRun(fresh)
-                assertEquals("Accepted later", fresh.state.content)
-                assertNull(fresh.state.draft)
-                assertNull(store.savedDraft())
-                assertEquals(1, service.writes.size)
-            } finally {
-                held.complete(Unit)
-                runCurrent()
-            }
+            old.saveNow()
+            service.read = { throw networkError("read unavailable") }
+            val fresh = openModel(clearPrevious = true)
+            advance(6_000)
+            fresh.assertPhase(InstructionsPhase.Ready)
+            assertTrue(fresh.state.saveRejected)
+            held.completeNow(Unit)
+            assertTrue(checkNotNull(savedDraft()).attempted)
+            service.read = { service.saved }
+            fresh.refreshNow()
+            assertEquals("Accepted later", fresh.state.content)
+            assertNull(fresh.state.draft)
+            assertNoDraft()
+            assertEquals(1, service.writes.size)
         }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFixture() {
     @Test
-    fun discardConfirmationSurvivesARefreshButCannotClearNewInputInAnotherWindow() =
-        check { service, store, create, _ ->
-            val first = openModel(create)
-            val second = create(false)
-            first.edit("Original draft")
-            val originalRevision = first.state.draftRevision
-            second.edit("New draft")
-            assertFalse(first.discardEdits(originalRevision))
-            assertEquals("New draft", first.state.content)
-            second.edit("Original draft")
-            assertFalse(first.discardEdits(originalRevision))
-            second.edit("New draft")
-            val confirmedRevision = second.state.draftRevision
-            service.saved = service.saved.copy(content = "Changed on Web", version = "v2")
-            refreshAndRun(second)
-            assertEquals("New draft", first.state.content)
-            assertTrue(second.state.canSave)
-            assertTrue(first.discardEdits(confirmedRevision))
-            assertEquals("Changed on Web", second.state.content)
-            assertNull(store.savedDraft())
-        }
+    fun discardConfirmationSurvivesARefreshButCannotClearNewInputInAnotherWindow() = check {
+        val first = openModel()
+        val second = create()
+        first.edit("Original draft")
+        val originalRevision = first.state.draftRevision
+        second.edit("New draft")
+        assertFalse(first.discardEdits(originalRevision))
+        assertEquals("New draft", first.state.content)
+        second.edit("Original draft")
+        assertFalse(first.discardEdits(originalRevision))
+        second.edit("New draft")
+        val confirmedRevision = second.state.draftRevision
+        service.updateSaved("Changed on Web", "v2")
+        second.refreshNow()
+        assertEquals("New draft", first.state.content)
+        assertTrue(second.state.canSave)
+        assertTrue(first.discardEdits(confirmedRevision))
+        assertEquals("Changed on Web", second.state.content)
+        assertNoDraft()
+    }
 
     @Test
-    fun discardConfirmationSurvivesResolvingAnInterruptedSave() =
-        check { service, store, create, _ ->
-            openModel(create)
-            store
-                .persist(
-                    identity,
-                    InstructionsDraft("Interrupted draft", service.saved, attempted = true),
-                )
-                .await()
+    fun discardConfirmationSurvivesResolvingAnInterruptedSave() = check {
+        openModel()
+        store
+            .persist(
+                identity,
+                InstructionsDraft("Interrupted draft", service.saved, attempted = true),
+            )
+            .await()
 
-            val read = service.holdRead()
-            val model = openModel(create, clearPrevious = true)
-            assertTrue(model.state.canEdit)
-            val confirmedRevision = model.state.draftRevision
+        val read = service.holdRead()
+        val model = openModel(clearPrevious = true)
+        assertTrue(model.state.canEdit)
+        val confirmedRevision = model.state.draftRevision
 
-            service.saved = service.saved.copy(content = "Changed on Web", version = "v2")
-            completeAndRun(read, service.saved)
-            assertEquals("Interrupted draft", model.state.content)
-            assertTrue(model.discardEdits(confirmedRevision))
-            assertEquals("Changed on Web", model.state.content)
-            assertNull(store.savedDraft())
-        }
+        service.updateSaved("Changed on Web", "v2")
+        read.completeNow(service.saved)
+        assertEquals("Interrupted draft", model.state.content)
+        assertTrue(model.discardEdits(confirmedRevision))
+        assertEquals("Changed on Web", model.state.content)
+        assertNoDraft()
+    }
 
     @Test
-    fun unconfirmedSaveCanBeDiscardedImmediately() = check { service, store, create, _ ->
-        val model = openModel(create)
+    fun unconfirmedSaveCanBeDiscardedImmediately() = check {
+        val model = openModel()
         model.edit("Frozen intent")
         service.write = { _, _ -> throw networkError("response lost") }
-        saveAndRun(model)
-        assertEquals(InstructionsPhase.Ready, model.state.phase)
+        model.saveNow()
+        model.assertPhase(InstructionsPhase.Ready)
         assertTrue(model.state.canSave)
         assertTrue(model.discardEdits(model.state.draftRevision))
         runCurrent()
         assertEquals("Original", model.state.content)
-        assertNull(store.savedDraft())
+        assertNoDraft()
         assertEquals(1, service.writes.size)
     }
 }

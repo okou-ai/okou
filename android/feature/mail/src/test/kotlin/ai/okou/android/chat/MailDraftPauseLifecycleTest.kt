@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -173,28 +172,6 @@ class MailDraftPauseLifecycleTest {
         fixture.readFailure = httpFailure(404)
         activateReviewing(firstMailId)
         assertNull(reviewOf(firstMailId))
-    }
-
-    private fun MailDraftModelTest.Fixture.holdReadGate():
-        Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
-        val started = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        beforeRead = {
-            started.complete(Unit)
-            release.await()
-        }
-        return started to release
-    }
-
-    private fun MailDraftModelTest.Fixture.holdBatchGate():
-        Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
-        val started = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        beforeBatch = {
-            started.complete(Unit)
-            release.await()
-        }
-        return started to release
     }
 
     private fun MailTestScope.reviewOf(id: String) = model.draftReviews.value[id]

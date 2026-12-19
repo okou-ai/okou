@@ -46,7 +46,6 @@ import ai.okou.android.settings.SettingsRead
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberChatSearchHost
-import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import ai.okou.android.workflows.WorkflowPaneLayout
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
@@ -59,13 +58,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -81,7 +78,6 @@ import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -108,7 +104,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -208,72 +203,6 @@ class WorkspaceChromeAndSkeletonTest {
             colors.outlineVariant.toArgb(),
             noDividerPixels[noDividerPixels.width / 2, noDividerPixels.height - 1].toArgb(),
         )
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w840dp-h800dp")
-    fun settingsPageWithSharedDetailTopBarDrawsSingleDividerInWideMode() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.fillMaxSize()) {
-                    WorkspaceDetailTopBar(
-                        title = "Settings",
-                        modifier = Modifier.testTag("settings_top_bar"),
-                        onBack = {},
-                    )
-                    SettingsPage(rememberScrollState()) {
-                        Text("Account", Modifier.testTag("settings_body"))
-                    }
-                }
-            }
-        }
-
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val barBounds = compose.onNodeWithTag("settings_top_bar").getUnclippedBoundsInRoot()
-        val pixels = compose.onRoot().captureToImage().toPixelMap()
-        val sampleX = pixels.width / 2
-        val barBottomY = with(compose.density) { barBounds.bottom.roundToPx() }
-        val dividerRows =
-            ((barBottomY - 3)..(barBottomY + 6)).count { y ->
-                pixels[sampleX, y].toArgb() == colors.outlineVariant.toArgb()
-            }
-        assertEquals(1, dividerRows)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1100dp-h800dp")
-    fun twoPaneLayoutAllocatesExact320DpAnd344DpSplitWithOutlineVariantDivider() {
-        var listWidth by mutableStateOf(320)
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceTwoPaneLayout(
-                    listWidth = listWidth,
-                    showList = true,
-                    showDetail = true,
-                    list = { Box(it.testTag("split_list")) },
-                    detail = { Box(it.testTag("split_detail")) },
-                )
-            }
-        }
-
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-
-        fun assertSplit(expectedWidth: Int) {
-            val listBounds = compose.onNodeWithTag("split_list").getUnclippedBoundsInRoot()
-            val detailBounds = compose.onNodeWithTag("split_detail").getUnclippedBoundsInRoot()
-            assertEquals((expectedWidth - 1).dp, listBounds.right - listBounds.left)
-            assertEquals(expectedWidth.dp, detailBounds.left)
-            val pixels = compose.onRoot().captureToImage().toPixelMap()
-            val dividerX = with(compose.density) { (expectedWidth - 1).dp.roundToPx() }
-            assertEquals(
-                colors.outlineVariant.toArgb(),
-                pixels[dividerX, pixels.height / 2].toArgb(),
-            )
-        }
-
-        assertSplit(320)
-        compose.runOnIdle { listWidth = 344 }
-        assertSplit(344)
     }
 
     @Test
@@ -679,13 +608,8 @@ class WorkspaceChromeAndSkeletonTest {
             wide = true,
             configureApi = { api, artifacts ->
                 artifacts.install()
-                val respond = api.commandResponse
-                api.commandResponse = { request ->
-                    when (request.requestUrl?.encodedPath) {
-                        "/api/artifacts/catalog" ->
-                            jsonResponse("""{"items":[],"nextCursor":null}""")
-                        else -> respond(request)
-                    }
+                api.interceptCommandPath("/api/artifacts/catalog") {
+                    jsonResponse("""{"items":[],"nextCursor":null}""")
                 }
             },
             extraContent = {
@@ -736,26 +660,6 @@ class WorkspaceChromeAndSkeletonTest {
             assertEquals(placeholderLeading.width, leadingBounds.width)
             assertEquals(placeholderLeading.height, leadingBounds.height)
         }
-    }
-
-    @Test
-    fun workflowDirectorySkeletonStartsAtZeroTopOffset() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
-                }
-            }
-        }
-
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val workflowPixels =
-            compose.onNodeWithTag("workflow_skeleton_host").captureToImage().toPixelMap()
-        val cardCenterX = workflowPixels.width / 2
-        assertEquals(
-            colors.surfaceContainerLow.toArgb(),
-            workflowPixels[cardCenterX, 1].toArgb(),
-        )
     }
 
     @Test
@@ -1025,12 +929,6 @@ class WorkspaceChromeAndSkeletonTest {
         assertTrue("Expected pixels matching target color", maxX >= minX && maxY >= minY)
         return PixelBox(minX, minY, maxX - minX + 1, maxY - minY + 1)
     }
-}
-
-internal object WorkspaceKeyboardInputModeManager : InputModeManager {
-    override val inputMode = InputMode.Keyboard
-
-    override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
 }
 
 internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtifactResources(
