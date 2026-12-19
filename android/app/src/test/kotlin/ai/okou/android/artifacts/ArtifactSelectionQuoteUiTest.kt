@@ -1105,7 +1105,7 @@ internal class ArtifactSelectionQuoteUiTest {
             // Stale chat target rejects without mutating draft or firing onQuoteAccepted
             assertFalse(
                 staleTarget.onQuote(
-                    ComposerFeedbackSelection("deployment", staleTarget.source),
+                    ComposerFeedbackSelection(quote = "deployment", source = staleTarget.source),
                 ) {
                     modifierAccepted += 1
                 },
