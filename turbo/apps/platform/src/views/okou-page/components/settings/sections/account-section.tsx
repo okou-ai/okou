@@ -32,6 +32,7 @@ export function AccountSection() {
   return (
     <UserProfile
       routing="hash"
+      apiKeysProps={{ hide: true }}
       appearance={clerkAccountAppearance}
       fallback={loading}
     />

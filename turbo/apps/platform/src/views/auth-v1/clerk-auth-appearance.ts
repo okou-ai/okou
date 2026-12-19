@@ -54,6 +54,8 @@ export const clerkAccountAppearance = {
     rootBox: "h-full w-full",
     cardBox: "h-full w-full max-w-full border-0 shadow-none",
     scrollBox: "m-0 border-0 shadow-none",
+    // Billing lives in Okou workspace settings. Omit the duplicate Clerk link.
+    navbarButton__billing: "hidden",
     formButtonPrimary: CLERK_AUTH_PRIMARY_ACTION_CLASS,
     formFieldInput: CLERK_AUTH_TEXT_INPUT_CLASS,
     otpCodeFieldInput: CLERK_AUTH_OTP_INPUT_CLASS,
