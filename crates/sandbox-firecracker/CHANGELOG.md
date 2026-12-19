@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.57.5](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.4...sandbox-firecracker-v0.57.5) (2026-12-18)
+
+
+### Bug Fixes
+
+* **runner:** disable claude code telemetry during snapshot prewarming ([#57665](https://github.com/okou-ai/okou/issues/57665)) ([437ff17](https://github.com/okou-ai/okou/commit/437ff17bf1777310b498924b0ff55635d2faf927))
+
 ## [0.57.4](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.3...sandbox-firecracker-v0.57.4) (2026-12-18)
 
 ## [0.57.3](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.2...sandbox-firecracker-v0.57.3) (2026-12-18)

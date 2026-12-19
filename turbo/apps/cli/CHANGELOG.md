@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.45.0](https://github.com/okou-ai/okou/compare/cli-v11.44.1...cli-v11.45.0) (2026-12-18)
+
+
+### Features
+
+* **chat:** stream instant replies and let the agent accept them ([#57645](https://github.com/okou-ai/okou/issues/57645)) ([278a6d0](https://github.com/okou-ai/okou/commit/278a6d0ae9867fad1c1489c16a22b271f9a7c92e))
+
+
+### Bug Fixes
+
+* **node:** replace custom tunnel, ticket and file handling with standard libraries ([#57666](https://github.com/okou-ai/okou/issues/57666)) ([da650bf](https://github.com/okou-ai/okou/commit/da650bf2c0e4063b28573fcdf0794544a29ece7c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.76.0
+    * @okouai/core bumped to 8.1001.0
+    * @okouai/pi-agent-runtime bumped to 1.59.0
+
 ## [11.44.1](https://github.com/okou-ai/okou/compare/cli-v11.44.0...cli-v11.44.1) (2026-12-18)
 
 

@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.82.0](https://github.com/okou-ai/okou/compare/api-v3.81.0...api-v3.82.0) (2026-12-18)
+
+
+### Features
+
+* allow multiple projects to use the same local folder ([#57656](https://github.com/okou-ai/okou/issues/57656)) ([a3943b1](https://github.com/okou-ai/okou/commit/a3943b12d5158f24b6450be83156fb3c91753fdd))
+* **chat:** stream instant replies and let the agent accept them ([#57645](https://github.com/okou-ai/okou/issues/57645)) ([278a6d0](https://github.com/okou-ai/okou/commit/278a6d0ae9867fad1c1489c16a22b271f9a7c92e))
+* sync composer drafts across devices with yjs ([#57658](https://github.com/okou-ai/okou/issues/57658)) ([c14be49](https://github.com/okou-ai/okou/commit/c14be49ee985b8539127f232334aee7f42b52962))
+
+
+### Bug Fixes
+
+* **node:** close revoked v3 sessions by member and service ([#57662](https://github.com/okou-ai/okou/issues/57662)) ([316f6da](https://github.com/okou-ai/okou/commit/316f6da1b14313bd44a784540792c43fa250e65d))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#57684](https://github.com/okou-ai/okou/issues/57684)) ([0951954](https://github.com/okou-ai/okou/commit/09519549657e64c4b7313621e9f2a96aa6dba7fb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.76.0
+    * @okouai/core bumped to 8.1001.0
+    * @okouai/db bumped to 3.41.0
+    * @okouai/pi-agent-runtime bumped to 1.59.0
+
 ## [3.81.0](https://github.com/okou-ai/okou/compare/api-v3.80.0...api-v3.81.0) (2026-12-18)
 
 
