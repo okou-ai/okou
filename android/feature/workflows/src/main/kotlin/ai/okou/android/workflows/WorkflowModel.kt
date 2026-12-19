@@ -238,9 +238,11 @@ internal data class WorkflowWriteIssue(
     val rejectedDraft: WorkflowEdit? = null,
 )
 
+internal typealias ChatRuleGroups = Map<ChatWorkflow, List<WorkflowAutomation>>
+
 internal data class ChatAutomationState(
     val threadId: String? = null,
-    val groups: Map<ChatWorkflow, List<WorkflowAutomation>>? = null,
+    val groups: ChatRuleGroups? = null,
     val startedAt: TimeMark? = null,
     val failure: WorkflowReadFailure? = null,
     val pending: Set<String> = emptySet(),
@@ -286,7 +288,7 @@ class WorkflowModel(
     private val details =
         TimedLruSnapshots<String, WorkflowDetail>(WORKFLOW_DETAIL_CACHE_CAPACITY, readClock)
     private val chatRules =
-        TimedLruSnapshots<String, Map<ChatWorkflow, List<WorkflowAutomation>>>(
+        TimedLruSnapshots<String, ChatRuleGroups>(
             WORKFLOW_DETAIL_CACHE_CAPACITY,
             readClock,
         )
@@ -479,7 +481,14 @@ class WorkflowModel(
                     currentCoroutineContext().ensureActive()
                     if (!authorized()) return@launch
                     onRunAccepted(receipt.chatThreadId)
-                    if (receipt.chatThreadId != threadId) invalidateChatAutomations(threadId)
+                    if (receipt.chatThreadId != threadId) {
+                        // All of this member's rules for the workflow share a delivery chat.
+                        updateChatGroups { id, groups ->
+                            if (id != threadId) groups
+                            else groups.filterValues { rules -> rules.none { it.id == ruleId } }
+                        }
+                        invalidateChatAutomations(threadId)
+                    }
                     ChatRunOutcome.Queued
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -514,17 +523,23 @@ class WorkflowModel(
         chat.value = chat.value.copy(outcomes = chat.value.outcomes - receipt)
     }
 
-    private fun forgetChatRule(threadId: String, ruleId: String) {
-        fun Map<ChatWorkflow, List<WorkflowAutomation>>.withoutRule() = mapValues { (_, rules) ->
-            rules.filterNot { it.id == ruleId }
-        }
-            .filterValues { it.isNotEmpty() }
+    // A partial confirmation must not renew the age of the full chat snapshot.
+    private fun updateChatGroups(transform: (String, ChatRuleGroups) -> ChatRuleGroups) {
+        chatRules.updateValues(transform)
+        val current = chat.value
+        val threadId = current.threadId ?: return
+        val groups = current.groups ?: return
+        val updated = transform(threadId, groups)
+        if (updated != groups) chat.value = current.copy(groups = updated)
+    }
 
-        chatRules.updateValues { id, groups ->
-            if (id == threadId) groups.withoutRule() else groups
-        }
-        if (chat.value.threadId == threadId) {
-            chat.value = chat.value.copy(groups = chat.value.groups?.withoutRule())
+    private fun forgetChatRule(threadId: String, ruleId: String) {
+        updateChatGroups { id, groups ->
+            if (id != threadId) groups
+            else
+                groups
+                    .mapValues { (_, rules) -> rules.filterNot { it.id == ruleId } }
+                    .filterValues { it.isNotEmpty() }
         }
     }
 
@@ -769,8 +784,18 @@ class WorkflowModel(
         previouslyKnown.addAll(details.keys)
         selected?.let(previouslyKnown::add)
         val removed = previouslyKnown.filter { it !in summaries && updates[it] == null }
-        if (removed.isNotEmpty()) {
-            chatRules.updateValues { _, groups -> groups.filterKeys { it.id !in removed } }
+        // A workflow may have been seen only in a chat. The catalog excludes system workflows.
+        val openChat = chat.value
+        updateChatGroups { _, groups ->
+            groups.filter { (workflow, rules) ->
+                workflow.id in summaries ||
+                    updates[workflow.id] != null ||
+                    rules.any { it.official != null }
+            }
+        }
+        if (openChat.groups != chat.value.groups && chatRead?.isActive == true) {
+            // A search can revoke access while an older chat refresh is still in flight.
+            openChat.threadId?.let(::invalidateChatAutomations)
         }
         for (id in removed) {
             details.remove(id)
@@ -811,6 +836,14 @@ class WorkflowModel(
         updates: Map<String, WorkflowDirectoryUpdate?>,
     ) {
         val confirmed = directory.withDirectoryUpdates(updates)
+        updateChatGroups { threadId, groups ->
+            groups
+                .mapValues { (workflow, rules) ->
+                    if (rules.any { it.official != null }) rules
+                    else confirmed[workflow.id].orEmpty().filter { it.chatThreadId == threadId }
+                }
+                .filterValues { it.isNotEmpty() }
+        }
         // The detail and directory endpoints include the same caller-owned rules.
         details.updateValues { id, cached -> cached.withRules(confirmed[id].orEmpty()) }
         val current = mutable.value
@@ -825,6 +858,7 @@ class WorkflowModel(
     }
 
     private fun clearAccess() {
+        chat.value.threadId?.let(::forgetChatAutomations)
         chatRules.clear()
         catalogRead.invalidate()
         rulesRead.invalidate()
@@ -889,7 +923,7 @@ class WorkflowModel(
                             (error as? ApiFailure.Http)?.status == 404 ||
                             detail?.official != null -> {
                             recordDetailUpdate(id, null, sequence)
-                            chatRules.updateValues { _, groups ->
+                            updateChatGroups { _, groups ->
                                 groups.filterKeys { it.id != id }
                             }
                             details.remove(id)
@@ -1243,10 +1277,8 @@ class WorkflowModel(
         if (selectedMatches && toggles.any { it.value.phase.needsReadback }) details.remove(id)
         else details.put(id, detail)
         val update = WorkflowDirectoryUpdate(detail)
-        // Keep the full list's cache age while applying confirmed changes on return from
-        // management.
-        chatRules.updateValues { threadId, groups ->
-            if (groups.keys.none { it.id == id }) return@updateValues groups
+        updateChatGroups { threadId, groups ->
+            if (groups.keys.none { it.id == id }) return@updateChatGroups groups
             val bound = detail.automations.filter { it.chatThreadId == threadId }
             val owner = ChatWorkflow(id, detail.name, detail.displayName, detail.description)
             buildMap {
