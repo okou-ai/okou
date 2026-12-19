@@ -1116,8 +1116,7 @@ test.each([true, false])(
       "/computers?scope=remote-control&terminal=" + connectionId + "&sidebar=1",
     );
     click(await findFastControl("link", /Build Mac/));
-    const label = existing ? "Build" : "Terminal";
-    const tab = await findFastControl("tab", label);
+    const tab = await findFastControl("tab", "Terminal");
     expect(tab).not.toHaveAttribute("aria-haspopup");
     expect(requests).toStrictEqual([]);
     click(tab);
@@ -1129,7 +1128,7 @@ test.each([true, false])(
     if (!existing) {
       return;
     }
-    click(await findFastControl("tab", label));
+    click(await findFastControl("tab", "Build"));
     click(await findFastControl("menuitem", "Logs"));
     await waitFor(() => {
       expect(requests.at(-1)).toStrictEqual({ type: "attach", id: ids[1] });
@@ -1169,7 +1168,7 @@ test("when shells exit the sidebar follows the remaining session then returns to
     },
   });
   click(await findFastControl("link", /Build Mac/));
-  click(await findFastControl("tab", "Build"));
+  click(await findFastControl("tab", "Terminal"));
   await waitFor(() => {
     expect(requests).toStrictEqual([
       { type: "attach", id: first },

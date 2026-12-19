@@ -151,9 +151,11 @@ function NodeStats({
   readonly resourceId?: string;
 }) {
   const { t } = useTranslation();
-  const { latency: ms } = useGet(signals.terminal.terminalView$);
+  const { latency } = useGet(signals.terminal.terminalView$);
   const mount = useSet(signals.dashboard.mountResources$);
   const data = useGet(signals.dashboard.sample$);
+  const rtt = data?.network?.rttMs;
+  const ms = rtt === undefined ? latency : Math.round(rtt);
   return (
     <div
       key={resourceId}
@@ -354,6 +356,7 @@ function NodePanel({
       ? "dashboard"
       : requested;
   const disconnect = useSet(panel.disconnect$);
+  const terminalOpen = useGet(panel.terminalOpen$);
   const desktopOpen = useGet(panel.desktopOpen$);
   const href = usePopout(tab, connectionId, panel);
   return (
@@ -425,7 +428,7 @@ function NodePanel({
             desktopUpdateRequired={!!device?.desktopUpdateRequired}
           />
         </TabsContent>
-        {terminal && (
+        {terminal && terminalOpen && (
           <TabsContent value="terminal" keepMounted className="min-h-0 flex-1">
             <RemoteTerminal
               cwd={cwd}

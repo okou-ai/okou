@@ -189,6 +189,7 @@ export const commitDraft$ = command(
         "A send receipt must not contain a replacement draft",
       );
     }
+    const topic = "draftChanged:" + (target.threadId ?? "new");
     const branch = editBranch(body, base);
     const db = set(writeDb$);
     // Compare-and-swap the projection and its full document in the same row.
@@ -203,11 +204,7 @@ export const commitDraft$ = command(
       const { epoch, revision, ydoc } = current.sync;
       // Sending ends the whole epoch, including any autosaves that raced it.
       if (base.epoch !== epoch) {
-        await publishChatDatabaseSignal(
-          target,
-          "draftChanged:" + (target.threadId ?? "new"),
-          current,
-        );
+        await publishChatDatabaseSignal(target, topic);
         signal.throwIfAborted();
         return {
           status: 200 as const,
@@ -221,16 +218,10 @@ export const commitDraft$ = command(
       if (!canWriteProjectReferences(auth, merged.content.draftUserMessage)) {
         return badRequestMessage("Projects unavailable");
       }
-      const sync = signed(
-        target,
-        body.sent ? epoch + 1 : epoch,
-        revision + 1,
-        merged.bytes,
-      );
       const fields = {
-        draftEpoch: sync.epoch,
-        draftRevision: sync.revision,
-        draftYdoc: sync.ydoc,
+        draftEpoch: body.sent ? epoch + 1 : epoch,
+        draftRevision: revision + 1,
+        draftYdoc: Buffer.from(merged.bytes).toString("base64"),
       };
       const { draftUserMessage, draftAttachments, suggestionPreset } =
         merged.content;
@@ -271,23 +262,19 @@ export const commitDraft$ = command(
           continue;
         }
       }
-      const payload = {
-        ...merged.content,
-        draftUserMessage: readStoredDraftMessage(draftUserMessage),
-        sync,
-      };
-      await publishChatDatabaseSignal(
-        target,
-        "draftChanged:" + (target.threadId ?? "new"),
-        payload,
-      );
+      await publishChatDatabaseSignal(target, topic);
       signal.throwIfAborted();
       // When a concurrent edit merged, the typing device still has its own
       // branch on screen. Keep that baseline until it installs the merged view.
-      const local = signed(target, sync.epoch, sync.revision, branch);
+      const local = signed(
+        target,
+        fields.draftEpoch,
+        fields.draftRevision,
+        branch,
+      );
       return {
         status: 200 as const,
-        body: { sync: local, refresh: local.ydoc !== sync.ydoc },
+        body: { sync: local, refresh: local.ydoc !== fields.draftYdoc },
       };
     }
   },
