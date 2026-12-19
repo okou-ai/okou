@@ -1,9 +1,6 @@
 import type { ClientChatEvent as PersistedChatEvent } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 
-// Durable event IDs are UUIDs. This ID is local to each thread.
-export const INSTANT_PREVIEW_ID = "0";
-
 type WithoutSeqId<T> = T extends unknown
   ? Omit<T, "seqId"> & { readonly seqId?: never }
   : never;

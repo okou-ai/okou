@@ -103,12 +103,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.InstantMode]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show a temporary status line after you send a plain text message. Uses DeepSeek via OpenRouter with the sent text and recent chat history.",
-    enabled: false,
-  },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
     description:

@@ -88,8 +88,6 @@ const incompatibleComputerAccess = {
 
 export const chatEventNormalSendBodySchema = object({
   ...chatNormalSendBodyShape,
-  // Older Web clients still submit this field. Accept and ignore it.
-  instantPreview: string().max(600).optional(),
   // Client-generated UUID used as the user event's primary key.
   clientEventId: uuid().optional(),
   revokesEventId: string().min(1).optional(),

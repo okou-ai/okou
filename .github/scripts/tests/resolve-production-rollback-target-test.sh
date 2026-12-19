@@ -829,6 +829,9 @@ case "${1:-}" in
     ;;
   log)
     case "$*" in
+      *1806_retire_chat_instant.sql*)
+        printf '%s\n' '1806180618061806180618061806180618061806'
+        ;;
       *1634_connector_identity_writer_preparation.sql*)
         [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}"

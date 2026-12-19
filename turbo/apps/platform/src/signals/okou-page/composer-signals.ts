@@ -291,7 +291,6 @@ interface ComposerTemplateSignals
 }
 
 export interface ComposerSignals {
-  readonly draftChanged$: Command<Promise<void>, [AbortSignal]>;
   readonly folderAccess: ReturnType<typeof createFolderAccess>;
   readonly followup: ThreadFollowupSignals;
   readonly setup$: Command<void, [AbortSignal]>;
@@ -741,7 +740,6 @@ export function createComposerSignals(
     saveDraft$: options.draft.save$,
   });
   return {
-    draftChanged$: options.draft.save$,
     threadId: options.threadId,
     activeProject$,
     localProject$,

@@ -259,7 +259,6 @@ export async function createPiAgentSessionForRuntime(
       };
     },
   };
-  const bash = createBashTool(args.cwd, bashOptions);
   const created = await measurePiPreparation(
     args.onPreparationTiming,
     "session_create",
@@ -273,7 +272,7 @@ export async function createPiAgentSessionForRuntime(
           args.sessionManager,
           args.model.thinkingLevel,
         ),
-        customTools: [bash, ...memory.tools],
+        customTools: [createBashTool(args.cwd, bashOptions), ...memory.tools],
       });
     },
     signal,

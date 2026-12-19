@@ -65,16 +65,3 @@ export const notifyChatEventsChanged$ = command(
     signal.throwIfAborted();
   },
 );
-
-// Delivery and preview changes affect every mounted view of this thread,
-// including a timeline mounted after an optimistic first send.
-export const notifyThreadEventsChanged$ = command(
-  async ({ get, set }, threadId: string, signal: AbortSignal) => {
-    for (const events$ of get(registrations$).keys()) {
-      if (get(events$).at(-1)?.threadId === threadId) {
-        await set(notifyChatEventsChanged$, events$, signal);
-        signal.throwIfAborted();
-      }
-    }
-  },
-);

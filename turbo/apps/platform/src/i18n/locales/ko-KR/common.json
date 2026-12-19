@@ -2366,7 +2366,6 @@
       "viewLogs": "실행 로그 보기",
       "waitingIn": "대기 중",
       "workedFor": "{{duration}} 동안 작업 완료",
-      "working": "작업 중…",
       "workingFor": "{{duration}} 동안 작업 중"
     },
     "sharing": {

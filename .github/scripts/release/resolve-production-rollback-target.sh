@@ -229,6 +229,7 @@ readonly ARTIFACT_STORAGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1658_
 readonly WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/migrations/1660_retire_legacy_workflow_attachment_ownership.sql
 readonly CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH=turbo/packages/db/src/migrations/1677_drop_claimed_workflow_attachment_run_fk.sql
 readonly MEMORY_VERSION_RETIREMENT_FENCE_PATH=turbo/packages/db/src/migrations/1688_add_memory_version_retiring_at.sql
+readonly CHAT_INSTANT_RETIREMENT_PATH=turbo/packages/db/src/migrations/1806_retire_chat_instant.sql
 readonly SSH_NEEDS_REBIND_INDEPENDENT_PATH=turbo/packages/db/src/runtime/ssh-connection.ts
 readonly WORKFLOW_TASK_FACT_READER_PATH=.github/rollback-floors/workflow-task-fact-reader-api
 
@@ -1960,6 +1961,16 @@ if ! git merge-base --is-ancestor "$phone_use_independent_floor" origin/main; th
 fi
 if ! git merge-base --is-ancestor "$phone_use_independent_floor" "$TARGET_COMMIT"; then
   fail "Rollback API target predates Phone Use retirement: ${phone_use_independent_floor}."
+fi
+
+# Older APIs unconditionally query chat_instant during suggestions cleanup.
+chat_instant_retirement=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$CHAT_INSTANT_RETIREMENT_PATH" | sed -n '1p')
+if [[ ! "$chat_instant_retirement" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged chat_instant retirement on main."
+fi
+if ! git merge-base --is-ancestor "$chat_instant_retirement" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates chat_instant retirement: ${chat_instant_retirement}."
 fi
 
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
