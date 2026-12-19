@@ -196,11 +196,11 @@ impl AxiomIngest {
         }
     }
 
-    /// Return the original HTTP response with its receipt consumed and verified.
+    /// Return the HTTP status only after verifying the full receipt.
     pub async fn ingest_batch(
         &self,
         events: &[serde_json::Value],
-    ) -> Result<reqwest::Response, IngestFailure> {
+    ) -> Result<StatusCode, IngestFailure> {
         if events.is_empty() || events.len() > self.max_events {
             return Err(IngestFailure::InvalidBatch);
         }
@@ -211,11 +211,7 @@ impl AxiomIngest {
         self.send(body, events.len()).await
     }
 
-    async fn send(
-        &self,
-        body: Vec<u8>,
-        expected: usize,
-    ) -> Result<reqwest::Response, IngestFailure> {
+    async fn send(&self, body: Vec<u8>, expected: usize) -> Result<StatusCode, IngestFailure> {
         let result = self
             .client
             .post(&self.url)
@@ -246,7 +242,7 @@ impl AxiomIngest {
                 failure_details: receipt.failures.len(),
             });
         }
-        Ok(response)
+        Ok(response.status())
     }
 }
 

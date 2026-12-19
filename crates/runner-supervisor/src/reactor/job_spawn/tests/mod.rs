@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use sandbox::SandboxId;
 
-use crate::http::{HttpClient, HttpClientConfig};
 use crate::idle_lifecycle::SharedIdlePool;
 use crate::idle_pool::{
     IdlePool, IdlePoolConfig, ParkResult, test_support::ParkedIdleCandidateBuilder,
@@ -20,16 +19,6 @@ use runner_provider::RunCancellationRegistry;
 use runner_types::ids::RunId;
 use tracing_subscriber::prelude::*;
 use tracing_test_support::CapturedEvents;
-
-fn test_http_client() -> HttpClient {
-    HttpClient::new(HttpClientConfig {
-        api_url: "http://localhost".into(),
-        vercel_bypass: None,
-        client_session_id: "runner-session-test".to_string(),
-        runner_version: env!("CARGO_PKG_VERSION"),
-    })
-    .unwrap()
-}
 
 fn test_budget_lease() -> (Arc<ResourceBudget>, BudgetLease) {
     let budget = Arc::new(ResourceBudget::new(8, 32768, 1.0, 0));
@@ -176,7 +165,7 @@ fn executor_phase_outcome_with_sandbox(
         },
         exit_code: 0,
         err: None,
-        telemetry: JobTelemetry::new(test_http_client(), run_id, "sandbox-token".into(), None),
+        telemetry: JobTelemetry::new(run_id, None),
     }
 }
 
@@ -197,7 +186,7 @@ fn executor_phase_outcome_without_sandbox(run_id: RunId) -> ExecutorPhaseOutcome
         },
         exit_code: 1,
         err: Some("sandbox unavailable".into()),
-        telemetry: JobTelemetry::new(test_http_client(), run_id, "sandbox-token".into(), None),
+        telemetry: JobTelemetry::new(run_id, None),
     }
 }
 

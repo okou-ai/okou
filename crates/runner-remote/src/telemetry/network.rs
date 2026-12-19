@@ -19,13 +19,12 @@ struct Upload {
 impl NetworkLogHttpClient for HostSink {
     fn prepare_network_log_upload(
         &self,
-        _sandbox_token: &str,
         payload: NetworkLogPayload,
     ) -> Result<Box<dyn PreparedNetworkLogRequest>, String> {
         let job = self
             .job
             .as_ref()
-            .filter(|job| job.run.to_string() == payload.run_id)
+            .filter(|job| job.run == payload.run_id)
             .ok_or("network logs require a matching assignment")?;
         Ok(Box::new(Upload {
             destination: self.sink.clone(),
@@ -46,10 +45,10 @@ impl PreparedNetworkLogRequest for Upload {
         &self.context
     }
 
-    async fn send(self: Box<Self>) -> Result<reqwest::Response, NetworkLogSendError> {
+    async fn send(self: Box<Self>) -> Result<reqwest::StatusCode, NetworkLogSendError> {
         let mut traffic = Traffic::default();
         let mut rows = Vec::new();
-        for entry in self.payload.into_entries() {
+        for entry in self.payload.entries {
             let row = network_row(entry, &self.job).ok_or_else(|| NetworkLogSendError {
                 message: "invalid network log entry".into(),
                 transport: None,

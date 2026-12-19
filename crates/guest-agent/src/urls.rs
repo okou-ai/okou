@@ -31,10 +31,6 @@ pub(crate) fn integration_heartbeat_url(base_url: &str, channel_type: &str) -> S
     .url(base_url)
 }
 
-pub(crate) fn telemetry_url(base_url: &str) -> String {
-    routes::webhooks::run::telemetry::SEND.url(base_url)
-}
-
 pub(crate) fn storage_prepare_url(base_url: &str) -> String {
     routes::webhooks::run::storages::prepare::PREPARE.url(base_url)
 }

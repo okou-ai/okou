@@ -33,10 +33,14 @@ impl Sink {
 
 impl Job {
     pub(super) fn from_context(context: &ExecutionContext) -> Option<Self> {
-        let identity = context.subscription_usage_identity.as_ref()?;
-        if identity.user_id.is_empty() {
+        let Some(identity) = context
+            .subscription_usage_identity
+            .as_ref()
+            .filter(|id| !id.user_id.is_empty())
+        else {
+            tracing::warn!(run_id = %context.run_id, "direct telemetry disabled: missing assignment identity");
             return None;
-        }
+        };
         Some(Self {
             run: context.run_id,
             user: identity.user_id.clone(),

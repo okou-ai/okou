@@ -265,8 +265,8 @@ slot keeps memory evidence deliverable during an ordinary upload.
 The Runner acknowledges a batch only after Axiom confirms every row.
 The Guest advances a source cursor after all parts of that source succeed.
 A lost reply can leave an already ingested batch eligible for a later flush.
-The Guest selects the webhook at startup for assignments without the service
-and never switches transports in response to a failed delivery.
+Without the service, the Guest skips remote delivery and still persists
+bounded OOM evidence locally. The Guest has no HTTP telemetry transport.
 
 ## Current-run usage consumer
 

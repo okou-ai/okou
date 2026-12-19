@@ -1174,14 +1174,7 @@ async fn finalizer_parks_home_cache_promotion_without_publishing_cache() {
     context.home_image = Some(home_image);
     context.home_image_size_bytes = TEST_HOME_IMAGE_SIZE as u64;
 
-    let http = runner_provider::http::HttpClient::new(runner_provider::http::HttpClientConfig {
-        api_url: "http://localhost".into(),
-        vercel_bypass: None,
-        client_session_id: "retained-home-test".into(),
-        runner_version: env!("CARGO_PKG_VERSION"),
-    })
-    .unwrap();
-    let mut telemetry = JobTelemetry::new(http, run_id, String::new(), None);
+    let mut telemetry = JobTelemetry::new(run_id, None);
     let _finalization_ready = finalize_sandbox_for_completion_with_telemetry(
         Some(Box::new(mock_sandbox_ready_for_idle_reuse(
             "guest-session-promotion",

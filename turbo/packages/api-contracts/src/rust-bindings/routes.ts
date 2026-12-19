@@ -131,11 +131,6 @@ export const rustRouteBindings = [
     rustConstName: "SEND",
   },
   {
-    route: runWebhookContract.telemetry,
-    rustModulePath: ["webhooks", "run", "telemetry"],
-    rustConstName: "SEND",
-  },
-  {
     route: runWebhookContract.storagePrepare,
     rustModulePath: ["webhooks", "run", "storages", "prepare"],
     rustConstName: "PREPARE",

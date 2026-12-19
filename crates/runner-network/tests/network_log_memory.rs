@@ -84,7 +84,6 @@ struct PreparedUpload {
 impl NetworkLogHttpClient for HttpClient {
     fn prepare_network_log_upload(
         &self,
-        sandbox_token: &str,
         payload: NetworkLogPayload,
     ) -> Result<Box<dyn PreparedNetworkLogRequest>, String> {
         Ok(Box::new(PreparedUpload {
@@ -93,11 +92,7 @@ impl NetworkLogHttpClient for HttpClient {
                 client_session_id: "allocation-test-session".into(),
                 client_version: "allocation-test".into(),
             },
-            request: self
-                .client
-                .post(&self.url)
-                .bearer_auth(sandbox_token)
-                .json(&payload),
+            request: self.client.post(&self.url).json(&payload.entries),
         }))
     }
 }
@@ -108,10 +103,12 @@ impl PreparedNetworkLogRequest for PreparedUpload {
         &self.context
     }
 
-    async fn send(self: Box<Self>) -> Result<reqwest::Response, NetworkLogSendError> {
+    async fn send(self: Box<Self>) -> Result<reqwest::StatusCode, NetworkLogSendError> {
         self.request
             .send()
             .await
+            .and_then(reqwest::Response::error_for_status)
+            .map(|response| response.status())
             .map_err(|error| NetworkLogSendError {
                 message: error.to_string(),
                 transport: None,
@@ -222,14 +219,11 @@ async fn public_uploader_bounds_discarded_input_and_preserves_admitted_records()
         };
         let mut uploads = Vec::new();
         for batch in batches {
-            let expected = json!({"runId":run_id.to_string(),"networkLogs":batch});
+            let expected = json!(batch);
             uploads.push(
                 server
                     .mock_async(move |when, then| {
-                        when.method(POST)
-                            .path("/api/webhooks/run/telemetry")
-                            .header("authorization", "Bearer allocation-test-token")
-                            .json_body(expected);
+                        when.method(POST).path("/ingest").json_body(expected);
                         then.status(200);
                     })
                     .await,
@@ -237,10 +231,10 @@ async fn public_uploader_bounds_discarded_input_and_preserves_admitted_records()
         }
         let client = HttpClient {
             client: reqwest::Client::new(),
-            url: server.url("/api/webhooks/run/telemetry"),
+            url: server.url("/ingest"),
         };
         let measurement = AllocationMeasurement::start();
-        let outcome = upload_network_logs(&client, run_id, "allocation-test-token", &path).await;
+        let outcome = upload_network_logs(&client, run_id, &path).await;
         let largest = measurement.finish();
         for upload in uploads {
             upload.assert_calls_async(1).await;

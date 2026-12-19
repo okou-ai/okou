@@ -719,12 +719,15 @@ async fn run_start_observed(
     let host_telemetry = if args.local {
         None
     } else {
-        Some(runner_executor::telemetry::JobTelemetry::new_runner(
-            http.clone(),
-            server.token.clone(),
-            hostname.clone(),
-            guest_rpc.as_ref().and_then(|rpc| rpc.telemetry.clone()),
-        ))
+        guest_rpc
+            .as_ref()
+            .and_then(|rpc| rpc.telemetry.clone())
+            .map(|sink| {
+                runner_executor::telemetry::JobTelemetry::new_runner(
+                    sink.for_runner(http.runner_version()),
+                    hostname.clone(),
+                )
+            })
     };
     let (provider, group_name, connector_runtime_sync): (
         Arc<dyn JobProvider>,

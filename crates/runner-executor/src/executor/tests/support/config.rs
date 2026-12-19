@@ -176,12 +176,7 @@ pub(in crate::executor::tests) fn test_telemetry(
     config: &ExecutorConfig,
     ctx: &ExecutionContext,
 ) -> JobTelemetry {
-    crate::telemetry::JobTelemetry::new(
-        config.http.clone(),
-        ctx.run_id,
-        ctx.sandbox_token.clone(),
-        config.runner_hostname.clone(),
-    )
+    crate::telemetry::JobTelemetry::new(ctx.run_id, config.runner_hostname.clone())
 }
 
 pub(in crate::executor::tests) async fn assert_proxy_registry_empty(dir: &Path) {

@@ -601,10 +601,6 @@ async fn assert_deferred_without_writeback(
         when.method(POST).path("/api/webhooks/run/complete");
         then.status(200);
     });
-    let _telemetry = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/telemetry");
-        then.status(200).json_body(json!({}));
-    });
     config.defer_on_home_pressure = true;
     config.artifacts.push(env::ArtifactEnv {
         name: "workspace".into(),
@@ -621,7 +617,7 @@ async fn assert_deferred_without_writeback(
         process_control_endpoint: None,
     };
     let config = &runtime.config;
-    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), paths, runtime.http.clone());
+    let telemetry = Telemetry::spawn_for_paths(paths, false);
     let diagnostic = failure_diagnostics::base_failure_diagnostic_for_config(
         config,
         FailureClass::CliExecutionError,
@@ -754,12 +750,8 @@ async fn record_first_completion(
                 .build()
         });
     });
-    let _telemetry = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/telemetry");
-        then.status(200).json_body(json!({}));
-    });
     let http = test_http_client(server);
-    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), guest_paths, http.clone());
+    let telemetry = Telemetry::spawn_for_paths(guest_paths, false);
     let runtime = GuestRuntime {
         config,
         paths: guest_paths.clone(),

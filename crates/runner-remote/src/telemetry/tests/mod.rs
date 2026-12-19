@@ -28,7 +28,6 @@ fn accepted(n: usize) -> RawHttpAction {
 fn rows(request: &str, dataset: &str) -> Vec<Value> {
     assert!(request.starts_with(&format!("POST /v1/datasets/vm0-{dataset}-dev/ingest ")));
     assert!(request.contains("Bearer host-only"));
-    assert!(!request.contains("sandbox-token"));
     serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap()
 }
 
@@ -45,8 +44,7 @@ async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary
         .unwrap()
         .for_job(&context, "v1")
         .unwrap();
-    let outcome =
-        upload_network_logs(&direct, context.run_id, "sandbox-token", Path::new(LOG)).await;
+    let outcome = upload_network_logs(&direct, context.run_id, Path::new(LOG)).await;
     assert_eq!(outcome, NetworkLogUploadSessionOutcome::Success);
     let requests = server.assert_finished_with_requests().await;
     let [network, operations] = requests.as_slice() else {
@@ -98,7 +96,7 @@ async fn incomplete_network_receipt_cannot_confirm_a_batch() {
         .for_job(&context, "v1")
         .unwrap();
     assert_eq!(
-        upload_network_logs(&direct, context.run_id, "sandbox-token", Path::new(LOG)).await,
+        upload_network_logs(&direct, context.run_id, Path::new(LOG)).await,
         NetworkLogUploadSessionOutcome::Excluded
     );
     let requests = server.assert_finished_with_requests().await;

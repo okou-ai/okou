@@ -468,15 +468,5 @@ pub mod webhooks {
                 };
             }
         }
-
-        /// Generated route bindings under `webhooks::run::telemetry`.
-        pub mod telemetry {
-            /// Receive telemetry data from sandbox.
-            /// Route contract: `POST /api/webhooks/run/telemetry`.
-            pub const SEND: crate::Route = crate::Route {
-                method: crate::Method::Post,
-                path: "/api/webhooks/run/telemetry",
-            };
-        }
     }
 }

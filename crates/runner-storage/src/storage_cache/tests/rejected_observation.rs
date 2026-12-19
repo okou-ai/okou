@@ -84,8 +84,7 @@ async fn telemetry_server() -> MockServer {
     let server = MockServer::start_async().await;
     server
         .mock_async(|when, then| {
-            when.method(httpmock::Method::POST)
-                .path("/api/webhooks/run/telemetry");
+            when.method(httpmock::Method::POST).path("/observations");
             then.status(200)
                 .json_body(serde_json::json!({"success": true}));
         })

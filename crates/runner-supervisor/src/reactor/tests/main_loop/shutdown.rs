@@ -115,12 +115,7 @@ async fn shutdown_joins_accepted_fresh_archive_before_stopped() {
         artifacts: Vec::new(),
     };
     let mut plan = runner_storage::storage_plan::build_storage_plan(&manifest, None).unwrap();
-    let mut telemetry = crate::telemetry::JobTelemetry::new(
-        config.exec_config.http.clone(),
-        RunId::new_v4(),
-        "test".into(),
-        None,
-    );
+    let mut telemetry = crate::telemetry::JobTelemetry::new(RunId::new_v4(), None);
     let delivery = crate::storage_cache::prepare_fresh_archive_delivery(
         &mut plan,
         &config.exec_config.home,

@@ -63,12 +63,6 @@ struct HomeImageCacheListArgs {
 
 #[derive(Args)]
 struct HomeImageCacheGcArgs {
-    /// API URL for optional sandbox operation reporting.
-    #[arg(long, env = "OKOU_API_BACKEND_URL", hide_env_values = true)]
-    api_url: Option<String>,
-    /// Runner authentication for optional sandbox operation reporting.
-    #[arg(long, env = "OKOU_RUNNER_TOKEN", hide_env_values = true)]
-    token: Option<String>,
     /// Evaluate the same cleanup policy and report what would be deleted without deleting data.
     #[arg(long)]
     dry_run: bool,
@@ -130,31 +124,15 @@ async fn run_home_image_cache_with_home(
             }
         }
         HomeImageCacheCommand::Gc(gc) => {
-            let telemetry = match (gc.api_url, gc.token) {
-                (Some(api_url), Some(token)) => {
-                    let session_id = uuid::Uuid::new_v4().to_string();
-                    match runner_provider::http::HttpClient::new(
-                        runner_provider::http::HttpClientConfig {
-                            api_url,
-                            vercel_bypass: None,
-                            client_session_id: session_id.clone(),
-                            runner_version: env!("CARGO_PKG_VERSION"),
-                        },
-                    ) {
-                        Ok(http) => Some(runner_executor::telemetry::JobTelemetry::new_runner(
-                            http,
-                            token,
-                            None,
-                            runner_remote::telemetry::Sink::from_env(session_id),
-                        )),
-                        Err(error) => {
-                            tracing::warn!(%error, "optional GC operation telemetry unavailable");
-                            None
-                        }
-                    }
-                }
-                _ => None,
-            };
+            let telemetry = runner_remote::telemetry::Sink::from_env(
+                uuid::Uuid::new_v4().to_string(),
+            )
+            .map(|sink| {
+                runner_executor::telemetry::JobTelemetry::new_runner(
+                    sink.for_runner(env!("CARGO_PKG_VERSION")),
+                    None,
+                )
+            });
             let mut cache = shared_cache(home);
             if let Some(telemetry) = &telemetry {
                 cache = cache.with_telemetry(telemetry.reporter());

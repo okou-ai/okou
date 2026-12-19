@@ -1,4 +1,4 @@
-pub use runner_provider::{ApiBodyReadError, ApiFailureKind, ApiStatusError, ApiTransportError};
+pub use runner_provider::{ApiBodyReadError, ApiStatusError, ApiTransportError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExecutorError {

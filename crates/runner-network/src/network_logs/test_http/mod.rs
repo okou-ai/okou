@@ -30,7 +30,6 @@ impl HttpClient {
 impl NetworkLogHttpClient for HttpClient {
     fn prepare_network_log_upload(
         &self,
-        sandbox_token: &str,
         payload: NetworkLogPayload,
     ) -> Result<Box<dyn PreparedNetworkLogRequest>, String> {
         let _ = &self.config.vercel_bypass;
@@ -38,11 +37,7 @@ impl NetworkLogHttpClient for HttpClient {
         let client_version = env!("CARGO_PKG_VERSION").to_string();
         let request = self
             .client
-            .post(format!(
-                "{}/api/webhooks/run/telemetry",
-                self.config.api_url
-            ))
-            .bearer_auth(sandbox_token)
+            .post(format!("{}/ingest", self.config.api_url))
             .header(
                 api_contracts::generated::constants::client::headers::CLIENT_REQUEST_ID_HEADER,
                 &client_request_id,
@@ -55,7 +50,7 @@ impl NetworkLogHttpClient for HttpClient {
                 api_contracts::generated::constants::client::headers::CLIENT_VERSION_HEADER,
                 &client_version,
             )
-            .json(&payload)
+            .json(&payload.entries)
             .build()
             .map_err(|error| error.to_string())?;
         let context = NetworkLogRequestContext {
@@ -77,10 +72,12 @@ impl PreparedNetworkLogRequest for PreparedTestRequest {
         &self.context
     }
 
-    async fn send(self: Box<Self>) -> Result<reqwest::Response, NetworkLogSendError> {
+    async fn send(self: Box<Self>) -> Result<reqwest::StatusCode, NetworkLogSendError> {
         self.client
             .execute(self.request)
             .await
+            .and_then(reqwest::Response::error_for_status)
+            .map(|response| response.status())
             .map_err(|error| NetworkLogSendError {
                 message: format!(
                     "network_logs: send API request failed: {error}; cause={}",
@@ -90,7 +87,7 @@ impl PreparedNetworkLogRequest for PreparedTestRequest {
                         "unknown"
                     }
                 ),
-                transport: Some(NetworkLogTransportFailure {
+                transport: (!error.is_status()).then_some(NetworkLogTransportFailure {
                     kind: if error.is_timeout() {
                         "timeout"
                     } else if error.is_connect() {

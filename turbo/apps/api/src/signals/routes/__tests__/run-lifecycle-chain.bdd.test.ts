@@ -34,7 +34,6 @@ import {
   webhookHeartbeatContract,
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
-  webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -195,10 +194,6 @@ const webhooksAgentHeartbeatApi = setupApp({
   context,
   routes: webhooksAgentHealthUsageTelemetryRoutes,
 })(webhookHeartbeatContract);
-const webhooksAgentTelemetryApi = setupApp({
-  context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
-})(webhookTelemetryContract);
 const webhooksAgentStoragePrepareApi = setupApp({
   context,
   routes: webhooksAgentStorageRoutes,
@@ -1574,21 +1569,11 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
 
       const headers = sandboxHeaders(launched.execution.sandboxToken);
       const sessionId = `claude-lifecycle-${launched.runId}`;
-      const [heartbeatRes, telemetryRes, eventsRes] = await Promise.all([
+      const [heartbeatRes, eventsRes] = await Promise.all([
         accept(
           webhooksAgentHeartbeatApi.send({
             headers,
             body: { runId: launched.runId },
-          }),
-          [200],
-        ),
-        accept(
-          webhooksAgentTelemetryApi.send({
-            headers,
-            body: {
-              runId: launched.runId,
-              systemLog: "Sandbox initialized cleanly",
-            },
           }),
           [200],
         ),
@@ -1611,7 +1596,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         ),
       ]);
       expect(heartbeatRes.status).toBe(200);
-      expect(telemetryRes.status).toBe(200);
       expect(eventsRes.status).toBe(200);
 
       const completeRes = await accept(

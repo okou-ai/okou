@@ -52,9 +52,10 @@ pub(crate) struct RunSink {
 
 impl Sink {
     pub fn from_env(session_id: String) -> Option<Self> {
-        let token = std::env::var("AXIOM_TOKEN_TELEMETRY").ok()?;
-        let suffix = std::env::var("AXIOM_DATASET_SUFFIX").ok()?;
-        if token.is_empty() || !matches!(suffix.as_str(), "prod" | "dev") {
+        let token = std::env::var("AXIOM_TOKEN_TELEMETRY").unwrap_or_default();
+        let suffix = std::env::var("AXIOM_DATASET_SUFFIX").unwrap_or_default();
+        if token.trim().is_empty() || !matches!(suffix.as_str(), "prod" | "dev") {
+            tracing::warn!("direct telemetry disabled: missing or invalid Axiom configuration");
             return None;
         }
         Self::new("https://api.axiom.co", &token, &suffix, session_id)

@@ -111,8 +111,7 @@ test("Worker contracts allocate only the requested fields and preserve shared Zo
     export const visible = text();
     export const routes = c.router({
       edit: { method:"POST", path:"/edit", body: shared, query: object({ id: text() }),
-        responses: { 200: shared, 400: text(), 404: visible } },
-      ingest: { method:"POST", path:"/api/webhooks/run/telemetry", body: text(), responses:{} }
+        responses: { 200: shared, 400: text(), 404: visible } }
     });
     export function read() { return { shared }; }
     export function shadow(shared) { return shared; }
@@ -141,21 +140,20 @@ test("Worker contracts allocate only the requested fields and preserve shared Zo
     };
   }, mod);
   const { routes, visible, shadow, read } = mod.exports;
-  assert.equal(calls.length, 2);
-  assert.deepEqual(calls, [visible, routes.ingest.body]);
+  assert.deepEqual(calls, [visible]);
   assert.equal(shadow("local"), "local");
   const route = routes.edit;
   assert.deepEqual(Object.keys(route.responses), ["200", "400", "404"]);
   assert.equal(route.responses[404], visible);
   assert.equal(route.responses[400].parse("err"), "err");
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2);
   assert.equal(route.body, route.responses[200]);
   assert.equal(route.body, read().shared);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 3);
   const query = route.query;
   assert.deepEqual(query.parse({ id: "1", drop: true }), { id: "1" });
   assert.equal(route.query, query);
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 4);
 });
 
 test("Worker leaves effects, metadata and ordinary JSON initializers eager", () => {
