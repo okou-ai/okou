@@ -1080,6 +1080,7 @@ internal data class WorkspaceHubVisibility(
     val selectedConnector: ConnectorTarget?,
     val connectorDirectoryVisible: Boolean,
     val computersCatalogOpen: Boolean = false,
+    val computersDirectoryVisible: Boolean = false,
     val computersAllSearchOpen: Boolean = false,
     val computersHubOpen: Boolean = false,
 )
@@ -1184,6 +1185,7 @@ internal fun computeWorkspaceHubVisibility(
         connectorsCatalogOpen &&
             (wide || (hubSelectedConnectorTarget == null && !creatingCustomConnector))
     val computersCatalogOpen = searchActive && activeHubSearchType == WorkspaceSearchType.Computers
+    val computersDirectoryVisible = computersCatalogOpen && (wide || hubSelectedComputerId == null)
     val computersAllSearchOpen =
         searchActive &&
             activeHubSearchType == WorkspaceSearchType.All &&
@@ -1225,6 +1227,7 @@ internal fun computeWorkspaceHubVisibility(
         selectedConnector = selectedConnector,
         connectorDirectoryVisible = connectorDirectoryVisible,
         computersCatalogOpen = computersCatalogOpen,
+        computersDirectoryVisible = computersDirectoryVisible,
         computersAllSearchOpen = computersAllSearchOpen,
         computersHubOpen = computersHubOpen,
     )

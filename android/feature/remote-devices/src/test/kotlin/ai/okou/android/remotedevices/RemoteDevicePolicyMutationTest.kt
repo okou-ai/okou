@@ -63,7 +63,7 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
 
         assertEquals(2, h.service.listCalls)
         assertEquals(
-            listOf(RemoteDeviceFeedbackKind.AccessLimit),
+            listOf(RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.AccessLimit)),
             h.model.uiState.value.detailFeedback.map { it.value },
         )
     }
@@ -81,7 +81,10 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Ask)
         runCurrent()
         val firstReceipt = h.model.uiState.value.detailFeedback.single()
-        assertEquals(RemoteDeviceFeedbackKind.RevocationPending, firstReceipt.value)
+        assertEquals(
+            RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.RevocationPending),
+            firstReceipt.value,
+        )
         h.model.dismissFeedback(firstReceipt)
 
         h.service.setServiceAccessHandler = { _, _, _ ->
@@ -90,7 +93,9 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Deny)
         runCurrent()
         assertEquals(
-            listOf(RemoteDeviceFeedbackKind.PolicySaveFailed),
+            listOf(
+                RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.PolicySaveFailed),
+            ),
             h.model.uiState.value.detailFeedback.map { it.value },
         )
     }
@@ -185,7 +190,10 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         runCurrent()
         assertFalse(succeeded)
         val first = h.model.uiState.value.detailFeedback.single()
-        assertEquals(RemoteDeviceFeedbackKind.RevocationPending, first.value)
+        assertEquals(
+            RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.RevocationPending),
+            first.value,
+        )
         h.model.dismissFeedback(first)
 
         h.service.setSharingHandler = { _, _, _ ->
@@ -194,7 +202,9 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         h.model.saveSharing(device.id, RemoteDeviceSharingAudience.Organization)
         runCurrent()
         assertEquals(
-            listOf(RemoteDeviceFeedbackKind.SharingSaveFailed),
+            listOf(
+                RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.SharingSaveFailed),
+            ),
             h.model.uiState.value.detailFeedback.map { it.value },
         )
     }

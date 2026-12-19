@@ -95,8 +95,51 @@ internal class WorkspaceComputersNavigationTest {
         assertEquals(HubDetailKind.Computer, catalog.selectedHubDetail)
         assertTrue(catalog.phoneHubDetailVisible)
         assertTrue(catalog.computersCatalogOpen)
+        assertFalse(catalog.computersDirectoryVisible)
         assertFalse(catalog.computersAllSearchOpen)
         assertTrue(catalog.computersHubOpen)
+
+        val phoneList =
+            computeWorkspaceHubVisibility(
+                navigation = nav,
+                workflowRoute = WorkflowsRoute(),
+                artifactSelectedId = null,
+                connectorDirectory = ConnectorDirectoryState(),
+                computersDirectory = ComputersDirectoryState(),
+                activeHubSearchType = WorkspaceSearchType.Computers,
+                activeHubSearchKeyword = "",
+                showingDirectConnector = false,
+                directConnectorSlug = null,
+                wide = false,
+                hasWorkflows = true,
+                hasArtifacts = true,
+                hasConnectors = true,
+                hasComputers = true,
+                hasListOwner = true,
+            )
+        assertTrue(phoneList.computersCatalogOpen)
+        assertTrue(phoneList.computersDirectoryVisible)
+
+        val wideDetail =
+            computeWorkspaceHubVisibility(
+                navigation = nav,
+                workflowRoute = WorkflowsRoute(),
+                artifactSelectedId = null,
+                connectorDirectory = ConnectorDirectoryState(),
+                computersDirectory = computersDir,
+                activeHubSearchType = WorkspaceSearchType.Computers,
+                activeHubSearchKeyword = "",
+                showingDirectConnector = false,
+                directConnectorSlug = null,
+                wide = true,
+                hasWorkflows = true,
+                hasArtifacts = true,
+                hasConnectors = true,
+                hasComputers = true,
+                hasListOwner = true,
+            )
+        assertTrue(wideDetail.computersCatalogOpen)
+        assertTrue(wideDetail.computersDirectoryVisible)
 
         val allSearch =
             computeWorkspaceHubVisibility(
@@ -117,6 +160,7 @@ internal class WorkspaceComputersNavigationTest {
                 hasListOwner = true,
             )
         assertFalse(allSearch.computersCatalogOpen)
+        assertFalse(allSearch.computersDirectoryVisible)
         assertTrue(allSearch.computersAllSearchOpen)
         assertTrue(allSearch.computersHubOpen)
     }

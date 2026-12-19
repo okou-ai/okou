@@ -43,6 +43,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -97,6 +98,7 @@ class WorkspaceComputersScreenTest {
             listOf(
                 WorkspaceMemberSummary("user-2", "bob@okou.ai", "Bob", "Lee", "", false),
             ),
+        private val updateHandler: (suspend (String, String) -> Unit)? = null,
     ) : RemoteDeviceDirectoryService {
         val sharingCalls = mutableListOf<Triple<String, RemoteDeviceSharingAudience, Boolean>>()
 
@@ -136,7 +138,9 @@ class WorkspaceComputersScreenTest {
 
         override suspend fun deleteDevice(deviceId: String) = Unit
 
-        override suspend fun updateDevice(deviceId: String, currentVersion: String) = Unit
+        override suspend fun updateDevice(deviceId: String, currentVersion: String) {
+            updateHandler?.invoke(deviceId, currentVersion)
+        }
     }
 
     private fun ownedDevice() =
@@ -740,5 +744,89 @@ class WorkspaceComputersScreenTest {
         compose.waitForIdle()
         assertEquals(Instant.parse("2026-12-19T12:15:00Z"), observed)
         assertEquals(2, reads)
+    }
+
+    @Test
+    fun phoneDetailPausesCatalogCloudRefreshAndDoesNotLeakFailureToAnotherComputer() {
+        var cloudCalls = 0
+        val updateGate = CompletableDeferred<Unit>()
+        val invalidations =
+            MutableSharedFlow<RemoteDeviceRealtimeInvalidation>(extraBufferCapacity = 4)
+        val devA = ownedDevice().copy(id = "dev-a", displayName = "Mac Alpha")
+        val devB =
+            ownedDevice()
+                .copy(
+                    id = "dev-b",
+                    displayName = "Mac Beta",
+                    connections =
+                        listOf(
+                            RemoteDeviceConnectionInfo(
+                                "host-2",
+                                "Mac Beta Desktop",
+                                "2026-12-18T11:30:00Z",
+                            ),
+                        ),
+                )
+        val model =
+            buildModel(
+                service =
+                    StubDirectoryService(
+                        devices = listOf(devA, devB),
+                        usageHandler = {
+                            cloudCalls += 1
+                            CloudComputersUsage(limit = 4, active = 1, available = 3)
+                        },
+                        updateHandler = { _, _ -> updateGate.await() },
+                    ),
+                realtimeInvalidations = invalidations,
+            )
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    currentUserId = "user-1",
+                )
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(1, cloudCalls)
+
+        // Open Mac Alpha detail on phone: catalog is hidden, so cloud invalidations stay idle.
+        compose
+            .onNodeWithTag("computers-directory")
+            .performScrollToNode(hasTestTag(computerRowKey(devA.id)))
+        compose.onNodeWithTag(computerRowKey(devA.id)).performClick()
+        compose.waitForIdle()
+        compose.runOnIdle {
+            invalidations.tryEmit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
+        }
+        compose.waitForIdle()
+        assertEquals(1, cloudCalls)
+
+        // Start a remote update on Mac Alpha, navigate back to catalog, fail it, then open Mac
+        // Beta. Returning to catalog refreshes cloud status, and Mac Beta must not show Mac Alpha's
+        // failure snackbar.
+        compose.onNodeWithTag("computer-update-button").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText("Update") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        assertEquals(2, cloudCalls)
+
+        updateGate.completeExceptionally(ApiFailure.Http(409, null, "Offline", null))
+        compose.waitForIdle()
+
+        compose
+            .onNodeWithTag("computers-directory")
+            .performScrollToNode(hasTestTag(computerRowKey(devB.id)))
+        compose.onNodeWithTag(computerRowKey(devB.id)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("computer-detail").assertIsDisplayed()
+        compose
+            .onNode(hasText("Mac Beta") and hasAnyAncestor(hasTestTag("computer-detail")))
+            .assertIsDisplayed()
+        compose.onNodeWithText("Computer is offline or already updated.").assertDoesNotExist()
     }
 }

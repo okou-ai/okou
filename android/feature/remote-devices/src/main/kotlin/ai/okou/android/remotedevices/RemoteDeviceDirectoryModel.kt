@@ -41,6 +41,11 @@ enum class RemoteDeviceFeedbackKind {
     UpdateUnconfirmed,
 }
 
+data class RemoteDeviceDetailFeedback(
+    val deviceId: String,
+    val kind: RemoteDeviceFeedbackKind,
+)
+
 data class RemoteDeviceRealtimeInvalidation(
     val remoteDevices: Boolean = false,
     val cloudUsage: Boolean = false,
@@ -71,7 +76,7 @@ data class RemoteDeviceDirectoryUiState(
     val cloudStartedAt: TimeMark? = null,
     val cloudFailed: Boolean = false,
     val cloudFailureRound: Long? = null,
-    val detailFeedback: List<FeedbackReceipt<RemoteDeviceFeedbackKind>> = emptyList(),
+    val detailFeedback: List<FeedbackReceipt<RemoteDeviceDetailFeedback>> = emptyList(),
 ) {
     val myDevices: List<RemoteDeviceItem>
         get() = devices?.filter { !it.sharedWithMe }.orEmpty()
@@ -270,7 +275,14 @@ class RemoteDeviceDirectoryModel(
     }
 
     fun select(deviceId: String?) {
+        val changed = selectedDeviceId != deviceId
         selectedDeviceId = deviceId
+        if (changed) {
+            mutableState.update { state ->
+                if (state.detailFeedback.isEmpty()) state
+                else state.copy(detailFeedback = emptyList())
+            }
+        }
         if (deviceId != null && canLoad()) {
             val device = mutableState.value.deviceById(deviceId)
             if (device != null && !device.sharedWithMe) {
@@ -285,7 +297,7 @@ class RemoteDeviceDirectoryModel(
         directoryRead.request()
     }
 
-    fun dismissFeedback(receipt: FeedbackReceipt<RemoteDeviceFeedbackKind>) {
+    fun dismissFeedback(receipt: FeedbackReceipt<RemoteDeviceDetailFeedback>) {
         mutableState.update { state ->
             state.copy(detailFeedback = state.detailFeedback.filterNot { it == receipt })
         }
@@ -310,13 +322,13 @@ class RemoteDeviceDirectoryModel(
                 when {
                     http?.status == 403 && http.code == "COMPUTER_ACCESS_LIMIT" -> {
                         refreshDirectoryAfterMutation()
-                        emitFeedback(RemoteDeviceFeedbackKind.AccessLimit)
+                        emitFeedback(deviceId, RemoteDeviceFeedbackKind.AccessLimit)
                     }
                     http?.status == 503 && http.code == "REVOCATION_PENDING" -> {
-                        emitFeedback(RemoteDeviceFeedbackKind.RevocationPending)
+                        emitFeedback(deviceId, RemoteDeviceFeedbackKind.RevocationPending)
                     }
                     else -> {
-                        emitFeedback(RemoteDeviceFeedbackKind.PolicySaveFailed)
+                        emitFeedback(deviceId, RemoteDeviceFeedbackKind.PolicySaveFailed)
                     }
                 }
             },
@@ -359,9 +371,9 @@ class RemoteDeviceDirectoryModel(
             onFailure = { error ->
                 val http = error as? ApiFailure.Http
                 if (http?.status == 503 && http.code == "REVOCATION_PENDING") {
-                    emitFeedback(RemoteDeviceFeedbackKind.RevocationPending)
+                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.RevocationPending)
                 } else {
-                    emitFeedback(RemoteDeviceFeedbackKind.SharingSaveFailed)
+                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.SharingSaveFailed)
                 }
             },
         ) {
@@ -396,7 +408,7 @@ class RemoteDeviceDirectoryModel(
                 copy(pendingRenameDeviceIds = pendingRenameDeviceIds.withPending(deviceId, it))
             },
             onResult = onResult,
-            onFailure = { emitFeedback(RemoteDeviceFeedbackKind.RenameFailed) },
+            onFailure = { emitFeedback(deviceId, RemoteDeviceFeedbackKind.RenameFailed) },
         ) {
             val confirmedName = service.renameDevice(deviceId, trimmed)
             updateConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
@@ -426,9 +438,9 @@ class RemoteDeviceDirectoryModel(
             onFailure = { error ->
                 val http = error as? ApiFailure.Http
                 if (http?.status == 409 && http.code == "REVOCATION_PENDING") {
-                    emitFeedback(RemoteDeviceFeedbackKind.RevocationPending)
+                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.RevocationPending)
                 } else {
-                    emitFeedback(RemoteDeviceFeedbackKind.DeleteFailed)
+                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.DeleteFailed)
                 }
             },
         ) {
@@ -446,6 +458,8 @@ class RemoteDeviceDirectoryModel(
                     directoryStartedAt = null,
                     presenceByHostId = current.presenceByHostId - removedHostIds,
                     updatingDeviceVersions = current.updatingDeviceVersions - deviceId,
+                    detailFeedback =
+                        current.detailFeedback.filterNot { it.value.deviceId == deviceId },
                 )
             }
             onDirectoryMutated()
@@ -474,9 +488,9 @@ class RemoteDeviceDirectoryModel(
                 val http = error as? ApiFailure.Http
                 if (http?.status == 409) {
                     refreshDirectoryAfterMutation()
-                    emitFeedback(RemoteDeviceFeedbackKind.UpdateOffline)
+                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.UpdateOffline)
                 } else {
-                    emitFeedback(RemoteDeviceFeedbackKind.UpdateUnconfirmed)
+                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.UpdateUnconfirmed)
                 }
             },
         ) {
@@ -845,9 +859,14 @@ class RemoteDeviceDirectoryModel(
     private fun Set<String>.withPending(id: String, pending: Boolean): Set<String> =
         if (pending) this + id else this - id
 
-    private fun emitFeedback(kind: RemoteDeviceFeedbackKind) {
+    private fun emitFeedback(deviceId: String, kind: RemoteDeviceFeedbackKind) {
+        if (!open || (selectedDeviceId != null && selectedDeviceId != deviceId)) return
         mutableState.update { current ->
-            current.copy(detailFeedback = current.detailFeedback + FeedbackReceipt(kind))
+            current.copy(
+                detailFeedback =
+                    current.detailFeedback +
+                        FeedbackReceipt(RemoteDeviceDetailFeedback(deviceId, kind)),
+            )
         }
     }
 

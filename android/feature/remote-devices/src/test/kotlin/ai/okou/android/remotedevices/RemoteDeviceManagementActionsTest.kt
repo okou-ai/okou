@@ -64,7 +64,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         runCurrent()
         assertFalse(mineResult)
         assertEquals(
-            listOf(RemoteDeviceFeedbackKind.RenameFailed),
+            listOf(RemoteDeviceDetailFeedback(mine.id, RemoteDeviceFeedbackKind.RenameFailed)),
             h.model.uiState.value.detailFeedback.map { it.value },
         )
     }
@@ -116,7 +116,9 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         assertFalse(deleted)
         assertEquals(device, h.model.uiState.value.deviceById(device.id))
         assertEquals(
-            listOf(RemoteDeviceFeedbackKind.RevocationPending),
+            listOf(
+                RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.RevocationPending),
+            ),
             h.model.uiState.value.detailFeedback.map { it.value },
         )
     }
@@ -165,14 +167,19 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         runCurrent()
         assertEquals(2, h.service.listCalls)
         val first = h.model.uiState.value.detailFeedback.single()
-        assertEquals(RemoteDeviceFeedbackKind.UpdateOffline, first.value)
+        assertEquals(
+            RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateOffline),
+            first.value,
+        )
         h.model.dismissFeedback(first)
 
         h.service.updateHandler = { _, _ -> throw ApiFailure.Http(503, null, "Unconfirmed", null) }
         h.model.requestRemoteUpdate(device.id)
         runCurrent()
         assertEquals(
-            listOf(RemoteDeviceFeedbackKind.UpdateUnconfirmed),
+            listOf(
+                RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateUnconfirmed),
+            ),
             h.model.uiState.value.detailFeedback.map { it.value },
         )
     }
@@ -256,4 +263,62 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         assertNotNull(h.model.uiState.value.directoryConfirmedAt)
         assertEquals(callsBeforeMutation, h.service.listCalls)
     }
+
+    @Test
+    fun detailFeedbackClearsOnSelectionChangeAndDropsStaleOtherDeviceOrClosedFailures() =
+        runHarness { h ->
+            val devA = ownedDevice(id = "dev-a", displayName = "Mac A")
+            val devB = ownedDevice(id = "dev-b", displayName = "Mac B")
+            h.service.listDevicesHandler = { listOf(devA, devB) }
+            h.model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
+
+            // Failure while devA is selected emits feedback for devA, then switching to devB clears
+            // it.
+            h.model.select(devA.id)
+            h.service.updateHandler = { _, _ -> throw ApiFailure.Http(409, null, "Offline", null) }
+            h.model.requestRemoteUpdate(devA.id)
+            runCurrent()
+            assertEquals(
+                listOf(RemoteDeviceDetailFeedback(devA.id, RemoteDeviceFeedbackKind.UpdateOffline)),
+                h.model.uiState.value.detailFeedback.map { it.value },
+            )
+            h.model.select(devB.id)
+            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
+
+            // In-flight failure for devA completing after switching selection to devB is dropped.
+            val gateB = CompletableDeferred<Unit>()
+            h.model.select(devA.id)
+            h.service.updateHandler = { _, _ -> gateB.await() }
+            h.model.requestRemoteUpdate(devA.id)
+            runCurrent()
+            h.model.select(devB.id)
+            gateB.completeExceptionally(ApiFailure.Http(409, null, "Offline", null))
+            runCurrent()
+            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
+
+            // In-flight failure completing after leaving detail to catalog clears when opening a
+            // detail screen again.
+            val gateCatalog = CompletableDeferred<Unit>()
+            h.model.select(devA.id)
+            h.service.updateHandler = { _, _ -> gateCatalog.await() }
+            h.model.requestRemoteUpdate(devA.id)
+            runCurrent()
+            h.model.select(null)
+            gateCatalog.completeExceptionally(ApiFailure.Http(409, null, "Offline", null))
+            runCurrent()
+            h.model.select(devB.id)
+            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
+
+            // In-flight failure completing after closing Computers emits no zombie feedback.
+            val gateClosed = CompletableDeferred<Unit>()
+            h.model.select(devA.id)
+            h.service.updateHandler = { _, _ -> gateClosed.await() }
+            h.model.requestRemoteUpdate(devA.id)
+            runCurrent()
+            h.model.setOpen(open = false)
+            gateClosed.completeExceptionally(ApiFailure.Http(503, null, "Unconfirmed", null))
+            runCurrent()
+            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
+        }
 }

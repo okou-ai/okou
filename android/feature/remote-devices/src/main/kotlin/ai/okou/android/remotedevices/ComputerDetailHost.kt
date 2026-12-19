@@ -197,11 +197,12 @@ fun ComputerDetailHost(
             @Composable
             (androidx.compose.material3.SnackbarHostState) -> List<PaneFeedbackError?> =
             { snackbar ->
-                val receipt = displayedState.detailFeedback.firstOrNull()
+                val receipt =
+                    displayedState.detailFeedback.firstOrNull { it.value.deviceId == selectedId }
                 if (receipt == null || model == null) {
                     emptyList()
                 } else {
-                    val message = stringResource(remoteDeviceFeedbackMessageRes(receipt.value))
+                    val message = stringResource(remoteDeviceFeedbackMessageRes(receipt.value.kind))
                     listOf(
                         PaneFeedbackError(receipt.order) {
                             PaneFeedbackFailure(snackbar, receipt, message) {

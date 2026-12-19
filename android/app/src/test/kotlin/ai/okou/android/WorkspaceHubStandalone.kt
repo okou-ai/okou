@@ -307,6 +307,8 @@ internal fun WorkspaceHubStandalone(
     }
 
     val computersCatalogOpen = searchState.type == WorkspaceSearchType.Computers
+    val computersDirectoryVisible =
+        computersCatalogOpen && (wide || computersDirectory.deviceId == null)
     val computersAllSearchOpen =
         searchState.type == WorkspaceSearchType.All && searchState.keyword.isNotEmpty()
     val computersOpen =
@@ -315,16 +317,16 @@ internal fun WorkspaceHubStandalone(
         if (computersOpen) {
             computers?.setOpen(
                 open = true,
-                catalogOpen = computersCatalogOpen,
+                catalogOpen = computersDirectoryVisible,
             )
         }
         onDispose { computers?.setOpen(false) }
     }
-    LaunchedEffect(computers, computersOpen, computersCatalogOpen) {
+    LaunchedEffect(computers, computersOpen, computersDirectoryVisible) {
         if (computersOpen) {
             computers?.setOpen(
                 open = true,
-                catalogOpen = computersCatalogOpen,
+                catalogOpen = computersDirectoryVisible,
             )
         }
     }
