@@ -50,6 +50,7 @@
     <string name="computers_cloud_no_active_chats">当前没有运行中的聊天。</string>
     <string name="computers_cloud_scope_hint">部分活跃任务可能来自后台任务或已归档的聊天。</string>
     <string name="computers_cloud_load_failed">无法加载云电脑状态</string>
+    <string name="computers_cloud_refresh_failed">无法刷新云电脑状态，当前显示上次加载的状态。</string>
     <string name="computers_cloud_loading">正在加载云电脑状态</string>
     <string name="computers_status_online">在线</string>
     <string name="computers_status_offline">离线</string>

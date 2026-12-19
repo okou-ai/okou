@@ -52,6 +52,7 @@
     <string name="computers_cloud_no_active_chats">अभी कोई सक्रिय चैट नहीं है।</string>
     <string name="computers_cloud_scope_hint">कुछ सक्रिय रन बैकग्राउंड कार्यों या संग्रहीत चैट के हो सकते हैं।</string>
     <string name="computers_cloud_load_failed">क्लाउड कंप्यूटर स्थिति लोड नहीं हो सकी</string>
+    <string name="computers_cloud_refresh_failed">क्लाउड कंप्यूटर स्थिति रीफ़्रेश नहीं हो सकी। पिछली बार लोड की गई स्थिति दिखाई जा रही है।</string>
     <string name="computers_cloud_loading">क्लाउड कंप्यूटर स्थिति लोड हो रही है</string>
     <string name="computers_status_online">ऑनलाइन</string>
     <string name="computers_status_offline">ऑफ़लाइन</string>

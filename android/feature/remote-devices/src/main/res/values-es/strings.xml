@@ -54,6 +54,7 @@
     <string name="computers_cloud_no_active_chats">No hay chats activos en este momento.</string>
     <string name="computers_cloud_scope_hint">Algunas ejecuciones activas pueden pertenecer a tareas en segundo plano o chats archivados.</string>
     <string name="computers_cloud_load_failed">No se pudo cargar el estado de los equipos en la nube</string>
+    <string name="computers_cloud_refresh_failed">No se pudo actualizar el estado de los equipos en la nube. Se muestra el último estado cargado.</string>
     <string name="computers_cloud_loading">Cargando el estado de los equipos en la nube</string>
     <string name="computers_status_online">En línea</string>
     <string name="computers_status_offline">Sin conexión</string>

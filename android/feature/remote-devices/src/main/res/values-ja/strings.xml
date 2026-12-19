@@ -50,6 +50,7 @@
     <string name="computers_cloud_no_active_chats">現在実行中のチャットはありません。</string>
     <string name="computers_cloud_scope_hint">一部の実行はバックグラウンドタスクまたはアーカイブ済みチャットに属している場合があります。</string>
     <string name="computers_cloud_load_failed">クラウドコンピュータの状態を読み込めませんでした</string>
+    <string name="computers_cloud_refresh_failed">クラウドコンピュータの状態を更新できませんでした。前回読み込んだ状態を表示しています。</string>
     <string name="computers_cloud_loading">クラウドコンピュータの状態を読み込んでいます</string>
     <string name="computers_status_online">オンライン</string>
     <string name="computers_status_offline">オフライン</string>

@@ -151,8 +151,8 @@ internal class WorkspaceComputersNavigationTest {
 
         val ready = state.searchCatalog("studio") as SearchRead.Ready
         assertEquals(listOf("dev-mine", "dev-shared"), ready.rows.map { it.id })
-        assertEquals(true, ready.rows[0].online)
-        assertNull(ready.rows[1].online)
+        assertEquals(RemoteDeviceHostLiveState.Online, ready.rows[0].presence?.state)
+        assertNull(ready.rows[1].presence)
         assertEquals(SearchRefresh.Idle, ready.refresh)
     }
 

@@ -244,7 +244,7 @@ fun ComputersCatalogBody(
                 ?.let { PaneReadNotice(it, R.string.computers_refresh_failed) },
             directory.cloudFailureRound
                 ?.takeIf { showCloudCard && directory.cloudUsage != null }
-                ?.let { PaneReadNotice(it, R.string.computers_cloud_load_failed) },
+                ?.let { PaneReadNotice(it, R.string.computers_cloud_refresh_failed) },
         )
 
     val restoreFocus = remember { FocusRequester() }
@@ -949,28 +949,6 @@ private fun ComputerDirectoryRow(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val policy = device.controlPolicy(now)
-    val policyLabel = policy?.let { remoteDeviceControlPolicyLabel(it, now) }
-    val statusText =
-        if (device.sharedWithMe) {
-            stringResource(R.string.computers_status_shared)
-        } else {
-            when (presence?.state) {
-                RemoteDeviceHostLiveState.Online -> stringResource(R.string.computers_status_online)
-                RemoteDeviceHostLiveState.Offline ->
-                    stringResource(R.string.computers_status_offline)
-                RemoteDeviceHostLiveState.Checking,
-                RemoteDeviceHostLiveState.Unavailable,
-                null -> {
-                    val lastSeen =
-                        formatRemoteDeviceLastSeen(
-                            presence?.lastSeenAt ?: device.latestConnectionSeenAt,
-                            dates,
-                        )
-                    lastSeen?.let { stringResource(R.string.computers_last_seen, it) }
-                }
-            }
-        }
     val dotColor =
         if (device.sharedWithMe) null
         else
@@ -979,7 +957,7 @@ private fun ComputerDirectoryRow(
                 RemoteDeviceHostLiveState.Offline -> colors.onSurfaceVariant
                 else -> null
             }
-    val summary = listOfNotNull(statusText, policyLabel).joinToString(" · ")
+    val summary = remoteDeviceSummaryText(device, presence, now, dates)
     val showUpdateBadge = !device.sharedWithMe && (updating || hasUpdate)
 
     WorkspaceToolDirectoryRow(

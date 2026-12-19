@@ -54,6 +54,7 @@
     <string name="computers_cloud_no_active_chats">Aucune discussion active pour le moment.</string>
     <string name="computers_cloud_scope_hint">Certaines exécutions actives peuvent provenir de tâches en arrière-plan ou de discussions archivées.</string>
     <string name="computers_cloud_load_failed">Impossible de charger l’état des ordinateurs cloud</string>
+    <string name="computers_cloud_refresh_failed">Impossible d’actualiser l’état des ordinateurs cloud. Affichage du dernier état chargé.</string>
     <string name="computers_cloud_loading">Chargement de l’état des ordinateurs cloud</string>
     <string name="computers_status_online">En ligne</string>
     <string name="computers_status_offline">Hors ligne</string>

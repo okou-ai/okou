@@ -21,7 +21,7 @@ import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.toConnectorEntry
 import ai.okou.android.markContentReadStart
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.remotedevices.RemoteDeviceHostPresence
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.workflows.WorkflowCatalogItem
@@ -227,7 +227,7 @@ internal fun ConnectorUiState.searchCatalog(keyword: String): SearchRead<SearchC
 
 internal data class SearchComputerHit(
     val device: RemoteDeviceItem,
-    val online: Boolean? = null,
+    val presence: RemoteDeviceHostPresence? = null,
 ) {
     val id: String
         get() = device.id
@@ -253,15 +253,10 @@ internal fun RemoteDeviceDirectoryUiState.searchCatalog(
         rows.filter { it.matchesSearch(keyword) }.partition { !it.sharedWithMe }
     val matches =
         (ownedMatches + sharedMatches).map { device ->
-            val online =
-                if (device.sharedWithMe) null
-                else
-                    when (presenceFor(device)?.state) {
-                        RemoteDeviceHostLiveState.Online -> true
-                        RemoteDeviceHostLiveState.Offline -> false
-                        else -> null
-                    }
-            SearchComputerHit(device = device, online = online)
+            SearchComputerHit(
+                device = device,
+                presence = if (device.sharedWithMe) null else presenceFor(device),
+            )
         }
     return SearchRead.Ready(
         matches,

@@ -481,12 +481,10 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         computers,
         hub.computersHubOpen,
         hub.computersCatalogOpen,
-        hub.computersAllSearchOpen,
     ) {
         computers?.setOpen(
             open = hub.computersHubOpen,
             catalogOpen = hub.computersCatalogOpen,
-            allSearchOpen = hub.computersAllSearchOpen,
         )
     }
     if (hub.computersHubOpen) {

@@ -7,6 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -232,28 +233,27 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     }
 
     @Test
-    fun mutationCompletingAfterCloseInvalidatesSnapshotWithoutBackgroundListRead() =
-        runHarness { h ->
-            val device = ownedDevice(displayName = "Old Mac")
-            h.service.listDevicesHandler = { listOf(device) }
-            val renameGate = CompletableDeferred<String>()
-            h.service.renameHandler = { _, _ -> renameGate.await() }
-            h.model.setOpen(open = true, catalogOpen = true)
-            runCurrent()
-            val callsBeforeMutation = h.service.listCalls
+    fun confirmedRenameAfterCloseKeepsFreshSnapshotWithoutBackgroundListRead() = runHarness { h ->
+        val device = ownedDevice(displayName = "Old Mac")
+        h.service.listDevicesHandler = { listOf(device) }
+        val renameGate = CompletableDeferred<String>()
+        h.service.renameHandler = { _, _ -> renameGate.await() }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        val callsBeforeMutation = h.service.listCalls
 
-            var renamed = false
-            h.model.renameDevice(device.id, "New Mac") { renamed = it }
-            runCurrent()
+        var renamed = false
+        h.model.renameDevice(device.id, "New Mac") { renamed = it }
+        runCurrent()
 
-            // User leaves Computers while the rename request is still in flight.
-            h.model.setOpen(open = false)
-            renameGate.complete("New Mac")
-            runCurrent()
+        // User leaves Computers while the rename request is still in flight.
+        h.model.setOpen(open = false)
+        renameGate.complete("New Mac")
+        runCurrent()
 
-            assertTrue(renamed)
-            assertEquals("New Mac", h.model.uiState.value.deviceById(device.id)?.displayName)
-            assertNull(h.model.uiState.value.directoryConfirmedAt)
-            assertEquals(callsBeforeMutation, h.service.listCalls)
-        }
+        assertTrue(renamed)
+        assertEquals("New Mac", h.model.uiState.value.deviceById(device.id)?.displayName)
+        assertNotNull(h.model.uiState.value.directoryConfirmedAt)
+        assertEquals(callsBeforeMutation, h.service.listCalls)
+    }
 }

@@ -172,16 +172,53 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertEquals(3, h.service.cloudUsageCalls)
         assertEquals(3, h.service.hostCalls.size)
 
-        // When closed, invalidations clear memory snapshot timestamps without background reads.
+        // When closed, cloud/resync invalidations preserve fresh memory snapshots for silent
+        // refresh on reentry without background reads, while remoteDevices permission updates
+        // invalidate directoryConfirmedAt.
         h.model.setOpen(open = false)
-        h.invalidations.emit(
-            RemoteDeviceRealtimeInvalidation(remoteDevices = true, cloudUsage = true),
-        )
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true, resync = true))
         runCurrent()
-        assertNull(h.model.uiState.value.directoryConfirmedAt)
-        assertNull(h.model.uiState.value.cloudConfirmedAt)
+        assertNotNull(h.model.uiState.value.directoryConfirmedAt)
+        assertNotNull(h.model.uiState.value.cloudConfirmedAt)
         assertEquals(3, h.service.listCalls)
         assertEquals(3, h.service.cloudUsageCalls)
+
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
+        runCurrent()
+        assertNull(h.model.uiState.value.directoryConfirmedAt)
+        assertNotNull(h.model.uiState.value.cloudConfirmedAt)
+        assertEquals(3, h.service.listCalls)
+        assertEquals(3, h.service.cloudUsageCalls)
+    }
+
+    @Test
+    fun releasesExpireAndRefetchAfterTenMinuteDirectoryTtl() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        var releaseVersion = "1.5.0"
+        h.service.releasesHandler = { RemoteDeviceReleasesInfo(desktop = releaseVersion) }
+
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals("1.5.0", h.model.uiState.value.releases?.desktop)
+        assertEquals(1, h.service.releaseCalls)
+
+        // Fresh reentry within 10m reuses cached releases without refetching.
+        h.model.setOpen(open = false)
+        h.clock += 5.minutes
+        releaseVersion = "2.0.0"
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals("1.5.0", h.model.uiState.value.releases?.desktop)
+        assertEquals(1, h.service.releaseCalls)
+
+        // After 10m expiry, releases clears and refetches on reentry.
+        h.model.setOpen(open = false)
+        h.clock += 11.minutes
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals("2.0.0", h.model.uiState.value.releases?.desktop)
+        assertEquals(2, h.service.releaseCalls)
     }
 
     @Test

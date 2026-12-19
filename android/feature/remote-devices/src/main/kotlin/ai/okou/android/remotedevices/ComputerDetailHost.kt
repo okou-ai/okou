@@ -262,7 +262,12 @@ fun ComputerDetailHost(
                     }
                 } else {
                     val presence = displayedState.presenceFor(device)
-                    val isOnline = displayedState.isOnline(device)
+                    val presenceChecking = presence?.state == RemoteDeviceHostLiveState.Checking
+                    val canRemoteUpdate =
+                        device.software?.supportsRemoteUpdate == true &&
+                            presence != null &&
+                            presence.state != RemoteDeviceHostLiveState.Offline &&
+                            !presenceChecking
                     val policyPending = device.id in displayedState.pendingPolicyDeviceIds
                     val sharingPending = device.id in displayedState.pendingSharingDeviceIds
                     val renamePending = device.id in displayedState.pendingRenameDeviceIds
@@ -286,7 +291,11 @@ fun ComputerDetailHost(
                                 latestRelease = latestRelease,
                                 hasUpdate = hasUpdate,
                                 updating = updating,
-                                canTriggerUpdate = actionsEnabled && !mutating,
+                                canTriggerUpdate =
+                                    actionsEnabled &&
+                                        !mutating &&
+                                        (!device.software.supportsRemoteUpdate ||
+                                            !presenceChecking),
                                 onRequestUpdate = { updateDialogOpen = true },
                             )
                         }
@@ -346,7 +355,7 @@ fun ComputerDetailHost(
                             deviceName = device.displayName,
                             software = device.software,
                             latestVersion = latestRelease,
-                            isOnline = isOnline,
+                            canRemoteUpdate = canRemoteUpdate,
                             onDismiss = { updateDialogOpen = false },
                             onConfirmRemoteUpdate = {
                                 updateDialogOpen = false
@@ -766,14 +775,14 @@ private fun ComputerUpdateModal(
     deviceName: String,
     software: RemoteDeviceSoftwareInfo,
     latestVersion: String,
-    isOnline: Boolean,
+    canRemoteUpdate: Boolean,
     onDismiss: () -> Unit,
     onConfirmRemoteUpdate: () -> Unit,
 ) {
     val title = stringResource(R.string.computers_update_dialog_title, deviceName)
     val transition =
         stringResource(R.string.computers_version_upgrade, software.version, latestVersion)
-    if (software.supportsRemoteUpdate && isOnline) {
+    if (canRemoteUpdate) {
         OkouConfirmationDialog(
             title = title,
             confirm = stringResource(R.string.computers_update_action),

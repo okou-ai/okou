@@ -316,17 +316,15 @@ internal fun WorkspaceHubStandalone(
             computers?.setOpen(
                 open = true,
                 catalogOpen = computersCatalogOpen,
-                allSearchOpen = computersAllSearchOpen,
             )
         }
         onDispose { computers?.setOpen(false) }
     }
-    LaunchedEffect(computers, computersOpen, computersCatalogOpen, computersAllSearchOpen) {
+    LaunchedEffect(computers, computersOpen, computersCatalogOpen) {
         if (computersOpen) {
             computers?.setOpen(
                 open = true,
                 catalogOpen = computersCatalogOpen,
-                allSearchOpen = computersAllSearchOpen,
             )
         }
     }

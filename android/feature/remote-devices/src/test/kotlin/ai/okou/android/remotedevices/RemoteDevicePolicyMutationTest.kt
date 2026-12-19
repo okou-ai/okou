@@ -2,10 +2,12 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.RemoteDeviceAccessTarget
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -217,4 +219,25 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         assertTrue(isSharingAudienceExpanded(m1, m2))
         assertTrue(isSharingAudienceExpanded(m1, o))
     }
+
+    @Test
+    fun policyMutationAfterCloseInvalidatesDirectorySnapshotWithoutBackgroundRead() =
+        runHarness { h ->
+            val device = ownedDevice()
+            h.service.listDevicesHandler = { listOf(device) }
+            val policyGate = CompletableDeferred<Unit>()
+            h.service.setServiceAccessHandler = { _, _, _ -> policyGate.await() }
+            h.model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
+            val listCallsBefore = h.service.listCalls
+
+            h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Deny)
+            runCurrent()
+            h.model.setOpen(open = false)
+            policyGate.complete(Unit)
+            runCurrent()
+
+            assertNull(h.model.uiState.value.directoryConfirmedAt)
+            assertEquals(listCallsBefore, h.service.listCalls)
+        }
 }

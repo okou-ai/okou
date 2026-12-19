@@ -52,6 +52,7 @@
     <string name="computers_cloud_no_active_chats">Derzeit keine aktiven Chats.</string>
     <string name="computers_cloud_scope_hint">Einige aktive Ausführungen gehören möglicherweise zu Hintergrundaufgaben oder archivierten Chats.</string>
     <string name="computers_cloud_load_failed">Cloud-Computer-Status konnte nicht geladen werden</string>
+    <string name="computers_cloud_refresh_failed">Cloud-Computer-Status konnte nicht aktualisiert werden. Zuletzt geladener Status wird angezeigt.</string>
     <string name="computers_cloud_loading">Cloud-Computer-Status wird geladen</string>
     <string name="computers_status_online">Online</string>
     <string name="computers_status_offline">Offline</string>

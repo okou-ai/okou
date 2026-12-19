@@ -136,12 +136,12 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         runCurrent()
         assertEquals(4, h.model.uiState.value.cloudUsage?.limit)
 
-        // Close catalog only (keep open via allSearchOpen) while cloud snapshot ages past 10m.
-        h.model.setOpen(open = true, catalogOpen = false, allSearchOpen = true)
+        // Close catalog only (keep open for detail/search) while cloud snapshot ages past 10m.
+        h.model.setOpen(open = true, catalogOpen = false)
         h.clock += 11.minutes
         val cloudGate = CompletableDeferred<CloudComputersUsage>()
         h.service.cloudUsageHandler = { cloudGate.await() }
-        h.model.setOpen(open = true, catalogOpen = true, allSearchOpen = false)
+        h.model.setOpen(open = true, catalogOpen = true)
         runCurrent()
 
         assertNull(h.model.uiState.value.cloudUsage)
@@ -217,7 +217,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         h.service.hostStatusHandler = {
             RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline, "2026-12-18T12:01:00Z")
         }
-        h.model.setOpen(open = true, catalogOpen = false, allSearchOpen = true)
+        h.model.setOpen(open = true, catalogOpen = false)
         runCurrent()
         assertTrue(h.service.hostCalls.isEmpty())
 
@@ -250,7 +250,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         h.service.hostStatusHandler = {
             RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline, "2026-12-18T12:03:00Z")
         }
-        h.model.setOpen(open = true, catalogOpen = false, allSearchOpen = true)
+        h.model.setOpen(open = true, catalogOpen = false)
         runCurrent()
         h.model.select(first.id)
         runCurrent()

@@ -147,7 +147,6 @@ class RemoteDeviceDirectoryModel(
 
     private var open = false
     private var catalogOpen = false
-    private var allSearchOpen = false
     private var foreground = true
     private var selectedDeviceId: String? = null
 
@@ -173,7 +172,6 @@ class RemoteDeviceDirectoryModel(
     fun setOpen(
         open: Boolean,
         catalogOpen: Boolean = open,
-        allSearchOpen: Boolean = false,
     ) {
         val wasOpen = this.open
         val wasCatalogOpen = this.catalogOpen
@@ -181,7 +179,6 @@ class RemoteDeviceDirectoryModel(
         val wasCatalogActive = wasActive && wasCatalogOpen
         this.open = open
         this.catalogOpen = open && catalogOpen
-        this.allSearchOpen = open && allSearchOpen
         if (!open) {
             cancelOrgMembersRead()
             cancelActiveReads()
@@ -378,10 +375,11 @@ class RemoteDeviceDirectoryModel(
                             current.devices?.map { item ->
                                 if (item.id == deviceId) item.copy(sharing = audience) else item
                             },
+                        directoryConfirmedAt = snapshotClock.markNow(),
                     )
                 }
                 onDirectoryMutated()
-                refreshDirectoryAfterMutation()
+                refreshDirectoryAfterMutation(invalidateIfClosed = false)
                 succeeded = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -440,10 +438,11 @@ class RemoteDeviceDirectoryModel(
                                 if (item.id == deviceId) item.copy(displayName = confirmedName)
                                 else item
                             },
+                        directoryConfirmedAt = snapshotClock.markNow(),
                     )
                 }
                 onDirectoryMutated()
-                refreshDirectoryAfterMutation()
+                refreshDirectoryAfterMutation(invalidateIfClosed = false)
                 succeeded = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -554,17 +553,16 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun handleRealtimeInvalidation(invalidation: RemoteDeviceRealtimeInvalidation) {
-        if (invalidation.resync || invalidation.remoteDevices) {
+        if (invalidation.remoteDevices) {
             mutableState.update { it.copy(directoryConfirmedAt = null) }
             if (canLoad()) {
                 refreshDirectory()
             }
+        } else if (invalidation.resync && canLoad()) {
+            refreshDirectory()
         }
-        if (invalidation.resync || invalidation.cloudUsage) {
-            mutableState.update { it.copy(cloudConfirmedAt = null) }
-            if (canLoad() && catalogOpen) {
-                refreshCloudUsage()
-            }
+        if ((invalidation.resync || invalidation.cloudUsage) && canLoad() && catalogOpen) {
+            refreshCloudUsage()
         }
     }
 
@@ -578,6 +576,7 @@ class RemoteDeviceDirectoryModel(
                 directoryFailure = if (keepDirectory) current.directoryFailure else null,
                 directoryFailureRound = if (keepDirectory) current.directoryFailureRound else null,
                 presenceByHostId = if (keepDirectory) current.presenceByHostId else emptyMap(),
+                releases = if (keepDirectory) current.releases else null,
                 cloudUsage = if (keepCloud) current.cloudUsage else null,
                 cloudConfirmedAt = if (keepCloud) current.cloudConfirmedAt else null,
                 cloudFailed = if (keepCloud) current.cloudFailed else false,
@@ -648,11 +647,11 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun refreshDirectoryAfterMutation() {
+    private fun refreshDirectoryAfterMutation(invalidateIfClosed: Boolean = true) {
         if (canLoad()) {
             cancelStaleDirectoryRead()
             refreshDirectory()
-        } else {
+        } else if (invalidateIfClosed) {
             mutableState.update { it.copy(directoryConfirmedAt = null) }
         }
     }
@@ -701,6 +700,8 @@ class RemoteDeviceDirectoryModel(
                         }
                     val clearData = failure == RemoteDeviceReadFailure.Unavailable
                     if (clearData) {
+                        releasesJob?.cancel()
+                        releasesJob = null
                         presenceJobs.values.forEach { it.cancel() }
                         presenceJobs.clear()
                         probedHostsThisVisit.clear()
@@ -716,6 +717,7 @@ class RemoteDeviceDirectoryModel(
                             directoryFailureRound = nextPaneFeedbackOrder(),
                             presenceByHostId =
                                 if (clearData) emptyMap() else current.presenceByHostId,
+                            releases = if (clearData) null else current.releases,
                             updatingDeviceVersions =
                                 if (clearData) emptyMap() else current.updatingDeviceVersions,
                         )
@@ -851,17 +853,25 @@ class RemoteDeviceDirectoryModel(
     private fun refreshReleasesIfNeeded() {
         if (!canLoad()) return
         if (mutableState.value.releases != null || releasesJob?.isActive == true) return
-        releasesJob = viewModelScope.launch {
-            try {
-                val releases = readWithBoundedRetry({ canLoad() }) { service.releases() }
-                mutableState.update { it.copy(releases = releases) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                reportIfSessionFailure(error)
-                // Releases are optional enhancement metadata; leave version badge read-only.
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val releases = readWithBoundedRetry({ canLoad() }) { service.releases() }
+                    if (!canLoad() || releasesJob !== coroutineContext[Job]) return@launch
+                    mutableState.update { it.copy(releases = releases) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    reportIfSessionFailure(error)
+                    // Releases are optional enhancement metadata; leave version badge read-only.
+                } finally {
+                    if (releasesJob === coroutineContext[Job]) {
+                        releasesJob = null
+                    }
+                }
             }
-        }
+        releasesJob = job
+        job.start()
     }
 
     private fun refreshCloudUsage() {

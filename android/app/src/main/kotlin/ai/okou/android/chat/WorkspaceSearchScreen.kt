@@ -33,7 +33,10 @@ import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
+import ai.okou.android.remotedevices.rememberRemoteDeviceExpiryClock
+import ai.okou.android.remotedevices.remoteDeviceSummaryText
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
@@ -876,6 +879,16 @@ private fun SearchResults(
     val artifactCursor = artifactPage?.nextCursor
     val connectors = (connectorRead as? SearchRead.Ready)?.rows.orEmpty()
     val computers = (computerRead as? SearchRead.Ready)?.rows.orEmpty()
+    val computerDates = rememberLocalActivityDates()
+    val computerExpiries =
+        remember(computers) {
+            if (computers.isEmpty()) emptyList()
+            else {
+                val anchor = kotlin.time.Clock.System.now()
+                computers.flatMap { it.device.activeExpiries(anchor) }
+            }
+        }
+    val computerNow = rememberRemoteDeviceExpiryClock(computerExpiries)
     val topMatches =
         remember(grouped, keyword, workflows, connectors, computers) {
             if (grouped) topSearchMatches(keyword, workflows, connectors, computers)
@@ -1334,22 +1347,22 @@ private fun SearchResults(
                     is SearchItem.Computer -> {
                         val hit = row.computer
                         val metadata =
-                            when {
-                                hit.sharedWithMe ->
-                                    stringResource(RemoteDevicesR.string.computers_status_shared)
-                                hit.online == true ->
-                                    stringResource(RemoteDevicesR.string.computers_status_online)
-                                hit.online == false ->
-                                    stringResource(RemoteDevicesR.string.computers_status_offline)
-                                else -> null
-                            }
+                            remoteDeviceSummaryText(
+                                    device = hit.device,
+                                    presence = hit.presence,
+                                    now = computerNow,
+                                    dates = computerDates,
+                                )
+                                .ifEmpty { null }
                         SearchResult(
                             search,
                             row.key,
                             checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.displayName, keyword),
-                            icon = UiR.drawable.okou_ic_computer,
+                            icon =
+                                if (hit.sharedWithMe) RemoteDevicesR.drawable.ic_group
+                                else UiR.drawable.okou_ic_computer,
                             badge =
                                 if (row in topMatches) R.string.chat_search_computer_match
                                 else null,

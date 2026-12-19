@@ -30,6 +30,7 @@ import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.remotedevices.formatRemoteDeviceDuration
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -42,12 +43,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import java.io.IOException
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -69,6 +73,7 @@ class WorkspaceComputersScreenTest {
     private class StubDirectoryService(
         private val devices: List<RemoteDeviceItem> = emptyList(),
         private val listHandler: (suspend () -> List<RemoteDeviceItem>)? = null,
+        private val hostPresenceHandler: (suspend (String) -> RemoteDeviceHostPresence)? = null,
         private val usage: CloudComputersUsage =
             CloudComputersUsage(
                 limit = 2,
@@ -95,7 +100,11 @@ class WorkspaceComputersScreenTest {
         override suspend fun releases(): RemoteDeviceReleasesInfo = releases
 
         override suspend fun hostPresence(hostId: String): RemoteDeviceHostPresence =
-            RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00Z")
+            hostPresenceHandler?.invoke(hostId)
+                ?: RemoteDeviceHostPresence(
+                    RemoteDeviceHostLiveState.Online,
+                    "2026-12-18T12:00:00Z",
+                )
 
         override suspend fun orgMembers(): List<WorkspaceMemberSummary> = members
 
@@ -462,7 +471,11 @@ class WorkspaceComputersScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("cloud-manage-limit").assertIsDisplayed()
-        compose.onNodeWithText("Couldn’t load cloud computer status").assertIsDisplayed()
+        compose
+            .onNodeWithText(
+                "Couldn’t refresh cloud computer status. Showing the last loaded status.",
+            )
+            .assertIsDisplayed()
     }
 
     @Test
@@ -618,5 +631,76 @@ class WorkspaceComputersScreenTest {
         // Segmented rows keep ListItemDefaults.SegmentedGap (2dp) between adjacent connection
         // cards.
         assertTrue(secondBounds.top.value - firstBounds.bottom.value >= 1.5f)
+    }
+
+    @Test
+    fun allSearchShowsOwnershipAndAccessSummaryForOwnedAndSharedComputers() {
+        val model = buildModel(StubDirectoryService(listOf(ownedDevice(), sharedDevice())))
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.All,
+                    computers = model,
+                    currentUserId = "user-1",
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose
+            .onNodeWithTag("chat_search_query")
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+            .performTextInput("Mac")
+        compose.waitForIdle()
+
+        compose
+            .onNodeWithText("Mac Studio")
+            .assertIsDisplayed()
+            .assertTextContains("Ask each time", substring = true)
+        compose
+            .onNodeWithText("Shared Build Mac")
+            .assertIsDisplayed()
+            .assertTextContains("Shared with you · Ask each time", substring = true)
+    }
+
+    @Test
+    fun updateActionDisablesWhilePresenceCheckingAndAllowsConfirmOnUnavailableProbe() {
+        val presenceGate = CompletableDeferred<RemoteDeviceHostPresence>()
+        val model =
+            buildModel(
+                StubDirectoryService(
+                    devices = listOf(ownedDevice()),
+                    hostPresenceHandler = { presenceGate.await() },
+                ),
+            )
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    initialComputerId = "dev-owned",
+                    currentUserId = "user-1",
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        // While host presence is Checking, remote Update stays disabled to avoid a false offline
+        // sheet.
+        compose.onNodeWithTag("computer-update-button").assertIsDisplayed().assertIsNotEnabled()
+
+        // Isolated probe failure (Unavailable) still enables Update confirmation so the server can
+        // perform the authoritative availability check.
+        presenceGate.completeExceptionally(ApiFailure.Http(503, null, "Unavailable", null))
+        compose.waitForIdle()
+        compose.onNodeWithTag("computer-update-button").assertIsEnabled().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Update Mac Studio?").assertIsDisplayed()
+        compose
+            .onNodeWithText(
+                "Active sessions on this computer may briefly interrupt while it restarts.",
+            )
+            .assertIsDisplayed()
+        compose.onNodeWithTag("computer-update-info-sheet").assertDoesNotExist()
     }
 }

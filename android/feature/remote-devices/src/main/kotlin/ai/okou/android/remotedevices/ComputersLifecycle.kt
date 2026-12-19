@@ -42,7 +42,7 @@ fun ComputersVisibilityLifecycle(model: RemoteDeviceDirectoryModel?, open: Boole
 }
 
 @Composable
-internal fun rememberRemoteDeviceExpiryClock(
+fun rememberRemoteDeviceExpiryClock(
     expiries: List<Instant>,
     now: () -> Instant = Clock.System::now,
 ): Instant {
@@ -86,6 +86,37 @@ fun formatRemoteDeviceDuration(locale: Locale, remaining: Duration): String {
 
 internal fun formatRemoteDeviceLastSeen(value: String?, dates: LocalActivityDates): String? =
     parseRemoteDeviceInstant(value)?.let { dates.timestamp(it.toEpochMilliseconds()) }
+
+@Composable
+fun remoteDeviceSummaryText(
+    device: RemoteDeviceItem,
+    presence: RemoteDeviceHostPresence?,
+    now: Instant,
+    dates: LocalActivityDates,
+): String {
+    val policyLabel = device.controlPolicy(now)?.let { remoteDeviceControlPolicyLabel(it, now) }
+    val statusText =
+        if (device.sharedWithMe) {
+            stringResource(R.string.computers_status_shared)
+        } else {
+            when (presence?.state) {
+                RemoteDeviceHostLiveState.Online -> stringResource(R.string.computers_status_online)
+                RemoteDeviceHostLiveState.Offline ->
+                    stringResource(R.string.computers_status_offline)
+                RemoteDeviceHostLiveState.Checking,
+                RemoteDeviceHostLiveState.Unavailable,
+                null -> {
+                    val lastSeen =
+                        formatRemoteDeviceLastSeen(
+                            presence?.lastSeenAt ?: device.latestConnectionSeenAt,
+                            dates,
+                        )
+                    lastSeen?.let { stringResource(R.string.computers_last_seen, it) }
+                }
+            }
+        }
+    return listOfNotNull(statusText, policyLabel).joinToString(" · ")
+}
 
 @Composable
 internal fun remoteDeviceControlPolicyLabel(
