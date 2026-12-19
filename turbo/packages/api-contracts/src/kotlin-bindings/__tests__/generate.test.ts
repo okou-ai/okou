@@ -312,6 +312,7 @@ describe("selected Kotlin wire generation", () => {
 
     expect(commonModels).toContain("data class ApiError(");
     expect(commonModels).toContain("data class AndroidUpgradeRequired(");
+    expect(commonModels).toContain("data class SessionOutputDelta(");
     expect(commonModels).toContain("data object CanonicalTrue");
     expect(commonModels).toContain("sealed interface CanonicalOptional<out T>");
 
@@ -523,6 +524,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreModels).not.toContain("data class WorkflowDetail(");
     expect(coreModels).not.toContain("data class ApiError(");
     expect(coreModels).not.toContain("data class AndroidUpgradeRequired(");
+    expect(coreModels).not.toContain("data class SessionOutputDelta(");
     expect(coreModels).not.toContain("data object CanonicalTrue");
     expect(coreModels).not.toContain("data class ArtifactCatalog(");
     expect(coreModels).not.toContain("sealed interface ArtifactDownload");

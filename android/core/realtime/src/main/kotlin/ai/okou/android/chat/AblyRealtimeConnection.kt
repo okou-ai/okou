@@ -25,14 +25,19 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -53,6 +58,74 @@ private val outputUuid =
     )
 private val outputTime =
     Regex("\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?Z")
+
+private fun defaultAblyClient(id: String, auth: Auth.TokenCallback): PubSubRealtimeClient =
+    PubSubDevice.clientBuilder()
+        .clientId(id)
+        .autoConnect(false)
+        .authCallback(auth)
+        .logLevel(Log.NONE)
+        .build()
+
+/** Workspace-scoped Ably realtime transport; owns the SDK connection on Dispatchers.IO. */
+class CanonicalRealtimeService(
+    private val userId: String,
+    private val workspaceId: String,
+    private val token: suspend () -> String,
+) : RealtimeService {
+    override suspend fun observeRealtime(
+        target: StateFlow<RunOutputTarget?>,
+        output: suspend (RunOutputTarget, RunOutputSignal) -> Unit,
+        observe: suspend (RealtimeSnapshot) -> Unit,
+    ): Nothing =
+        observeAblyRealtime(
+            userId = userId,
+            workspaceId = workspaceId,
+            target = target,
+            output = output,
+            observe = observe,
+            clientFactory = ::defaultAblyClient,
+            token = token,
+        )
+}
+
+internal suspend fun observeAblyRealtime(
+    userId: String,
+    workspaceId: String,
+    target: StateFlow<RunOutputTarget?>,
+    output: suspend (RunOutputTarget, RunOutputSignal) -> Unit,
+    observe: suspend (RealtimeSnapshot) -> Unit,
+    clientFactory: (String, Auth.TokenCallback) -> PubSubRealtimeClient = ::defaultAblyClient,
+    token: suspend () -> String,
+): Nothing =
+    withContext(Dispatchers.IO) {
+        AblyRealtimeConnection(
+                userId = userId,
+                workspaceId = workspaceId,
+                context = currentCoroutineContext(),
+                clientFactory = clientFactory,
+                token = token,
+            )
+            .use { connection ->
+                coroutineScope {
+                    launch {
+                        target.collectLatest { selected ->
+                            if (selected != null)
+                                connection.runOutput(selected).collect { signal ->
+                                    withContext(Dispatchers.Main.immediate) {
+                                        output(selected, signal)
+                                    }
+                                }
+                        }
+                    }
+                    connection.state.collect {
+                        val next = connection.takeObservation()
+                        next.failure?.let { throw it }
+                        withContext(Dispatchers.Main.immediate) { observe(next) }
+                    }
+                }
+            }
+    }
 
 /** Generated wire type; validate refinements that Kotlin serialization cannot represent. */
 internal fun decodeRunOutput(data: Any?): SessionOutputDelta {
@@ -136,14 +209,7 @@ internal class AblyRealtimeConnection(
     private val userId: String,
     private val workspaceId: String,
     context: CoroutineContext,
-    clientFactory: (String, Auth.TokenCallback) -> PubSubRealtimeClient = { id, auth ->
-        PubSubDevice.clientBuilder()
-            .clientId(id)
-            .autoConnect(false)
-            .authCallback(auth)
-            .logLevel(Log.NONE)
-            .build()
-    },
+    clientFactory: (String, Auth.TokenCallback) -> PubSubRealtimeClient = ::defaultAblyClient,
     token: suspend () -> String,
 ) : Closeable {
     private val mutable = MutableStateFlow(RealtimeSnapshot())

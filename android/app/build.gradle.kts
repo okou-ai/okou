@@ -576,16 +576,13 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
     implementation(libs.jsoup)
-    implementation(libs.ably.device) {
-        // Ably owns foreground realtime only; FCM is declared directly by this app.
-        exclude(group = "com.google.firebase", module = "firebase-messaging")
-    }
     implementation(project(":core:api"))
     implementation(project(":core:auth"))
     implementation(project(":core:database"))
     implementation(project(":core:markdown"))
     implementation(project(":core:media"))
     implementation(project(":core:push"))
+    implementation(project(":core:realtime"))
     implementation(project(":core:ui"))
     implementation(project(":feature:artifacts"))
     implementation(project(":feature:connectors"))

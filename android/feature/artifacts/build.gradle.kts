@@ -39,6 +39,7 @@ dependencies {
     api(project(":core:markdown"))
     api(project(":core:media"))
     api(project(":core:network"))
+    api(project(":core:realtime"))
     api(project(":core:ui"))
     api(libs.androidx.pdf.compose)
     api(libs.androidx.pdf.document.service)

@@ -1,45 +1,30 @@
 package ai.okou.android.api
 
-import ai.okou.android.chat.RealtimeTokenBridge
 import ai.okou.android.requireRequest
-import io.ably.pubsub.types.AblyException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Test
 
 class RealtimeApiTest {
     @Test
-    fun sdkRenewalGetsFreshJwtStringsThroughCanonicalGetAndIdentityHeaders() = runTest {
+    fun realtimeTokenFetchesFreshJwtStringsThroughCanonicalGetAndIdentityHeaders() = runTest {
         MockWebServer().use { server ->
             server.start()
             for (jwt in listOf("first-jwt", "renewed-jwt")) server.enqueue(
                 MockResponse().setBody("""{"token":"$jwt"}"""),
             )
-            val api =
-                ApiClient(
+            ApiClient(
                     server.url("/"),
                     { "workspace-token" },
                     version = "0.1.0",
                     allowLoopbackCleartext = true,
                 )
-            api.use {
-                val errors = mutableListOf<Exception>()
-                RealtimeTokenBridge(coroutineContext, api::realtimeToken, errors::add).use { bridge
-                    ->
-                    val first =
-                        withContext(Dispatchers.IO) { bridge.getTokenRequest(null) as String }
-                    val second =
-                        withContext(Dispatchers.IO) { bridge.getTokenRequest(null) as String }
-                    assertEquals("first-jwt", first)
-                    assertEquals("renewed-jwt", second)
+                .use { api ->
+                    assertEquals("first-jwt", api.realtimeToken())
+                    assertEquals("renewed-jwt", api.realtimeToken())
                     repeat(2) {
                         val request = server.requireRequest()
                         assertEquals("GET", request.method)
@@ -49,41 +34,29 @@ class RealtimeApiTest {
                         assertEquals("Android", request.getHeader("X-Client-Type"))
                         assertEquals("0.1.0", request.getHeader("X-Client-Version"))
                     }
-                    assertTrue(errors.isEmpty())
                 }
-            }
         }
     }
 
     @Test
-    fun closingSdkBridgeCancelsHeldRenewalWithoutReportingRetirementAsAnApiFailure() = runTest {
-        val started = CompletableDeferred<Unit>()
-        val ended = CompletableDeferred<Unit>()
-        val errors = mutableListOf<Exception>()
-        val parent = SupervisorJob()
-        val bridge =
-            RealtimeTokenBridge(
-                parent,
-                {
-                    started.complete(Unit)
+    fun emptyRealtimeTokenResponseIsRejectedAsIncompatible() = runTest {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setBody("""{"token":""}"""))
+            ApiClient(
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+                .use { api ->
                     try {
-                        awaitCancellation()
-                    } finally {
-                        ended.complete(Unit)
+                        api.realtimeToken()
+                        fail("An empty realtime token must be rejected")
+                    } catch (_: ApiFailure.IncompatibleResponse) {
+                        // Expected.
                     }
-                },
-                errors::add,
-            )
-        try {
-            val request = async(Dispatchers.IO) { runCatching { bridge.getTokenRequest(null) } }
-            started.await()
-            bridge.close()
-            assertTrue(request.await().exceptionOrNull() is AblyException)
-            ended.await()
-            assertTrue(errors.isEmpty())
-        } finally {
-            bridge.close()
-            parent.cancel()
+                }
         }
     }
 

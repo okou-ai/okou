@@ -88,7 +88,7 @@ interface RealtimeService {
     ): Nothing
 }
 
-internal fun chatChanges(topic: String?): ChatChanges? {
+fun chatChanges(topic: String?): ChatChanges? {
     when (topic) {
         "threadListChanged" -> return ChatChanges(list = true)
         "chatIndicatorsChanged" -> return ChatChanges(indicators = true)

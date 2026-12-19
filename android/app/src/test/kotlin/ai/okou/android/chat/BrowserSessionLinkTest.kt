@@ -33,21 +33,7 @@ class BrowserSessionLinkTest {
     }
 
     @Test
-    fun browserEventsValidateAndNormalizePayloadThreadIds() {
-        assertEquals(
-            ChatChanges(browserSessionThreads = setOf(thread)),
-            browserSessionChange(
-                """{"threadId":"${thread.uppercase()}","operationId":"ignored"}""",
-            ),
-        )
-        for (data in
-            listOf(
-                null,
-                "{}",
-                "not json",
-                """{"threadId":42}""",
-                """{"threadId":"not-a-chat"}""",
-            )) assertNull(browserSessionChange(data))
+    fun browserSessionChangesMergeAcrossThreads() {
         assertEquals(
             setOf(thread, "11111111-1111-4111-8111-111111111111"),
             (ChatChanges(browserSessionThreads = setOf(thread)) +

@@ -44,13 +44,6 @@ interface ArtifactCatalogCache {
     suspend fun deleteRelatedResources(threadId: String?)
 }
 
-interface ArtifactCatalogChanges {
-    val resync: Boolean
-    val list: Boolean
-    val messageThreads: Set<String>
-    val artifactThreads: Set<String>
-}
-
 data class ArtifactCatalogChange(
     override val resync: Boolean = false,
     override val list: Boolean = false,

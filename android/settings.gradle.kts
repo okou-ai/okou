@@ -52,6 +52,8 @@ include(":core:network")
 
 include(":core:push")
 
+include(":core:realtime")
+
 include(":core:ui")
 
 include(":feature:artifacts")
