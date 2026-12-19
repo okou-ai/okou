@@ -659,4 +659,21 @@ class ZipArchiveReaderTest {
             ZipArchiveReader.extractEntryToText(spoofedZip, spoofedEntry, maxBytes = 32L),
         )
     }
+
+    @Test
+    fun classifiesSvgAsImageAndHtmlAndExtensionlessFilesAsDocuments() {
+        assertEquals(MAX_ARTIFACT_TEXT_BYTES, MAX_ZIP_TEXT_BYTES)
+        assertEquals(ZipEntryKind.Image, ZipArchiveReader.classifyEntry("diagram.svg"))
+        assertEquals("image/svg+xml", ZipArchiveReader.mimeTypeForEntry("diagram.svg"))
+        assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("index.html"))
+        assertEquals("text/html", ZipArchiveReader.mimeTypeForEntry("index.html"))
+        assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("PAGE.HTM"))
+        assertEquals("text/html", ZipArchiveReader.mimeTypeForEntry("PAGE.HTM"))
+        for (name in listOf("README", "Makefile", "Dockerfile", "LICENSE")) {
+            assertEquals(name, ZipEntryKind.Document, ZipArchiveReader.classifyEntry(name))
+            assertEquals(name, "text/plain", ZipArchiveReader.mimeTypeForEntry(name))
+        }
+        assertEquals(ZipEntryKind.Document, ZipArchiveReader.classifyEntry("app.ts"))
+        assertEquals("text/plain", ZipArchiveReader.mimeTypeForEntry("app.ts"))
+    }
 }

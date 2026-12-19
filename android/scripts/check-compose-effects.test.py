@@ -477,6 +477,74 @@ class CheckComposeEffectsTest(unittest.TestCase):
             self.assertEqual(4, len(findings))
             self.assertTrue(all("OkouFilterChip" in item for item in findings))
 
+    def test_rejects_raw_compose_dialog_outside_allowed_wrappers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt",
+                "import androidx.compose.ui.window.Dialog\n"
+                "fun SettingsModal() { Dialog(onDismissRequest = {}) {} }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/OkouConfirmationDialog.kt",
+                "import androidx.compose.ui.window.Dialog\n"
+                "fun OkouConfirmationDialog() { Dialog(onDismissRequest = {}) {} }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodDialogs.kt",
+                "import androidx.compose.ui.window.DialogProperties\n"
+                "fun Good() {\n"
+                "    DatePickerDialog(onDismissRequest = {}, confirmButton = {}) {}\n"
+                "    ModalLocalFileViewerDialog(onBack = {}) {}\n"
+                "    SettingsModal(onDismiss = {}, fullScreen = true) {}\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadDialogs.kt",
+                "import androidx.compose.ui.window.Dialog as RawDialog\n"
+                "import androidx.compose.ui.window.*\n"
+                "fun BadA() { Dialog(onDismissRequest = {}) {} }\n"
+                "fun BadB() { `Dialog`(onDismissRequest = {}) {} }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/OtherDialog.kt",
+                "fun BadC() { Dialog(onDismissRequest = {}) {} }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(5, len(findings))
+            self.assertTrue(all("SettingsModal" in item for item in findings))
+
+    def test_rejects_unmanaged_coroutine_scopes_and_global_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodScopes.kt",
+                "class Owner {\n"
+                "    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)\n"
+                "    fun ui() {\n"
+                "        val scope = rememberCoroutineScope()\n"
+                "        scope.launch {}\n"
+                "    }\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadScopes.kt",
+                "fun BadA() { CoroutineScope(Dispatchers.IO).launch {} }\n"
+                "fun BadB() { CoroutineScope(SupervisorJob() + Dispatchers.IO).async {} }\n"
+                "fun BadC() { val leaked = CoroutineScope(Dispatchers.Default) }\n"
+                "fun BadD() { GlobalScope.launch {} }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(4, len(findings))
+            self.assertTrue(all("structured owner scope" in item for item in findings))
+
 
 if __name__ == "__main__":
     unittest.main()

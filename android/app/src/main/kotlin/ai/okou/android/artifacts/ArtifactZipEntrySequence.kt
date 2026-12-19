@@ -4,22 +4,15 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ArtifactMarkdownDocument
-import ai.okou.android.chat.ChatArtifactActions
-import ai.okou.android.chat.ConversationCodeActions
-import ai.okou.android.chat.ConversationLink
-import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.markdownTimeFormat
 import ai.okou.android.chat.normalizeExportMediaType
+import ai.okou.android.chat.rememberReadOnlyMarkdownActions
 import ai.okou.android.chat.sanitizeAttachmentFilename
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.openMailLink
-import ai.okou.android.openWebLink
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -155,31 +148,22 @@ internal fun ZipEntrySequenceScreen(
                         }
                     when (extracted) {
                         is ZipTextExtractResult.Ready -> {
-                            val format = artifactDocumentFormat(entry.mimeType, entry.filename)
                             val prepared =
-                                withContext(Dispatchers.Default) {
-                                    prepareArtifactDocumentText(
-                                        format = format,
-                                        rawText = extracted.text,
-                                        byteTruncated = extracted.truncated,
-                                        previewBytes = extracted.previewBytes,
-                                        totalBytes = extracted.totalBytes,
-                                    )
-                                }
-                            val markdown =
-                                if (format == ArtifactDocumentFormat.Markdown) {
-                                    withContext(Dispatchers.Default) {
-                                        ArtifactMarkdownDocument(
-                                            prepared.text,
-                                            inlineImages = false,
-                                        ) {
-                                            markdownTimeFormat(context)
-                                        }
+                                prepareArtifactDocumentPreview(
+                                    contentType = entry.mimeType,
+                                    filename = entry.filename,
+                                    rawText = extracted.text,
+                                    byteTruncated = extracted.truncated,
+                                    previewBytes = extracted.previewBytes,
+                                    totalBytes = extracted.totalBytes,
+                                ) { text ->
+                                    ArtifactMarkdownDocument(text, inlineImages = false) {
+                                        markdownTimeFormat(context)
                                     }
-                                } else null
+                                }
                             ZipEntryPrepared.TextReady(
                                 text = prepared.text,
-                                markdown = markdown,
+                                markdown = prepared.markdown,
                                 structured = prepared.structured,
                                 truncation = prepared.truncation,
                             )
@@ -588,7 +572,7 @@ private fun ZipEntryReadingPage(
     val scrollState = rememberScrollState()
     val markdownActions =
         if ((prepared as? ZipEntryPrepared.TextReady)?.markdown != null) {
-            rememberZipMarkdownActions(active = active, onFeedback = onFeedback)
+            rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
         } else null
     ArtifactReadingPreviewFrame(
         header =
@@ -708,63 +692,6 @@ private fun ZipEntryReadingPage(
                     }
                 }
         }
-    }
-}
-
-@Composable
-private fun rememberZipMarkdownActions(
-    active: Boolean,
-    onFeedback: (CopyFeedbackNotice) -> Unit,
-): ArtifactDocumentActions {
-    val context = LocalContext.current
-    val latestInteractive by rememberUpdatedState(active && LocalDestinationInteractive.current)
-    val latestFeedback by rememberUpdatedState(onFeedback)
-    fun reportError(@StringRes message: Int) {
-        latestFeedback(CopyFeedbackNotice(message, isError = true))
-    }
-    return remember(context) {
-        ChatArtifactDocumentActions(
-            media =
-                ChatArtifactActions(
-                    open = { _, _ ->
-                        if (latestInteractive) {
-                            reportError(ArtifactsR.string.artifact_link_unavailable)
-                        }
-                    },
-                    restoreKey = null,
-                    restored = {},
-                    canOpenInlineMedia = false,
-                ),
-            links =
-                ConversationLinkActions(
-                    open = { link, _ ->
-                        if (!latestInteractive) return@ConversationLinkActions
-                        when (link) {
-                            is ConversationLink.Web ->
-                                if (!openWebLink(context, link.url)) {
-                                    reportError(UiR.string.browser_unavailable)
-                                }
-                            is ConversationLink.Mail ->
-                                if (!openMailLink(context, link.uri)) {
-                                    reportError(UiR.string.mail_app_unavailable)
-                                }
-                            is ConversationLink.Chat,
-                            is ConversationLink.Workflow ->
-                                reportError(R.string.conversation_link_unavailable)
-                        }
-                    },
-                    restoreKey = null,
-                    restored = {},
-                ),
-            code =
-                ConversationCodeActions(
-                    open = null,
-                    returning = null,
-                    restored = {},
-                    feedback = { if (latestInteractive) latestFeedback(it) },
-                    mermaid = null,
-                ),
-        )
     }
 }
 

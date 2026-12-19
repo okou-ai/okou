@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
@@ -1081,6 +1082,97 @@ class HubArtifactNavigationTest {
             ),
             observedReturns[2].documentOrigin,
         )
+    }
+
+    @Test
+    fun oversizedSearchKeysLinkReturnSourcesAndWorkflowTriggersAreDroppedOnSave() {
+        val oversizedSearchKey = "s".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1)
+        val oversizedLinkKey = "k".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1)
+        val restoration = StateRestorationTester(compose)
+        lateinit var searchHost: ChatSearchHost
+        var observedRoute = WorkflowsRoute()
+        var observedReturns = emptyList<ConversationLinkReturn>()
+        restoration.setContent {
+            val host = rememberChatSearchHost()
+            var route by rememberWorkflowsRoute()
+            var returns by rememberConversationLinkReturns()
+            SideEffect {
+                searchHost = host
+                observedRoute = route
+                observedReturns = returns
+            }
+            Column {
+                LazyColumn(state = host.visit.position, modifier = Modifier.height(80.dp)) {
+                    item(key = oversizedSearchKey) { Text("Oversized hit") }
+                }
+                Button(
+                    onClick = {
+                        host.visit.restoreQuery("ok")
+                        host.visit.returnToResult(oversizedSearchKey, InputMode.Keyboard)
+                        route =
+                            WorkflowsRoute(
+                                mode = WorkflowsMode.Chat,
+                                id = "wf-1",
+                                triggerSource =
+                                    ConversationLinkSource(
+                                        oversizedLinkKey,
+                                        ConversationAnchor("event-1", 8f),
+                                    ),
+                            )
+                        returns =
+                            listOf(
+                                ConversationLinkReturn(
+                                    navigation = WorkspaceNavigation(WorkspaceTarget.Chat("c-1")),
+                                    threadId = "c-1",
+                                    source =
+                                        ConversationLinkSource(
+                                            oversizedLinkKey,
+                                            ConversationAnchor("event-2", 4f),
+                                        ),
+                                ),
+                            )
+                    },
+                ) {
+                    Text("Save oversized keys")
+                }
+            }
+        }
+        compose.onNodeWithText("Save oversized keys").performClick()
+        idle { verifySavedState(compose.activity) }
+        restoration.emulateSavedInstanceStateRestore()
+        idle {
+            assertEquals("ok", searchHost.visit.keyword)
+            assertNull(searchHost.visit.pendingAnchor)
+            assertNull(searchHost.visit.returnFocus.pending)
+            assertEquals("wf-1", observedRoute.id)
+            assertNull(observedRoute.triggerSource)
+            assertEquals(1, observedReturns.size)
+            assertEquals("", observedReturns.single().source.key)
+            assertEquals(ConversationAnchor("event-2", 4f), observedReturns.single().source.anchor)
+        }
+    }
+
+    @Test
+    fun handOffComposerTracksTargetThreadInRecentPagesForEviction() {
+        val restoration = StateRestorationTester(compose)
+        lateinit var uiState: ConversationUiState
+        restoration.setContent {
+            val state = rememberConversationUiState()
+            SideEffect { uiState = state }
+        }
+        idle {
+            uiState.handOffComposer(source = "new:", threadId = "thread-0")
+            assertEquals("composer:new:", uiState.composerKey("thread-0"))
+            assertEquals("composer:after-send:thread-0", uiState.composerKey("new:"))
+            for (index in 1..SavedStatePolicy.CONVERSATION_STATES) {
+                uiState.open("other-$index")
+            }
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        idle {
+            assertEquals("composer:thread-0", uiState.composerKey("thread-0"))
+            assertEquals("composer:new:", uiState.composerKey("new:"))
+        }
     }
 }
 

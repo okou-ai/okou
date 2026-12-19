@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import android.view.Window
+import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
@@ -105,7 +106,9 @@ class SettingsModalWindowAnimationsTest {
         compose.runOnIdle { useSettingsModal.value = true }
         compose.onNodeWithText("Full-screen modal").assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(0, checkNotNull(dialogWindow).attributes.windowAnimations)
+            val window = checkNotNull(dialogWindow)
+            assertEquals(0, window.attributes.windowAnimations)
+            assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
         }
     }
 }

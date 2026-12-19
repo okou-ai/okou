@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -586,5 +587,47 @@ class ArtifactStructuredTextTest {
             ArtifactTextTruncation(previewBytes = 21L, totalBytes = null),
             staleTotalText.truncation,
         )
+    }
+
+    @Test
+    fun prepareArtifactDocumentPreviewUnifiesMarkdownCodeAndTruncationHandling() = runTest {
+        assertEquals(MAX_ARTIFACT_TEXT_BYTES, MAX_TEXT_BYTES)
+        assertTrue(isArchiveDocumentExtension("html"))
+        assertFalse(isPreviewableDocument("application/octet-stream", "index.html"))
+
+        var parsedMarkdownCalls = 0
+        val md =
+            prepareArtifactDocumentPreview(
+                contentType = "text/markdown",
+                filename = "notes.md",
+                rawText = "# Title\npartial",
+                byteTruncated = true,
+                previewBytes = 15L,
+                totalBytes = 100L,
+            ) { text ->
+                parsedMarkdownCalls++
+                TestArtifactMarkdownContent(text)
+            }
+        assertEquals(1, parsedMarkdownCalls)
+        assertEquals("# Title", md.text)
+        assertEquals("# Title", checkNotNull(md.markdown).text)
+        assertNull(md.structured)
+        assertEquals(ArtifactTextTruncation(previewBytes = 15L, totalBytes = 100L), md.truncation)
+
+        val code =
+            prepareArtifactDocumentPreview(
+                contentType = "text/html",
+                filename = "index.html",
+                rawText = "<h1>Hi</h1>\n",
+                byteTruncated = false,
+            ) { text ->
+                parsedMarkdownCalls++
+                TestArtifactMarkdownContent(text)
+            }
+        assertEquals(1, parsedMarkdownCalls)
+        assertNull(code.markdown)
+        val structured = checkNotNull(code.structured as? ArtifactStructuredText.Code)
+        assertEquals("html", structured.language)
+        assertNull(code.truncation)
     }
 }
