@@ -10,6 +10,7 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
   @ViewBuilder let content: () -> Content
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var dragOffset: CGFloat = 0
+  @State private var startedDown = true
   @State private var isLeaving = false
 
   var body: some View {
@@ -52,7 +53,10 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
   private func handle(_ pan: UIPanGestureRecognizer, height: CGFloat) {
     guard !isLeaving else { return }
     let window = pan.view?.window
-    let translation = pan.translation(in: window)
+    var translation = pan.translation(in: window)
+    if pan.state == .began { startedDown = pan.velocity(in: window).y >= 0 }
+    // Returning past the starting point cancels this pull, even on a fast reversal.
+    translation.y = startedDown ? max(0, translation.y) : min(0, translation.y)
     switch pan.state {
     case .began, .changed:
       dragOffset = translation.y

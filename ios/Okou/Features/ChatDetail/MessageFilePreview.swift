@@ -24,6 +24,7 @@ extension View {
 
 /// Shared navigation and actions for uploaded attachments and generated results.
 struct MessagePreviewSheet<Content: View, Actions: View>: View {
+  @Environment(\.imagePreviewPan) private var imagePreviewPan
   let title: String
   let dismiss: () -> Void
   var imageNavigation: MessageImageNavigation?
@@ -35,6 +36,9 @@ struct MessagePreviewSheet<Content: View, Actions: View>: View {
     NavigationStack {
       pageContent
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The image cover already reserves the home indicator inset. Applying it again
+        // inside the moving navigation stack would recenter the photo during the drag.
+        .ignoresSafeArea(.container, edges: imagePreviewPan == nil ? [] : .bottom)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
