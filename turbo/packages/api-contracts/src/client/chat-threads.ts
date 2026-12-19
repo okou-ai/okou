@@ -289,18 +289,6 @@ export const chatThreadEventsContract: ClientDescriptor<
 export const chatThreadInstantContract: ClientDescriptor<
   typeof OriginalChatThreadInstantContract
 > = {
-  resolve: {
-    method: "POST",
-    path: "/api/run/instant",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-    },
-  },
   preview: {
     method: "POST",
     path: "/api/chat-threads/:id/instant",

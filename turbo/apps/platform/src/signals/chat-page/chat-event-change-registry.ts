@@ -66,16 +66,12 @@ export const notifyChatEventsChanged$ = command(
   },
 );
 
-// Delivery changes affect the projection even without an incoming chat event.
-// Only refresh mounted timelines that still contain this optimistic input.
-export const notifyInputDeliveryChanged$ = command(
-  async ({ get, set }, inputId: string, signal: AbortSignal) => {
+// Delivery and preview changes affect every mounted view of this thread,
+// including a timeline mounted after an optimistic first send.
+export const notifyThreadEventsChanged$ = command(
+  async ({ get, set }, threadId: string, signal: AbortSignal) => {
     for (const events$ of get(registrations$).keys()) {
-      if (
-        get(events$).some((event) => {
-          return event.id === inputId;
-        })
-      ) {
+      if (get(events$).at(-1)?.threadId === threadId) {
         await set(notifyChatEventsChanged$, events$, signal);
         signal.throwIfAborted();
       }

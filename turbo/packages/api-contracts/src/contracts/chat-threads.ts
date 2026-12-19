@@ -637,21 +637,6 @@ export const chatThreadRunEstimateSchema = object({
 export type ChatThreadRunEstimate = zInfer<typeof chatThreadRunEstimateSchema>;
 
 export const chatThreadInstantContract = c.router({
-  resolve: {
-    method: "POST",
-    path: "/api/run/instant",
-    headers: authHeadersSchema,
-    body: object({ action: zEnum(["wait", "finish"]) }).strict(),
-    responses: {
-      200: object({ eventId: uuid(), text: string() }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      409: apiErrorSchema,
-    },
-    summary: "Read or accept the current Run's completed Instant answer",
-  },
   preview: {
     method: "POST",
     path: "/api/chat-threads/:id/instant",
@@ -659,6 +644,8 @@ export const chatThreadInstantContract = c.router({
     pathParams: chatThreadIdPathParamsSchema,
     body: object({
       text: string().trim().min(1).max(4096),
+      firstMessage: boolean().optional(),
+      // Older Web builds send this flag while typing. Decline those requests.
       streamEvents: literal(true).optional(),
       inputId: uuid().optional(),
     }).strict(),
@@ -675,7 +662,7 @@ export const chatThreadInstantContract = c.router({
       429: apiErrorSchema,
       503: apiErrorSchema,
     },
-    summary: "Preview a plain text reply in an existing Web conversation",
+    summary: "Stream a temporary status line for a submitted Web message",
   },
 });
 

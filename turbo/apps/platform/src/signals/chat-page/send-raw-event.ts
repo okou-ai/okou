@@ -1,4 +1,5 @@
-import { notifyInputDeliveryChanged$ } from "./chat-event-change-registry.ts";
+import { startInstantPreview$ } from "./instant-preview.ts";
+import { notifyThreadEventsChanged$ } from "./chat-event-change-registry.ts";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import type { ClientInferRequest } from "@okouai/api-contracts/client/types";
 import type { ChatEventSendBody } from "@okouai/api-contracts/contracts/chat-threads";
@@ -51,13 +52,29 @@ export const sendRawEvent$ = command(
     { get, set },
     {
       clearDraft,
+      instant,
       ...request
-    }: UserMessageRequest & { clearDraft?: Promise<unknown> },
+    }: UserMessageRequest & {
+      clearDraft?: Promise<unknown>;
+      instant?: "first" | "follow-up";
+    },
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
     const { body, direction, creation } = request;
     const client = get(apiClient$);
+    if (instant && "userMessage" in body && body.userMessage) {
+      set(
+        startInstantPreview$,
+        {
+          threadId: body.threadId,
+          inputId: body.clientEventId,
+          message: body.userMessage,
+          firstMessage: instant === "first",
+        },
+        signal,
+      );
+    }
     if (creation || clearDraft) {
       // Draft clearing belongs to the initial submission only. A retry must
       // never clear anything the user typed after the failure.
@@ -68,6 +85,7 @@ export const sendRawEvent$ = command(
       signal.throwIfAborted();
       if (created.status === "rejected") {
         set(markUserMessageFailed$, request);
+        await set(notifyThreadEventsChanged$, body.threadId, signal);
         throw created.reason;
       }
       if (creation) {
@@ -76,6 +94,7 @@ export const sendRawEvent$ = command(
       }
       if (cleared.status === "rejected") {
         set(markUserMessageFailed$, { body, direction });
+        await set(notifyThreadEventsChanged$, body.threadId, signal);
         throw cleared.reason;
       }
     }
@@ -85,9 +104,7 @@ export const sendRawEvent$ = command(
     signal.throwIfAborted();
     if (sent.status === "rejected") {
       set(markUserMessageFailed$, { body, direction });
-      if ("instantPreview" in body) {
-        await set(notifyInputDeliveryChanged$, body.clientEventId, signal);
-      }
+      await set(notifyThreadEventsChanged$, body.threadId, signal);
       throw sent.reason;
     }
   },
@@ -100,8 +117,7 @@ export const retryUserMessage$ = command(
     if (request) {
       await Promise.all([
         set(sendRawEvent$, request, signal),
-        "instantPreview" in request.body &&
-          set(notifyInputDeliveryChanged$, eventId, signal),
+        set(notifyThreadEventsChanged$, request.body.threadId, signal),
       ]);
     }
   },

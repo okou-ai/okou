@@ -143,7 +143,6 @@ type RequestTemplateConfig = Pick<
 
 /** The only cross-graph read-only signal interface; no state or commands. */
 export interface AgentRunContextSignals {
-  readonly instantPreview?: { readonly inputId: string; readonly text: string };
   readonly [globalModelOwner]: ReturnType<
     typeof createExecutionOrgMemberContext
   >["globalModels"];
@@ -288,7 +287,6 @@ export interface BootstrapConnectorAccount extends ConnectorSourceRow {
 }
 
 interface RunContextRequestInputs {
-  readonly instantPreview?: string;
   readonly inputId: string;
   readonly newThread: boolean;
   readonly warmRunnerGroup?: string;
@@ -513,18 +511,6 @@ function createRequestInputSources(
   };
 }
 
-function requestPreview(
-  inputs?: RunContextRequestInputs,
-  previous?: AgentRunContextSignals,
-) {
-  if (!inputs) {
-    return previous?.instantPreview;
-  }
-  return inputs.instantPreview !== undefined
-    ? { inputId: inputs.inputId, text: inputs.instantPreview }
-    : undefined;
-}
-
 function createIdentityContext(
   scope: ChatRunContextIdentity,
   supplied?: AgentRunContextSignals,
@@ -599,7 +585,6 @@ function createIdentityContext(
   const context: AgentRunContextSignals = {
     [globalModelOwner]: globalReferences,
     [requestTemplateConfig]: templateConfig,
-    instantPreview: requestPreview(requestInputs, sharedMember),
     ...scope,
     orgRows$,
     orgMetadata$,
