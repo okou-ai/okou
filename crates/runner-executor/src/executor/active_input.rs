@@ -1,6 +1,6 @@
 //! Active-input forwarding from a Runner source to Guest control.
 //!
-//! The API source reads the next prompt or time-budget warning targeted at the
+//! The API source reads the next prompt or Inner Voice reminder targeted at the
 //! run. Both use the same event identity and materialized text. The Guest declares
 //! an accepted input steered; the Runner only forwards it once.
 //!
@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use api_contracts::generated::types::runners::runs::steerable_inputs::next::ResponseInput;
 use guest_contracts::active_input::{
-    ACTIVE_INPUT_CLOSED_DIAGNOSTIC, encode_active_input_with_voice,
+    ACTIVE_INPUT_CLOSED_DIAGNOSTIC, encode_active_input_with_voice, encode_inner_voice,
 };
 use sandbox::{
     GuestProcessControlHandle, ProcessControlFailureKind, ProcessControlGuestStatus,
@@ -90,6 +90,11 @@ enum DeliveryMode {
     Local,
 }
 
+enum ForwardInput {
+    User(String, Option<guest_contracts::env::VoiceInput>),
+    InnerVoice(String),
+}
+
 enum ForwardDisposition {
     Accepted,
     /// The Guest did not take the input; it stays unforwarded until a later read.
@@ -123,7 +128,7 @@ async fn run_forwarder(
                 let disposition = forward(
                     run_id,
                     event_id,
-                    (entry.text, None),
+                    ForwardInput::User(entry.text, None),
                     DeliveryMode::Local,
                     &control,
                     &job_cancel,
@@ -151,18 +156,23 @@ async fn run_forwarder(
                     event_id,
                     prompt,
                     voice,
+                    inner_voice,
                 }) => {
                     if forwarded_api_event_id.as_deref() != Some(&event_id) {
                         let disposition = forward(
                             run_id,
                             event_id.clone(),
-                            (
-                                prompt,
-                                voice.map(|input| guest_contracts::env::VoiceInput {
-                                    file_ids: input.file_ids,
-                                    transcribe_prompt: input.transcribe_prompt,
-                                }),
-                            ),
+                            if inner_voice == Some(true) {
+                                ForwardInput::InnerVoice(prompt)
+                            } else {
+                                ForwardInput::User(
+                                    prompt,
+                                    voice.map(|input| guest_contracts::env::VoiceInput {
+                                        file_ids: input.file_ids,
+                                        transcribe_prompt: input.transcribe_prompt,
+                                    }),
+                                )
+                            },
                             DeliveryMode::Api,
                             &control,
                             &job_cancel,
@@ -227,13 +237,19 @@ fn log_read_error(run_id: RunId, error: &ProviderError) {
 async fn forward(
     run_id: RunId,
     event_id: String,
-    (text, voice): (String, Option<guest_contracts::env::VoiceInput>),
+    input: ForwardInput,
     mode: DeliveryMode,
     control: &GuestProcessControlHandle,
     job_cancel: &CancellationToken,
     stop: &CancellationToken,
 ) -> ForwardDisposition {
-    let payload = match encode_active_input_with_voice(&event_id, &text, voice.as_ref()) {
+    let encoded = match input {
+        ForwardInput::User(text, voice) => {
+            encode_active_input_with_voice(&event_id, &text, voice.as_ref())
+        }
+        ForwardInput::InnerVoice(text) => encode_inner_voice(&event_id, &text),
+    };
+    let payload = match encoded {
         Ok(payload) if payload.len() <= ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES => payload,
         Ok(_) => {
             warn!(
@@ -253,7 +269,6 @@ async fn forward(
             return ForwardDisposition::Stop;
         }
     };
-    drop(text);
     if stop.is_cancelled() || job_cancel.is_cancelled() {
         return ForwardDisposition::Stop;
     }

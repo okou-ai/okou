@@ -634,7 +634,7 @@ import { runnerHomeBackupsContract } from "./runner-home-backups";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
 import { runnersRunStartupContract } from "./runner-startup";
 import {
-  runSecondaryContextContract as OriginalRunSecondaryContextContract,
+  runInnerVoiceContract as OriginalRunInnerVoiceContract,
   runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
   runnersConnectorRuntimeSyncContract as OriginalRunnersConnectorRuntimeSyncContract,
@@ -642,7 +642,7 @@ import {
   runnersSteerContract as OriginalRunnersSteerContract,
 } from "../contracts/runners";
 import {
-  runSecondaryContextContract,
+  runInnerVoiceContract,
   runnersBuiltinFirewallCatalogContract,
   runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
@@ -1286,7 +1286,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [runnerBrowserContract, OriginalRunnerBrowserContract],
   [runnerHomeBackupsContract, OriginalRunnerHomeBackupsContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
-  [runSecondaryContextContract, OriginalRunSecondaryContextContract],
+  [runInnerVoiceContract, OriginalRunInnerVoiceContract],
   [
     runnersBuiltinFirewallCatalogContract,
     OriginalRunnersBuiltinFirewallCatalogContract,

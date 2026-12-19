@@ -967,7 +967,9 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     }
     let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
     if config.feature_flags.get("onDemandConnectorSkills") == Some(&true) {
-        controls.active_input.start_secondary_context(http.clone());
+        controls
+            .active_input
+            .spawn_whisper(http.clone().connector_whisper());
     }
     let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;
     if let Some(child) = node.as_mut() {

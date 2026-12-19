@@ -299,7 +299,7 @@ async fn sized_body_errors_when_file_is_truncated_before_first_read() {
 }
 
 #[tokio::test]
-async fn secondary_context_skips_empty_hints_and_never_retries_provider_failures() {
+async fn connector_whisper_skips_empty_hints_and_never_retries_provider_failures() {
     use httpmock::prelude::*;
     let server = MockServer::start();
     let client =
@@ -312,10 +312,10 @@ async fn secondary_context_skips_empty_hints_and_never_retries_provider_failures
     ] {
         let mut request = server.mock(|when, then| {
             when.method(POST)
-                .path("/api/runs/current/secondary-context");
+                .path("/api/runs/current/inner-voice/connectors");
             then.status(status).body(body);
         });
-        let result = client.secondary_context().await;
+        let result = client.fetch_connector_whisper().await;
         if status == 200 {
             assert_eq!(result.unwrap(), None);
         } else {

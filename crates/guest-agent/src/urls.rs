@@ -43,8 +43,8 @@ pub(crate) fn storage_commit_url(base_url: &str) -> String {
     routes::webhooks::run::storages::commit::COMMIT.url(base_url)
 }
 
-pub(crate) fn secondary_context_url(base_url: &str) -> String {
-    routes::runs::current::secondary_context::GENERATE.url(base_url)
+pub(crate) fn connector_whisper_url(base_url: &str) -> String {
+    routes::runs::current::inner_voice::CONNECTORS.url(base_url)
 }
 
 pub(crate) fn steered_input_url(base_url: &str, run_id: &str, event_id: &str) -> String {

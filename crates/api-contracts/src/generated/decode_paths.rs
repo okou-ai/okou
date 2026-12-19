@@ -592,22 +592,24 @@ pub mod runners {
                 /// Generated decode-path schemas under `runners::runs::by_run_id::steerable_inputs::next`.
                 pub mod next {
                     const NODES: &[crate::decode_path::DecodePathNode] = &[
-                        crate::decode_path::DecodePathNode::Object(5, 1),
-                        crate::decode_path::DecodePathNode::Object(2, 3),
+                        crate::decode_path::DecodePathNode::Object(6, 1),
+                        crate::decode_path::DecodePathNode::Object(2, 4),
+                        crate::decode_path::DecodePathNode::Leaf,
                         crate::decode_path::DecodePathNode::Leaf,
                         crate::decode_path::DecodePathNode::Leaf,
                         crate::decode_path::DecodePathNode::Object(0, 2),
-                        crate::decode_path::DecodePathNode::Sequence(6),
+                        crate::decode_path::DecodePathNode::Sequence(7),
                         crate::decode_path::DecodePathNode::Leaf,
                         crate::decode_path::DecodePathNode::Leaf,
                     ];
 
                     const FIELDS: &[crate::decode_path::DecodePathField] = &[
-                        crate::decode_path::DecodePathField::new("fileIds", 5),
-                        crate::decode_path::DecodePathField::new("transcribePrompt", 7),
+                        crate::decode_path::DecodePathField::new("fileIds", 6),
+                        crate::decode_path::DecodePathField::new("transcribePrompt", 8),
                         crate::decode_path::DecodePathField::new("eventId", 2),
-                        crate::decode_path::DecodePathField::new("prompt", 3),
-                        crate::decode_path::DecodePathField::new("voice", 4),
+                        crate::decode_path::DecodePathField::new("innerVoice", 3),
+                        crate::decode_path::DecodePathField::new("prompt", 4),
+                        crate::decode_path::DecodePathField::new("voice", 5),
                         crate::decode_path::DecodePathField::new("input", 1),
                     ];
 

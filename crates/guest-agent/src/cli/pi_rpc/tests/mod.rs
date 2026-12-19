@@ -1078,13 +1078,13 @@ async fn writer_requires_startup_boundary_before_prompt() {
 }
 
 #[tokio::test]
-async fn writer_sends_secondary_context_after_prompt_without_a_declaration() {
+async fn writer_sends_connector_whisper_after_prompt_without_a_declaration() {
     tokio::time::timeout(
         Duration::from_secs(5),
-        assert_steer_ack_outcome(SteerAckCase::SecondaryContext),
+        assert_steer_ack_outcome(SteerAckCase::ConnectorWhisper),
     )
     .await
-    .expect("secondary steer should finish promptly");
+    .expect("whisper steer should finish promptly");
 }
 
 #[tokio::test]
@@ -1169,7 +1169,7 @@ async fn old_settlement_does_not_close_input_accepted_before_late_ack() {
 
 #[derive(Clone, Copy)]
 enum SteerAckCase {
-    SecondaryContext,
+    ConnectorWhisper,
     Accepted,
     Rejected,
     RejectedAfterSettlement,
@@ -1239,15 +1239,15 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
     let payload = guest_contracts::active_input::encode_active_input(event_id, "steer this turn")
         .expect("active input should encode");
     let mut input = active_input.into_writer();
-    let secondary = matches!(case, SteerAckCase::SecondaryContext);
-    if secondary {
+    let whisper = matches!(case, SteerAckCase::ConnectorWhisper);
+    if whisper {
         server.mock(|when, then| {
             when.method(POST)
-                .path("/api/runs/current/secondary-context");
+                .path("/api/runs/current/inner-voice/connectors");
             then.status(200)
                 .json_body(json!({"prompt": "steer this turn"}));
         });
-        input.start_secondary_context(http);
+        input.spawn_whisper(http.connector_whisper());
     } else {
         assert_eq!(
             controller.handle_control_payload(&payload),
@@ -1306,7 +1306,7 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
         .expect("initial prompt response should route");
 
     let steer = next_command(&mut writer, &mut stdout).await;
-    if !secondary {
+    if !whisper {
         assert_eq!(steer["id"], event_id);
     }
     assert_eq!(steer["type"], "steer");
@@ -1431,7 +1431,7 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
         .finalize_steered_declarations()
         .await
         .expect("steered declarations should finalize");
-    steered.assert_calls(usize::from(success && !secondary));
+    steered.assert_calls(usize::from(success && !whisper));
     follow_up_steered.assert_calls(usize::from(has_follow_up));
     if matches!(case, SteerAckCase::RejectedAfterSettlement) {
         assert!(matches!(
@@ -1439,7 +1439,7 @@ async fn assert_steer_ack_outcome(case: SteerAckCase) {
             ActiveInputControlOutcome::Rejected { .. }
         ));
     }
-    if secondary {
+    if whisper {
         assert!(!controller.has_activity());
     } else if success {
         assert_eq!(

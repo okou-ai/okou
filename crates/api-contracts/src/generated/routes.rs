@@ -370,13 +370,13 @@ pub mod runners {
 pub mod runs {
     /// Generated route bindings under `runs::current`.
     pub mod current {
-        /// Generated route bindings under `runs::current::secondary_context`.
-        pub mod secondary_context {
-            /// Suggest connected skills for the active Run.
-            /// Route contract: `POST /api/runs/current/secondary-context`.
-            pub const GENERATE: crate::Route = crate::Route {
+        /// Generated route bindings under `runs::current::inner_voice`.
+        pub mod inner_voice {
+            /// Return an Inner Voice reminder about available connectors.
+            /// Route contract: `POST /api/runs/current/inner-voice/connectors`.
+            pub const CONNECTORS: crate::Route = crate::Route {
                 method: crate::Method::Post,
-                path: "/api/runs/current/secondary-context",
+                path: "/api/runs/current/inner-voice/connectors",
             };
         }
     }

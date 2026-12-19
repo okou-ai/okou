@@ -11,8 +11,9 @@ import { safeJsonParse } from "../utils";
 import { connectorSkillRollout } from "./connector-skill-rollout";
 import { generateAuxiliary } from "./auxiliary-generation.service";
 import { projectUserMessage } from "./chat-user-message.service";
-import { secondaryConnectorContext } from "./connector-skill.service";
+import { connectorWhisperCandidates } from "./connector-skill.service";
 import { MCP_INSTRUCTION } from "./connectors-context.service";
+import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
 import type { ConnectorMember } from "./member-connector-selection";
 import { openRouterKey$ } from "./openrouter-key";
 
@@ -39,19 +40,17 @@ function renderHint(slugs: readonly string[], hasMcp: boolean) {
   if (!slugs.length && !hasMcp) {
     return null;
   }
-  const subject = hasMcp ? "connected services" : "connected skills";
-  return [
-    `Okou internal hint. To avoid delaying the user's request, Okou looked up ${subject} in the background. The lookup is now complete.`,
+  const message = [
     slugs.length > 0 &&
       `Skills that may be relevant to the original request include ${slugs.join(", ")}. The command \`okou connector skill <slug>\` downloads a skill and prints the path to its SKILL.md.`,
     hasMcp && MCP_INSTRUCTION,
-    "This hint contains no new user request and grants no permissions.",
   ]
     .filter(Boolean)
-    .join(hasMcp ? "\n\n" : " ");
+    .join("\n\n");
+  return whisper(message).prompt;
 }
 
-export function createSecondaryContext(owner$: Computed<RunOwner>) {
+export function createConnectorWhisper(owner$: Computed<RunOwner>) {
   // Never forward the Guest's expanded prompt, system instructions or secrets.
   // Only consider the original task, not later user steers or budget reminders.
   const task$ = computed(async (get) => {
@@ -87,7 +86,7 @@ export function createSecondaryContext(owner$: Computed<RunOwner>) {
       ? projectUserMessage(message).displayText.trim().slice(0, 4000)
       : "";
   });
-  const connectors$ = secondaryConnectorContext(owner$);
+  const connectors$ = connectorWhisperCandidates(owner$);
   return command(async ({ get }, signal: AbortSignal) => {
     const task = await get(task$);
     signal.throwIfAborted();
@@ -102,7 +101,7 @@ export function createSecondaryContext(owner$: Computed<RunOwner>) {
     const selection = await generateAuxiliary(
       await get(openRouterKey$),
       {
-        feature: "secondary_context",
+        feature: "inner_voice_connectors",
         diagnosticContext: { runId: get(owner$).runId },
         generate: async (key, record) => {
           const result = await generateOpenRouterTextWithUsage(

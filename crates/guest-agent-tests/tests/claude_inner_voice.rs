@@ -5,7 +5,7 @@ use guest_agent_tests as common;
 use std::time::Duration;
 
 #[tokio::test]
-async fn claude_finishes_while_the_secondary_request_is_still_open()
+async fn claude_finishes_while_the_connector_request_is_still_open()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock()?;
     let home = tempfile::tempdir()?;
@@ -36,7 +36,7 @@ async fn claude_finishes_while_the_secondary_request_is_still_open()
                 result = &mut execution => break result,
                 request = server.next_request(deadline) => {
                     let request = request.expect("Guest request");
-                    if request.request.path == "/api/runs/current/secondary-context" {
+                    if request.request.path == "/api/runs/current/inner-voice/connectors" {
                         assert!(withheld.replace(request).is_none());
                     } else {
                         saw_events |= request.request.path == "/api/webhooks/run/events";
