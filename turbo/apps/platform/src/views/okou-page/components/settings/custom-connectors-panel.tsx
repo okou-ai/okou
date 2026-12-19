@@ -55,20 +55,14 @@ function useCustomConnectorAccountConnect() {
     connectCustomConnectorAuthorizationAndContinue$,
   );
   const openAccountConnect = useSet(openCustomAccountConnectDialog$);
-  const closeAccountManager = useSet(closeCustomAccountManager$);
   const signal = useGet(pageSignal$);
 
   const launch = (
     connector: CustomConnectorResponse,
     mode: ConnectorAccountConnectMode,
-    options?: { readonly closeManager?: boolean },
   ) => {
     if (connector.authMode === "oauth" || connector.authMode === "automatic") {
-      if (options?.closeManager) {
-        closeAccountManager();
-      }
       detach(
-        // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
         connectAuthorization(
           {
             connector,
@@ -344,14 +338,14 @@ export function CustomAccountDialogs() {
           }
           onClose={closeAccountManager}
           onAdd={() => {
-            launch(managedAccounts, { kind: "add" }, { closeManager: true });
+            launch(managedAccounts, { kind: "add" });
           }}
           onReconnect={(account) => {
-            launch(
-              managedAccounts,
-              { kind: "reconnect", connectionId: account.id, account },
-              { closeManager: true },
-            );
+            launch(managedAccounts, {
+              kind: "reconnect",
+              connectionId: account.id,
+              account,
+            });
           }}
         />
       ) : null}

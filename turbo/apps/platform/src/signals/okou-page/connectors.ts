@@ -63,7 +63,10 @@ export interface ComposerConnectorSignals {
     [ConnectorAccountTarget, AbortSignal]
   >;
   readonly openAddConnectorsDialog$: Command<void, []>;
-  readonly openConnectorPermissions$: Command<void, [BuiltinConnectorBrief]>;
+  readonly openConnectorPermissions$: Command<
+    void,
+    [Pick<BuiltinConnectorBrief, "slug" | "label">]
+  >;
   readonly setPopoverOpen$: Command<void, [boolean]>;
   readonly searchConnectors$: Command<void, [string]>;
   readonly updateConnectorUiState$: Command<
@@ -98,17 +101,27 @@ function initialComposerConnectorUiState(): ComposerConnectorUiState {
 
 function createConnectorNavigation(
   chatAccess: ReturnType<typeof createChatConnectorAccessSignals>,
+  connectorUiState$: Computed<ComposerConnectorUiState>,
   updateConnectorUiState$: ComposerConnectorSignals["updateConnectorUiState$"],
+  setPopoverOpen$: ComposerConnectorSignals["setPopoverOpen$"],
 ) {
   const openConnectorPermissions$ = command(
-    ({ set }, connector: BuiltinConnectorBrief) => {
+    (
+      { get, set },
+      connector: Pick<BuiltinConnectorBrief, "slug" | "label">,
+    ) => {
       set(chatAccess.setPermissions$, {
         target: { kind: "builtin", connectorSlug: connector.slug },
         label: connector.label,
       });
-      set(updateConnectorUiState$, {
-        showAddDialog: false,
-      });
+      if (get(connectorUiState$).popoverOpen) {
+        set(setPopoverOpen$, false);
+      }
+      if (get(connectorUiState$).showAddDialog) {
+        set(updateConnectorUiState$, {
+          showAddDialog: false,
+        });
+      }
     },
   );
   return {
@@ -247,7 +260,12 @@ function createConnectorUiSignals(
     connectorUiState$,
     updateConnectorUiState$,
     openAddConnectorsDialog$,
-    ...createConnectorNavigation(chatAccess, updateConnectorUiState$),
+    ...createConnectorNavigation(
+      chatAccess,
+      connectorUiState$,
+      updateConnectorUiState$,
+      setPopoverOpen$,
+    ),
     setPopoverOpen$,
     openAccountManager$,
   };

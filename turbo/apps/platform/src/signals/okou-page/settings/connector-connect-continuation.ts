@@ -38,17 +38,20 @@ import {
 import {
   closeBuiltinAccountConnectDialog$,
   closeCustomAccountConnectDialog$,
+  closeCustomAccountManager$,
   finishConnectorAccountConnection$,
   type ConnectorAccountConnectMode,
 } from "./connector-account-dialogs.ts";
 import {
   cancelCustomConnectorConnection$,
+  cancelCustomConnectorDirectoryConnection$,
   connectCustomConnectorAuthorization$,
   submitCustomConnectorConnection$,
   resetCustomConnectorConnectInput$,
 } from "./custom-connectors.ts";
 import {
   type ConfirmedConnectorConnection,
+  cancelBuiltinConnectorConnection$,
   clearBuiltinConnectorExternalCode$,
   clearBuiltinConnectorOAuthDeviceAuth$,
   completeBuiltinConnectorExternalCode$,
@@ -501,6 +504,11 @@ export const submitCustomConnectorConnectionAndContinue$ = command(
   },
 );
 
+export const cancelConnectorDirectoryConnection$ = command(({ set }) => {
+  set(cancelBuiltinConnectorConnection$);
+  set(cancelCustomConnectorDirectoryConnection$);
+});
+
 export const cancelCustomConnectorConnectionFrom$ = command(
   ({ set }, origin: CustomConnectorConnectOrigin, signal: AbortSignal) => {
     set(cancelCustomConnectorConnection$);
@@ -521,6 +529,9 @@ export const connectCustomConnectorAuthorizationAndContinue$ = command(
     },
     parentSignal: AbortSignal,
   ) => {
+    if (args.origin.kind === "account") {
+      set(closeCustomAccountManager$);
+    }
     const plan = set(
       resolveConnectorConnectPlan$,
       args.origin,
