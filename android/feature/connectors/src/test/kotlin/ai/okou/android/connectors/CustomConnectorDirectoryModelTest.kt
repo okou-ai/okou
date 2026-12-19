@@ -89,6 +89,9 @@ internal class CustomConnectorDirectoryModelTest {
                         val modelJob = model.viewModelScope.coroutineContext.job
                         try {
                             model.setOpen(true)
+                            model.await {
+                                it.connected.data != null && it.customConnectors.data != null
+                            }
                             exercise(fixture, model)
                         } finally {
                             store.clear()
@@ -621,7 +624,10 @@ internal class CustomConnectorDirectoryModelTest {
                 accountAccessChanged = false,
                 resync = false,
             )
-            model.await { it.detail.data?.customDefinition?.access?.owner == true }
+            model.await {
+                it.detail.data?.customDefinition?.access?.owner == true &&
+                    it.userCustomByTarget?.get(target)?.access?.owner == true
+            }
 
             fixture.removeCustomConnector(CUSTOM_HTTP_ID)
             assertTrue(
@@ -632,7 +638,7 @@ internal class CustomConnectorDirectoryModelTest {
                     it.action.problem == ConnectorProblem.ConnectorUnavailable
             }
             assertEquals(ConnectorReadFailure.Unavailable, missing.detail.failure)
-            assertFalse(missing.userCustomByTarget?.containsKey(target) == true)
+            assertFalse(target in checkNotNull(missing.userCustomByTarget))
         }
 
     @Test
@@ -673,8 +679,8 @@ internal class CustomConnectorDirectoryModelTest {
                 assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
                 val deleted = model.await { it.action?.result == ConnectorResult.CustomDeleted }
                 assertEquals(listOf(CUSTOM_HTTP_ID), fixture.customDeleteRequests.toList())
-                assertFalse(deleted.userCustomByTarget?.containsKey(target) == true)
-                assertFalse(deleted.visibleConnected?.containsKey(target) == true)
+                assertFalse(target in checkNotNull(deleted.userCustomByTarget))
+                assertFalse(target in checkNotNull(deleted.visibleConnected))
                 assertNull(deleted.permissions.failure)
                 assertNull(deleted.permissions.confirmedAt)
                 assertEquals(listOf(target to null), changed)
@@ -710,7 +716,8 @@ internal class CustomConnectorDirectoryModelTest {
                 it.action?.busy == false && it.action.problem == ConnectorProblem.Failed
             }
             val refreshed = model.await {
-                it.detail.data?.customDefinition?.access?.owner == false
+                it.detail.data?.customDefinition?.access?.owner == false &&
+                    it.userCustomByTarget?.get(target)?.access?.owner == false
             }
             assertTrue(refreshed.userCustomByTarget?.containsKey(target) == true)
             model.dismissAction()
@@ -729,7 +736,9 @@ internal class CustomConnectorDirectoryModelTest {
             )
             model.await {
                 it.detail.data?.customDefinition?.access?.owner == true &&
-                    it.visibleConnected?.containsKey(target) == true
+                    it.userCustomByTarget?.get(target)?.access?.owner == true &&
+                    it.visibleConnected?.containsKey(target) == true &&
+                    it.accounts.data?.singleOrNull()?.id == CUSTOM_HTTP_ACCOUNT
             }
 
             fixture.removeCustomConnector(CUSTOM_HTTP_ID)
@@ -761,11 +770,14 @@ internal class CustomConnectorDirectoryModelTest {
                 accountAccessChanged = false,
                 resync = false,
             )
-            model.await { it.detail.data?.customDefinition?.access?.owner == true }
+            model.await {
+                it.detail.data?.customDefinition?.access?.owner == true &&
+                    it.userCustomByTarget?.get(target)?.access?.owner == true
+            }
 
             fixture.removeCustomConnector(CUSTOM_HTTP_ID)
             assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
             val deleted = model.await { it.action?.result == ConnectorResult.CustomDeleted }
-            assertFalse(deleted.userCustomByTarget?.containsKey(target) == true)
+            assertFalse(target in checkNotNull(deleted.userCustomByTarget))
         }
 }
