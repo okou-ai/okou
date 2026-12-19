@@ -27,7 +27,6 @@ fun ArtifactPreviewState?.resolveQuoteMetadata(
             ?: return null
     val artifactId =
         preview.access?.artifactId?.takeIf { it.isNotBlank() }
-            ?: preview.access?.linkSource?.id?.takeIf { it.isNotBlank() }
             ?: preview.id.takeIf {
                 it.isNotBlank() && parsePreviewTarget(it, parseArtifact) is PreviewTarget.Artifact
             }

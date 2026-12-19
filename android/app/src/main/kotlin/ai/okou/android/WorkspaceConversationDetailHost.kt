@@ -611,6 +611,7 @@ internal fun WorkspaceConversationSubpageHost(
                     frame.thread?.id?.takeIf { page.threadId == null || page.threadId == it }
                 val canQuoteInline =
                     inlineChatId != null &&
+                        !session.conversationMissing &&
                         session.shareVisit == null &&
                         session.replyShare == null &&
                         !isComposerDraftAttachmentPreview(

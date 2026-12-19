@@ -118,7 +118,7 @@ class ArtifactSelectionQuoteTest {
 
     @Test
     fun resolveQuoteMetadataExtractsReferenceArtifactIdEvenWhenLinkSourceAbsent() {
-        val link = "https://app.okou.ai/artifacts/ref-123"
+        val link = "https://app.okou.ai/artifacts/abc1234567.pdf"
         val preview =
             ArtifactPreviewState(
                 id = link,
@@ -142,21 +142,14 @@ class ArtifactSelectionQuoteTest {
             preview.resolveQuoteMetadata(),
         )
 
-        val fallbackLinkSource =
-            preview.copy(
-                access =
-                    preview.access?.copy(
-                        artifactId = null,
-                        linkSource = ArtifactLinkSource.File("art-from-link-source"),
-                    ),
-            )
+        val withoutArtifactId = preview.copy(access = preview.access?.copy(artifactId = null))
         assertEquals(
             ArtifactQuoteMetadata(
                 fileId = "file-ref-1",
                 filenameSnapshot = "spec.pdf",
-                artifactId = "art-from-link-source",
+                artifactId = null,
             ),
-            fallbackLinkSource.resolveQuoteMetadata(),
+            withoutArtifactId.resolveQuoteMetadata(),
         )
     }
 
@@ -185,7 +178,8 @@ class ArtifactSelectionQuoteTest {
             attachmentPreview.resolveQuoteMetadata(),
         )
 
-        val authFileLink = "https://app.okou.ai/api/web/file-url/file-auth-1"
+        val authFileLink =
+            "https://app.okou.ai/api/web/file-url?file_id=file-auth-1&filename=report.json"
         val authFilePreview =
             ArtifactPreviewState(
                 id = authFileLink,
@@ -316,7 +310,7 @@ class ArtifactSelectionQuoteTest {
     fun artifactServiceReferenceResolvePopulatesAccessArtifactIdEvenForSharedThreadSnapshot() =
         runTest {
             ArtifactsTestApi().use { api ->
-                val ref = "ref-shared-snap"
+                val ref = "abc1234567.md"
                 val fileUrl = api.server.url("/artifact-bytes/shared-doc.md").toString()
                 api.onPath("/api/artifact-references/$ref") {
                     artifactJsonResponse(

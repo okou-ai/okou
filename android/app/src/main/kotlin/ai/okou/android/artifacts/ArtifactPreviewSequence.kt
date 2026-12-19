@@ -474,6 +474,7 @@ private fun ArtifactPreviewSequenceContent(
                         } else null
                     val leaveForQuote = {
                         export.leavePreview()
+                        page.restoreSourceArtifactId = null
                         model.previewStore.clearDocumentReturn()
                     }
                     Box(modifier) {

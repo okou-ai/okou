@@ -31,6 +31,7 @@ import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.NoOpMagnifierShadow
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.textDraftPart
+import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
 import android.content.ComponentName
 import android.content.Intent
@@ -679,11 +680,7 @@ internal class ArtifactSelectionQuoteUiTest {
     @Test
     fun chatOriginDocumentOverlayAllowsQuotingWhileHubOverlayDisablesQuoting() {
         ChatListApiFixture().use { api ->
-            val fixture =
-                ArtifactApiFixture(api).apply {
-                    summaryBody = "Overlay summary passage"
-                    install()
-                }
+            val fixture = ArtifactApiFixture(api).apply { install() }
             val model = compose.runOnUiThread {
                 ViewModelProvider(
                     compose.activity,
@@ -725,8 +722,9 @@ internal class ArtifactSelectionQuoteUiTest {
                 model.setActive(true, showCatalog = false)
             }
 
+            lateinit var rootPage: ArtifactPageState
             val provider = renderWithContextMenu {
-                val page = rememberArtifactPageState()
+                val page = rememberArtifactPageState().also { rootPage = it }
                 val saveLauncher = rememberArtifactSaveLauncher(model, page)
                 ArtifactPreviewSequence(
                     model = model,
@@ -744,6 +742,21 @@ internal class ArtifactSelectionQuoteUiTest {
                 (model.observePreview(fixture.checklist.id).value?.content as? ArtifactContent.Text)
                     ?.markdown != null
             }
+            compose.waitForIdle()
+
+            // Quoting on the root preview clears any stale restoreSourceArtifactId flag.
+            compose.runOnIdle { rootPage.restoreSourceArtifactId = fixture.checklist.id }
+            val rootItems = longClickMenu(provider, "release notes")
+            invokeMenuItem(
+                provider,
+                rootItems.first { it.key == ConversationTextContextMenuKeys.Quote },
+            )
+            assertNull(rootPage.restoreSourceArtifactId)
+            assertEquals(1, quoted.size)
+            assertEquals(
+                fixture.checklist.id,
+                (quoted.last().source as ComposerFeedbackSource.Artifact).artifactId,
+            )
 
             compose.runOnIdle {
                 assertTrue(
@@ -756,29 +769,30 @@ internal class ArtifactSelectionQuoteUiTest {
             }
             await {
                 compose
-                    .onAllNodes(hasText("Overlay summary passage", substring = true))
+                    .onAllNodes(hasText("Positioning", substring = true))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
+            compose.waitForIdle()
 
             // Chat-origin overlay (forwardQuoteToDocumentOverlay = true) exposes Quote with
             // overlay's own metadata
-            val chatOverlayItems = longClickMenu(provider, "Overlay")
+            val chatOverlayItems = longClickMenu(provider, "Positioning")
             val quoteAction = chatOverlayItems.firstOrNull {
                 it.key == ConversationTextContextMenuKeys.Quote
             }
             assertNotNull("Expected Quote inside chat-origin document overlay", quoteAction)
             invokeMenuItem(provider, checkNotNull(quoteAction))
-            assertEquals(1, quoted.size)
+            assertEquals(2, quoted.size)
             assertEquals(
                 fixture.summary.id,
-                (quoted.single().source as ComposerFeedbackSource.Artifact).artifactId,
+                (quoted.last().source as ComposerFeedbackSource.Artifact).artifactId,
             )
 
             // Hub overlay (forwardQuoteToDocumentOverlay = false) hides Quote
             compose.runOnIdle { forwardOverlay.value = false }
             compose.waitForIdle()
-            val hubOverlayItems = longClickMenu(provider, "Overlay")
+            val hubOverlayItems = longClickMenu(provider, "Positioning")
             assertFalse(hubOverlayItems.any { it.key == ConversationTextContextMenuKeys.Quote })
         }
     }
@@ -815,7 +829,7 @@ internal class ArtifactSelectionQuoteUiTest {
         )
         assertFalse(
             isComposerDraftAttachmentPreview(
-                link = "https://app.okou.ai/artifacts/ref-1",
+                link = "https://app.okou.ai/artifacts/abc1234567.md",
                 visit = null,
                 focusKey = null,
             ),
@@ -854,13 +868,16 @@ internal class ArtifactSelectionQuoteUiTest {
                 holdSend.await(5, TimeUnit.SECONDS)
             }
             try {
-                compose.runOnUiThread {
-                    composer.open(ComposerTarget())
-                    composer.edit(ComposerTarget(), "First prompt")
-                }
+                compose.runOnUiThread { composer.open(ComposerTarget()) }
                 compose.setContent { OkouTheme {} }
-                await { composer.uiState.value.context == ComposerContext.Ready }
-                compose.runOnUiThread { composer.send(ComposerTarget()) }
+                await {
+                    composer.uiState.value.journal != null &&
+                        composer.uiState.value.context == ComposerContext.Ready
+                }
+                compose.runOnUiThread {
+                    composer.edit(ComposerTarget(), "First prompt")
+                    composer.send(ComposerTarget())
+                }
                 assertTrue(sendEntered.await(5, TimeUnit.SECONDS))
                 await {
                     composer.uiState.value.journal?.entries?.values?.any {

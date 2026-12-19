@@ -628,8 +628,8 @@ fun ArtifactTextPreviewBody(
     selectionKey: Any? = null,
     selectionModifier: (@Composable (SelectionState) -> Modifier)? = null,
 ) {
+    val selectionState = remember(selectionKey) { SelectionState() }
     val content: @Composable (Modifier) -> Unit = { bodyModifier ->
-        val selectionState = remember(selectionKey) { SelectionState() }
         val contextMenuModifier = selectionModifier?.invoke(selectionState) ?: Modifier
         SelectionContainer(
             state = selectionState,

@@ -98,12 +98,11 @@ internal class ArtifactPdfSelectionQuoteTest {
 
     private fun dispatchSelection(pdfView: PdfView, selection: Selection?) {
         compose.runOnIdle {
-            @Suppress("UNCHECKED_CAST")
             val listeners =
                 checkNotNull(
-                    readField(pdfView) { it.name == "onSelectionChangedListeners" }
-                        as? List<PdfView.OnSelectionChangedListener>,
-                )
+                        readField(pdfView) { it.name == "onSelectionChangedListeners" } as? List<*>,
+                    )
+                    .filterIsInstance<PdfView.OnSelectionChangedListener>()
             assertTrue("Expected PdfViewerState selection observer", listeners.isNotEmpty())
             listeners.forEach { it.onSelectionChanged(selection) }
         }
@@ -111,12 +110,9 @@ internal class ArtifactPdfSelectionQuoteTest {
     }
 
     private fun prepareMenu(pdfView: PdfView): List<ContextMenuComponent> = compose.runOnIdle {
-        @Suppress("UNCHECKED_CAST")
         val preparers =
-            checkNotNull(
-                readField(pdfView) { it.name == "selectionMenuItemPreparers" }
-                    as? List<PdfView.SelectionMenuItemPreparer>,
-            )
+            checkNotNull(readField(pdfView) { it.name == "selectionMenuItemPreparers" } as? List<*>)
+                .filterIsInstance<PdfView.SelectionMenuItemPreparer>()
         val items =
             mutableListOf<ContextMenuComponent>(
                 SelectionMenuComponent(PdfSelectionMenuKeys.CopyKey, "Copy", "Copy") {},
