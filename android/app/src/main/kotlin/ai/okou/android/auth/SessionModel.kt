@@ -17,7 +17,6 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
-import ai.okou.android.chat.RealtimePhase
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
@@ -65,6 +64,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -336,8 +336,7 @@ class SessionModel(
     private var observed: AuthenticationState? = null
     private var operation: Job? = null
     private var organizationObserver: Job? = null
-    private var organizationRefreshJob: Job? = null
-    private var pendingOrganizationRefresh = false
+    private var organizationRefreshRequests: Channel<Unit>? = null
     private var membershipLoad: Job? = null
     private var membershipLoadIncludesInvitations = false
     private var membershipsComplete = false
@@ -433,9 +432,8 @@ class SessionModel(
         operation = null
         organizationObserver?.cancel()
         organizationObserver = null
-        organizationRefreshJob?.cancel()
-        organizationRefreshJob = null
-        pendingOrganizationRefresh = false
+        organizationRefreshRequests?.close()
+        organizationRefreshRequests = null
         cancelMembershipLoad()
         membershipsComplete = false
         val retiredWorkspace = workspace
@@ -1179,7 +1177,6 @@ class SessionModel(
                 preparation = null
                 chats.refresh()
                 refreshMemberships(ticket, snapshot)
-                observeOrganizationChanges(owner, chats, ticket, snapshot)
                 finishPreparation(ticket, snapshot, opened)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1809,76 +1806,37 @@ class SessionModel(
         snapshot: AuthenticationState,
     ) {
         organizationObserver?.cancel()
-        organizationRefreshJob?.cancel()
-        organizationRefreshJob = null
-        pendingOrganizationRefresh = false
+        organizationRefreshRequests?.close()
+        val requests = Channel<Unit>(Channel.CONFLATED)
+        organizationRefreshRequests = requests
         organizationObserver = viewModelScope.launch {
-            chats.chatChanges.collect { changes ->
-                val connectedResync =
-                    changes.resync && chats.updates.phase.value == RealtimePhase.Connected
-                if (connectedResync || changes.organization || changes.billing) {
-                    refreshOrganization(owner, ticket, snapshot)
+            launch {
+                chats.chatChanges.collect { changes ->
+                    if (changes.organization || changes.billing) {
+                        requests.trySend(Unit)
+                    }
                 }
             }
-        }
-    }
-
-    private fun refreshOrganization(
-        owner: WorkspaceSession,
-        ticket: Long,
-        snapshot: AuthenticationState,
-    ) {
-        if (!current(ticket, snapshot)) return
-        val currentState = mutable.value
-        val opened = currentState.opening as? OpeningWorkspace.Authorized
-        if (currentState.ready == null && opened?.organization == null) {
-            return
-        }
-        if (organizationRefreshJob?.isActive == true) {
-            pendingOrganizationRefresh = true
-            return
-        }
-        pendingOrganizationRefresh = false
-        val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
+            for (ignored in requests) {
+                if (!current(ticket, snapshot)) break
                 try {
                     val updated =
                         readWithBoundedRetry({ current(ticket, snapshot) }) {
                             owner.organization()
                         }
-                    if (
-                        !current(ticket, snapshot) ||
-                            organizationRefreshJob !== coroutineContext[Job]
-                    ) {
-                        return@launch
-                    }
+                    if (!current(ticket, snapshot)) break
                     val state = mutable.value
-                    val ready = state.ready
-                    val opened = state.opening as? OpeningWorkspace.Authorized
-                    when {
-                        ready != null && ready.organization != updated ->
-                            setUiState(state.copy(ready = ready.copy(organization = updated)))
-                        opened != null && opened.organization != updated ->
-                            setUiState(state.copy(opening = opened.copy(organization = updated)))
+                    val ready = state.ready ?: continue
+                    if (ready.organization != updated) {
+                        setUiState(state.copy(ready = ready.copy(organization = updated)))
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    if (organizationRefreshJob !== coroutineContext[Job]) return@launch
-                    workspaceFailure(ticket, snapshot, error)
-                } finally {
-                    if (organizationRefreshJob === coroutineContext[Job]) {
-                        organizationRefreshJob = null
-                        val rerun = pendingOrganizationRefresh && current(ticket, snapshot)
-                        pendingOrganizationRefresh = false
-                        if (rerun) {
-                            refreshOrganization(owner, ticket, snapshot)
-                        }
-                    }
+                    if (workspaceFailure(ticket, snapshot, error)) break
                 }
             }
-        organizationRefreshJob = job
-        job.start()
+        }
     }
 
     private suspend fun finishPreparation(
@@ -1913,9 +1871,7 @@ class SessionModel(
             } ?: return
         currentCoroutineContext().ensureActive()
         requireCurrent(ticket, snapshot)
-        val resolvedOrganization =
-            (mutable.value.opening as? OpeningWorkspace.Authorized)?.organization
-                ?: checkNotNull(organization)
+        val resolvedOrganization = checkNotNull(organization)
         val preferences = store.workspaceModel {
             MemberPreferencesModel(
                     initial,
@@ -1951,6 +1907,7 @@ class SessionModel(
                 opening = null,
             ),
         )
+        observeOrganizationChanges(owner, opened.chats, ticket, snapshot)
         preferences.uiState
             .map { it.localSnapshot }
             .distinctUntilChanged()
@@ -2046,7 +2003,10 @@ class SessionModel(
             }
         (state.ready?.chats ?: openingChats)?.activityForegroundChanged(active)
         if (!active) return
-        if (state.ready != null) observed?.let { refreshMemberships(state.generation, it) }
+        if (state.ready != null) {
+            observed?.let { refreshMemberships(state.generation, it) }
+            if (returning) organizationRefreshRequests?.trySend(Unit)
+        }
     }
 
     private fun workspaceFailure(

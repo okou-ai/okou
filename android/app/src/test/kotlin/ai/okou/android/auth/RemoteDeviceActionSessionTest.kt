@@ -190,23 +190,19 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             runCurrent()
             val orgAResource = resources.single()
             assertEquals(1, orgAReads)
-            // Initial realtime start emits Connecting resync; it must not duplicate the startup
+            // Initial realtime connect and generic resyncs do not duplicate the startup
             // organization fetch.
             model.readyWorkspace().chats.updates.foreground(true)
             runCurrent()
-            assertEquals(2L, model.readyWorkspace().organization.computerLimit)
-            assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
-            assertEquals(1, orgAReads)
-
-            // Intermediate Connecting-phase channel attaches also skip redundant organization
-            // reads until realtime finishes connecting.
             orgAResource.realtime.snapshot.value =
                 RealtimeSnapshot(
-                    RealtimePhase.Connecting,
+                    RealtimePhase.Connected,
                     revision = 1,
                     changes = ChatChanges(resync = true),
                 )
             runCurrent()
+            assertEquals(2L, model.readyWorkspace().organization.computerLimit)
+            assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
             assertEquals(1, orgAReads)
 
             // computerAccessLimitChanged -> ChatChanges(organization = true) refreshes
@@ -236,16 +232,12 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             assertEquals(25L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.ADMIN, model.readyWorkspace().organization.role)
 
-            // Continuity gap / completed reconnect -> Connected ChatChanges(resync = true)
-            // refreshes organization once
+            // Returning from background (e.g. after Manage limit in browser) refreshes
+            // organization once without relying on realtime resync bursts
             orgAComputerLimit = 40L
             orgARole = OrganizationRole.MEMBER
-            orgAResource.realtime.snapshot.value =
-                RealtimeSnapshot(
-                    RealtimePhase.Connected,
-                    revision = 4,
-                    changes = ChatChanges(resync = true),
-                )
+            model.foregroundChanged(false)
+            model.foregroundChanged(true)
             runCurrent()
             assertEquals(4, orgAReads)
             assertEquals(40L, model.readyWorkspace().organization.computerLimit)
@@ -257,7 +249,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             orgAResource.realtime.snapshot.value =
                 RealtimeSnapshot(
                     RealtimePhase.Connected,
-                    revision = 5,
+                    revision = 4,
                     changes = ChatChanges(organization = true),
                 )
             runCurrent()

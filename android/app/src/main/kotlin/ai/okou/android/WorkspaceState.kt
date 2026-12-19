@@ -272,7 +272,6 @@ internal class WorkspaceChromeState(
     var computersDetailAnnouncements by mutableStateOf(PaneReadAnnouncements())
     var computersReturnFocus by mutableStateOf(DirectoryReturnFocus())
     var computersOpeningRowState by mutableStateOf(mutableStateOf<DirectoryOpeningRow?>(null))
-    var computersReturnChatKeyState by mutableStateOf(mutableStateOf<String?>(null))
     var previousArtifactQueryState by mutableStateOf(mutableStateOf(ArtifactQuery()))
     var listUndoFocus by mutableStateOf(DirectoryReturnFocus())
     var restoreShareFocusState by mutableStateOf(mutableStateOf(false))
@@ -380,12 +379,6 @@ internal class WorkspaceChromeState(
         get() = computersOpeningRowState.value
         set(value) {
             computersOpeningRowState.value = value
-        }
-
-    var computersReturnChatKey: String?
-        get() = computersReturnChatKeyState.value
-        set(value) {
-            computersReturnChatKeyState.value = value
         }
 
     var previousArtifactQuery: ArtifactQuery
@@ -992,8 +985,6 @@ internal fun WorkspaceDerivedStateHost(
         rememberDirectoryReturnFocus(computersDirectory.scope, activeHubSearch.keyword)
     state.chrome.computersOpeningRowState =
         rememberDirectoryOpeningRow(computersDirectory.scope, activeHubSearch.keyword)
-    state.chrome.computersReturnChatKeyState =
-        remember(computersDirectory.scope, activeHubSearch.keyword) { mutableStateOf(null) }
     state.chrome.previousArtifactQueryState =
         remember(artifactVisit) {
             mutableStateOf(ArtifactQuery(artifactVisit.page.filter, activeHubSearch.keyword))
