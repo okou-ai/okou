@@ -1,6 +1,5 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouCategoricalPalette
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -193,7 +192,7 @@ private fun CustomConnectorMonogram(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val dark = LocalOkouDarkMode.current || colorScheme.surface.luminance() < 0.5f
+    val dark = colorScheme.surface.luminance() < 0.5f
     val monogramColors =
         remember(id, dark, colorScheme.surface) {
             customConnectorMonogramColors(id, dark, colorScheme)

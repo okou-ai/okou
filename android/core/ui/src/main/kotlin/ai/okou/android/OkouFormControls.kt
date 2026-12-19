@@ -569,6 +569,7 @@ fun OkouActionButton(
                                 contentColor = defaults.disabledContentColor,
                             )
                         else defaults,
+                    elevation = if (pending) null else ButtonDefaults.buttonElevation(),
                     contentPadding = contentPadding,
                     content = { text() },
                 )

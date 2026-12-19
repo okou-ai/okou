@@ -280,7 +280,12 @@ class ComposerDestinationOverlayTest {
                     Column(Modifier.fillMaxSize().background(colors.surface)) {
                         Box(Modifier.weight(1f).fillMaxWidth())
                         ComposerDestinationOverlay(
-                            ComposerDestination("Research", UiR.drawable.okou_ic_folder, 0.dp) {},
+                            ComposerDestination(
+                                "Research",
+                                UiR.drawable.okou_ic_folder,
+                                0.dp,
+                                onSelect = {},
+                            ),
                         ) { cardAnchor ->
                             Box(Modifier.fillMaxWidth().height(56.dp).then(cardAnchor))
                         }
