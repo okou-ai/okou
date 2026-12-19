@@ -1,9 +1,8 @@
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, type Computed } from "ccstate";
-import { runPhaseMarkEvent } from "../../lib/run-phase-mark";
+import { recordRunPhaseMark } from "../../lib/run-phase-mark";
 import type { SandboxAuth } from "../../types/auth";
-import { getDatasetName, ingestAxiomDirect } from "../external/axiom";
 import { awaitWithSignal } from "../utils";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 
@@ -26,15 +25,10 @@ export function createRunPhaseCallback(
       ) {
         return;
       }
-      await ingestAxiomDirect(
-        getDatasetName("web-logs"),
-        [
-          runPhaseMarkEvent(
-            identity,
-            { phase: "completion-callback" },
-            receivedAt,
-          ),
-        ],
+      await recordRunPhaseMark(
+        identity,
+        { phase: "completion-callback" },
+        receivedAt,
         signal,
       );
     },

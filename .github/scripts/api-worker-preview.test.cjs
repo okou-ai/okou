@@ -258,7 +258,6 @@ function deploymentFixture(
     API_ENV_FILE: envFile,
     CF_API_TRACES_DESTINATION: "okou-api-dev-traces",
     CF_API_LOGS_DESTINATION: "okou-api-dev-logs",
-    CF_API_NATIVE_TELEMETRY: "true",
     GCP_MTLS_CERTIFICATE_ID: undefined,
     GCP_MTLS_CERTIFICATE_CHAIN: undefined,
     GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: undefined,
@@ -266,14 +265,15 @@ function deploymentFixture(
     GITHUB_STEP_SUMMARY: undefined,
     ...environment,
   });
+  const previewRef = environment.JOB_REF ?? "pr-123";
   const branch = {
     id: production ? "br-shared-production" : "br-shared-preview",
-    name: production ? "production" : "preview/pr-123",
+    name: production ? "production" : `preview/${previewRef}`,
     current_state: "ready",
   };
   const hyperdrive = {
     id: "b".repeat(32),
-    name: production ? "okou-api-production" : "okou-api-preview-pr-123",
+    name: production ? "okou-api-production" : `okou-api-preview-${previewRef}`,
     caching: { disabled: true },
   };
   const databaseHost = production
@@ -390,7 +390,6 @@ test("native deployment binds preconfigured exports without requiring an Axiom d
       generatedPath = args[args.indexOf("--config") + 1];
       assert.equal(fs.statSync(generatedPath).mode & 0o777, 0o600);
       const config = JSON.parse(fs.readFileSync(generatedPath, "utf8"));
-      assert.equal(config.vars.API_NATIVE_TELEMETRY, "true");
       for (const kind of ["logs", "traces"]) {
         assert.equal(config.observability[kind].head_sampling_rate, 1);
         assert.deepEqual(config.observability[kind].destinations, [
@@ -503,9 +502,8 @@ for (const existing of [false, true]) {
         GH_TOKEN: undefined,
         GITHUB_REPOSITORY: undefined,
         EXPECTED_PR_HEAD_SHA: undefined,
-        CF_API_NATIVE_TELEMETRY: "false",
-        CF_API_LOGS_DESTINATION: undefined,
-        CF_API_TRACES_DESTINATION: undefined,
+        CF_API_LOGS_DESTINATION: "okou-api-prod-logs",
+        CF_API_TRACES_DESTINATION: "okou-api-prod-traces",
         GCP_MTLS_CERTIFICATE_ID: "d".repeat(32),
         GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
         GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
@@ -562,7 +560,13 @@ for (const existing of [false, true]) {
         assert.equal(config.workers_dev, true);
         assert.deepEqual(config.routes, []);
         assert.deepEqual(config.triggers.crons, []);
-        assert.equal(config.vars.API_NATIVE_TELEMETRY, "false");
+        for (const kind of ["logs", "traces"]) {
+          assert.deepEqual(config.observability[kind], {
+            enabled: true,
+            head_sampling_rate: 1,
+            destinations: [`okou-api-prod-${kind}`],
+          });
+        }
         assert.deepEqual(config.hyperdrive, [
           { binding: "HYPERDRIVE", id: hyperdrive.id },
         ]);
@@ -624,6 +628,54 @@ for (const kind of ["logs", "traces"]) {
   });
 }
 
+for (const [kind, destination] of [
+  ["logs", "okou-api-prod-logs"],
+  ["traces", "okou-api-dev-logs"],
+]) {
+  test(`staging rejects a mismatched ${kind} export before changing resources`, async (t) => {
+    const { mutations } = deploymentFixture(t, {
+      JOB_REF: "staging",
+      [`CF_API_${kind.toUpperCase()}_DESTINATION`]: destination,
+    });
+    t.mock.method(childProcess, "spawnSync", () => {
+      throw new Error("Deployment must not start with misrouted exports");
+    });
+    await assert.rejects(main("deploy"), /requires a valid CF_API_/);
+    assert.deepEqual(mutations, []);
+  });
+}
+
+for (const slug of [undefined, "okou-api-dev-logs"]) {
+  test(`production rejects ${slug ? "a development" : "a missing"} log destination before resource changes`, async (t) => {
+    const { envFile, mutations } = deploymentFixture(
+      t,
+      {
+        CF_API_LOGS_DESTINATION: slug,
+        CF_API_TRACES_DESTINATION: "okou-api-prod-traces",
+      },
+      true,
+    );
+    fs.writeFileSync(
+      envFile,
+      [
+        "ENV=production",
+        "CLERK_SECRET_KEY=sk_live_test",
+        "CLERK_PUBLISHABLE_KEY=pk_live_test",
+        "AXIOM_DATASET_SUFFIX=prod",
+      ].join("\n"),
+    );
+    const commands = t.mock.method(childProcess, "spawnSync", () => {
+      throw new Error("Unsafe production export");
+    });
+    await assert.rejects(
+      main("deploy-production"),
+      /requires a valid CF_API_LOGS_DESTINATION slug for prod logs/,
+    );
+    assert.equal(commands.mock.callCount(), 0);
+    assert.deepEqual(mutations, []);
+  });
+}
+
 test("native deployment rejects a non-dev Axiom configuration before changing resources", async (t) => {
   const { envFile, mutations } = deploymentFixture(t);
   fs.writeFileSync(
@@ -638,12 +690,8 @@ test("native deployment rejects a non-dev Axiom configuration before changing re
   assert.deepEqual(mutations, []);
 });
 
-test("SDK telemetry deployment retains optional export destinations and runtime credentials", async (t) => {
-  const { envFile } = deploymentFixture(t, {
-    CF_API_NATIVE_TELEMETRY: "false",
-    CF_API_LOGS_DESTINATION: undefined,
-    CF_API_TRACES_DESTINATION: undefined,
-  });
+test("staging binds both native dev exports and retains the private product credential", async (t) => {
+  const { envFile } = deploymentFixture(t, { JOB_REF: "staging" });
   fs.writeFileSync(
     envFile,
     fs
@@ -661,9 +709,13 @@ test("SDK telemetry deployment retains optional export destinations and runtime 
       const config = JSON.parse(
         fs.readFileSync(args[args.indexOf("--config") + 1], "utf8"),
       );
-      assert.equal(config.vars.API_NATIVE_TELEMETRY, "false");
-      assert.deepEqual(config.observability.logs.destinations, []);
-      assert.deepEqual(config.observability.traces.destinations, []);
+      assert.equal(config.name, "okou-api-preview-staging");
+      assert.deepEqual(config.observability.logs.destinations, [
+        "okou-api-dev-logs",
+      ]);
+      assert.deepEqual(config.observability.traces.destinations, [
+        "okou-api-dev-traces",
+      ]);
       const secrets = JSON.parse(
         fs.readFileSync(args[args.indexOf("--secrets-file") + 1], "utf8"),
       );

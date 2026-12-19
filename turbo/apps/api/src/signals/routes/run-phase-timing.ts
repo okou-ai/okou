@@ -3,13 +3,12 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed } from "ccstate";
 import { notFound } from "../../lib/error";
-import { runPhaseMarkEvent } from "../../lib/run-phase-mark";
+import { recordRunPhaseMark } from "../../lib/run-phase-mark";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { apiStartTime$, setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
-import { getDatasetName, ingestAxiomDirect } from "../external/axiom";
 import type { RouteEntry } from "../route-entry";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import { settleIncludingAbort } from "../utils";
@@ -39,12 +38,11 @@ const mark$ = command(async ({ get, set }, signal: AbortSignal) => {
     throw new Error("Phase marks require Run authentication");
   }
   const mark = body.data;
-  const event = runPhaseMarkEvent(auth, mark, receivedAt);
   const telemetrySignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
   // Acceptance owns one bounded attempt, not delivery.
   waitUntil(
     settleIncludingAbort(
-      ingestAxiomDirect(getDatasetName("web-logs"), [event], telemetrySignal),
+      recordRunPhaseMark(auth, mark, receivedAt, telemetrySignal),
     ),
   );
   return {

@@ -1,6 +1,10 @@
 import type { RunPhaseMark } from "@okouai/api-contracts/contracts/run-phase-timing";
 
-export function runPhaseMarkEvent(
+import { getDatasetName, ingestAxiomDirect } from "../signals/external/axiom";
+import { writeNativeTelemetry } from "./log";
+import { currentRequestRuntime } from "./request-runtime";
+
+export async function recordRunPhaseMark(
   identity: {
     readonly runId: string;
     readonly userId: string;
@@ -8,7 +12,9 @@ export function runPhaseMarkEvent(
   },
   mark: RunPhaseMark | { readonly phase: "completion-callback" },
   receivedAt: Date,
-) {
+  signal: AbortSignal,
+): Promise<void> {
+  signal.throwIfAborted();
   const event = {
     _time: receivedAt.toISOString(),
     schema_version: 2 as const,
@@ -17,14 +23,15 @@ export function runPhaseMarkEvent(
     run_id: identity.runId,
     user_id: identity.userId,
     org_id: identity.orgId,
+    phase: mark.phase,
+    ...(mark.phase === "generation-start"
+      ? { generation_kind: mark.kind, research_skipped: mark.skipResearch }
+      : {}),
   };
-  if (mark.phase === "generation-start") {
-    return {
-      ...event,
-      phase: mark.phase,
-      generation_kind: mark.kind,
-      research_skipped: mark.skipResearch,
-    };
+  const dataset = getDatasetName("web-logs");
+  if (currentRequestRuntime()) {
+    writeNativeTelemetry(dataset, event);
+    return;
   }
-  return { ...event, phase: mark.phase };
+  await ingestAxiomDirect(dataset, [event], signal);
 }
