@@ -164,28 +164,42 @@ test("onboarding-sources-first-telemetry-006 clicking Telegram and Discord recor
       });
     },
   );
-  context.mocks.browser.open(context.mocks.browser.authWindow());
+  context.mocks.browser.open(browserPeer(context));
   await setupPage({ context, path: "/onboarding/slack", auth: harbor.auth });
+  click(await findAction("button", "Discord"));
+  await service.checking.promise;
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      name: "Onboarding: ChannelClicked",
+      properties: expect.objectContaining({
+        channel: "discord",
+        added: true,
+        step_key: "slack",
+        is_owner: true,
+      }),
+    }),
+  );
+  service.approve();
+  service.release.resolve();
+  await waitFor(() => {
+    expect(screen.getByText("Discord").closest("button")).toHaveTextContent(
+      "Added",
+    );
+  });
   click(await findAction("button", "Telegram"));
   await screen.findByText(
     "Telegram connection is not configured yet. Please contact support.",
   );
-  context.mocks.browser.open(browserPeer(context));
-  click(await findAction("button", "Discord"));
-  await service.checking.promise;
-  service.approve();
-  service.release.resolve();
-  for (const channel of ["telegram", "discord"]) {
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        name: "Onboarding: ChannelClicked",
-        properties: expect.objectContaining({
-          channel,
-          added: true,
-          step_key: "slack",
-          is_owner: true,
-        }),
+  await expect(findAction("button", "Telegram")).resolves.toBeEnabled();
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      name: "Onboarding: ChannelClicked",
+      properties: expect.objectContaining({
+        channel: "telegram",
+        added: true,
+        step_key: "slack",
+        is_owner: true,
       }),
-    );
-  }
+    }),
+  );
 });
