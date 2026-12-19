@@ -353,13 +353,13 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
         modelTest(initialState = ActionState.SUCCEEDED, continuation = continuation) { api, model, _
             ->
             val entered = CompletableDeferred<Unit>()
-            val release = CountDownLatch(1)
+            val release = CompletableDeferred<Unit>()
             continuation.onSend = {
                 entered.complete(Unit)
-                check(release.await(5, TimeUnit.SECONDS))
+                release.await()
                 throw ApiFailure.Http(503, null, null)
             }
-            releaseLatches(release) {
+            try {
                 model.continueRequest(request)
                 entered.await()
                 continuation.setReceipt(
@@ -367,12 +367,14 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
                     api.response.callbackIds.success.clientEventId,
                     FollowupDelivery.Revoked,
                 )
-                release.countDown()
+                release.complete(Unit)
                 val settled = model.settled { it.followup == FollowupState.Revoked }
                 assertEquals(FollowupState.Revoked, settled.followup)
                 continuation.clearReceipts()
                 assertEquals(FollowupState.Revoked, model.currentEntry(request)?.followup)
                 assertEquals(FollowupState.Revoked, model.observe(request).first()?.followup)
+            } finally {
+                release.complete(Unit)
             }
         }
     }

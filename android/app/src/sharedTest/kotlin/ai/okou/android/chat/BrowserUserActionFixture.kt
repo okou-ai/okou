@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.jsonResponse
 import java.io.Closeable
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -129,7 +130,7 @@ internal class BrowserUserActionFixture(simulateHistory: Boolean = true) : Close
 
 private fun BrowserUserAction.toWireJson(): String = buildJsonObject {
     put("requestToken", requestToken)
-    put("state", state.name.lowercase())
+    put("state", state.name.lowercase(Locale.ROOT))
     put("completedAt", completedAt?.let(::JsonPrimitive) ?: JsonNull)
     put("threadId", threadId)
     putJsonObject("callbackIds") {
@@ -143,7 +144,7 @@ private fun BrowserUserAction.toWireJson(): String = buildJsonObject {
         }
     }
     callbackDelivered?.let { put("callbackDelivered", it) }
-    put("kind", kind.name.lowercase())
+    put("kind", kind.name.lowercase(Locale.ROOT))
     title?.let { put("title", it) }
     reason?.let { put("reason", it) }
     put("siteOrigin", siteOrigin)
@@ -153,13 +154,13 @@ private fun BrowserUserAction.toWireJson(): String = buildJsonObject {
                 put("key", field.key)
                 put("label", field.label)
                 field.description?.let { put("description", it) }
-                put("fieldKind", field.fieldKind.name.lowercase())
+                put("fieldKind", field.fieldKind.name.lowercase(Locale.ROOT))
                 put("required", field.required)
                 putJsonObject("control") {
                     put("tagName", field.control.tagName.name)
                     put(
                         "inputType",
-                        field.control.inputType.name.lowercase().replace('_', '-'),
+                        field.control.inputType.name.lowercase(Locale.ROOT).replace('_', '-'),
                     )
                     field.control.siteRequired?.let { put("siteRequired", it) }
                     field.control.accept?.let { put("accept", it) }
@@ -214,7 +215,7 @@ private fun BrowserUserAction.toWireJson(): String = buildJsonObject {
                     field.control.rangeValue?.let { put("rangeValue", it) }
                     field.control.colorValue?.let { put("colorValue", it) }
                     field.control.colorMode?.let {
-                        put("colorMode", it.name.lowercase().replace('_', '-'))
+                        put("colorMode", it.name.lowercase(Locale.ROOT).replace('_', '-'))
                     }
                     field.control.min?.let { put("min", it) }
                     field.control.max?.let { put("max", it) }

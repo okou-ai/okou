@@ -122,6 +122,8 @@ class BrowserSessionModelTest {
             } finally {
                 try {
                     ownerJob.cancel()
+                    runCurrent()
+                    ownerJob.join()
                 } finally {
                     Dispatchers.resetMain()
                 }

@@ -51,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -386,10 +387,10 @@ class BrowserUserActionCardTest {
             val action = browserInputResponse(state = ActionState.SUCCEEDED)
             api.response = action
             val sending = CountDownLatch(1)
-            val reply = CountDownLatch(1)
+            val reply = CompletableDeferred<Unit>()
             api.continuation.onSend = {
                 sending.countDown()
-                check(reply.await(5, TimeUnit.SECONDS))
+                reply.await()
                 api.continuation.recorded(it.threadId, it.actionId) ?: FollowupDelivery.Sent
             }
             val settled = CountDownLatch(1)
@@ -402,7 +403,7 @@ class BrowserUserActionCardTest {
                 }
                 BrowserUserActionCard(browserInputRequest, model)
             }
-            releaseLatches(reply) {
+            try {
                 waitEnabledText("Continue")
                 compose.onNodeWithText("Continue").performClick()
                 compose.waitUntil(5_000) {
@@ -415,6 +416,8 @@ class BrowserUserActionCardTest {
                     FollowupDelivery.Revoked,
                 )
                 assertFollowupRevoked()
+            } finally {
+                reply.complete(Unit)
             }
             // The transcript can update the label before the owner receives the HTTP response.
             compose.waitUntil(5_000) {
@@ -732,69 +735,77 @@ class BrowserUserActionCardTest {
         val cancelEntered = CountDownLatch(1)
         val releaseCancel = CountDownLatch(1)
         val firstSendEntered = CountDownLatch(1)
-        val releaseFirstSend = CountDownLatch(1)
+        val releaseFirstSend = CompletableDeferred<Unit>()
         val secondSendEntered = CountDownLatch(1)
-        val releaseSecondSend = CountDownLatch(1)
+        val releaseSecondSend = CompletableDeferred<Unit>()
         val failSend = AtomicBoolean(true)
         var sendAttempts = 0
         withApi { api ->
-            releaseLatches(releaseCancel, releaseFirstSend, releaseSecondSend) {
-                api.cancel = {
-                    cancelEntered.countDown()
-                    assertTrue(releaseCancel.await(5, TimeUnit.SECONDS))
-                    api.jsonState(ActionState.CANCELLED)
-                }
-                api.continuation.onSend = {
-                    if (++sendAttempts == 1) {
-                        firstSendEntered.countDown()
-                        assertTrue(releaseFirstSend.await(5, TimeUnit.SECONDS))
-                    } else {
-                        secondSendEntered.countDown()
-                        assertTrue(releaseSecondSend.await(5, TimeUnit.SECONDS))
+            releaseLatches(releaseCancel) {
+                try {
+                    api.cancel = {
+                        cancelEntered.countDown()
+                        assertTrue(releaseCancel.await(5, TimeUnit.SECONDS))
+                        api.jsonState(ActionState.CANCELLED)
                     }
-                    if (failSend.get()) throw ApiFailure.Network(connectionFailed = false)
-                    FollowupDelivery.Sent
-                }
-                renderCard(api)
-                waitEnabledText("Cancel")
-                val cancelButton = compose.onNodeWithText("Cancel")
-                cancelButton.performSemanticsAction(SemanticsActions.RequestFocus) {
-                    assertTrue(it())
-                }
-                cancelButton.assertIsFocused().performClick()
+                    api.continuation.onSend = {
+                        if (++sendAttempts == 1) {
+                            firstSendEntered.countDown()
+                            releaseFirstSend.await()
+                        } else {
+                            secondSendEntered.countDown()
+                            releaseSecondSend.await()
+                        }
+                        if (failSend.get()) throw ApiFailure.Network(connectionFailed = false)
+                        FollowupDelivery.Sent
+                    }
+                    renderCard(api)
+                    waitEnabledText("Cancel")
+                    val cancelButton = compose.onNodeWithText("Cancel")
+                    cancelButton.performSemanticsAction(SemanticsActions.RequestFocus) {
+                        assertTrue(it())
+                    }
+                    cancelButton.assertIsFocused().performClick()
 
-                compose.waitUntil(5_000) {
-                    compose.waitForIdle()
-                    cancelEntered.count == 0L
-                }
-                waitText("Canceling request…")
-                compose.onNodeWithText("Canceling request…").assertIsNotEnabled().assertIsFocused()
-                assertEquals(
-                    1,
-                    compose.onAllNodesWithText("Canceling request…").fetchSemanticsNodes().size,
-                )
+                    compose.waitUntil(5_000) {
+                        compose.waitForIdle()
+                        cancelEntered.count == 0L
+                    }
+                    waitText("Canceling request…")
+                    compose
+                        .onNodeWithText("Canceling request…")
+                        .assertIsNotEnabled()
+                        .assertIsFocused()
+                    assertEquals(
+                        1,
+                        compose.onAllNodesWithText("Canceling request…").fetchSemanticsNodes().size,
+                    )
 
-                releaseCancel.countDown()
-                compose.waitUntil(5_000) {
-                    compose.waitForIdle()
-                    firstSendEntered.count == 0L
-                }
-                waitText("Sending…")
-                compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+                    releaseCancel.countDown()
+                    compose.waitUntil(5_000) {
+                        compose.waitForIdle()
+                        firstSendEntered.count == 0L
+                    }
+                    waitText("Sending…")
+                    compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
 
-                releaseFirstSend.countDown()
-                waitEnabledText("Continue")
-                compose.onNodeWithText("Continue").assertIsFocused().performClick()
+                    releaseFirstSend.complete(Unit)
+                    waitEnabledText("Continue")
+                    compose.onNodeWithText("Continue").assertIsFocused().performClick()
 
-                compose.waitUntil(5_000) {
-                    compose.waitForIdle()
-                    secondSendEntered.count == 0L
+                    compose.waitUntil(5_000) {
+                        compose.waitForIdle()
+                        secondSendEntered.count == 0L
+                    }
+                    waitText("Sending…")
+                    compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+                    failSend.set(false)
+                    releaseSecondSend.complete(Unit)
+                    waitText("Follow-up sent")
+                } finally {
+                    releaseFirstSend.complete(Unit)
+                    releaseSecondSend.complete(Unit)
                 }
-                waitText("Sending…")
-                compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
-                failSend.set(false)
-                releaseSecondSend.countDown()
-                waitText("Follow-up sent")
             }
         }
     }
