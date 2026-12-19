@@ -109,10 +109,13 @@ fun RemoteDeviceApprovalCard(
                 val approving = status == Status.Approving
                 val sending = cardState.followup == FollowupState.Sending
                 ConversationActionButtons {
+                    val focusModifier =
+                        reviewFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
                     if (showContinueAction) {
                         OkouActionButton(
                             label = if (sending) sendingLabel else continueLabel,
                             onClick = { model.continueAccess(request) },
+                            modifier = focusModifier,
                             enabled = cardState.canContinue,
                             layoutLabels = listOf(continueLabel, sendingLabel),
                             retainDisabledFocus = sending,
@@ -121,9 +124,7 @@ fun RemoteDeviceApprovalCard(
                         OkouActionButton(
                             label = if (approving) approvingLabel else reviewLabel,
                             onClick = { onReviewBatch?.invoke() },
-                            modifier =
-                                reviewFocusRequester?.let { Modifier.focusRequester(it) }
-                                    ?: Modifier,
+                            modifier = focusModifier,
                             enabled = !approving && onReviewBatch != null,
                             layoutLabels = listOf(reviewLabel, approvingLabel),
                             retainDisabledFocus = approving,
@@ -248,10 +249,14 @@ fun RemoteDeviceBatchSheet(
     val footerNote =
         if (busy) null
         else {
-            remoteDeviceStatusNote(status, cardState.followup)
-                ?: if (cardState.directoryFailed) {
+            val statusNote = remoteDeviceStatusNote(status, cardState.followup)
+            when {
+                statusNote?.error == true -> statusNote
+                cardState.directoryFailed ->
                     ActionStatusNote(UiR.string.conversation_action_check_failed)
-                } else null
+                !canConfirm -> statusNote
+                else -> null
+            }
         }
 
     SettingsSheet(

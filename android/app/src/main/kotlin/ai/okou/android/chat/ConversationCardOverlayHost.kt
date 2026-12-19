@@ -158,7 +158,8 @@ internal fun RemoteDeviceConversationCard(
                 busy =
                     state.status == RemoteStatus.Approving ||
                         state.followup == FollowupState.Sending,
-                enabled = state.status.canRequestGrant && state.hasLoadedDirectory,
+                enabled =
+                    (state.status.canRequestGrant && state.hasLoadedDirectory) || state.canContinue,
             )
         } else {
             null

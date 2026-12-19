@@ -99,6 +99,32 @@ internal class RemoteDeviceBatchAndDurationModelTest : RemoteDeviceActionFixture
         }
 
     @Test
+    fun batchCardWithAlreadyActiveGrantWaitsForBatchSwitchBeforeProjectingAllowed() =
+        runFixture { fixture ->
+            fixture.servicePolicies =
+                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW))
+            val single = serviceRequest(RemoteDeviceService.CONTROL)
+            val batch = batchRequest(single)
+            val switchGate = CompletableDeferred<Boolean>()
+            fixture.readBatchesEnabled = { switchGate.await() }
+
+            fixture.activate(single)
+            assertEquals(Status.Allowed, fixture.status(single))
+
+            val beforeSwitch = fixture.state(batch)
+            assertEquals(Status.Ready, beforeSwitch.status)
+            assertFalse(beforeSwitch.canContinue)
+
+            fixture.model.activate(batch)
+            fixture.run()
+            assertEquals(Status.Ready, fixture.status(batch))
+
+            switchGate.complete(false)
+            fixture.run()
+            assertEquals(Status.Unavailable, fixture.status(batch))
+        }
+
+    @Test
     fun selectedDurationPersistsAcrossOffscreenDeactivateAndResetsOnClearOrGrant() =
         runFixture { fixture ->
             fixture.servicePolicies =

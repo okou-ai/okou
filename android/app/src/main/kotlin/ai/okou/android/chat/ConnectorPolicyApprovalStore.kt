@@ -290,28 +290,24 @@ internal class ConnectorPolicyApprovalStore(
         val review =
             when (val action = entry.action) {
                 is MemberApproval -> {
-                    val current = entries.value[id] ?: entry
-                    val member =
+                    val (account, branding) =
                         if (entry.branding == null) {
                             coroutineScope {
-                                val branding = async { memberConnectorBranding(action) }
-                                val account = actions.memberApproval(action.target())
-                                Review.Member(
-                                    account,
-                                    branding.await(),
-                                    chosenDuration =
-                                        current.chosenDuration.takeIf { !account.enabled },
-                                )
+                                val resolvedBranding = async { memberConnectorBranding(action) }
+                                actions.memberApproval(action.target()) to resolvedBranding.await()
                             }
                         } else {
-                            val account = actions.memberApproval(action.target())
+                            actions.memberApproval(action.target()) to entry.branding
+                        }
+                    val current = entries.value[id] ?: entry
+                    entry.copy(
+                        review =
                             Review.Member(
                                 account,
-                                entry.branding,
+                                branding,
                                 chosenDuration = current.chosenDuration.takeIf { !account.enabled },
-                            )
-                        }
-                    entry.copy(review = member)
+                            ),
+                    )
                 }
                 is Permissions ->
                     loadPermissions(action.items)?.let {

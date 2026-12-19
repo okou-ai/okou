@@ -267,6 +267,70 @@ class RemoteDeviceBatchOverlayTest {
         compose.onNodeWithText("24 hours").assertIsDisplayed()
     }
 
+    @Test
+    fun batchSheetDismissAfterFollowupFailureReturnsFocusToContinueAndSurfacesDirectoryErrors() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var execAction = RemoteDevicePolicyAction.ASK
+        var failDirectory = false
+        try {
+            compose.activityRule.scenario.recreate()
+            val request = batchRequest(followup = "Continue")
+            val service =
+                remoteDeviceService(
+                    directory = {
+                        if (failDirectory) throw ApiFailure.IncompatibleResponse()
+                        RemoteDeviceDirectorySnapshot(listOf(batchHost(execAction)))
+                    },
+                    approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
+                )
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        throw ApiFailure.Network(ConnectException("Offline"))
+                    }
+                }
+            setHostedContent(service = service, composer = composer, changes = changes) {
+                RemoteDeviceConversationCard(request)
+            }
+
+            val review = compose.onNodeWithText("Review").assertIsDisplayed()
+            review.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            review.assertIsFocused().performClick()
+            compose.onNodeWithTag("remote_device_batch_sheet").assertIsDisplayed()
+
+            // Directory refresh failure while sheet is open surfaces check-failed over Access
+            // allowed.
+            execAction = RemoteDevicePolicyAction.ALLOW
+            compose.runOnIdle { check(changes.tryEmit(Unit)) }
+            compose.onNode(hasText("Access allowed") and inSheet).assertIsDisplayed()
+            compose.onNode(hasText("Continue") and inSheet).assertIsEnabled()
+
+            failDirectory = true
+            compose.runOnIdle { check(changes.tryEmit(Unit)) }
+            val checkFailed =
+                compose.activity.getString(UiR.string.conversation_action_check_failed)
+            compose.onNode(hasText(checkFailed) and inSheet).assertIsDisplayed()
+            compose.onNode(hasText("Continue") and inSheet).assertIsNotEnabled()
+
+            // Recover, approve with failing follow-up, then dismiss -> focus returns to Continue.
+            failDirectory = false
+            execAction = RemoteDevicePolicyAction.ASK
+            compose.runOnIdle { check(changes.tryEmit(Unit)) }
+            compose.onNode(hasText("Allow") and inSheet).assertIsEnabled().performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNode(hasText("Cancel") and inSheet).performClick()
+            compose.onNodeWithTag("remote_device_batch_sheet").assertDoesNotExist()
+            compose.onNodeWithText("Continue").assertIsDisplayed().assertIsFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
     private fun batchRequest(followup: String? = null): RemoteDeviceRequest {
         val item =
             RemoteBatchItem(

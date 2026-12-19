@@ -115,7 +115,8 @@ class RemoteDeviceActionModel(
             get() =
                 status == Status.Allowed &&
                     followup.canSend &&
-                    directoryStatus == DirectoryStatus.Ready
+                    directoryStatus == DirectoryStatus.Ready &&
+                    batchCapabilityLoaded
     }
 
     data class Entry(
@@ -606,7 +607,7 @@ class RemoteDeviceActionModel(
                 snapshot.directoryStatus == DirectoryStatus.Ready &&
                     batchCapabilityLoaded &&
                     !available -> Status.Unavailable
-                activeAccess -> Status.Allowed
+                activeAccess && batchCapabilityLoaded -> Status.Allowed
                 approval == ApprovalState.Failed -> Status.ApprovalFailed
                 else -> Status.Ready
             }
