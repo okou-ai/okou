@@ -12,6 +12,7 @@ import ai.okou.android.openChatListSettings
 import ai.okou.android.testPreferences
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -109,7 +110,7 @@ class CreditBalanceAndUsageUiTest {
         app.fixture.orgMembersResponse = {
             """{"members":[{"userId":"user-1","email":"alex@okou.ai","firstName":"Alex","lastName":"Chen","imageUrl":"","role":"admin","joinedAt":"2026-01-01T00:00:00Z"}]}"""
         }
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
         compose.openChatListSettings()
         compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
         compose.onNodeWithText("Credit balance").performClick()
