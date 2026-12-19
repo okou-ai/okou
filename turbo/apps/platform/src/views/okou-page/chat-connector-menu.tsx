@@ -320,6 +320,7 @@ function PermissionsButton({ signals, entry }: ConnectorEntryProps) {
       disabled={!entry.accounts.length}
       onClick={() => {
         permissions({ target, label });
+        // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
         setPopoverOpen(false);
       }}
     />

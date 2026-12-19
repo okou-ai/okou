@@ -64,7 +64,7 @@ import {
 } from "../services/workflow-recap.service";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { publishSkillImportAfterCommit } from "../services/skill-import-telemetry";
 import { ApiDispatchTimingCollector } from "../services/api-dispatch-timing.service";
 import {
@@ -200,13 +200,13 @@ const requireWorkflowSlugAvailable$ = command(
 );
 
 async function publishCreatedWorkflow(
-  userId: string,
+  owner: { readonly userId: string; readonly orgId: string },
   chatThreadId: string | null,
   signal: AbortSignal,
 ): Promise<void> {
   if (chatThreadId) {
-    await publishUserSignal(
-      [userId],
+    await publishMemberSignal(
+      owner,
       `chatThreadWorkflowsChanged:${chatThreadId}`,
     );
     signal.throwIfAborted();
@@ -712,7 +712,7 @@ const createWorkflowInner$ = command(
     if (recapTarget) {
       await set(publishChatThreadMessageCreated$, recapTarget, signal);
     }
-    await publishCreatedWorkflow(auth.userId, inserted.chatThreadId, signal);
+    await publishCreatedWorkflow(auth, inserted.chatThreadId, signal);
     return { status: 201 as const, body: summary };
   },
 );

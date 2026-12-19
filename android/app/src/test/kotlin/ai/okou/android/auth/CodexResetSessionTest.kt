@@ -3,12 +3,12 @@ package ai.okou.android.auth
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.CodexResetModel
 import ai.okou.android.chat.CodexResetModel.Entry
 import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.chat.ConversationWorkspaceRequest
 import ai.okou.android.jsonResponse
+import ai.okou.android.preferences.MemberColorTheme
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -96,7 +96,7 @@ class CodexResetSessionTest : SessionModelTestFixture() {
         model: SessionModel,
         original: ReadyWorkspace,
     ): CodexResetModel {
-        original.preferences.selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
+        original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON)
         runCurrent()
         assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
         model.retry(model.uiState.value.generation)

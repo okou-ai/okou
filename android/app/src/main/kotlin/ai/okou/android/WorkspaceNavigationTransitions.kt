@@ -785,6 +785,13 @@ internal fun buildOuterBackStack(
             listOf(WorkspaceScreen.Workspace(workspaceDepth), screen)
         is WorkspaceScreen.Settings -> {
             val base = WorkspaceScreen.Workspace(workspaceDepth)
+            val workflowBase =
+                workflowReturnRoute(workflowRoute, wide)
+                    .takeIf { chatFromWorkflows }
+                    ?.takeIf {
+                        opensWorkflowDirectly(route = it, searchOpen = workflowOriginSearchOpen)
+                    }
+                    ?.let { WorkspaceScreen.DirectWorkflow(it, workflowDepth) }
             val overview =
                 WorkspaceScreen.Settings(SettingsDestination.Overview, workspaceDepth).takeUnless {
                     settingsReturnDirectly
@@ -792,9 +799,10 @@ internal fun buildOuterBackStack(
             val ancestors =
                 when (screen.page) {
                     SettingsDestination.Overview,
-                    SettingsDestination.Instructions -> listOf(base)
+                    SettingsDestination.Instructions -> listOfNotNull(workflowBase, base)
                     SettingsDestination.OpenSourceLicenseDetail ->
                         listOfNotNull(
+                            workflowBase,
                             base,
                             overview,
                             WorkspaceScreen.Settings(
@@ -804,6 +812,7 @@ internal fun buildOuterBackStack(
                         )
                     SettingsDestination.FeatureSwitches ->
                         listOfNotNull(
+                            workflowBase,
                             base,
                             overview,
                             WorkspaceScreen.Settings(
@@ -811,7 +820,7 @@ internal fun buildOuterBackStack(
                                 workspaceDepth,
                             ),
                         )
-                    else -> listOfNotNull(base, overview)
+                    else -> listOfNotNull(workflowBase, base, overview)
                 }
             deduplicateBackStack(ancestors + screen, WorkspaceScreen::key)
         }
@@ -831,21 +840,33 @@ internal fun buildOuterBackStack(
         }
     }
 
-internal fun resolveContextualBackPage(
+internal fun resolveContextualBackPages(
     hasLinkedFrom: Boolean,
     recoveryNewChatOrigin: WorkspaceNavigation?,
     target: WorkspaceTarget,
     returnsToForYou: Boolean,
     artifactSource: String?,
     mainPage: (WorkspaceTarget) -> WorkspaceDetailPage.Main,
-): WorkspaceDetailPage? {
-    if (hasLinkedFrom) return null
+): List<WorkspaceDetailPage> {
+    if (hasLinkedFrom) return emptyList()
     return when {
-        recoveryNewChatOrigin != null && target is WorkspaceTarget.NewChat ->
-            mainPage(navigationTarget(recoveryNewChatOrigin))
-        returnsToForYou -> mainPage(WorkspaceTarget.ForYou)
-        artifactSource != null -> WorkspaceDetailPage.Hub(HubDetailKind.Artifact)
-        else -> null
+        recoveryNewChatOrigin != null && target is WorkspaceTarget.NewChat -> {
+            val originTarget = navigationTarget(recoveryNewChatOrigin)
+            val originChatId = (originTarget as? WorkspaceTarget.Chat)?.id
+            val rootOrigin =
+                when {
+                    recoveryNewChatOrigin.artifacts?.sourceId != null ->
+                        WorkspaceDetailPage.Hub(HubDetailKind.Artifact)
+                    originChatId != null &&
+                        recoveryNewChatOrigin.forYouReturnThread == originChatId ->
+                        mainPage(WorkspaceTarget.ForYou)
+                    else -> null
+                }
+            listOfNotNull(rootOrigin, mainPage(originTarget))
+        }
+        returnsToForYou -> listOf(mainPage(WorkspaceTarget.ForYou))
+        artifactSource != null -> listOf(WorkspaceDetailPage.Hub(HubDetailKind.Artifact))
+        else -> emptyList()
     }
 }
 
@@ -854,21 +875,31 @@ internal fun buildDetailBackStack(
     detailRoute: WorkspaceDetailRoute,
     mainRoute: WorkspaceDetailRoute,
     baseDetailAncestors: List<WorkspaceDetailRoute>,
-): List<WorkspaceDetailRoute> =
-    when (detailPage) {
-        is WorkspaceDetailPage.Hub -> listOf(detailRoute)
-        is WorkspaceDetailPage.Main ->
-            deduplicateBackStack(baseDetailAncestors + detailRoute, WorkspaceDetailRoute::key)
-        is WorkspaceDetailPage.FullCode,
-        is WorkspaceDetailPage.InlineArtifact,
-        is WorkspaceDetailPage.DraftPreview,
-        is WorkspaceDetailPage.Resources,
-        is WorkspaceDetailPage.Find ->
-            deduplicateBackStack(
-                baseDetailAncestors + mainRoute + detailRoute,
-                WorkspaceDetailRoute::key,
-            )
-    }
+    findRoute: WorkspaceDetailRoute? = null,
+    findMatchMainRoute: WorkspaceDetailRoute? = null,
+): List<WorkspaceDetailRoute> {
+    val raw =
+        when (detailPage) {
+            is WorkspaceDetailPage.Hub -> listOf(detailRoute)
+            is WorkspaceDetailPage.Main ->
+                if (detailPage.findMatch && findRoute != null) {
+                    baseDetailAncestors + mainRoute + findRoute + detailRoute
+                } else {
+                    baseDetailAncestors + detailRoute
+                }
+            is WorkspaceDetailPage.Find -> baseDetailAncestors + mainRoute + detailRoute
+            is WorkspaceDetailPage.FullCode,
+            is WorkspaceDetailPage.InlineArtifact,
+            is WorkspaceDetailPage.DraftPreview,
+            is WorkspaceDetailPage.Resources ->
+                if (findRoute != null && findMatchMainRoute != null) {
+                    baseDetailAncestors + mainRoute + findRoute + findMatchMainRoute + detailRoute
+                } else {
+                    baseDetailAncestors + mainRoute + detailRoute
+                }
+        }
+    return assignDetailRouteSlotKeys(raw)
+}
 
 internal fun resolveLinkReturnPage(
     entry: ConversationLinkReturn,
@@ -909,13 +940,11 @@ internal fun resolveLinkReturnPage(
         val resolvedVisit = entry.preview?.takeIf { it.initialLink == resolvedLink }
         if (rawLink == MermaidChatImageSource && resolvedVisit == null) return null
         val stateKey = sourceNav.inlineArtifactPageKey() ?: return null
-        val ownerPage = mainPage(WorkspaceTarget.Chat(entry.threadId))
         val opensImage =
             resolvedVisit?.opensImage
                 ?: (knownArtifactKind(resolvedLink, entry.threadId) == ArtifactKind.Image)
         return WorkspaceDetailPage.InlineArtifact(
             stateKey = stateKey,
-            ownerKey = ownerPage.key,
             link = resolvedLink,
             threadId = entry.threadId,
             visit = resolvedVisit,
@@ -992,7 +1021,6 @@ internal fun resolveWorkspaceDetailPage(
         inlineArtifactStateKey != null && inlineArtifactLink != null && !conversationMissing ->
             WorkspaceDetailPage.InlineArtifact(
                 inlineArtifactStateKey,
-                mainDetailPage.key,
                 inlineArtifactLink,
                 inlineArtifactThreadId,
                 inlineArtifactVisit,
@@ -1000,7 +1028,6 @@ internal fun resolveWorkspaceDetailPage(
             )
         draftPreviewVisit != null && !conversationMissing ->
             WorkspaceDetailPage.DraftPreview(
-                mainDetailPage.key,
                 draftPreviewVisit.composerTarget,
                 draftPreviewVisit,
             )

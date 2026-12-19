@@ -11,7 +11,7 @@ import { safeSync } from "../utils";
 import { writeDb$ } from "../external/db";
 import {
   publishPresentationTemplatesChangedForOrgSafely,
-  publishPresentationTemplatesChangedForUserSafely,
+  publishPresentationTemplatesChangedForMemberSafely,
 } from "../external/realtime";
 import { downloadS3BufferWithMaxBytes } from "../external/s3";
 import { templateArtifactBucket } from "./private-artifact-storage.service";
@@ -386,7 +386,7 @@ export async function publishTemplateCatalogChangedSafely(
   if (sharedVisible) {
     await publishPresentationTemplatesChangedForOrgSafely(auth.orgId);
   } else {
-    await publishPresentationTemplatesChangedForUserSafely(auth.userId);
+    await publishPresentationTemplatesChangedForMemberSafely(auth);
   }
 }
 

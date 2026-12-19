@@ -10,8 +10,6 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.ChatComposerModel
@@ -25,8 +23,10 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.preferences.MemberPreferences
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.MemberPreferencesSettings
+import ai.okou.android.preferences.MemberPreferencesUpdate
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.settings.DefaultModelSetting
@@ -208,8 +208,8 @@ class OkouAppTest {
                                 testPreferences(),
                                 object : WorkspaceSession by service {
                                     override suspend fun updatePreferences(
-                                        update: UpdatePreferencesRequest,
-                                    ): UserPreferences {
+                                        update: MemberPreferencesUpdate,
+                                    ): MemberPreferences {
                                         if (failPreferenceSave())
                                             throw ai.okou.android.api.ApiFailure.Http(
                                                 400,

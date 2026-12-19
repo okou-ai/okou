@@ -268,6 +268,49 @@ class ConversationHandoffCardTest {
     }
 
     @Test
+    fun uncachedWalletReadErrorKeepsOpenLinkDisabledWithCheckingCopyWhileRefreshing() {
+        ChatListApiFixture().use { fixture ->
+            val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
+            val reads = AtomicInteger()
+            val refreshStarted = CountDownLatch(1)
+            val releaseRefresh = CountDownLatch(1)
+            fixture.commandResponse = { request ->
+                if (request.path != "/api/wallet/connect/status") null
+                else {
+                    when (reads.incrementAndGet()) {
+                        1 -> MockResponse().setResponseCode(400)
+                        2 -> {
+                            refreshStarted.countDown()
+                            check(releaseRefresh.await(5, TimeUnit.SECONDS))
+                            jsonResponse("""{"status":"pending"}""")
+                        }
+                        else -> jsonResponse("""{"status":"pending"}""")
+                    }
+                }
+            }
+            try {
+                render(fixture, "[Authorize Link Wallet]($url)")
+                waitFor("Couldn’t check authorization.")
+                compose.onNodeWithText("Open Link").assertIsDisplayed().assertIsEnabled()
+
+                val scenario = compose.activityRule.scenario
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                assertTrue(refreshStarted.await(5, TimeUnit.SECONDS))
+                waitFor("Checking request…")
+                compose.onNodeWithText("Open Link").assertIsDisplayed().assertIsNotEnabled()
+                compose.onNodeWithTag("conversation_handoff_skeleton").assertDoesNotExist()
+
+                releaseRefresh.countDown()
+                waitFor("Waiting for authorization")
+                compose.onNodeWithText("Authorize").assertIsDisplayed().assertIsEnabled()
+            } finally {
+                releaseRefresh.countDown()
+            }
+        }
+    }
+
+    @Test
     fun visiblePlanShowsDisplayNamesAndRefreshesOnBillingChangeAndResync() {
         ChatListApiFixture().use { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)

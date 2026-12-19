@@ -335,6 +335,10 @@ test("concurrent thread edits retain inline references, attachment metadata and 
     draftUserMessage: textDocument("hello"),
   });
   await Promise.all([accept(left, [200]), accept(right, [200])]);
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith(
+    "draftChanged:" + id,
+    null,
+  );
   const view = (await accept(readDraft(member, id), [200])).body;
   expect(view.draftUserMessage?.parts).toStrictEqual(
     expect.arrayContaining([reference, file, { type: "text", text: "hello" }]),
@@ -351,4 +355,29 @@ test("concurrent thread edits retain inline references, attachment metadata and 
   );
   await expect(draftThreadIds(member)).resolves.not.toContain(id);
   expect((await accept(readDraft(member, id), [200])).body.sync?.epoch).toBe(0);
+});
+
+test("a send clears the last autosave and a repeated receipt preserves the next thread draft", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const { sync } = (await accept(readDraft(member, id), [200])).body;
+  const receipt = { sync, draftUserMessage: null, sent: true };
+  await accept(
+    syncDraft(member, id, { sync, draftUserMessage: textDocument("First") }),
+    [200],
+  );
+  const sent = await accept(syncDraft(member, id, receipt), [200]);
+  expect(sent.body.sync.epoch).toBe(1);
+  await expect(draftThreadIds(member)).resolves.not.toContain(id);
+
+  const next = textDocument("Next");
+  await accept(
+    syncDraft(member, id, { sync: sent.body.sync, draftUserMessage: next }),
+    [200],
+  );
+  await accept(syncDraft(member, id, receipt), [200]);
+  const draft = (await accept(readDraft(member, id), [200])).body;
+  expect(draft.draftUserMessage).toStrictEqual(next);
+  expect(draft.sync?.epoch).toBe(1);
 });

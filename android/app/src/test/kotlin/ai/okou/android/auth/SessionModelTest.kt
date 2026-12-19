@@ -11,13 +11,8 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant4
-import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.api.generated.UserPreferencesLocale
-import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListFilter
@@ -31,12 +26,22 @@ import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.WorkspaceConversationActionService
+import ai.okou.android.instructions.PersonalInstructions
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.CachedMemberPreferences
+import ai.okou.android.preferences.MemberColorTheme
+import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesCache
+import ai.okou.android.preferences.MemberPreferencesUpdate
+import ai.okou.android.preferences.MemberTheme
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.push.NotificationTapInbox
+import ai.okou.android.settings.DefaultModelPreferenceUpdate
 import ai.okou.android.settings.DefaultModelStore
+import ai.okou.android.settings.EffectiveFeatureSwitches
+import ai.okou.android.settings.EnabledFeatureSwitches
+import ai.okou.android.settings.LabFeatureSwitchCatalog
+import ai.okou.android.settings.ModelUsageRange
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testImageContext
 import ai.okou.android.testOrganization
@@ -107,16 +112,14 @@ abstract class SessionModelTestFixture {
         override suspend fun usagePackCredits() = canonical.usagePackCredits()
 
         override suspend fun subscriptionTokenUsage(
-            query: ai.okou.android.api.generated.SubscriptionTokenUsageQuery,
-        ) = canonical.subscriptionTokenUsage(query)
+            range: ModelUsageRange,
+            timezone: String,
+        ) = canonical.subscriptionTokenUsage(range, timezone)
 
-        var readFeatureSwitches:
-            suspend () -> ai.okou.android.api.generated.EnabledFeatureSwitches =
-            canonical::featureSwitches
-        var readLabFeatureSwitches: suspend () -> ai.okou.android.api.generated.LabFeatureSwitches =
+        var readFeatureSwitches: suspend () -> EnabledFeatureSwitches = canonical::featureSwitches
+        var readLabFeatureSwitches: suspend () -> LabFeatureSwitchCatalog =
             canonical::labFeatureSwitches
-        var writeFeatureSwitches:
-            suspend (Map<String, Boolean>) -> ai.okou.android.api.generated.FeatureSwitches =
+        var writeFeatureSwitches: suspend (Map<String, Boolean>) -> EffectiveFeatureSwitches =
             canonical::updateFeatureSwitches
 
         override suspend fun featureSwitches() = readFeatureSwitches()
@@ -129,7 +132,7 @@ abstract class SessionModelTestFixture {
         override suspend fun resetFeatureSwitches() = canonical.resetFeatureSwitches()
 
         override suspend fun updateDefaultModelPreference(
-            update: ai.okou.android.api.generated.UpdateDefaultModelPreference,
+            update: DefaultModelPreferenceUpdate,
         ) = canonical.updateDefaultModelPreference(update)
 
         override suspend fun activateModelAccount(accountId: String) =
@@ -161,7 +164,7 @@ abstract class SessionModelTestFixture {
             ifVersion: String,
         ): PersonalInstructions = error("Instructions are not enabled in this fixture")
 
-        override suspend fun updatePreferences(update: UpdatePreferencesRequest) =
+        override suspend fun updatePreferences(update: MemberPreferencesUpdate) =
             preferences().also { this.update() }
 
         override fun close() {
@@ -876,16 +879,16 @@ class SessionModelTest : SessionModelTestFixture() {
         val auth = TestAuthentication()
         val cached =
             CachedMemberPreferences(
-                UserPreferencesTheme.DARK,
-                UserPreferencesColorTheme.DAYDREAM,
-                UserPreferencesLocale.EN_US,
+                MemberTheme.DARK,
+                MemberColorTheme.DAYDREAM,
+                MemberLocale.EN_US,
                 "Asia/Shanghai",
             )
         val confirmed =
             CachedMemberPreferences(
-                UserPreferencesTheme.LIGHT,
-                UserPreferencesColorTheme.BERRY_BLUSH,
-                UserPreferencesLocale.EN_US,
+                MemberTheme.LIGHT,
+                MemberColorTheme.BERRY_BLUSH,
+                MemberLocale.EN_US,
                 "UTC",
             )
         val previousSession = WorkspaceIdentity("https://api.okou.ai", "user-a", "old", "org-a")
@@ -1131,7 +1134,7 @@ class SessionModelTest : SessionModelTestFixture() {
                 model.retry(original.generation)
             }
             auth.state.value = testAuthenticationState("user-b", "session-b", "org-b")
-            original.ready?.preferences?.selectColorTheme(UserPreferencesColorTheme.COTTON_SKY)
+            original.ready?.preferences?.selectColorTheme(MemberColorTheme.COTTON_SKY)
             // SDK state may advance before the ViewModel or Compose consumes the new snapshot.
             dispatchStaleActions()
             assertSame(original, model.state)
@@ -1394,9 +1397,7 @@ private val SessionModel.readyWorkspaceId: String?
     get() = uiState.value.ready?.identity?.workspaceId
 
 private fun SessionModel.selectBlueHorizon() =
-    requireNotNull(uiState.value.ready)
-        .preferences
-        .selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
+    requireNotNull(uiState.value.ready).preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON)
 
 private fun memberAccess(workspaceId: String = "org-a", permissions: List<String>? = emptyList()) =
     MembershipAccess(workspaceId, "org:member", permissions)

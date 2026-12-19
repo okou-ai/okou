@@ -21,6 +21,8 @@ REPO = "okou-ai/okou"
 NAME = "sea-mini-1"
 WORKER = "ios-simulator.yml"
 TEST_STEP = "Build app and run isolated simulator tests"
+NATIVE_STEP = "Collect unsigned archive and Swift package inputs"
+TRANSFER_STEP = "Transfer simulator inputs and evidence"
 DEVICE_STEP = "Reserve and boot the iOS simulator"
 DESTINATION_STEP = "Confirm Xcode lost the destination before testing"
 STOP_STEP = "Stop the reserved simulator"
@@ -160,6 +162,10 @@ def file_identity(files):
     )
 
 
+def native_job():
+    return os.environ.get("GITHUB_JOB") == "select-native"
+
+
 def eligible(event, token):
     entry = queue_entry(event, token)
     if not entry:
@@ -219,6 +225,21 @@ def eligible(event, token):
         )
     ):
         return False
+    # Package manifests and Xcode configuration can run code during a build.
+    # The installed guard independently checks both sides of every rename.
+    native = (
+        native_job()
+        if token is not None
+        else event["inputs"].get("native") in ("true", True)
+    )
+    if native and any(
+        path.startswith("ios/Config/")
+        or path.endswith((".xcconfig", ".gitattributes", ".gitmodules"))
+        or re.fullmatch(r"Package(?:@swift-.*)?\.swift", Path(path).name)
+        for file in commit["files"]
+        for path in (file["filename"], file.get("previous_filename", ""))
+    ):
+        return False
     # Bind the current PR tip to the exact files that will run on the Mac.
     files = github(f"pulls/{number}/files?per_page=100", token)
     if file_identity(files) != file_identity(commit["files"]):
@@ -276,6 +297,7 @@ def offer(event, token):
             "inputs": {
                 "parent": os.environ["GITHUB_RUN_ID"],
                 "commit": group["head_sha"],
+                **({"native": "true"} if native_job() else {}),
             },
         },
         timeout=10,
@@ -393,6 +415,11 @@ def outcome(job, token):
     if len(steps) != len(job["steps"]):
         raise ValueError("Ambiguous worker steps")
     if job["conclusion"] == "success" and steps.get(TEST_STEP) == "success":
+        if native_job() and any(
+            steps.get(name) != "success"
+            for name in (DEVICE_STEP, NATIVE_STEP, TRANSFER_STEP, STOP_STEP)
+        ):
+            raise RuntimeError("Missing native worker evidence")
         return "mini"
     if job["conclusion"] == "failure":
         failures = {name for name, value in steps.items() if value == "failure"}
@@ -413,7 +440,7 @@ def outcome(job, token):
             if (
                 failures == {STOP_STEP}
                 and steps.get(TEST_STEP) == "success"
-                and steps.get("Transfer simulator inputs and evidence") == "success"
+                and steps.get(TRANSFER_STEP) == "success"
             ):
                 return "hosted"
     # A definite test failure takes precedence over a simultaneous runner outage.

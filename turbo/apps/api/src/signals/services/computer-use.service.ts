@@ -65,7 +65,7 @@ import {
   computerUseHostPresence,
   type HostAvailability,
   publishComputerUseAccessRevokedSafely,
-  publishUserSignal,
+  publishMemberSignal,
 } from "../external/realtime";
 import { joinAll, settle, settleIncludingAbort } from "../utils";
 import { remoteConnectionAuditSql } from "./audit-event-sql";
@@ -445,8 +445,11 @@ function providerUnavailableException(
   });
 }
 
-async function publishComputerUseHostsChanged(userId: string): Promise<void> {
-  await publishUserSignal([userId], COMPUTER_USE_HOSTS_CHANGED_TOPIC);
+async function publishComputerUseHostsChanged(owner: {
+  readonly userId: string;
+  readonly orgId: string;
+}): Promise<void> {
+  await publishMemberSignal(owner, COMPUTER_USE_HOSTS_CHANGED_TOPIC);
 }
 
 function serializeHost(
@@ -769,7 +772,7 @@ export const startComputerUseHost$ = command(
     if (host.status === "computer_limit_reached") {
       return host;
     }
-    await publishComputerUseHostsChanged(params.userId);
+    await publishComputerUseHostsChanged(params);
     signal.throwIfAborted();
     return {
       status: "started",
@@ -840,7 +843,7 @@ export const enrollNodeComputerUseHost$ = command(
       "Previous registration revocation pending",
       signal,
     );
-    await publishComputerUseHostsChanged(params.userId);
+    await publishComputerUseHostsChanged(params);
     signal.throwIfAborted();
     return {
       status: "enrolled",
@@ -971,7 +974,7 @@ export const startNodeComputerUseHost$ = command(
         signal,
       );
     }
-    await publishComputerUseHostsChanged(params.userId);
+    await publishComputerUseHostsChanged(params);
     signal.throwIfAborted();
     return {
       status: "started",
@@ -1053,7 +1056,7 @@ export const revokeNodeComputerUseHost$ = command(
       supportedCapabilities: revoked.supportedCapabilities,
       connectionGeneration: Math.max(0, revoked.connectionGeneration - 1),
     });
-    await publishComputerUseHostsChanged(revoked.userId);
+    await publishComputerUseHostsChanged(revoked);
     signal.throwIfAborted();
     return { status: "stopped", hostId: revoked.id };
   },
@@ -1467,7 +1470,7 @@ export const heartbeatComputerUseHost$ = command(
       (updated.rowCount ?? 0) > 0 &&
       (stateChanged || !computerUseHostIsOnline(host, now))
     ) {
-      await publishComputerUseHostsChanged(host.userId);
+      await publishComputerUseHostsChanged(host);
       signal.throwIfAborted();
     }
     return { status: "ok", hostId: host.id, hasPendingCommands: false };
@@ -1509,7 +1512,7 @@ export const stopComputerUseHost$ = command(
     if (!stopped) {
       return { status: "invalid_connection" };
     }
-    await publishComputerUseHostsChanged(stopped.userId);
+    await publishComputerUseHostsChanged(host);
     signal.throwIfAborted();
     return { status: "stopped", hostId: stopped.id };
   },

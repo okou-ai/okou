@@ -243,6 +243,7 @@ function BrowserSessionCardState({ signals }: BrowserSessionCardProps) {
             // Select viewer acquisition before Start captures its async owner.
             openSidebar(signals.threadId);
             if (live && !selected) {
+              // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
               detach(start(pageSignal), Reason.DomCallback);
             }
           }}

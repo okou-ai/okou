@@ -169,7 +169,7 @@ const select$ = command(async ({ get, set }, signal: AbortSignal) => {
       "Account is unavailable or not allowed in this Chat; request owner approval first",
     );
   }
-  await publishChatThreadDetailChangedSafely(owner.userId, owner.chatThreadId);
+  await publishChatThreadDetailChangedSafely(owner, owner.chatThreadId);
   signal.throwIfAborted();
   return { status: 200 as const, body: body.data };
 });

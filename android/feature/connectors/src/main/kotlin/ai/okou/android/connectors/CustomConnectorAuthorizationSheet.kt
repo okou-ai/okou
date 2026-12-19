@@ -5,17 +5,16 @@ import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.SettingsSheet
+import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.openWebLink
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -416,30 +414,31 @@ private fun BasicAuthHelperSection(
     val collapsedLabel = stringResource(R.string.connector_permissions_collapsed)
     val usernameInvalid = draft.username.text.contains(':')
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
+        ConversationTextAction(
+            onClick = { draft.expanded = !expanded },
             modifier =
-                Modifier.heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button) { draft.expanded = !expanded }
-                    .padding(vertical = 4.dp)
-                    .semantics {
+                Modifier.semantics {
                         stateDescription = if (expanded) expandedLabel else collapsedLabel
                     }
                     .testTag("connector-basic-auth-toggle-$fieldKey"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                painter = painterResource(UiR.drawable.okou_ic_chevron_right),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp).rotate(if (expanded) 90f else 0f),
-            )
-            Text(
-                text = stringResource(R.string.connector_basic_auth_toggle),
-                style = connectorFeedbackType(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            role = Role.Button,
+        ) { contentColor ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    painter = painterResource(UiR.drawable.okou_ic_chevron_right),
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(16.dp).rotate(if (expanded) 90f else 0f),
+                )
+                Text(
+                    text = stringResource(R.string.connector_basic_auth_toggle),
+                    style = connectorFeedbackType(),
+                    color = contentColor,
+                )
+            }
         }
         if (expanded) {
             Column(
@@ -467,6 +466,7 @@ private fun BasicAuthHelperSection(
                         if (usernameInvalid) {
                             stringResource(R.string.connector_basic_auth_username_colon_error)
                         } else null,
+                    reserveSupportingSpace = true,
                     isError = usernameInvalid,
                     testTag = "connector-basic-auth-username-$fieldKey",
                 )

@@ -675,6 +675,7 @@ export const setupBillingRealtime$ = command(({ set }, signal: AbortSignal) => {
   set(
     setAblyLoop$,
     {
+      scope: "member",
       topic: "billing:changed",
       loopCommand$: reloadBillingStatusFromRealtime$,
     },

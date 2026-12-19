@@ -625,7 +625,7 @@ export const publishTeamsChanged$ = command(
   ): Promise<void> => {
     return set(
       publishOrgAdminSignal$,
-      { ...args, topic: "teams:changed", skipWhenEmpty: true },
+      { ...args, topic: "teams:changed" },
       signal,
     );
   },

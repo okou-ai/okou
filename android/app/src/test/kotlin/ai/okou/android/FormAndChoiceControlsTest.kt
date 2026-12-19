@@ -1,8 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConfirmedProject
@@ -36,7 +33,10 @@ import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R as WorkflowsR
+import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountProvider
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.SettingsRead
@@ -550,11 +550,11 @@ class FormAndChoiceControlsTest {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val activeEmail = "personal.account@example.test"
         val active =
-            RecoverySubscriptionsSubscriptionsItem(
+            ModelAccountSubscription(
                 id = "active",
                 isActive = true,
-                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CODEX,
                 createdAt = "2026-01-01T00:00:00Z",
                 updatedAt = "2026-01-01T00:00:00Z",
                 accountEmail = activeEmail,
@@ -743,11 +743,11 @@ class FormAndChoiceControlsTest {
     @Test
     fun activeReconnectRequiredModelAccountShowsReconnectStatusAndKeepsSelectedRadio() {
         val expiredActive =
-            RecoverySubscriptionsSubscriptionsItem(
+            ModelAccountSubscription(
                 id = "expired-active",
                 isActive = true,
-                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CODEX,
                 createdAt = "2026-01-01T00:00:00Z",
                 updatedAt = "2026-01-01T00:00:00Z",
                 accountEmail = "active-expired@example.test",

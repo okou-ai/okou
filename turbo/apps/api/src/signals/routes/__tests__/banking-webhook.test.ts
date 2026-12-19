@@ -151,7 +151,7 @@ async function bankingMember() {
   const workspace = client(bankingWorkspaceContract);
   const webhooks = client(bankingPublicContract);
   const headers = { authorization: "Bearer clerk-session" };
-  const ownerChannel = `user:${userId}`;
+  const ownerChannel = `user-org:${userId}:${orgId}:member`;
 
   const notifications = () => {
     return countPublishedTo(context.mocks, {

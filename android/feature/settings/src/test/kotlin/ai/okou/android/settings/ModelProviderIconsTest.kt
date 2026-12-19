@@ -2,13 +2,9 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.OkouTheme
-import ai.okou.android.api.generated.ImageToolVendor
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
-import ai.okou.android.api.generated.UserModelsModelsItemProvider
-import ai.okou.android.api.generated.imageToolOptions
-import ai.okou.android.api.generated.publicImageToolOptions
+import ai.okou.android.api.generated.settings.ImageToolVendor
+import ai.okou.android.api.generated.settings.imageToolOptions
+import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
@@ -80,21 +76,21 @@ class ModelProviderIconsTest {
     fun providerAndVendorMappersCoverEveryCatalogEntryWithLoadableDrawables() {
         assertEquals(
             UiR.drawable.okou_logomark,
-            modelProviderIcon(UserModelsModelsItemProvider.BUILT_IN),
+            modelProviderIcon(ModelProvider.BUILT_IN),
         )
         assertEquals(
             R.drawable.ic_brand_anthropic,
-            modelProviderIcon(UserModelsModelsItemProvider.CLAUDE),
+            modelProviderIcon(ModelProvider.CLAUDE),
         )
         assertEquals(
             R.drawable.ic_brand_openai,
-            modelProviderIcon(UserModelsModelsItemProvider.CODEX),
+            modelProviderIcon(ModelProvider.CODEX),
         )
         assertEquals(
             R.drawable.ic_brand_gemini,
-            modelProviderIcon(UserModelsModelsItemProvider.ANTIGRAVITY),
+            modelProviderIcon(ModelProvider.ANTIGRAVITY),
         )
-        for (provider in UserModelsModelsItemProvider.entries) {
+        for (provider in ModelProvider.entries) {
             assertNotNull(compose.activity.getDrawable(modelProviderIcon(provider)))
         }
 
@@ -154,7 +150,7 @@ class ModelProviderIconsTest {
                     efforts = emptyList(),
                     defaultEffort = null,
                     fastMultiplier = null,
-                    provider = UserModelsModelsItemProvider.CODEX,
+                    provider = ModelProvider.CODEX,
                 ),
                 DefaultModelChoice(
                     id = "claude-sonnet-5",
@@ -163,7 +159,7 @@ class ModelProviderIconsTest {
                     efforts = emptyList(),
                     defaultEffort = null,
                     fastMultiplier = null,
-                    provider = UserModelsModelsItemProvider.CLAUDE,
+                    provider = ModelProvider.CLAUDE,
                 ),
                 DefaultModelChoice(
                     id = "gemini-4-neon",
@@ -173,7 +169,7 @@ class ModelProviderIconsTest {
                     defaultEffort = null,
                     fastMultiplier = null,
                     reconnectRequired = true,
-                    provider = UserModelsModelsItemProvider.ANTIGRAVITY,
+                    provider = ModelProvider.ANTIGRAVITY,
                 ),
                 DefaultModelChoice(
                     id = "gpt-pro-restricted",
@@ -182,7 +178,7 @@ class ModelProviderIconsTest {
                     efforts = emptyList(),
                     defaultEffort = null,
                     fastMultiplier = null,
-                    provider = UserModelsModelsItemProvider.CODEX,
+                    provider = ModelProvider.CODEX,
                 ),
             )
         val selectedId = mutableStateOf<String?>("gpt-5.6-sol")
@@ -365,22 +361,22 @@ class ModelProviderIconsTest {
         val chatGpt =
             accountItem(
                 id = "chatgpt-1",
-                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CODEX,
                 email = "chatgpt@example.test",
             )
         val claude =
             accountItem(
                 id = "claude-1",
-                type = RecoverySubscriptionsSubscriptionsItemType.CLAUDE_CODE_OAUTH_TOKEN,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE,
+                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CLAUDE_CODE,
                 email = "claude@example.test",
             )
         val googleAi =
             accountItem(
                 id = "google-1",
-                type = RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                type = ModelAccountType.ANTIGRAVITY,
+                framework = ModelAccountFramework.CODEX,
                 email = "google@example.test",
             )
         compose.runOnIdle {
@@ -464,11 +460,11 @@ class ModelProviderIconsTest {
 
     private fun accountItem(
         id: String,
-        type: RecoverySubscriptionsSubscriptionsItemType,
-        framework: RecoverySubscriptionsSubscriptionsItemFramework,
+        type: ModelAccountType,
+        framework: ModelAccountFramework,
         email: String,
     ) =
-        RecoverySubscriptionsSubscriptionsItem(
+        ModelAccountSubscription(
             id = id,
             isActive = true,
             type = type,

@@ -186,6 +186,7 @@ function createConnectorAccountQuerySubscription(
       set(
         setAblyPayloadLoop$,
         {
+          scope: "member",
           topic: "connector:changed",
           loopCommand$: invalidateFromRealtime$,
         },

@@ -33,6 +33,8 @@
     <string name="mail_review_deleted">Gelöscht</string>
     <string name="mail_review_unavailable">E-Mail-Entwurf nicht verfügbar</string>
     <string name="mail_review_read_failed">Dieser Entwurf konnte nicht geladen werden.</string>
+    <string name="mail_review_load_failed">Entwurf konnte nicht geladen werden</string>
+    <string name="mail_review_gmail_timeout">Gmail hat zu lange zum Antworten gebraucht.</string>
     <string name="mail_review_batch_read_failed">Dieser E-Mail-Stapel konnte nicht geladen werden.</string>
     <string name="mail_review_rate_limited">Ihr E-Mail-Anbieter begrenzt derzeit Anfragen. Versuchen Sie es später erneut.</string>
     <string name="mail_review_write_rejected">Die Aktion konnte nicht abgeschlossen werden. Prüfe den Entwurf und versuche es erneut.</string>

@@ -757,7 +757,9 @@ describe("workflows", () => {
       [200],
     );
 
-    expect(adminChannels).toStrictEqual([`user:${admin.userId}`]);
+    expect(adminChannels).toStrictEqual([
+      `user-org:${admin.userId}:${admin.orgId}:member`,
+    ]);
     expect(adminPrepared.body.chatThreadId).toBe(thread.body.id);
     expect(adminPrepared.body.prompt).toContain(adminWorkflow.id);
     expect(peerPrepared.body.chatThreadId).not.toBe(thread.body.id);

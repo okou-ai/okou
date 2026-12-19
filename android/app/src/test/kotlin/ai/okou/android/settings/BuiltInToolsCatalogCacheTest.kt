@@ -5,7 +5,6 @@ package ai.okou.android.settings
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.HttpRejection
-import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination as Dest
@@ -361,7 +360,7 @@ class BuiltInToolsCatalogCacheTest {
                         catalogError?.let { throw it } ?: api.service.userModels()
 
                     override suspend fun updateDefaultModelPreference(
-                        update: UpdateDefaultModelPreference,
+                        update: DefaultModelPreferenceUpdate,
                     ) =
                         writeError?.let { throw it }
                             ?: api.service.updateDefaultModelPreference(update)
@@ -496,7 +495,7 @@ class BuiltInToolsCatalogCacheTest {
                         }
 
                     override suspend fun updateDefaultModelPreference(
-                        update: UpdateDefaultModelPreference,
+                        update: DefaultModelPreferenceUpdate,
                     ): DefaultModelPreference {
                         modelSaves++
                         throw http(429, 60)

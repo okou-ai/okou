@@ -1,7 +1,3 @@
-import {
-  createInstantPreview,
-  type InstantPreviewSignals,
-} from "./instant-preview.ts";
 import { createAgentActivity } from "./run-activity.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import {
@@ -2664,7 +2660,7 @@ function createRunTracking({
 // ---------------------------------------------------------------------------
 
 interface MessageCommandsDeps {
-  readonly instant?: InstantPreviewSignals;
+  readonly inPlace: boolean;
   readonly threadId: string;
   readonly modelSelectionForSend$: Command<
     Promise<ModelSelectionForSend>,
@@ -2683,7 +2679,8 @@ interface MessageCommandsDeps {
 }
 
 function createThreadSubmitMessageSignal({
-  instant,
+  inPlace,
+  liveRunIds$,
   threadId,
   modelSelectionForSend$,
   draft,
@@ -2747,9 +2744,6 @@ function createThreadSubmitMessageSignal({
         throw new Error("Failed to serialize user message");
       }
       const suggestionDirection = get(draft.suggestionDirection$);
-      const preview = instant
-        ? set(instant.submit$, action === "send" ? userMessage : null, signal)
-        : undefined;
       set(cancelDraftSync$);
       set(draft.clear$);
       const runOptions = runOptionsFromModelProviderSelection(
@@ -2761,7 +2755,11 @@ function createThreadSubmitMessageSignal({
           kind: "input",
           delivery: action === "queue" ? "queue" : "run",
           suggestionDirection,
-          instant: preview,
+          instant:
+            features[FeatureSwitchKey.InstantMode] &&
+            !inPlace &&
+            action === "send" &&
+            !get(liveRunIds$).length,
           prompt: result.prompt,
           hasTextContent: result.hasTextContent,
           userMessage,
@@ -2780,13 +2778,7 @@ function createThreadSubmitMessageSignal({
         },
         signal,
       );
-      await Promise.all([
-        sent,
-        set(flushDraftClear$, sent, signal),
-        // sendEvent$ synchronously appends the optimistic user event before
-        // this command can publish the first assistant fragment.
-        instant && preview && set(instant.sent$, preview.clientEventId, signal),
-      ]);
+      await Promise.all([sent, set(flushDraftClear$, sent, signal)]);
       signal.throwIfAborted();
       if (action === "send") {
         L.debug("sendMessage$ POST accepted", { threadId });
@@ -2906,7 +2898,6 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
 }
 
 interface CreateChatThreadComposerSignalsOptions {
-  readonly instant?: InstantPreviewSignals;
   readonly chatEvents: ChatEventSignals;
   readonly draft: DraftSignals;
   readonly loadDraft$: Command<Promise<void>, [AbortSignal]>;
@@ -2942,7 +2933,6 @@ function createChatThreadComposerSignals(
     },
   );
   return createComposerSignals({
-    instant: options.instant,
     connector: options.connector,
     draft: {
       signals: options.draft,
@@ -3006,11 +2996,8 @@ function createThreadComposerSignalsWithContext(
       ),
       loadDraft$: noOpComposerDraftAction$,
     };
-  const instant = context.inPlace
-    ? undefined
-    : createInstantPreview(chatEvents, draft);
   const messageActions = createThreadMessageActions({
-    instant,
+    inPlace: context.inPlace === true,
     threadId,
     modelSelectionForSend$,
     queuedEvents$: chatEvents.queuedEvents$,
@@ -3022,7 +3009,6 @@ function createThreadComposerSignalsWithContext(
     sendEvent$: chatEvents.sendEvent$,
   });
   return createChatThreadComposerSignals({
-    instant,
     chatEvents,
     draft,
     loadDraft$,

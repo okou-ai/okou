@@ -42,6 +42,7 @@ export function useComposerCapabilities(signals: ComposerSignals) {
   });
   const activate = async (capability: HomeCapability) => {
     await open(capability, pageSignal);
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     focusEditor();
   };
   const run = (capability: HomeCapability) => {

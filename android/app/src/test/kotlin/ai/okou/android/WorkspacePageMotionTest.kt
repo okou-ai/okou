@@ -152,7 +152,7 @@ internal class WorkspacePageMotionTest {
                     backStack = stack.value,
                     modifier = Modifier.size(320.dp, 240.dp),
                     contentKey = { it.depth },
-                    transition = { from, to ->
+                    transition = { from, to, _ ->
                         WorkspacePageTransition(
                             if (from.depth < to.depth) WorkspacePageDirection.Push
                             else WorkspacePageDirection.Pop,
@@ -368,7 +368,7 @@ internal class WorkspacePageMotionTest {
             backStack = if (detail) listOf(false, true) else listOf(false),
             modifier = modifier,
             enabled = enabled,
-            transition = { _, to ->
+            transition = { _, to, _ ->
                 onTransition()
                 WorkspacePageTransition(
                     if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,

@@ -1130,7 +1130,10 @@ test("claiming a queued prompt keeps the last plan until new activity arrives", 
   });
   expect(screen.getByText("Previous activity")).toBeVisible();
   savedId = run;
-  changeThreadActivity(RUN_THREAD_ID);
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `threadActivityChanged:${RUN_THREAD_ID}`,
+  );
   await screen.findByText("Review the launch metrics");
   expect(screen.queryByText("Previous activity")).toBeNull();
 });

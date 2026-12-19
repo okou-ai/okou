@@ -118,7 +118,7 @@ const updateWorkspaceInner$ = command(
 
     await publishThreadListChanged({ userId: auth.userId, orgId: auth.orgId });
     signal.throwIfAborted();
-    await publishChatThreadDetailChangedSafely(auth.userId, params.id);
+    await publishChatThreadDetailChangedSafely(auth, params.id);
     signal.throwIfAborted();
 
     return {

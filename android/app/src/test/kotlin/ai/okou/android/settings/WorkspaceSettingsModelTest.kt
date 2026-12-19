@@ -6,10 +6,10 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.SettingsApiFixture.Companion as Acct
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.*
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType as SubType
+import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -144,7 +144,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         return await { it.usagePack.value != null }
     }
 
-    private fun WorkspaceSession.onBilling(fn: suspend () -> RecoveryBilling) =
+    private fun WorkspaceSession.onBilling(fn: suspend () -> WorkspaceBillingSummary) =
         object : WorkspaceSession by this {
             override suspend fun recoveryBilling() = fn()
         }
@@ -174,10 +174,10 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             var pendingRead: CompletableDeferred<Unit>? = null
             val service =
                 object : WorkspaceSession by api.service {
-                    override suspend fun recoverySubscriptions(): RecoverySubscriptions {
+                    override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         pendingRead?.await()
                         if (fail) throw http(400)
-                        return RecoverySubscriptions(emptyList())
+                        return ModelAccountSubscriptions(emptyList())
                     }
                 }
             val m = settings(api, service = service)
@@ -333,7 +333,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val continueRead = gate()
         val service =
             object : WorkspaceSession by api.service {
-                override suspend fun recoverySubscriptions(): RecoverySubscriptions {
+                override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                     if (fixture.accountReads.get() != 0) {
                         rereadStarted.complete(Unit)
                         continueRead.await()
@@ -343,7 +343,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
                 override suspend fun activateModelAccount(
                     accountId: String,
-                ): ActivatedModelAccount {
+                ): ModelAccountActivation {
                     activationStarted.complete(Unit)
                     continueActivation.await()
                     return api.service.activateModelAccount(accountId)

@@ -1945,6 +1945,38 @@ test.each([false, true])(
   },
 );
 
+test.each(["Terminal", "Desktop"])(
+  "the dashboard shows live resources before %s requests verification",
+  async (tab) => {
+    mockResourceDevice(true, undefined, true);
+    mockResourceHost();
+    context.mocks.api(orgContract.reverification, ({ respond }) => {
+      return respond(200, { enabled: true, required: true });
+    });
+    verifySession.mockRejectedValueOnce(
+      new ClerkRuntimeError("User cancelled attempted verification", {
+        code: "reverification_cancelled",
+      }),
+    );
+    await setupPage({
+      context,
+      path: "/connectors?scope=remote-control",
+      featureSwitches: { [FeatureSwitchKey.Computers]: true },
+    });
+    click(await findFastControl("link", /Build Mac.*Online/));
+    await screen.findByTitle("macOS · office");
+    expect(verifySession).not.toHaveBeenCalled();
+
+    click(await findFastControl("tab", tab));
+    await waitFor(() => {
+      expect(verifySession).toHaveBeenCalledTimes(1);
+    });
+    click(await findFastControl("tab", "Dashboard"));
+    await screen.findByTitle("macOS · office");
+    expect(verifySession).toHaveBeenCalledTimes(1);
+  },
+);
+
 test("devices only request resource tickets when selected, including when the endpoint is offline", async () => {
   const user = userEvent.setup();
   mockResourceDirectory();

@@ -5,22 +5,20 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
+import ai.okou.android.SettingsDetailRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.SubscriptionResetOutcome
 import ai.okou.android.settings.modelAccountQuotaLabel
 import ai.okou.android.settings.quotas
-import ai.okou.android.settingsDetailsStacked
 import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -209,7 +207,7 @@ fun AssistantRecoveryPanel(
             attempt?.reset?.accountId == resolvedData.account?.id &&
             attempt?.reset != null &&
             attempt.outcome != null &&
-            attempt.outcome != ResetSubscriptionResultOutcome.NOCREDIT
+            attempt.outcome != SubscriptionResetOutcome.NOCREDIT
     val hasNewerLocalPending =
         entry.pending != null && entry.pending.eventId != attempt?.send?.clientEventId
     val resetWithNewerMessage =
@@ -330,7 +328,7 @@ fun AssistantRecoveryPanel(
                     )
                 input.recoveryFailures[target.key] == read.selection ->
                     RecoveryNote(stringResource(R.string.recovery_failed), error = true)
-                attempt?.outcome == ResetSubscriptionResultOutcome.NOCREDIT ->
+                attempt?.outcome == SubscriptionResetOutcome.NOCREDIT ->
                     RecoveryNote(stringResource(R.string.recovery_no_credit), error = true)
             }
             if (showInlineActions)
@@ -433,7 +431,7 @@ internal fun recoveryResetEligible(
         attempt?.reset?.accountId == data.account?.id &&
             attempt?.reset != null &&
             attempt.outcome != null &&
-            attempt.outcome != ResetSubscriptionResultOutcome.NOCREDIT
+            attempt.outcome != SubscriptionResetOutcome.NOCREDIT
     return !unknownReset && !confirmedReset
 }
 
@@ -472,7 +470,7 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
 }
 
 @Composable
-internal fun CodexResetInformation(account: RecoverySubscriptionsSubscriptionsItem) {
+internal fun CodexResetInformation(account: ModelAccountSubscription) {
     val locale = LocalConfiguration.current.locales[0]
     val percent =
         remember(locale) {
@@ -520,30 +518,12 @@ private fun recoveryDate(value: String?): String? {
 @Composable
 private fun RecoveryFacts(facts: List<RecoveryFact>) {
     if (facts.isEmpty()) return
-    val style = MaterialTheme.typography.bodyMedium
-    val valueStyle = style.copy(fontFeatureSettings = "tnum")
-    val stacked = settingsDetailsStacked()
     Column(
         Modifier.fillMaxWidth().padding(top = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(if (stacked) 8.dp else 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (fact in facts) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                maxItemsInEachRow = if (stacked) 1 else 2,
-            ) {
-                Text(
-                    fact.label,
-                    style = style,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    fact.value,
-                    style = valueStyle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            SettingsDetailRow(fact.label, fact.value)
         }
     }
 }

@@ -1,13 +1,23 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
+import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
+import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,7 +33,13 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -155,6 +171,119 @@ class ConnectorCardFooterTest {
                 .assert(isNotFocusable())
         } finally {
             instrumentation.resetInTouchMode()
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+class ConnectorAuthorizationCardStatusTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+
+    @Test
+    fun unhealthyBuiltinAuthorizationShowsDistinctEmailAndReauthorizationRequired() {
+        ConnectorApiFixture().use { fixture ->
+            fixture.expiredExactAccountId = CONNECTOR_CALENDAR_PRIMARY
+            val block =
+                ConversationActionBlock.Connector(
+                    "/connectors/$CONNECTOR_CALENDAR/reconnect/$CONNECTOR_CALENDAR_PRIMARY?threadId=$threadId",
+                    ConnectorConversationRequest(
+                        threadId,
+                        null,
+                        ConnectorConversationAction.Authorize(
+                            CONNECTOR_CALENDAR,
+                            CONNECTOR_CALENDAR_PRIMARY,
+                        ),
+                    ),
+                )
+            renderActionCard(fixture.service, block)
+            compose.waitUntilAtLeastOneExists(hasText("Reauthorization required"), 10_000)
+            compose.onNodeWithText("工作日历").assertIsDisplayed()
+            compose.onNodeWithText("calendar@example.com").assertIsDisplayed()
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+            compose
+                .onNodeWithText("Reauthorization required")
+                .assertIsDisplayed()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+                .assertTextColor(colors.error)
+        }
+    }
+
+    @Test
+    fun reuseAccountRefreshShowsCheckingRequestWithoutStackingConnected() {
+        ConnectorApiFixture().use { fixture ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            val block =
+                ConversationActionBlock.Connector(
+                    "/connectors/$CONNECTOR_CALENDAR/connect?threadId=$threadId",
+                    ConnectorConversationRequest(
+                        threadId,
+                        null,
+                        ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, null),
+                    ),
+                )
+            renderActionCard(fixture.service, block, invalidations = changes)
+            compose.waitUntilAtLeastOneExists(hasText("Connected"), 10_000)
+            val gate = CountDownLatch(1)
+            fixture.accountsReplyGate = gate
+            try {
+                compose.runOnIdle {
+                    check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
+                }
+                compose.waitUntilAtLeastOneExists(hasText("Checking request…"), 10_000)
+                compose.onNodeWithText("Connected").assertDoesNotExist()
+                gate.countDown()
+                compose.waitUntilAtLeastOneExists(hasText("Connected"), 10_000)
+                compose.onNodeWithText("Checking request…").assertDoesNotExist()
+            } finally {
+                gate.countDown()
+            }
+        }
+    }
+
+    private fun renderActionCard(
+        service: ConnectorService,
+        block: ConversationActionBlock.Connector,
+        invalidations: Flow<ChatChanges> = emptyFlow(),
+    ) {
+        val composer = TestChatComposerService()
+        compose.setContent {
+            val auth = viewModel {
+                ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
+            }
+            val cards = viewModel {
+                val overlays = ConversationCardOverlaySlot()
+                val overlay = ConversationConnectorAuthorization(auth, overlays)
+                ConversationActionCards.forTesting(invalidations, overlays) { scope ->
+                    ConversationActionCardStores(
+                        connectors =
+                            ConnectorCardStores(
+                                service,
+                                composer,
+                                overlay,
+                                {},
+                                { throw it },
+                                scope,
+                            ),
+                    )
+                }
+            }
+            CompositionLocalProvider(
+                LocalLifecycleOwner provides compose.activity,
+                LocalConversationActionCards provides cards,
+            ) {
+                OkouTheme(dark = false) {
+                    ConnectorConversationCard(block, "assistant-message", Modifier)
+                    ConversationCardOverlayHost(cards)
+                }
+            }
         }
     }
 }

@@ -5,13 +5,13 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem as SubItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework as SubFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionCredits as SubCredits
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsage as SubUsage
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour as SubFiveHour
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly as SubWeekly
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType as SubType
+import ai.okou.android.settings.ModelAccountFramework as SubFramework
+import ai.okou.android.settings.ModelAccountSubscription as SubItem
+import ai.okou.android.settings.ModelAccountType as SubType
+import ai.okou.android.settings.SubscriptionCredits as SubCredits
+import ai.okou.android.settings.SubscriptionQuotaWindow as SubFiveHour
+import ai.okou.android.settings.SubscriptionQuotaWindow as SubWeekly
+import ai.okou.android.settings.SubscriptionUsage as SubUsage
 import ai.okou.android.state.SettingsDestination
 import android.icu.util.Calendar
 import android.os.Looper

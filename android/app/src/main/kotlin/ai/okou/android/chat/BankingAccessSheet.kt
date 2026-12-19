@@ -55,6 +55,7 @@ internal fun BankingAccessSheet(
         dismissible = !state.busy,
         pinActions = true,
         fullScreenInShortWindow = true,
+        animateSize = true,
         actionStatusHeight = conversationFormFooterAllowance(),
         actions = {
             ConversationFormFooter(

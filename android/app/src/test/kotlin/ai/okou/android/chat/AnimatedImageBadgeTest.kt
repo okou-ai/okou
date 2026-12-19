@@ -6,10 +6,10 @@ import ai.okou.android.ComposerApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.jsonResponse
+import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.languageTag
 import android.content.Context
 import android.content.res.Configuration
@@ -518,8 +518,8 @@ internal class AnimatedImageBadgeTest {
             assertEquals(label, english.getString(id))
         }
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             assertEquals("GIF", localized.getString(MediaR.string.artifact_image_gif_badge))

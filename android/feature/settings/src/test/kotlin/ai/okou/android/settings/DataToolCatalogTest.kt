@@ -1,6 +1,6 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.generated.dataRouterProtocolVersion
+import ai.okou.android.api.generated.settings.dataRouterProtocolVersion
 import ai.okou.android.jsonResponse
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.test.runTest

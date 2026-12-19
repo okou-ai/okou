@@ -1,7 +1,5 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.InitializePreferencesRequest
-import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.CanonicalMailDraftService
 import ai.okou.android.chat.MailDraftProvider
@@ -84,10 +82,7 @@ class ApiClientTest {
         )
     }
 
-    private suspend fun ApiClient.initEnUs() =
-        initializePreferences(
-            InitializePreferencesRequest(locale = InitializePreferencesRequestLocale.EN_US),
-        )
+    private suspend fun ApiClient.writePost() = markAllRead()
 
     @Test
     fun mailBindingsUseAuthenticatedPathsAndBoundChunkedPartResponses() = runTest {
@@ -264,20 +259,22 @@ class ApiClientTest {
     }
 
     @Test
-    fun generatedInitializeRequestOmitsAbsentFieldsAndDecodesNullablePreferences() = runTest {
+    fun generatedRequestOmitsAbsentFieldsAndDecodesNullableFields() = runTest {
+        val projectId = "22222222-2222-4222-8222-222222222222"
+        val eventId = "0196ec2e-55b0-7000-8000-000000000002"
         client().use { api ->
-            enqueue(response(preferences))
-            val value =
-                api.initializePreferences(
-                    InitializePreferencesRequest(
-                        locale = InitializePreferencesRequestLocale.ZH_HANT,
-                    ),
-                )
-            assertNull(value.timezone)
-            assertTrue(value.memoryInitialized)
+            enqueue(
+                response(
+                    """{"id":"$projectId","name":"Renamed","createdAt":"2026-12-18T00:00:00Z","updatedAt":"2026-12-18T00:01:00Z","sortOrder":null,"archived":null}""",
+                ),
+            )
+            val value = api.renameProject(projectId, "Renamed", eventId)
+            assertEquals("Renamed", value.name)
+            assertNull(value.sortOrder)
+            assertNull(value.archived)
             assertJsonBody(
-                assertRequest("POST", "/api/user-preferences/initialize", auth = null),
-                """{"locale":"zh-Hant"}""",
+                assertRequest("PATCH", "/api/projects/$projectId", auth = null),
+                """{"eventId":"$eventId","name":"Renamed"}""",
             )
         }
     }
@@ -286,13 +283,16 @@ class ApiClientTest {
     fun missingRequiredNullableFieldsWrongTypesAndUnknownEnumsFailDecoding() = runTest {
         for (body in
             listOf(
-                preferences.replace("\"timezone\":null,", ""),
-                preferences.replace("\"system\"", "\"future-mode\""),
-                preferences.replace("\"memoryInitialized\":true", "\"memoryInitialized\":{}"),
+                shareVisibility.replace("\"revision\":null,", ""),
+                shareVisibility.replace("\"private\"", "\"future-audience\""),
+                shareVisibility.replace("\"id\":\"share-1\"", "\"id\":{}"),
             )) {
             client().use { api ->
                 enqueue(response(body))
-                val result = runCatching { api.preferences() }.exceptionOrNull()
+                val result = runCatching {
+                    api.conversationShareVisibility("share-1")
+                }
+                    .exceptionOrNull()
                 assertTrue(
                     "Expected incompatible response for $body; actual=$result",
                     result is ApiFailure.IncompatibleResponse,
@@ -351,7 +351,7 @@ class ApiClientTest {
             assertEquals(4, server.requestCount)
 
             enqueue(status(401))
-            assertEquals(401, failure<ApiFailure.Http> { api.initEnUs() }.status)
+            assertEquals(401, failure<ApiFailure.Http> { api.writePost() }.status)
             assertEquals(5, server.requestCount)
             assertEquals(listOf("initial", "initial"), renewals)
         }
@@ -361,7 +361,7 @@ class ApiClientTest {
     fun aRetryAfterZeroWriteIsNotReplayed() = runTest {
         dispatchWith { response(error, 503).setHeader("Retry-After", "0") }
         client().use { api ->
-            failure<ApiFailure.Http> { api.initEnUs() }
+            failure<ApiFailure.Http> { api.writePost() }
             assertEquals(1, server.requestCount)
         }
     }
@@ -383,7 +383,7 @@ class ApiClientTest {
                 val rejected = failure<ApiFailure.UpdateRequired> { api.organization() }
                 assertEquals(minimum, rejected.requirement.minimumSupportedVersion)
                 assertEquals(rejected.requirement, api.updateRequired.value)
-                failure<ApiFailure.UpdateRequired> { api.preferences() }
+                failure<ApiFailure.UpdateRequired> { api.indicators() }
                 assertEquals(before + 1, server.requestCount)
             }
         }
@@ -433,7 +433,7 @@ class ApiClientTest {
                     assertNull(update.await().requirement.minimumSupportedVersion)
                     assertEquals(RequiredUpdate(null), api.updateRequired.value)
                     assertEquals(503, transfer.await().status)
-                    failure<ApiFailure.UpdateRequired> { api.preferences() }
+                    failure<ApiFailure.UpdateRequired> { api.indicators() }
                     assertEquals(2, server.requestCount)
                 }
             }
@@ -544,7 +544,7 @@ class ApiClientTest {
     fun lostWriteResponseRemainsUncertainAndIsNotReplayed() = runTest {
         enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
         client().use { api ->
-            failure<ApiFailure.Network> { api.initEnUs() }
+            failure<ApiFailure.Network> { api.writePost() }
             assertEquals(1, server.requestCount)
             assertEquals("POST", server.requireRequest().method)
         }
@@ -567,7 +567,7 @@ class ApiClientTest {
             client().use { api ->
                 val first = async { runCatching { api.organization() } }
                 received.await()
-                failure<ApiFailure.UpdateRequired> { api.preferences() }
+                failure<ApiFailure.UpdateRequired> { api.indicators() }
                 release.countDown()
                 assertTrue(first.await().exceptionOrNull() is ApiFailure.UpdateRequired)
             }
@@ -590,8 +590,8 @@ class ApiClientTest {
         const val organization =
             """{"id":"org_one","name":"Workspace","role":"admin","futureField":true}"""
         const val error = """{"error":{"code":"FIXTURE_ERROR","message":"Try again"}}"""
-        const val preferences =
-            """{"timezone":null,"locale":null,"supportedLocales":["en-US","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":false,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":null,"forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
+        const val shareVisibility =
+            """{"id":"share-1","audience":"private","revision":null,"organization":{"id":"org_one","name":"Workspace"}}"""
     }
 }
 

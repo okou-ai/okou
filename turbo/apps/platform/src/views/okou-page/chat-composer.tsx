@@ -2025,6 +2025,7 @@ function BuiltInTemplatePreviewDialog({
               <Button
                 onClick={() => {
                   setFinalFocus(signals.editor.editor.view.dom);
+                  // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
                   close();
                   detach(insert(image, lifetime), Reason.DomCallback);
                 }}
@@ -2144,6 +2145,7 @@ function MountedComposerTemplatePreviewSlot({
     // The dialog restores focus after its exit animation, later than insertion.
     setFinalFocus(signals.editor.editor.view.dom);
     selection.onChange(value);
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     close();
   };
   if (kind === "custom") {
@@ -3109,6 +3111,7 @@ function ComposerInputSlot({
       return;
     }
     if (plainText) {
+      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       insertPromptMarkdown(plainText);
     }
     let uploaded = false;

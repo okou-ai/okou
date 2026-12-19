@@ -41,6 +41,20 @@ case "$EVENT_NAME:${IOS_NEEDED:-}:${PREVIEW_RESULT:-}" in
     ;;
 esac
 
+# A full worker receipt covers all three producers together, never a subset.
+case "${NATIVE_MINI_RESULT:?NATIVE_MINI_RESULT is required}" in
+  success)
+    if [[ "$EVENT_NAME:$IOS_NEEDED:$RELEASE_RESULT:$PACKAGES_RESULT:$BUILD_RESULT:$MINI_RESULT:$ARCHIVE_RESULT:$PUBLISH_RESULT" != merge_group:true:skipped:skipped:skipped:skipped:skipped:success ]]; then
+      echo "::error::Unexpected producers or missing publication with native worker"
+      exit 1
+    fi
+    echo 'Verified native worker tests, device archive and immutable publication passed.'
+    exit 0
+    ;;
+  skipped) ;;
+  *) echo "::error::Unexpected native worker result: $NATIVE_MINI_RESULT"; exit 1 ;;
+esac
+
 # Exactly one simulator producer may run. Never hide a failed test behind the other host.
 case "$EVENT_NAME:${BUILD_RESULT:?BUILD_RESULT is required}:${MINI_RESULT:?MINI_RESULT is required}" in
   merge_group:skipped:success) BUILD_RESULT=success ;;

@@ -87,14 +87,6 @@ private fun ArtifactDocumentOverlay?.usesImageTransition(): Boolean =
         null -> false
     }
 
-private fun documentHostDepth(page: Any): Int =
-    when (page) {
-        RootDocumentPage -> 0
-        is ArtifactDocumentOverlay -> 1
-        is ZipEntryOverlay -> 2 + page.depth
-        else -> 0
-    }
-
 /**
  * Overlay host for single-level document readers/viewers and recursive ZIP entry stacks above one
  * artifact preview.
@@ -133,35 +125,28 @@ internal fun ArtifactDocumentHost(
         },
         onBack = backHandler,
         pauseOnDrag = true,
-        transition = { from, to ->
-            val fromDepth = documentHostDepth(from)
-            val toDepth = documentHostDepth(to)
-            when {
-                toDepth > fromDepth ->
-                    artifactPreviewTransition(
-                        WorkspacePageDirection.Push,
-                        when (to) {
-                            is ArtifactDocumentOverlay -> to.usesImageTransition()
-                            is ZipEntryOverlay -> to.usesImageTransition(settled = false)
-                            else -> false
-                        },
-                    )
-                toDepth < fromDepth ->
-                    artifactPreviewTransition(
-                        WorkspacePageDirection.Pop,
-                        when (from) {
-                            is ArtifactDocumentOverlay -> from.usesImageTransition()
-                            is ZipEntryOverlay -> from.usesImageTransition(settled = true)
-                            else -> false
-                        },
-                    )
-                from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay ->
-                    artifactPreviewTransition(
-                        WorkspacePageDirection.Push,
-                        to.usesImageTransition(),
-                    )
-                else -> null
-            }
+        transition = { from, to, stackDirection ->
+            val direction =
+                stackDirection
+                    ?: WorkspacePageDirection.Push.takeIf {
+                        from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay
+                    }
+                    ?: return@OkouNavDisplay null
+            val image =
+                if (direction == WorkspacePageDirection.Push) {
+                    when (to) {
+                        is ArtifactDocumentOverlay -> to.usesImageTransition()
+                        is ZipEntryOverlay -> to.usesImageTransition(settled = false)
+                        else -> false
+                    }
+                } else {
+                    when (from) {
+                        is ArtifactDocumentOverlay -> from.usesImageTransition()
+                        is ZipEntryOverlay -> from.usesImageTransition(settled = true)
+                        else -> false
+                    }
+                }
+            artifactPreviewTransition(direction, image)
         },
     ) { entry ->
         if (entry is ZipEntryOverlay) {

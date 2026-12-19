@@ -216,7 +216,7 @@ export const mountRemoteDeviceDirectory$ = onRef(
     set(
       setAblyInvalidationLoop$,
       {
-        scope: "user",
+        scope: "member",
         topic: "computerUseHostsChanged",
         invalidations: [
           invalidateRemoteDeviceDirectory$,

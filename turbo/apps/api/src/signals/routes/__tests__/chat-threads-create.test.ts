@@ -466,7 +466,7 @@ describe("POST /api/chat-threads", () => {
           context.mocks,
           `chatThreadDetailChanged:${threadId}`,
         ),
-      ).toStrictEqual([`user:${member.userId}`]);
+      ).toStrictEqual([`user-org:${member.userId}:${member.orgId}:member`]);
 
       await accept(
         runConnectorAccountsApi.select({

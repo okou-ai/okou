@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -343,36 +344,113 @@ internal class OkouNavDisplayMotionTest {
     }
 
     @Test
-    fun nonPrefixStandardPopSlidesReturningPageFullWidthOverParallaxedUnderlay() {
+    fun nonPrefixStandardPopSlidesDepartingPageFullWidthOverParallaxedReturningUnderlay() {
         renderStack(1, 2)
         val initialLeft = pageLeft(2)
 
         withManualClock {
             navigateAndAwait(0, 1)
             compose.mainClock.advanceTimeBy(48)
-            val enteringLeft = pageLeft(1)
-            val exitingUnderlayLeft = pageLeft(2, unmerged = true)
+            val exitingTopOffset = pageLeft(2, unmerged = true) - initialLeft
+            val returningUnderlayShift = initialLeft - pageLeft(1)
             assertTrue(
-                "Expected non-prefix standard pop to slide returning page from left of " +
-                    "$initialLeft, saw $enteringLeft",
-                enteringLeft < initialLeft - 20f,
+                "Expected non-prefix standard pop to slide departing top page right past 25% of " +
+                    "width, saw ${exitingTopOffset}dp",
+                exitingTopOffset > 75f,
             )
             assertTrue(
-                "Expected departing underlay to parallax right of $initialLeft within 25%, " +
-                    "saw $exitingUnderlayLeft",
-                (exitingUnderlayLeft - initialLeft) in 5f..75.5f,
+                "Expected returning underlay to parallax from left of $initialLeft within 25%, " +
+                    "saw ${returningUnderlayShift}dp",
+                returningUnderlayShift in 5f..75.5f,
             )
             val frame = captureContainer()
-            assertEquals(Color.Blue, frame.midPixel(0.05f))
-            val rightUnderlay = frame.midPixel(0.95f)
+            val leftUnderlay = frame.midPixel(0.02f)
             assertTrue(
-                "Expected dimmed green exiting underlay on right during non-prefix pop, " +
-                    "saw $rightUnderlay",
-                rightUnderlay.green in 0.8f..0.99f && rightUnderlay.blue < 0.05f,
+                "Expected dimmed blue returning underlay on left during non-prefix pop, " +
+                    "saw $leftUnderlay",
+                leftUnderlay.blue in 0.8f..0.99f && leftUnderlay.green < 0.05f,
             )
+            assertEquals(Color.Green, frame.midPixel(0.95f))
             compose.mainClock.advanceTimeBy(300)
             assertEquals(initialLeft, pageLeft(1), 0.5f)
             assertEquals(Color.Blue, captureContainer().midPixel())
+        }
+    }
+
+    @Test
+    fun defaultStackDerivedTransitionPushesPopsAndSnapsNonPrefixInPlace() {
+        var stack by mutableStateOf(listOf(0))
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                Box(Modifier.size(300.dp, 240.dp).background(Color.White).testTag("stack-dir")) {
+                    OkouNavDisplay(
+                        backStack = stack,
+                        modifier = Modifier.fillMaxSize(),
+                        onBack = if (stack.size > 1) ({ stack = stack.dropLast(1) }) else null,
+                    ) { page ->
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(if (page == 0) Color.Red else Color.Blue)
+                                .testTag("stack-dir-page-$page"),
+                        ) {
+                            Text("Page $page")
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("stack-dir-page-0").assertIsDisplayed()
+        assertEquals(WorkspacePageDirection.Push, resolveStackDirection(listOf(0), listOf(0, 1)))
+        assertEquals(WorkspacePageDirection.Pop, resolveStackDirection(listOf(0, 1), listOf(0)))
+        assertEquals(null, resolveStackDirection(listOf(0), listOf(2)))
+
+        val initialLeft =
+            compose.onNodeWithTag("stack-dir-page-0").getUnclippedBoundsInRoot().left.value
+        withManualClock {
+            // Prefix Push [0] -> [0, 1] animates from right on top of page 0.
+            applyOnIdle { stack = listOf(0, 1) }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("stack-dir-page-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            assertTrue(
+                compose.onNodeWithTag("stack-dir-page-1").getUnclippedBoundsInRoot().left.value >
+                    initialLeft + 20f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("stack-dir-page-0", useUnmergedTree = true).assertDoesNotExist()
+
+            // Prefix Pop [0, 1] -> [0] slides page 1 right over parallaxed page 0.
+            applyOnIdle { stack = listOf(0) }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("stack-dir-page-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            assertTrue(
+                compose
+                    .onNodeWithTag("stack-dir-page-1", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+                    .value > initialLeft + 20f,
+            )
+            assertTrue(
+                compose.onNodeWithTag("stack-dir-page-0").getUnclippedBoundsInRoot().left.value <
+                    initialLeft,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("stack-dir-page-1", useUnmergedTree = true).assertDoesNotExist()
+
+            // Non-prefix replacement [0] -> [2] resolves to null and snaps directly to rest.
+            applyOnIdle { stack = listOf(2) }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("stack-dir-page-2").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(
+                initialLeft,
+                compose.onNodeWithTag("stack-dir-page-2").getUnclippedBoundsInRoot().left.value,
+                0.5f,
+            )
+            compose.onNodeWithTag("stack-dir-page-0", useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
@@ -420,13 +498,12 @@ internal class OkouNavDisplayMotionTest {
         renderStack(1, 2)
 
         withManualClock {
-            // Non-prefix pop [1, 2] -> [0, 1] places page 1 above page 2, leaving page 2 as an
-            // opaque parallaxing underlay.
+            // Non-prefix pop [1, 2] -> [0, 1] places departing page 2 above returning page 1.
             navigateAndAwait(0, 1)
             compose.mainClock.advanceTimeBy(48)
 
-            // Interrupt with prefix pop [0, 1] -> [0]; page 0 sits below page 2 in NavDisplay's
-            // z-order, so superseded page 2 must stay suppressed instead of painting over page 0.
+            // Interrupt with prefix pop [0, 1] -> [0]; page 0 sits below page 1 while superseded
+            // page 2 stays suppressed instead of painting over page 1 and page 0.
             navigateAndAwait(0)
             compose.mainClock.advanceTimeBy(64)
             val midFrame = captureContainer()
@@ -442,6 +519,63 @@ internal class OkouNavDisplayMotionTest {
             val endFrame = captureContainer()
             assertEquals(Color.Red, endFrame.midPixel())
             assertEquals(Color.Red, endFrame.midPixel(0.95f))
+        }
+    }
+
+    @Test
+    fun supersededAndSnapExitingScenesReleaseSharedSaveableStateHolderKeys() {
+        var stack by mutableStateOf(listOf(0))
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                val holder = rememberSaveableStateHolder()
+                Box(Modifier.size(300.dp, 240.dp)) {
+                    OkouNavDisplay(
+                        backStack = stack,
+                        modifier = Modifier.fillMaxSize(),
+                        transition = { from, to, stackDirection ->
+                            if (from % 2 == 0 && to % 2 == 0) null
+                            else stackDirection?.let(::WorkspacePageTransition)
+                        },
+                    ) { page ->
+                        val sharedKey = if (page % 2 == 0) "shared-even" else "page-$page"
+                        holder.SaveableStateProvider(sharedKey) {
+                            Box(Modifier.fillMaxSize().testTag("shared-page-$page")) {
+                                Text("Page $page")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("shared-page-0").assertIsDisplayed()
+
+        withManualClock {
+            // Rapidly advance 0 -> 1 -> 2 -> 3 without letting AnimatedContent settle so page 0
+            // (superseded) and page 2 (actively exiting to 3) share the same SaveableStateHolder
+            // key without colliding.
+            applyOnIdle { stack = listOf(0, 1) }
+            compose.mainClock.advanceTimeBy(32)
+            applyOnIdle { stack = listOf(0, 1, 2) }
+            compose.mainClock.advanceTimeBy(32)
+            applyOnIdle { stack = listOf(0, 1, 2, 3) }
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithTag("shared-page-3").assertIsDisplayed()
+            compose.onNodeWithTag("shared-page-2", useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("shared-page-0", useUnmergedTree = true).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("shared-page-3").assertIsDisplayed()
+            compose.onNodeWithTag("shared-page-2", useUnmergedTree = true).assertDoesNotExist()
+
+            // Return to settled page 2, then snap directly from 2 -> 0 (null transition) while
+            // both routes share the same SaveableStateHolder key.
+            applyOnIdle { stack = listOf(0, 1, 2) }
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("shared-page-2").assertIsDisplayed()
+
+            applyOnIdle { stack = listOf(0) }
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithTag("shared-page-0").assertIsDisplayed()
+            compose.onNodeWithTag("shared-page-2", useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
@@ -600,10 +734,11 @@ internal class OkouNavDisplayMotionTest {
                                 } else {
                                     null
                                 },
-                            transition = { from, to ->
+                            transition = { from, to, stackDirection ->
                                 WorkspacePageTransition(
-                                    if (to > from) WorkspacePageDirection.Push
-                                    else WorkspacePageDirection.Pop,
+                                    stackDirection
+                                        ?: if (to > from) WorkspacePageDirection.Push
+                                        else WorkspacePageDirection.Pop,
                                 )
                             },
                         ) { page ->

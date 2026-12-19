@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
@@ -27,14 +26,13 @@ private fun parseReset(value: String?): Instant? = value?.let {
     runCatching { Instant.parse(it) }.getOrNull()
 }
 
-fun RecoverySubscriptionsSubscriptionsItem.availableResetCredits(): Long? =
-    subscriptionResetCredits?.takeIf {
-        subscriptionResetSupported == true && !needsReconnect && it > 0L
-    }
+fun ModelAccountSubscription.availableResetCredits(): Long? = subscriptionResetCredits?.takeIf {
+    subscriptionResetSupported == true && !needsReconnect && it > 0L
+}
 
 private val resetCreditExpiringSoonWindow = 24.hours
 
-fun RecoverySubscriptionsSubscriptionsItem.resetCreditExpiresAt(
+fun ModelAccountSubscription.resetCreditExpiresAt(
     nowMillis: Long,
 ): Instant? =
     parseReset(subscriptionResetCreditsNextExpiresAt)?.takeIf {
@@ -46,7 +44,7 @@ fun Instant.isResetCreditExpiringSoon(nowMillis: Long): Boolean {
     return remaining > Duration.ZERO && remaining <= resetCreditExpiringSoonWindow
 }
 
-fun RecoverySubscriptionsSubscriptionsItem.quotas(): List<ModelAccountQuota> {
+fun ModelAccountSubscription.quotas(): List<ModelAccountQuota> {
     val week = subscriptionUsage?.weekly
     val short = subscriptionUsage?.fiveHour
     val weekRemaining = remaining(week?.remainingPercent, week?.usedPercent)

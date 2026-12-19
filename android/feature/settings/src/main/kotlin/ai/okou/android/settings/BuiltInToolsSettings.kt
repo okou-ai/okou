@@ -6,9 +6,9 @@ import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedTransportRetryDelayMillis
-import ai.okou.android.api.generated.ImageToolOption
-import ai.okou.android.api.generated.defaultImageToolModel
-import ai.okou.android.api.generated.imageToolOptions
+import ai.okou.android.api.generated.settings.ImageToolOption
+import ai.okou.android.api.generated.settings.defaultImageToolModel
+import ai.okou.android.api.generated.settings.imageToolOptions
 import ai.okou.android.api.httpRejection
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
@@ -61,7 +61,7 @@ data class BuiltInToolsState(
             else model
         }
 
-    fun canChooseImage(option: ImageToolOption): Boolean =
+    internal fun canChooseImage(option: ImageToolOption): Boolean =
         !option.requiresPaidPlan || paidImageModelsAvailable == true && !imagePlanUnavailable
 
     fun enabled(id: String): Boolean? = savingTools[id]?.enabled ?: disabled?.let { id !in it }

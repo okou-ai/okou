@@ -18,6 +18,7 @@ interface SidebarTarget {
 
 function createNodePanel({ connectionId, initial }: SidebarTarget) {
   const tab$ = state<NodeTab>(initial);
+  const terminalOpen$ = state(initial === "terminal");
   const desktopOpen$ = state(initial === "desktop");
   const dashboard = createResourceMonitor();
   const desktop = createDesktopSignals();
@@ -40,6 +41,7 @@ function createNodePanel({ connectionId, initial }: SidebarTarget) {
     }
     set(tab$, next);
     if (next === "terminal") {
+      set(terminalOpen$, true);
       set(terminal.ensureSession$);
     }
   });
@@ -52,6 +54,9 @@ function createNodePanel({ connectionId, initial }: SidebarTarget) {
     select$,
     tab$: computed((get) => {
       return get(tab$);
+    }),
+    terminalOpen$: computed((get) => {
+      return get(terminalOpen$);
     }),
     desktopOpen$: computed((get) => {
       return get(desktopOpen$);

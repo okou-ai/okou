@@ -194,7 +194,7 @@ const expired = () => {
  * it notifies the thread so every open card reads the expired state.
  */
 const expiredAfterNotify = async (row: RequestRow) => {
-  await publishBrowserUserActionChangedSafely(row.userId, row.chatThreadId);
+  await publishBrowserUserActionChangedSafely(row, row.chatThreadId);
   return expired();
 };
 const conflict = (message: string, code = "BROWSER_USER_ACTION_CONFLICT") => {
@@ -516,7 +516,7 @@ const transitionBrowserUserAction$ = command(
     signal?.throwIfAborted();
     if (updated) {
       await publishBrowserUserActionChangedSafely(
-        updated.userId,
+        updated,
         updated.chatThreadId,
       );
       signal?.throwIfAborted();

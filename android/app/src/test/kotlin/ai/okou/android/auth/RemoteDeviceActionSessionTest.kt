@@ -6,7 +6,6 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.ApprovedRemoteDevice
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.FollowupState
@@ -16,6 +15,7 @@ import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.RemoteDeviceDirectoryEntry
 import ai.okou.android.chat.RemoteDeviceDirectorySnapshot
 import ai.okou.android.chat.RemoteDeviceRequest
+import ai.okou.android.preferences.MemberColorTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -106,7 +106,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             runCurrent()
             assertEquals(Status.Approving, actions.currentState(request).status)
 
-            original.preferences.selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
+            original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON)
             runCurrent()
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
             assertTrue(resources.single().closed)

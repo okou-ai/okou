@@ -373,7 +373,7 @@ describe("Project artifact mention candidates", () => {
       });
       expect(catalogChanges).toStrictEqual([
         {
-          channel: `user:${actor.userId}`,
+          channel: `user-org:${actor.userId}:${actor.orgId}:member`,
           name: chatArtifactCatalogChangedEvent(original.threadId),
         },
       ]);

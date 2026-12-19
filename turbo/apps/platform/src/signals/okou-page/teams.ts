@@ -237,6 +237,7 @@ const watchCurrentTeamsConnection$ = command(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "teams:changed",
         loopCommand$: status.refresh$,
       },

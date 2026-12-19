@@ -1035,7 +1035,7 @@ export const upsertPersonalModelProviderAccount$ = command(
     });
     signal.throwIfAborted();
     if (!("status" in result)) {
-      await publishPersonalModelProvidersChangedSafely(args.userId);
+      await publishPersonalModelProvidersChangedSafely(args);
       signal.throwIfAborted();
     }
     return result;
@@ -1199,7 +1199,7 @@ export const activatePersonalModelProviderAccount$ = command(
       return conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
     const result = accountResponse(account);
-    await publishPersonalModelProvidersChangedSafely(args.userId);
+    await publishPersonalModelProvidersChangedSafely(args);
     signal.throwIfAborted();
     return result;
   },
@@ -1454,7 +1454,7 @@ export const disconnectPersonalModelProviderAccounts$ = command(
     );
     signal.throwIfAborted();
     if (result === undefined) {
-      await publishPersonalModelProvidersChangedSafely(args.userId);
+      await publishPersonalModelProvidersChangedSafely(args);
       signal.throwIfAborted();
     }
     return result;

@@ -867,7 +867,7 @@ describe("builtin MCP automatic authentication", () => {
     expect(completed).toStrictEqual({ status: "success", username: null });
     expect(
       countPublishedTo(context.mocks, {
-        channel: `user:${actor.userId}`,
+        channel: `user-org:${actor.userId}:${actor.orgId}:member`,
         topic: "connector:changed",
       }),
     ).toBeGreaterThan(0);

@@ -278,7 +278,7 @@ const persistCustomConnectorOAuth2Connection$ = command(
       signal,
     );
     if (result.kind === "stored") {
-      await publishCustomConnectorChanged(args.userId, args.connectorId);
+      await publishCustomConnectorChanged(args, args.connectorId);
     }
     await set(publishBestEffortConnectorRuntimeWakeups$, {
       scope: { orgId: args.orgId, userId: args.userId },

@@ -14,15 +14,12 @@ import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
 import ai.okou.android.api.generated.FollowupSuggestionStatus
-import ai.okou.android.api.generated.InitializePreferencesRequest
-import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.InputStatusVariant1
 import ai.okou.android.api.generated.InputStatusVariant2
 import ai.okou.android.api.generated.InputStatusVariant2Status
 import ai.okou.android.api.generated.InputStatusVariant3
 import ai.okou.android.api.generated.InputStatusVariant3Status
 import ai.okou.android.api.generated.Organization
-import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
 import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
@@ -32,13 +29,7 @@ import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
-import ai.okou.android.api.generated.UpdateDefaultModelPreference
-import ai.okou.android.api.generated.UpdateInstructionsRequest
-import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UserPreferences
-import ai.okou.android.api.initialLocale
 import ai.okou.android.api.uploadChatAttachment
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
@@ -88,9 +79,14 @@ import ai.okou.android.chat.saveComposerDraft
 import ai.okou.android.chat.workspaceSearchMarkdownExcerpt
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.instructions.PersonalInstructionsService
+import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
+import ai.okou.android.preferences.MemberPreferencesUpdate
+import ai.okou.android.preferences.initialLocale
 import ai.okou.android.settings.BuiltInToolsService
-import ai.okou.android.settings.CanonicalBuiltInToolsService
+import ai.okou.android.settings.CanonicalWorkspaceSettingsService
+import ai.okou.android.settings.DefaultModelPreferenceUpdate
+import ai.okou.android.settings.ModelUsageRange
 import ai.okou.android.settings.ProactivePreferencesService
 import ai.okou.android.settings.WorkspaceSettingsService
 import ai.okou.android.workflows.WorkflowService
@@ -184,8 +180,8 @@ class CanonicalWorkspaceSession(
     tokens: WorkspaceTokenProvider,
     imageContext: () -> android.content.Context,
     appVersion: String,
-    private val locale: InitializePreferencesRequestLocale = initialLocale(Locale.getDefault()),
-    private val timezone: String? = initialTimezone(),
+    locale: MemberLocale = initialLocale(Locale.getDefault()),
+    timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
 ) : WorkspaceSession, ChatAttachmentService, ComposerWorkflowService, ConversationShareService {
     override val forYou: ai.okou.android.foryou.ForYouService by lazy {
@@ -224,15 +220,25 @@ class CanonicalWorkspaceSession(
             allowLoopbackCleartext = BuildConfig.DEBUG,
         )
     private val api = ApiClient(transport)
-    override val proactivePreferences = ProactivePreferencesService(api)
-    private val builtInToolsService =
-        CanonicalBuiltInToolsService(api, identity.apiOrigin.toHttpUrl())
+    private val settingsService =
+        CanonicalWorkspaceSettingsService(transport, identity.apiOrigin.toHttpUrl())
+    private val preferencesService = settingsService.memberPreferences(locale, timezone)
+    private val instructionsService = settingsService.personalInstructions(identity)
+    override val proactivePreferences: ProactivePreferencesService
+        get() = settingsService.proactivePreferences
+
     override val builtInTools: BuiltInToolsService
-        get() = builtInToolsService
+        get() = settingsService.builtInTools
 
     override val connectors = ConnectorService(transport, api::reverify)
     override val workflowService = WorkflowService(transport)
-    override val conversationActions = WorkspaceConversationActionService(api)
+    override val conversationActions =
+        WorkspaceConversationActionService(
+            api,
+            readBilling = settingsService::recoveryBilling,
+            readSubscription = settingsService::personalSubscription,
+            resetSubscription = settingsService::resetSubscription,
+        )
     override val browserSessions = ai.okou.android.chat.BrowserSessionService(api)
     override val bankingActions = ai.okou.android.chat.BankingActionService(api)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
@@ -454,39 +460,39 @@ class CanonicalWorkspaceSession(
 
     override suspend fun sendControl(request: SendRequest) = api.sendInput(request)
 
-    override suspend fun userModels() = api.userModels()
+    override suspend fun userModels() = settingsService.userModels()
 
-    override suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) =
-        api.updateDefaultModelPreference(update)
+    override suspend fun updateDefaultModelPreference(update: DefaultModelPreferenceUpdate) =
+        settingsService.updateDefaultModelPreference(update)
 
-    override suspend fun emailSubscription() = api.emailSubscription()
+    override suspend fun emailSubscription() = settingsService.emailSubscription()
 
     override suspend fun updateEmailSubscription(subscribed: Boolean) =
-        api.updateEmailSubscription(subscribed)
+        settingsService.updateEmailSubscription(subscribed)
 
-    override suspend fun featureSwitches() = api.featureSwitches()
+    override suspend fun featureSwitches() = settingsService.featureSwitches()
 
-    override suspend fun labFeatureSwitches() = api.labFeatureSwitches()
+    override suspend fun labFeatureSwitches() = settingsService.labFeatureSwitches()
 
     override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
-        api.updateFeatureSwitches(switches)
+        settingsService.updateFeatureSwitches(switches)
 
-    override suspend fun resetFeatureSwitches() = api.resetFeatureSwitches()
+    override suspend fun resetFeatureSwitches() = settingsService.resetFeatureSwitches()
 
-    override suspend fun recoverySubscriptions() = api.recoverySubscriptions()
+    override suspend fun recoverySubscriptions() = settingsService.recoverySubscriptions()
 
-    override suspend fun recoveryBilling() = api.recoveryBilling()
+    override suspend fun recoveryBilling() = settingsService.recoveryBilling()
 
-    override suspend fun usagePackCredits() = api.usagePackCredits()
+    override suspend fun usagePackCredits() = settingsService.usagePackCredits()
 
-    override suspend fun subscriptionTokenUsage(query: SubscriptionTokenUsageQuery) =
-        api.subscriptionTokenUsage(query)
+    override suspend fun subscriptionTokenUsage(range: ModelUsageRange, timezone: String) =
+        settingsService.subscriptionTokenUsage(range, timezone)
 
     override suspend fun activateModelAccount(accountId: String) =
-        api.activateModelAccount(accountId)
+        settingsService.activateModelAccount(accountId)
 
     override suspend fun resetSubscription(accountId: String, idempotencyKey: String) =
-        api.resetSubscription(accountId, idempotencyKey)
+        settingsService.resetSubscription(accountId, idempotencyKey)
 
     override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
         val observed = api.inputStatus(threadId, eventId)
@@ -525,16 +531,10 @@ class CanonicalWorkspaceSession(
 
     override suspend fun projectEvents(since: Long) = api.projectEvents(since)
 
-    override suspend fun personalInstructions() = api.personalInstructions().owned()
+    override suspend fun personalInstructions() = instructionsService.personalInstructions()
 
     override suspend fun updatePersonalInstructions(content: String, ifVersion: String) =
-        api.updatePersonalInstructions(UpdateInstructionsRequest(content, ifVersion)).owned()
-
-    private fun PersonalInstructions.owned(): PersonalInstructions {
-        if (orgId != identity.workspaceId || userId != identity.userId)
-            throw ApiFailure.IncompatibleResponse()
-        return this
-    }
+        instructionsService.updatePersonalInstructions(content, ifVersion)
 
     override suspend fun historySnapshot(threadId: String) = api.historySnapshot(threadId)
 
@@ -686,29 +686,10 @@ class CanonicalWorkspaceSession(
         return organization
     }
 
-    override suspend fun preferences(): UserPreferences {
-        val existing =
-            try {
-                api.preferences()
-            } catch (error: ApiFailure.Http) {
-                if (error.status != 409) throw error
-                null
-            }
-        val preferences =
-            if (existing != null && existing.initialized()) existing
-            else {
-                api.initializePreferences(
-                    InitializePreferencesRequest(timezone = timezone, locale = locale),
-                )
-            }
-        check(preferences.initialized()) { "Workspace initialization is incomplete" }
-        return preferences
-    }
+    override suspend fun preferences() = preferencesService.preferences()
 
-    override suspend fun updatePreferences(update: UpdatePreferencesRequest): UserPreferences =
-        api.updatePreferences(update).also {
-            check(it.initialized()) { "Workspace preferences are incomplete" }
-        }
+    override suspend fun updatePreferences(update: MemberPreferencesUpdate) =
+        preferencesService.updatePreferences(update)
 
     override fun close() {
         artifacts.clearUploadedVisuals()
@@ -721,14 +702,8 @@ class CanonicalWorkspaceSession(
             try {
                 transfers.close()
             } finally {
-                builtInToolsService.close()
+                settingsService.close()
             }
         }
     }
 }
-
-private fun UserPreferences.initialized(): Boolean =
-    memoryInitialized &&
-        locale != null &&
-        // The canonical API validates IANA names. Older Android tzdata must not reject newer zones.
-        !timezone.isNullOrBlank()

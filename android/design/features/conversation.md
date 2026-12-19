@@ -386,9 +386,10 @@ cap) above `16dp`-inset
   localized month/day, year when different, trailing `Date unavailable`),
   showing local clock time in `bodySmall` and bolding matches. Empty states:
   `No messages to search` / `No matching messages`.
-- Tapping a hit highlights the target block (expanding its turn if collapsed);
-  Back returns to Find results (restoring query, scroll, and focus), then to
-  the chat. Missing hits stay in place with `This message is unavailable.`.
+- Tapping a hit slides the highlighted target block forward over Find results
+  (expanding its turn if collapsed); predictive Back returns to Find results
+  (restoring query, scroll, and focus), then to the chat. Missing hits stay in
+  place with `This message is unavailable.`.
 
 ## Conversation resources
 

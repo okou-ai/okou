@@ -395,8 +395,13 @@ every restored revision and tracked worktree before resolving the graph once
 in `build-for-testing`. Incomplete or mismatched checkouts require a separate
 locked resolution before compilation.
 
-On an initial or full run of an iOS pull request or a merge group with source
-changes, the package runner compiles the App for testing while the simulator
+With `IOS_MINI_NATIVE=true` the same trusted worker can take all three native
+tasks. It builds the App, runs both test suites and produces an unsigned
+Release archive. GitHub verifies the results before publication. The default
+uses the worker for simulator tests only.
+
+For hosted builds on an initial or full run with source changes, the
+package runner compiles the App for testing while the simulator
 runner boots the iPhone. The package runner transfers the test specification
 and linked products, then runs the standalone ChatDomain and ChatData suites.
 Top-level object files and Swift modules stay on the build runner. The transfer
@@ -416,13 +421,13 @@ Manual runs and release-only groups that require fresh tests compile on the
 simulator runner before booting, with package tests on their own runner.
 The hosted `build-test` job has a 30-minute limit. The
 [simulator worker](../.github/workflows/ios-simulator.yml) has a 25-minute
-limit, including setup and cleanup. Package tests and device archiving each
+limit, including setup and cleanup. Hosted package tests and device archiving each
 have a 15-minute limit.
 
-To see where a merge group ran, open `select-simulator` in the
+To see where a merge group ran, open `select-native` or `select-simulator` in the
 [iOS workflow](../.github/workflows/ios.yml) and follow the worker link
 if present. Check the runner name and test step in that run. The parent
-`build-test-mini` job only imports verified results on Linux. A hosted
+`build-native-mini` and `build-test-mini` jobs import verified results on Linux. A hosted
 fallback runs in the parent's `build-test` job. Measure elapsed time from
 the first required job through `ci-gate-ios`.
 Compilation and simulator startup may overlap, and a build-cache hit still runs

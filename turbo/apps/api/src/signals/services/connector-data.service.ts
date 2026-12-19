@@ -403,6 +403,7 @@ function throwCapturedAbort(error: unknown): void {
 
 async function finalizeConnectorStateChangeAfterCommit(
   args: {
+    readonly orgId: string;
     readonly userId: string;
     readonly connectorSlug: ConnectorSlug;
     readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
@@ -443,6 +444,7 @@ async function finalizeConnectorStateChangeAfterCommit(
 
   await publishBuiltinConnectorInvalidationAfterCommit(
     {
+      orgId: args.orgId,
       userId: args.userId,
       connectorSlug: args.connectorSlug,
       ...(postCommitAbort === null
@@ -917,6 +919,7 @@ export const deleteBuiltinConnectorAccountAndPublish$ = command(
     }
     await finalizeConnectorStateChangeAfterCommit(
       {
+        orgId: args.orgId,
         userId: args.userId,
         connectorSlug: args.connectorSlug,
         pendingTokenRevoke: deleteResult.pendingTokenRevoke,
@@ -1179,6 +1182,7 @@ const completeLocalBuiltinConnection$ = command(
     }
     await finalizeConnectorStateChangeAfterCommit(
       {
+        orgId: args.orgId,
         userId: args.userId,
         connectorSlug: args.runtimeMethod.connectorSlug,
         pendingTokenRevoke: committed.pendingTokenRevoke,
@@ -1832,6 +1836,7 @@ export const finalizeBuiltinConnectorTokenConnection$ = command(
     postCommitAbort ??= automationCleanupAbort;
     await finalizeConnectorStateChangeAfterCommit(
       {
+        orgId: prepared.orgId,
         userId: prepared.userId,
         connectorSlug: prepared.runtimeMethod.connectorSlug,
         pendingTokenRevoke: connectionResult.pendingTokenRevoke,

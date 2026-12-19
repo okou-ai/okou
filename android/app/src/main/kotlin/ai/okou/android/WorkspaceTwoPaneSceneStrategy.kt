@@ -266,11 +266,12 @@ internal fun WorkspaceTwoPaneLayout(
         backVisitKey = pane to composerKey,
         pauseOnDrag = hubDetail,
         sceneStrategies = sceneStrategies,
-        transition = { from, to ->
+        transition = { from, to, stackDirection ->
             when {
                 from.wide != to.wide -> null
-                listWidth == null -> workspacePhoneTransition(from, to)
-                from.pane == WorkspacePane.ExpandedCode &&
+                listWidth == null -> workspacePhoneTransition(from, to, stackDirection)
+                stackDirection == WorkspacePageDirection.Pop &&
+                    from.pane == WorkspacePane.ExpandedCode &&
                     to.pane == WorkspacePane.Start &&
                     !showingFullCode -> WorkspacePageTransition(WorkspacePageDirection.Pop)
                 else -> null
@@ -353,16 +354,11 @@ private fun compactPaneEntry(
 internal fun workspacePhoneTransition(
     from: WorkspacePaneEntry,
     to: WorkspacePaneEntry,
+    stackDirection: WorkspacePageDirection?,
 ): WorkspacePageTransition? {
-    if (from.wide || to.wide) return null
-    val direction =
-        when {
-            from.pane.start == to.pane.start -> return null
-            from.pane.start -> WorkspacePageDirection.Push
-            else -> WorkspacePageDirection.Pop
-        }
+    if (from.wide || to.wide || stackDirection == null) return null
     return artifactPreviewTransition(
-        direction,
+        stackDirection,
         from.pane == WorkspacePane.ImagePreview || to.pane == WorkspacePane.ImagePreview,
     )
 }

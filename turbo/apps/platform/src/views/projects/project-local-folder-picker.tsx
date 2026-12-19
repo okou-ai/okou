@@ -727,6 +727,7 @@ export function ProjectFolderPicker() {
   function onConfirm(next: ProjectEditorFolder) {
     setFolder(next);
     if (!projectName.trim()) {
+      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       setProjectName(folderBasename(next.path).slice(0, 120));
     }
     reset();

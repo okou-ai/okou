@@ -36,6 +36,8 @@
     <string name="mail_review_deleted">Excluído</string>
     <string name="mail_review_unavailable">Rascunho indisponível</string>
     <string name="mail_review_read_failed">Não foi possível carregar este rascunho.</string>
+    <string name="mail_review_load_failed">Não foi possível carregar o rascunho</string>
+    <string name="mail_review_gmail_timeout">O Gmail demorou muito para responder.</string>
     <string name="mail_review_batch_read_failed">Não foi possível carregar este lote de e-mails.</string>
     <string name="mail_review_rate_limited">Seu provedor de e-mail está limitando as solicitações. Tente novamente mais tarde.</string>
     <string name="mail_review_write_rejected">Não foi possível concluir a ação. Confira o rascunho e tente novamente.</string>

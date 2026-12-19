@@ -130,6 +130,7 @@ function BuiltinAccountManagerDialog() {
       }}
       onReviewScopes={(account) => {
         closeAccountManager();
+        // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
         setScopeReviewSelection({
           connectorSlug: connector.slug,
           connectionId: account.id,
@@ -160,6 +161,7 @@ function BuiltinScopeReviewDialog() {
       onReconnect={(selection) => {
         if (connector?.slug === selection.connectorSlug) {
           setScopeReviewSelection(null);
+          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
           openAccountConnect(connector, {
             kind: "reconnect",
             connectionId: selection.connectionId,

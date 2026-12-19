@@ -385,7 +385,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun returningToServiceKeepsPermissionsAndUsesTheLatestAccountOverview() =
-        withModel(CONNECTOR_CALENDAR) { fixture, model ->
+        withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
             val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
             model.showPermissions()
             val first = model.await { it.permissions.data != null }

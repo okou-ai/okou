@@ -9,6 +9,10 @@ import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionSta
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.settings.ModelAccountFramework
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.ModelAccountType
+import ai.okou.android.settings.SubscriptionResetResult
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -402,7 +406,17 @@ class ConversationActionCardsTest {
             val drafts =
                 mapOf(firstMailId to mailDraft("First"), secondMailId to mailDraft("Second"))
             val mailService =
-                mailDraftService(get = drafts::getValue, getBatch = { mailBatch(drafts) })
+                mailDraftService(
+                    get = drafts::getValue,
+                    getBatch = { mailBatch(drafts) },
+                    reviewBatch = {
+                        flow {
+                            for ((id, draft) in drafts) {
+                                emit(MailReviewItem(id, draft.toReviewDraft()))
+                            }
+                        }
+                    },
+                )
             val cards =
                 harness.cards(overlays = overlays) { scope ->
                     ConversationActionCardStores(
@@ -545,11 +559,14 @@ class ConversationActionCardsTest {
     private fun mailDraftService(
         get: suspend (String) -> MailDraft,
         getBatch: suspend (String) -> MailDraftBatch = { error("Unexpected batch") },
+        reviewBatch: (String) -> Flow<MailReviewItem> = { error("Unexpected batch review") },
     ): MailDraftService =
         object : MailDraftService {
             override suspend fun get(id: String) = get(id)
 
             override suspend fun getBatch(id: String) = getBatch(id)
+
+            override fun reviewBatch(id: String) = reviewBatch(id)
 
             override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
@@ -572,10 +589,10 @@ class ConversationActionCardsTest {
     private fun codexResetService(onRead: () -> Unit): CodexResetService =
         object : CodexResetService {
             override suspend fun subscription(accountId: String) =
-                RecoverySubscriptionsSubscriptionsItem(
+                ModelAccountSubscription(
                         id = accountId,
-                        type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                        framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                        type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                        framework = ModelAccountFramework.CODEX,
                         accountEmail = "$accountId@example.test",
                         createdAt = "2026-12-07T00:00:00Z",
                         updatedAt = "2026-12-07T00:00:00Z",
@@ -589,6 +606,6 @@ class ConversationActionCardsTest {
             override suspend fun resetSubscription(
                 accountId: String,
                 idempotencyKey: String,
-            ): ResetSubscriptionResult = error("Unexpected reset")
+            ): SubscriptionResetResult = error("Unexpected reset")
         }
 }

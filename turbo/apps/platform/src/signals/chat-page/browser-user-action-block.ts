@@ -345,6 +345,7 @@ function createSubscriptionSignals(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: `browserUserActionChanged:${threadId}`,
         loopCommand$: invalidate$,
       },

@@ -225,7 +225,7 @@ export const setupUserModelsRealtime$ = command(
     set(
       setAblyLoop$,
       {
-        scope: "user",
+        scope: "member",
         topic: "runModelsChanged",
         loopCommand$: handleRunModelsChanged$,
       },
@@ -234,6 +234,7 @@ export const setupUserModelsRealtime$ = command(
     set(
       setAblyPayloadLoop$,
       {
+        scope: "member",
         topic: "userPreferenceChanged",
         loopCommand$: handleUserPreferenceChanged$,
       },

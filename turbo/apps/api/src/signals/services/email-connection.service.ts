@@ -19,7 +19,7 @@ import {
 } from "@okouai/db/schema/email-integration";
 import { connectors } from "@okouai/db/runtime/connector";
 import { writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { clerk$, type ClerkUser } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
 import { getMemberRoleAndUpdateCache$ } from "./auth.service";
@@ -187,7 +187,7 @@ export const linkEmailIdentity$ = command(
       link.orgId === args.orgId &&
       !link.disconnectedAt;
     if (active) {
-      await publishUserSignal([args.userId], "email:changed");
+      await publishMemberSignal(args, "email:changed");
       signal.throwIfAborted();
       return link;
     }
@@ -376,7 +376,7 @@ export const consumeEmailConnectionCode$ = command(
     );
     signal.throwIfAborted();
     if (linked) {
-      await publishUserSignal([code.userId], "email:changed");
+      await publishMemberSignal(code, "email:changed");
       signal.throwIfAborted();
       return { kind: "linked", link: linked, replayed: false } as const;
     }
@@ -441,7 +441,7 @@ export const syncConnectedMailAccounts$ = command(
       .onConflictDoNothing({ target: emailUserLinks.emailAddress });
     signal.throwIfAborted();
     if ((created.rowCount ?? 0) > 0) {
-      await publishUserSignal([args.userId], "email:changed");
+      await publishMemberSignal(args, "email:changed");
       signal.throwIfAborted();
     }
   },
@@ -510,7 +510,7 @@ const replayEmailConnectionCode$ = command(
     if (link.userId !== code.userId || link.orgId !== code.orgId) {
       return { kind: "conflict" } as const;
     }
-    await publishUserSignal([code.userId], "email:changed");
+    await publishMemberSignal(code, "email:changed");
     signal.throwIfAborted();
     return { kind: "linked", link, replayed: true } as const;
   },

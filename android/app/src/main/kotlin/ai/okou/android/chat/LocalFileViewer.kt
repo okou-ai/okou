@@ -715,21 +715,15 @@ internal fun LocalFileViewer(
             },
             onBack = zipStack.lastOrNull()?.let { top -> { popLocalZipOverlay(top) } },
             pauseOnDrag = true,
-            transition = { from, to ->
-                val fromDepth = if (from is ZipEntryOverlay) 1 + from.depth else 0
-                val toDepth = if (to is ZipEntryOverlay) 1 + to.depth else 0
-                when {
-                    toDepth > fromDepth ->
-                        artifactPreviewTransition(
-                            WorkspacePageDirection.Push,
-                            (to as? ZipEntryOverlay)?.usesImageTransition(settled = false) == true,
-                        )
-                    toDepth < fromDepth ->
-                        artifactPreviewTransition(
-                            WorkspacePageDirection.Pop,
-                            (from as? ZipEntryOverlay)?.usesImageTransition(settled = true) == true,
-                        )
-                    else -> null
+            transition = { from, to, stackDirection ->
+                stackDirection?.let { direction ->
+                    val image =
+                        if (direction == WorkspacePageDirection.Push) {
+                            (to as? ZipEntryOverlay)?.usesImageTransition(settled = false) == true
+                        } else {
+                            (from as? ZipEntryOverlay)?.usesImageTransition(settled = true) == true
+                        }
+                    artifactPreviewTransition(direction, image)
                 }
             },
         ) { entry ->

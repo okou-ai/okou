@@ -3,15 +3,6 @@
 package ai.okou.android.preferences
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UpdatePreferencesRequestColorTheme
-import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
-import ai.okou.android.api.generated.UpdatePreferencesRequestTheme
-import ai.okou.android.api.generated.UserPreferences
-import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.api.generated.UserPreferencesLocale
-import ai.okou.android.api.generated.UserPreferencesSupportedLocalesItem
-import ai.okou.android.api.generated.UserPreferencesTheme
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -32,14 +23,17 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
-private const val TEST_PREFERENCES =
-    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
-
-private fun testPreferences(): UserPreferences = Json.decodeFromString(TEST_PREFERENCES)
+private fun testPreferences(): MemberPreferences =
+    MemberPreferences(
+        timezone = "UTC",
+        locale = MemberLocale.EN_US,
+        supportedLocales = MemberLocale.entries,
+        theme = MemberTheme.SYSTEM,
+        colorTheme = MemberColorTheme.DEFAULT,
+    )
 
 private val MemberPreferencesModel.state
     get() = uiState.value
@@ -72,7 +66,7 @@ private fun TestScope.pickTimezone(
     runCurrent()
 }
 
-private fun TestScope.pickLocale(model: MemberPreferencesModel, locale: UserPreferencesLocale) {
+private fun TestScope.pickLocale(model: MemberPreferencesModel, locale: MemberLocale) {
     model.selectLocale(locale)
     runCurrent()
 }
@@ -100,11 +94,11 @@ private fun assertReadyTimezone(model: MemberPreferencesModel, timezone: String)
 
 private fun patch(
     timezone: String? = null,
-    theme: UpdatePreferencesRequestTheme? = null,
-    colorTheme: UpdatePreferencesRequestColorTheme? = null,
-    locale: UpdatePreferencesRequestLocale? = null,
+    theme: MemberTheme? = null,
+    colorTheme: MemberColorTheme? = null,
+    locale: MemberLocale? = null,
 ) =
-    UpdatePreferencesRequest(
+    MemberPreferencesUpdate(
         timezone = timezone,
         theme = theme,
         colorTheme = colorTheme,
@@ -135,7 +129,7 @@ private fun MemberPreferencesModelTest.Service.holdWrite(): CompletableDeferred<
     }
 
 private fun MemberPreferencesModelTest.Service.holdFirstNonCancellableLoad(
-    onFirst: () -> UserPreferences,
+    onFirst: () -> MemberPreferences,
 ): Pair<CompletableDeferred<Unit>, () -> Int> {
     val gate = CompletableDeferred<Unit>()
     var reads = 0
@@ -149,9 +143,9 @@ private fun MemberPreferencesModelTest.Service.holdFirstNonCancellableLoad(
 }
 
 private fun MemberPreferencesModelTest.Service.failWithConflict(
-    predicate: (UpdatePreferencesRequest) -> Boolean = { true },
+    predicate: (MemberPreferencesUpdate) -> Boolean = { true },
     before: suspend () -> Unit = {},
-): suspend (UpdatePreferencesRequest) -> UserPreferences {
+): suspend (MemberPreferencesUpdate) -> MemberPreferences {
     val save = write
     write = { request ->
         if (predicate(request)) {
@@ -169,7 +163,7 @@ private fun TestScope.triggerTimezoneConflict(
     model: MemberPreferencesModel,
     service: MemberPreferencesModelTest.Service,
     timezone: String,
-): suspend (UpdatePreferencesRequest) -> UserPreferences {
+): suspend (MemberPreferencesUpdate) -> MemberPreferences {
     val save = service.failWithConflict()
     pickTimezone(model, timezone)
     return save
@@ -188,20 +182,14 @@ private fun TestScope.holdTimezoneConflict(
 class MemberPreferencesModelTest {
     internal class Service : MemberPreferencesService {
         var stored = testPreferences()
-        val requests = mutableListOf<UpdatePreferencesRequest>()
-        var load: suspend () -> UserPreferences = { stored }
-        var write: suspend (UpdatePreferencesRequest) -> UserPreferences = { request ->
+        val requests = mutableListOf<MemberPreferencesUpdate>()
+        var load: suspend () -> MemberPreferences = { stored }
+        var write: suspend (MemberPreferencesUpdate) -> MemberPreferences = { request ->
             stored =
                 stored.copy(
-                    theme =
-                        request.theme?.let { UserPreferencesTheme.valueOf(it.name) }
-                            ?: stored.theme,
-                    colorTheme =
-                        request.colorTheme?.let { UserPreferencesColorTheme.valueOf(it.name) }
-                            ?: stored.colorTheme,
-                    locale =
-                        request.locale?.let { UserPreferencesLocale.valueOf(it.name) }
-                            ?: stored.locale,
+                    theme = request.theme ?: stored.theme,
+                    colorTheme = request.colorTheme ?: stored.colorTheme,
+                    locale = request.locale ?: stored.locale,
                     timezone = request.timezone ?: stored.timezone,
                 )
             stored
@@ -209,7 +197,7 @@ class MemberPreferencesModelTest {
 
         override suspend fun preferences() = load()
 
-        override suspend fun updatePreferences(update: UpdatePreferencesRequest): UserPreferences {
+        override suspend fun updatePreferences(update: MemberPreferencesUpdate): MemberPreferences {
             requests += update
             return write(update)
         }
@@ -239,9 +227,9 @@ class MemberPreferencesModelTest {
         advanceTimeBy(60_000)
         assertEquals(3, attempts.size)
 
-        service.load = { confirmed.copy(locale = UserPreferencesLocale.JA_JP) }
+        service.load = { confirmed.copy(locale = MemberLocale.JA_JP) }
         refreshAndRun(model)
-        assertEquals(UserPreferencesLocale.JA_JP, model.state.confirmed.locale)
+        assertEquals(MemberLocale.JA_JP, model.state.confirmed.locale)
     }
 
     @Test
@@ -250,17 +238,17 @@ class MemberPreferencesModelTest {
             stored =
                 stored.copy(
                     colorTheme = null,
-                    locale = UserPreferencesLocale.JA_JP,
-                    supportedLocales = listOf(UserPreferencesSupportedLocalesItem.EN_US),
+                    locale = MemberLocale.JA_JP,
+                    supportedLocales = listOf(MemberLocale.EN_US),
                 )
         }) { model, api, _ ->
             runCurrent()
-            assertEquals(UserPreferencesColorTheme.DEFAULT, model.state.colorTheme)
-            assertEquals(UserPreferencesLocale.EN_US, model.state.locale)
+            assertEquals(MemberColorTheme.DEFAULT, model.state.colorTheme)
+            assertEquals(MemberLocale.EN_US, model.state.locale)
             assertNull(model.state.confirmed.colorTheme)
-            pickLocale(model, UserPreferencesLocale.ZH_HANT)
+            pickLocale(model, MemberLocale.ZH_HANT)
             assertTrue(api.requests.isEmpty())
-            assertEquals(UserPreferencesLocale.JA_JP, api.stored.locale)
+            assertEquals(MemberLocale.JA_JP, api.stored.locale)
         }
 
     @Test
@@ -307,18 +295,18 @@ class MemberPreferencesModelTest {
         }
         pickTimezone(model, "Asia/Tokyo")
         model.selectTimezone("Asia/Shanghai")
-        model.selectTheme(UserPreferencesTheme.DARK)
+        model.selectTheme(MemberTheme.DARK)
         completeGate(release)
 
         assertEquals(
             listOf(
                 patch(timezone = "Asia/Tokyo"),
-                patch(timezone = "Asia/Shanghai", theme = UpdatePreferencesRequestTheme.DARK),
+                patch(timezone = "Asia/Shanghai", theme = MemberTheme.DARK),
             ),
             api.requests,
         )
         assertEquals("Asia/Shanghai", api.stored.timezone)
-        assertEquals(UserPreferencesTheme.DARK, api.stored.theme)
+        assertEquals(MemberTheme.DARK, api.stored.theme)
         assertNull(model.state.pending)
     }
 
@@ -349,21 +337,21 @@ class MemberPreferencesModelTest {
     @Test
     fun heldSaveKeepsTheLatestChoicesAndSerializesTheNextPatch() = check { model, api, _ ->
         val gate = api.holdWrite()
-        pickLocale(model, UserPreferencesLocale.ZH_HANT)
+        pickLocale(model, MemberLocale.ZH_HANT)
         assertEquals(PreferenceStatus.Saving, model.state.status)
-        assertEquals(UserPreferencesLocale.ZH_HANT, model.state.locale)
-        assertEquals(UserPreferencesLocale.EN_US, model.state.confirmed.locale)
+        assertEquals(MemberLocale.ZH_HANT, model.state.locale)
+        assertEquals(MemberLocale.EN_US, model.state.confirmed.locale)
         model.refresh()
-        model.selectColorTheme(UserPreferencesColorTheme.BERRY_BLUSH)
-        model.selectLocale(UserPreferencesLocale.JA_JP)
-        model.selectLocale(UserPreferencesLocale.ZH_HANS)
+        model.selectColorTheme(MemberColorTheme.BERRY_BLUSH)
+        model.selectLocale(MemberLocale.JA_JP)
+        model.selectLocale(MemberLocale.ZH_HANS)
         assertEquals(PreferenceStatus.Saving, model.state.status)
-        assertEquals(UserPreferencesLocale.ZH_HANS, model.state.locale)
+        assertEquals(MemberLocale.ZH_HANS, model.state.locale)
         assertEquals(1, api.requests.size)
         completeGate(gate)
         assertEquals(PreferenceStatus.Ready, model.state.status)
-        assertEquals(UserPreferencesLocale.ZH_HANS, model.state.confirmed.locale)
-        assertEquals(UserPreferencesColorTheme.BERRY_BLUSH, model.state.confirmed.colorTheme)
+        assertEquals(MemberLocale.ZH_HANS, model.state.confirmed.locale)
+        assertEquals(MemberColorTheme.BERRY_BLUSH, model.state.confirmed.colorTheme)
         assertEquals(2, api.requests.size)
         assertNull(api.requests.first().colorTheme)
         assertNull(api.requests.last().theme)
@@ -376,34 +364,34 @@ class MemberPreferencesModelTest {
             val commit = api.write
             val reads = api.countReads()
             api.write = { throw ApiFailure.IncompatibleResponse() }
-            model.selectColorTheme(UserPreferencesColorTheme.BERRY_BLUSH)
+            model.selectColorTheme(MemberColorTheme.BERRY_BLUSH)
             runCurrent()
 
             assertEquals(PreferenceStatus.Ready, model.state.status)
             assertEquals(
-                UserPreferencesColorTheme.BERRY_BLUSH,
+                MemberColorTheme.BERRY_BLUSH,
                 model.state.localSnapshot.colorTheme,
             )
-            assertEquals(UserPreferencesColorTheme.DEFAULT, model.state.confirmed.colorTheme)
+            assertEquals(MemberColorTheme.DEFAULT, model.state.confirmed.colorTheme)
             assertNull(model.state.pending)
             assertTrue(model.notices.value.single().keptAppearance)
             assertFalse(model.notices.value.single().rolledBack)
             assertEquals(0, reads())
 
             api.write = commit
-            pickLocale(model, UserPreferencesLocale.JA_JP)
+            pickLocale(model, MemberLocale.JA_JP)
             assertEquals(
                 listOf(
-                    patch(colorTheme = UpdatePreferencesRequestColorTheme.BERRY_BLUSH),
-                    patch(locale = UpdatePreferencesRequestLocale.JA_JP),
+                    patch(colorTheme = MemberColorTheme.BERRY_BLUSH),
+                    patch(locale = MemberLocale.JA_JP),
                 ),
                 api.requests,
             )
             assertEquals(
-                UserPreferencesColorTheme.BERRY_BLUSH,
+                MemberColorTheme.BERRY_BLUSH,
                 model.state.localSnapshot.colorTheme,
             )
-            assertEquals(UserPreferencesLocale.JA_JP, model.state.confirmed.locale)
+            assertEquals(MemberLocale.JA_JP, model.state.confirmed.locale)
             assertEquals(0, reads())
             assertEquals(1, model.notices.value.size)
         }
@@ -414,31 +402,31 @@ class MemberPreferencesModelTest {
             val save = api.failWithConflict()
             val read = api.holdLoad()
             refreshAndRun(model)
-            model.selectTheme(UserPreferencesTheme.DARK)
+            model.selectTheme(MemberTheme.DARK)
             model.selectTimezone("Asia/Tokyo")
             completeGate(read)
             assertEquals(PreferenceStatus.SaveFailed, model.state.status)
             assertEquals("Asia/Tokyo", api.stored.timezone)
-            assertEquals(UserPreferencesTheme.DARK, api.stored.theme)
+            assertEquals(MemberTheme.DARK, api.stored.theme)
 
-            api.stored = api.stored.copy(theme = UserPreferencesTheme.LIGHT)
+            api.stored = api.stored.copy(theme = MemberTheme.LIGHT)
             api.write = save
             pickTimezone(model, model.state.timezone)
 
             assertEquals(
                 listOf(
-                    patch(timezone = "Asia/Tokyo", theme = UpdatePreferencesRequestTheme.DARK),
+                    patch(timezone = "Asia/Tokyo", theme = MemberTheme.DARK),
                     patch(timezone = "Asia/Tokyo"),
                 ),
                 api.requests,
             )
             assertEquals(PreferenceStatus.Ready, model.state.status)
-            assertEquals(UserPreferencesTheme.DARK, model.state.confirmed.theme)
-            assertEquals(UserPreferencesTheme.LIGHT, api.stored.theme)
+            assertEquals(MemberTheme.DARK, model.state.confirmed.theme)
+            assertEquals(MemberTheme.LIGHT, api.stored.theme)
             assertNull(model.state.pending)
 
             refreshAndRun(model)
-            assertEquals(UserPreferencesTheme.LIGHT, model.state.confirmed.theme)
+            assertEquals(MemberTheme.LIGHT, model.state.confirmed.theme)
         }
 
     @Test
@@ -459,19 +447,19 @@ class MemberPreferencesModelTest {
         check { model, api, _ ->
             val reads = api.countReads()
             val gate = holdTimezoneConflict(model, api, "Asia/Tokyo")
-            model.selectTheme(UserPreferencesTheme.DARK)
+            model.selectTheme(MemberTheme.DARK)
             completeGate(gate)
 
             assertEquals(
                 listOf(
                     patch(timezone = "Asia/Tokyo"),
-                    patch(theme = UpdatePreferencesRequestTheme.DARK),
+                    patch(theme = MemberTheme.DARK),
                 ),
                 api.requests,
             )
             assertTrue(model.state.timezoneScheduleUpdatePending)
             assertEquals("Asia/Tokyo", model.state.confirmed.timezone)
-            assertEquals(UserPreferencesTheme.DARK, api.stored.theme)
+            assertEquals(MemberTheme.DARK, api.stored.theme)
             assertEquals(0, reads())
 
             api.stored = api.stored.copy(timezone = "Asia/Shanghai")
@@ -493,12 +481,12 @@ class MemberPreferencesModelTest {
             save(update)
         }
         pickTimezone(model, model.state.timezone)
-        model.selectTheme(UserPreferencesTheme.DARK)
+        model.selectTheme(MemberTheme.DARK)
         completeGate(throttle)
 
         assertEquals(3, api.requests.size)
-        assertEquals(patch(theme = UpdatePreferencesRequestTheme.DARK), api.requests.last())
-        assertEquals(UserPreferencesTheme.DARK, model.state.confirmed.theme)
+        assertEquals(patch(theme = MemberTheme.DARK), api.requests.last())
+        assertEquals(MemberTheme.DARK, model.state.confirmed.theme)
         assertTrue(model.state.timezoneScheduleUpdatePending)
         advance(10_000)
         assertEquals(3, api.requests.size)
@@ -543,18 +531,18 @@ class MemberPreferencesModelTest {
     fun choicesQueuedDuringAReadOnlySendTheLastValue() = check { model, api, _ ->
         val read = api.holdLoad()
         refreshAndRun(model)
-        model.selectTheme(UserPreferencesTheme.DARK)
-        model.selectTheme(UserPreferencesTheme.LIGHT)
+        model.selectTheme(MemberTheme.DARK)
+        model.selectTheme(MemberTheme.LIGHT)
         model.selectTimezone("Asia/Tokyo")
         pickTimezone(model, "Asia/Shanghai")
-        assertEquals(UserPreferencesTheme.LIGHT, model.state.theme)
+        assertEquals(MemberTheme.LIGHT, model.state.theme)
         assertEquals("Asia/Shanghai", model.state.timezone)
         assertEquals("UTC", model.state.confirmed.timezone)
         assertTrue(api.requests.isEmpty())
 
         completeGate(read)
-        assertEquals(UserPreferencesTheme.LIGHT, model.state.confirmed.theme)
-        assertEquals(UpdatePreferencesRequestTheme.LIGHT, api.requests.single().theme)
+        assertEquals(MemberTheme.LIGHT, model.state.confirmed.theme)
+        assertEquals(MemberTheme.LIGHT, api.requests.single().theme)
         assertEquals("Asia/Shanghai", api.requests.single().timezone)
         assertEquals("Asia/Shanghai", model.state.confirmed.timezone)
     }
@@ -568,9 +556,9 @@ class MemberPreferencesModelTest {
             writes += currentTime
             throw httpError(429, retryAfterSeconds = 2L)
         }
-        model.selectLocale(UserPreferencesLocale.JA_JP)
+        model.selectLocale(MemberLocale.JA_JP)
         advance(3_999)
-        assertEquals(UserPreferencesLocale.JA_JP, model.state.locale)
+        assertEquals(MemberLocale.JA_JP, model.state.locale)
         assertEquals(listOf(0L, 2_000L), writes)
 
         advance(1)
@@ -591,18 +579,18 @@ class MemberPreferencesModelTest {
                 if (writes.size == 1) throw httpError(429, retryAfterSeconds = 10)
                 save(update)
             }
-            pickLocale(model, UserPreferencesLocale.JA_JP)
-            model.selectTheme(UserPreferencesTheme.DARK)
+            pickLocale(model, MemberLocale.JA_JP)
+            model.selectTheme(MemberTheme.DARK)
             advance(9_999)
             assertEquals(listOf(0L), writes)
-            assertEquals(UserPreferencesTheme.DARK, model.state.theme)
+            assertEquals(MemberTheme.DARK, model.state.theme)
 
             advance(1)
             assertEquals(listOf(0L, 10_000L), writes)
             assertEquals(
                 patch(
-                    locale = UpdatePreferencesRequestLocale.JA_JP,
-                    theme = UpdatePreferencesRequestTheme.DARK,
+                    locale = MemberLocale.JA_JP,
+                    theme = MemberTheme.DARK,
                 ),
                 api.requests.last(),
             )
@@ -619,47 +607,47 @@ class MemberPreferencesModelTest {
             throw httpError(429, retryAfterSeconds = 2L)
         }
         val confirmed = model.state.locale
-        model.selectLocale(UserPreferencesLocale.JA_JP)
+        model.selectLocale(MemberLocale.JA_JP)
         advance(2_000)
-        model.selectTheme(UserPreferencesTheme.DARK)
+        model.selectTheme(MemberTheme.DARK)
         completeGate(secondWrite)
 
         advance(4_000)
         assertEquals(listOf(0L, 2_000L, 4_000L), writes)
         assertEquals(confirmed, model.state.locale)
-        assertEquals(UserPreferencesTheme.DARK, model.state.localSnapshot.theme)
+        assertEquals(MemberTheme.DARK, model.state.localSnapshot.theme)
         assertNull(model.state.pending)
     }
 
     @Test
     fun sharedAppearanceReadsCanonicalModeAndKeepsLocalModeOnRejection() =
         check({ stored = stored.copy(theme = null) }) { model, api, _ ->
-            assertEquals(UserPreferencesTheme.SYSTEM, model.state.theme)
+            assertEquals(MemberTheme.SYSTEM, model.state.theme)
             assertTrue(api.requests.isEmpty())
 
-            api.stored = api.stored.copy(theme = UserPreferencesTheme.DARK)
+            api.stored = api.stored.copy(theme = MemberTheme.DARK)
             refreshAndRun(model)
-            assertEquals(UserPreferencesTheme.DARK, model.state.confirmed.theme)
+            assertEquals(MemberTheme.DARK, model.state.confirmed.theme)
 
             val save = api.write
             api.write = { throw badRequestError() }
-            model.selectTheme(UserPreferencesTheme.LIGHT)
+            model.selectTheme(MemberTheme.LIGHT)
             runCurrent()
             assertEquals(PreferenceStatus.Ready, model.state.status)
-            assertEquals(UserPreferencesTheme.LIGHT, model.state.localSnapshot.theme)
-            assertEquals(UserPreferencesTheme.DARK, model.state.confirmed.theme)
+            assertEquals(MemberTheme.LIGHT, model.state.localSnapshot.theme)
+            assertEquals(MemberTheme.DARK, model.state.confirmed.theme)
             assertNull(model.state.pending)
             val notice = model.notices.value.single()
             assertFalse(notice.rolledBack)
             assertTrue(notice.keptAppearance)
-            assertEquals(patch(theme = UpdatePreferencesRequestTheme.LIGHT), api.requests.single())
+            assertEquals(patch(theme = MemberTheme.LIGHT), api.requests.single())
 
             api.write = save
-            pickLocale(model, UserPreferencesLocale.JA_JP)
+            pickLocale(model, MemberLocale.JA_JP)
             assertNull(api.requests.last().theme)
-            assertEquals(UserPreferencesTheme.LIGHT, model.state.theme)
+            assertEquals(MemberTheme.LIGHT, model.state.theme)
             refreshAndRun(model)
-            assertEquals(UserPreferencesTheme.DARK, model.state.theme)
+            assertEquals(MemberTheme.DARK, model.state.theme)
         }
 
     @Test
@@ -667,14 +655,14 @@ class MemberPreferencesModelTest {
         val gate = CompletableDeferred<Unit>()
         api.load = {
             withContext(NonCancellable) { gate.await() }
-            api.stored.copy(locale = UserPreferencesLocale.JA_JP)
+            api.stored.copy(locale = MemberLocale.JA_JP)
         }
         refreshAndRun(model)
         store.clear()
         completeGate(gate)
-        assertEquals(UserPreferencesLocale.EN_US, model.state.confirmed.locale)
-        model.selectColorTheme(UserPreferencesColorTheme.GOLDEN_HOUR)
-        model.selectTheme(UserPreferencesTheme.DARK)
+        assertEquals(MemberLocale.EN_US, model.state.confirmed.locale)
+        model.selectColorTheme(MemberColorTheme.GOLDEN_HOUR)
+        model.selectTheme(MemberTheme.DARK)
         pickTimezone(model, model.state.timezone)
         assertTrue(api.requests.isEmpty())
     }
@@ -728,7 +716,7 @@ class MemberPreferencesRefreshTest {
             val commit = service.write
             val reads = service.countReads()
             service.write = { request ->
-                if (request.locale == UpdatePreferencesRequestLocale.JA_JP) {
+                if (request.locale == MemberLocale.JA_JP) {
                     firstWrite.await()
                     val _ = commit(request)
                     throw IOException("response lost")
@@ -736,20 +724,20 @@ class MemberPreferencesRefreshTest {
                 commit(request)
             }
 
-            pickLocale(model, UserPreferencesLocale.JA_JP)
+            pickLocale(model, MemberLocale.JA_JP)
             assertNull(model.pendingForWorkspaceRestore())
-            model.selectLocale(UserPreferencesLocale.EN_US)
-            assertEquals(UserPreferencesLocale.EN_US, model.pendingForWorkspaceRestore()?.locale)
-            assertEquals(UserPreferencesLocale.EN_US, model.state.locale)
+            model.selectLocale(MemberLocale.EN_US)
+            assertEquals(MemberLocale.EN_US, model.pendingForWorkspaceRestore()?.locale)
+            assertEquals(MemberLocale.EN_US, model.state.locale)
             completeGate(firstWrite)
             assertEquals(0, reads())
 
             assertEquals(
-                listOf(UpdatePreferencesRequestLocale.JA_JP, UpdatePreferencesRequestLocale.EN_US),
+                listOf(MemberLocale.JA_JP, MemberLocale.EN_US),
                 service.requests.map { it.locale },
             )
-            assertEquals(UserPreferencesLocale.EN_US, service.stored.locale)
-            assertEquals(UserPreferencesLocale.EN_US, model.state.confirmed.locale)
+            assertEquals(MemberLocale.EN_US, service.stored.locale)
+            assertEquals(MemberLocale.EN_US, model.state.confirmed.locale)
             assertNull(model.state.pending)
         }
 
@@ -789,7 +777,7 @@ class MemberPreferencesRefreshTest {
     fun lateReadCannotPublishAndDueRefreshWaitsForThePendingWrite() = check { model, service, _ ->
         val (readGate, reads) =
             service.holdFirstNonCancellableLoad {
-                service.stored.copy(locale = UserPreferencesLocale.JA_JP)
+                service.stored.copy(locale = MemberLocale.JA_JP)
             }
         val writeGate = service.holdWrite()
         model.foreground(true)
@@ -797,17 +785,17 @@ class MemberPreferencesRefreshTest {
         assertEquals(1, reads())
 
         model.showSettings(true)
-        model.selectLocale(UserPreferencesLocale.ZH_HANT)
+        model.selectLocale(MemberLocale.ZH_HANT)
         closeSettings(model)
-        assertEquals(UserPreferencesLocale.ZH_HANT, model.state.locale)
+        assertEquals(MemberLocale.ZH_HANT, model.state.locale)
         assertTrue(service.requests.isEmpty())
         completeGate(readGate)
-        assertEquals(UserPreferencesLocale.EN_US, model.state.confirmed.locale)
+        assertEquals(MemberLocale.EN_US, model.state.confirmed.locale)
         assertEquals(1, service.requests.size)
         assertEquals(1, reads())
         completeGate(writeGate)
         assertEquals(2, reads())
-        assertEquals(UserPreferencesLocale.ZH_HANT, model.state.confirmed.locale)
+        assertEquals(MemberLocale.ZH_HANT, model.state.confirmed.locale)
     }
 
     @Test
@@ -851,8 +839,8 @@ class MemberPreferencesRefreshTest {
         assertEquals(listOf(600_000L), attempts)
 
         model.showSettings(true)
-        pickLocale(model, UserPreferencesLocale.JA_JP)
-        assertEquals(UserPreferencesLocale.JA_JP, model.state.confirmed.locale)
+        pickLocale(model, MemberLocale.JA_JP)
+        assertEquals(MemberLocale.JA_JP, model.state.confirmed.locale)
         advanceTimeBy(1_000)
         closeSettings(model)
         advance(28_999)
@@ -886,9 +874,9 @@ class MemberPreferencesRefreshTest {
             }
             val reads = service.countReads()
             openForegroundSettings(model)
-            pickLocale(model, UserPreferencesLocale.JA_JP)
+            pickLocale(model, MemberLocale.JA_JP)
             assertEquals(PreferenceStatus.Ready, model.state.status)
-            assertEquals(UserPreferencesLocale.EN_US, model.state.locale)
+            assertEquals(MemberLocale.EN_US, model.state.locale)
             assertTrue(model.notices.value.single().rolledBack)
             assertNull(model.pendingForWorkspaceRestore())
             assertEquals(0, reads())
@@ -899,7 +887,7 @@ class MemberPreferencesRefreshTest {
             advance(1)
             assertEquals(1, reads())
             assertEquals(1, service.requests.size)
-            assertEquals(UserPreferencesLocale.JA_JP, model.state.confirmed.locale)
+            assertEquals(MemberLocale.JA_JP, model.state.confirmed.locale)
             assertNull(model.state.pending)
         }
 
@@ -918,9 +906,9 @@ class MemberPreferencesRefreshTest {
             assertEquals(1, service.requests.size)
 
             service.load = { service.stored }
-            service.stored = service.stored.copy(locale = UserPreferencesLocale.JA_JP)
+            service.stored = service.stored.copy(locale = MemberLocale.JA_JP)
             advance(600_000)
-            assertEquals(UserPreferencesLocale.JA_JP, model.state.confirmed.locale)
+            assertEquals(MemberLocale.JA_JP, model.state.confirmed.locale)
             assertTrue(model.state.timezoneScheduleUpdatePending)
             assertEquals(PreferenceStatus.SaveFailed, model.state.status)
             assertEquals(1, service.requests.size)
@@ -936,13 +924,13 @@ class MemberPreferencesRefreshTest {
         val save = api.write
         api.write = { throw IOException("response lost") }
         openForegroundSettings(model)
-        model.selectTheme(UserPreferencesTheme.DARK)
+        model.selectTheme(MemberTheme.DARK)
         runCurrent()
 
         api.write = save
         triggerTimezoneConflict(model, api, "Asia/Tokyo")
 
-        api.stored = api.stored.copy(locale = UserPreferencesLocale.JA_JP)
+        api.stored = api.stored.copy(locale = MemberLocale.JA_JP)
         val verifyTimezone = api.holdLoad()
         api.write = save
         pickTimezone(model, model.state.timezone)
@@ -951,8 +939,8 @@ class MemberPreferencesRefreshTest {
 
         assertEquals(3, api.requests.size)
         assertEquals(patch(timezone = "Asia/Tokyo"), api.requests.last())
-        assertEquals(UserPreferencesTheme.DARK, model.state.localSnapshot.theme)
-        assertEquals(UserPreferencesLocale.EN_US, model.state.locale)
+        assertEquals(MemberTheme.DARK, model.state.localSnapshot.theme)
+        assertEquals(MemberLocale.EN_US, model.state.locale)
         assertFalse(model.state.timezoneScheduleUpdatePending)
     }
 

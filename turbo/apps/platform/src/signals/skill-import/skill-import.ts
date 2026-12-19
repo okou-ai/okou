@@ -90,7 +90,7 @@ export function createSkillImportSignals(options: SkillImportOptions) {
     set(
       setAblyInvalidationLoop$,
       {
-        scope: "user",
+        scope: "member",
         topic: "skillImportChanged",
         invalidations: [reloadImported$],
       },

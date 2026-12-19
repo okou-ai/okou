@@ -362,7 +362,7 @@ export const captureAndStoreBrowserScreenshot$ = command(
 
         // Persistence is the success boundary; a deadline after commit must
         // not turn an available preview into a failed capture metric.
-        await publishBrowserSessionChangedSafely(browser.userId, {
+        await publishBrowserSessionChangedSafely(browser, {
           threadId: browser.chatThreadId,
         });
         return true;

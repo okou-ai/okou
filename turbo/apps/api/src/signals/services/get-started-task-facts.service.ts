@@ -64,7 +64,6 @@ export const refreshGetStartedTask$ = command(
       publishGetStartedProgressChanged(
         {
           orgId: event.orgId,
-          actorUserId: event.userId,
           rewardTarget: orgReward ? "org" : "user",
           beneficiaryUserId: orgReward
             ? null

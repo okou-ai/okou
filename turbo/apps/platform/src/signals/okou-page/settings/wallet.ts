@@ -88,6 +88,7 @@ export const observeWalletConnection$ = command(
     set(
       setAblyPayloadLoop$,
       {
+        scope: "member",
         topic: "wallet:changed",
         loopCommand$: onWalletChanged$,
       },

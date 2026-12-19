@@ -11,7 +11,7 @@ const context = testContext();
 const { installMessageExperienceChat } =
   createMessageExperienceHelpers(context);
 const THREAD_ID = "b0000000-0000-4000-a000-000000000c91";
-const CHANNEL = "user:test-user-123";
+const CHANNEL = "user-org:test-user-123:org_default:member";
 const TOPIC = "bankingAccessChanged";
 const ANSWER = "I need read access to your bank accounts.";
 

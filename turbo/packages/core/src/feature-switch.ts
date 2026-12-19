@@ -66,6 +66,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description: "Sync chat drafts across devices while typing.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ComposerImageCategories]: {
     maintainer: "bingjie@okou.ai",
@@ -105,7 +106,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.InstantMode]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Preview replies while typing in existing Web chats. Sends unsent plain text and recent messages to DeepSeek via OpenRouter before you press Send.",
+      "Show a temporary status line after you send a plain text message. Uses DeepSeek via OpenRouter with the sent text and recent chat history.",
     enabled: false,
   },
   [FeatureSwitchKey.ChatRunActivity]: {

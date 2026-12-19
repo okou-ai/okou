@@ -10,7 +10,7 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import { clerk$ } from "../external/clerk";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import {
   EMAIL_CHANNEL_ADDRESS,
   processEmailChannelMessage$,
@@ -220,7 +220,7 @@ const unlink$ = command(async ({ get, set }, signal: AbortSignal) => {
       ),
     );
   signal.throwIfAborted();
-  await publishUserSignal([auth.userId], "email:changed");
+  await publishMemberSignal(auth, "email:changed");
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });

@@ -1,7 +1,6 @@
 package ai.okou.android.instructions
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore

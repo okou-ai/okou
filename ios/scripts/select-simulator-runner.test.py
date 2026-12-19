@@ -135,6 +135,9 @@ class SelectionTests(unittest.TestCase):
         self, *, guard=False, updated_pr=None, mode=None, worker_env=None, lag=0
     ):
         env = self.env.copy()
+        dispatch = {"parent": "75", "commit": HEAD}
+        if env.get("GITHUB_JOB") == "select-native":
+            dispatch["native"] = "true"
         event = {
             "action": "checks_requested",
             "repository": {"full_name": REPO},
@@ -144,7 +147,7 @@ class SelectionTests(unittest.TestCase):
             mode = "--guard" if guard else mode
             event = {
                 "repository": {"full_name": REPO},
-                "inputs": {"parent": "75", "commit": HEAD},
+                "inputs": dispatch,
             }
             self.data[PARENT] = {
                 "actor": {"id": env.get("GITHUB_ACTOR_ID")},
@@ -159,6 +162,7 @@ class SelectionTests(unittest.TestCase):
                 GITHUB_REF="refs/heads/main",
                 GITHUB_ACTOR_ID="41898282",
             )
+            env.update(GITHUB_JOB="build-test-mini")
             env.update(worker_env or {})
         self.event_file.write_text(json.dumps(event))
         self.seconds = 0
@@ -192,7 +196,7 @@ class SelectionTests(unittest.TestCase):
                 if key == DISPATCH:
                     self.assertEqual(
                         json.loads(request.data),
-                        {"ref": "main", "inputs": {"parent": "75", "commit": HEAD}},
+                        {"ref": "main", "inputs": dispatch},
                     )
                 if key == JOBS:
                     advance(lag)
@@ -229,6 +233,68 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.requests.count(DISPATCH), 1)
         self.assertEqual(self.evaluate(mode="--wait"), "")
         self.assertEqual(self.evaluate(guard=True), "")
+
+    def test_native_dispatch_guard_and_recovery_use_the_same_grant(self):
+        self.env["GITHUB_JOB"] = "select-native"
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+        self.assertEqual(self.evaluate(mode="--wait"), "")
+        self.job.update(status="queued", runner_id=None)
+        self.assertEqual(self.evaluate(), "route=hosted\n")
+        self.assertEqual(self.requests.count(DISPATCH), 1)
+        self.assertEqual(self.requests[-1], CANCEL)
+
+    def test_native_build_control_changes_stay_hosted_on_both_sides_of_rename(self):
+        self.env["GITHUB_JOB"] = "select-native"
+        for field in ("filename", "previous_filename"):
+            for path in (
+                "ios/Packages/ChatData/Package.swift",
+                "ios/Packages/ChatData/Package@swift-6.0.swift",
+                "ios/Config/Local.xcconfig",
+            ):
+                with (
+                    self.subTest(path=path, field=field),
+                    patch.dict(self.item, {field: path}),
+                    patch.dict(self.data[FILES][0], {field: path}),
+                ):
+                    self.assertEqual(self.evaluate(), "route=hosted\n")
+                    self.assertNotIn(DISPATCH, self.requests)
+                    with self.assertRaises(SystemExit):
+                        self.evaluate(guard=True)
+
+    def test_native_success_requires_both_suites_archive_transfer_and_cleanup(self):
+        self.env["GITHUB_JOB"] = "select-native"
+        steps = [
+            {"name": name, "conclusion": "success"}
+            for name in (
+                selector.DEVICE_STEP,
+                selector.TEST_STEP,
+                selector.NATIVE_STEP,
+                selector.TRANSFER_STEP,
+                selector.STOP_STEP,
+            )
+        ]
+        self.job.update(status="completed", conclusion="success", steps=steps)
+        self.assertEqual(self.evaluate(mode="--finish"), "route=mini\n")
+        for step in steps:
+            with (
+                self.subTest(step=step["name"]),
+                patch.dict(step, conclusion="skipped"),
+            ):
+                with self.assertRaises(RuntimeError):
+                    self.evaluate(mode="--finish")
+        self.job["conclusion"] = "failure"
+        for step in steps[1:4]:
+            with (
+                self.subTest(step=step["name"]),
+                patch.dict(step, conclusion="failure"),
+            ):
+                with self.assertRaises(RuntimeError):
+                    self.evaluate(mode="--finish")
+        for step in steps:
+            step["conclusion"] = "skipped"
+        steps[0]["conclusion"] = "failure"
+        self.assertEqual(self.evaluate(mode="--finish"), "route=hosted\n")
 
     def test_redirects_never_forward_a_token_or_allow_dispatch(self):
         for path in (REVIEWS, DISPATCH):
@@ -796,6 +862,27 @@ class WorkflowTests(unittest.TestCase):
             "!cancelled() && needs.select-simulator.result == 'success' && "
             "needs.select-simulator.outputs.route == 'mini'",
         )
+        native = parent["select-native"]
+        self.assertEqual(native["steps"], controller["steps"])
+        self.assertIn("vars.IOS_MINI_NATIVE == 'true'", native["if"])
+        self.assertIn("vars.IOS_MINI_NATIVE != 'true'", controller["if"])
+        self.assertEqual(native["needs"], "detect")
+        for name in ("test-packages", "build-archive", "prepare-package-sources"):
+            self.assertIn("select-native", parent[name]["needs"])
+            self.assertIn("needs.select-native.result == 'skipped'", parent[name]["if"])
+            self.assertIn(
+                "needs.select-native.outputs.route == 'hosted'", parent[name]["if"]
+            )
+        importer = parent["build-native-mini"]
+        self.assertIn("needs.select-native.outputs.route == 'mini'", importer["if"])
+        self.assertEqual(
+            importer["steps"][1]["with"]["run-id"],
+            "${{ needs.select-native.outputs.child }}",
+        )
+        self.assertIn("verify-mini", importer["steps"][2]["run"])
+        self.assertNotIn("secrets.", json.dumps([native, importer]))
+        self.assertIn("build-native-mini", parent["publish-archive"]["needs"])
+        self.assertIn("build-native-mini", parent["ci-gate-ios"]["needs"])
         self.assertIn("sea-mini-1", worker["runs-on"])
         self.assertIn("github.actor_id == '41898282'", worker["if"])
         self.assertIn("github.ref == 'refs/heads/main'", worker["if"])
@@ -818,6 +905,8 @@ class WorkflowTests(unittest.TestCase):
         tests = named(worker, selector.TEST_STEP)
         self.assertIn("bash ios/scripts/ci-test.sh run", tests["run"])
         self.assertIn('exit "$status"', tests["run"])
+        self.assertIn("ios/scripts/ci-native.py", tests["run"])
+        self.assertEqual(named(worker, selector.NATIVE_STEP)["if"], "inputs.native")
         self.assertNotIn("continue-on-error", tests)
         proof = named(worker, selector.DESTINATION_STEP)
         self.assertIn("steps.tests.outputs.exit_code == '70'", proof["if"])

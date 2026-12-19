@@ -304,6 +304,7 @@ internal data class WorkspaceDetailChromeSnapshot(
 private data class WorkspaceMainPageContext(
     val pageKey: Any,
     val currentMain: Boolean,
+    val findMatch: Boolean,
     val chatTarget: WorkspaceTarget.Chat?,
     val pageThread: ConfirmedChat?,
     val pageDraft: ComposerTarget?,
@@ -485,6 +486,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
 @Composable
 internal fun WorkspaceDetailBarHost(
     transitionKey: Any,
+    findMatch: Boolean,
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
 ) {
@@ -495,10 +497,16 @@ internal fun WorkspaceDetailBarHost(
     val actions = state.actions
     val target = frame.target
     val shareVisit = session.shareVisit
-    val findMatchOpen =
+    val showsBack =
         retainLivePageContent(
             LocalDestinationInteractive.current,
-            frame.findVisit?.target != null,
+            frame.showWorkspaceBack || findMatch,
+        )
+    val previewBackLabel =
+        retainLivePageContent(
+            LocalDestinationInteractive.current,
+            (frame.hub.artifactSource != null || frame.linkedFrom?.fromPreview == true) &&
+                !findMatch,
         )
     ConversationShareChrome(
         session.shareChromeConversation,
@@ -527,7 +535,7 @@ internal fun WorkspaceDetailBarHost(
                 else MaterialTheme.typography.titleLarge,
             onBack =
                 if (sharing) actions::finishShare
-                else if (frame.showWorkspaceBack || findMatchOpen) {
+                else if (showsBack) {
                     {
                         platform.focus.clearFocus()
                         platform.keyboard?.hide()
@@ -537,11 +545,7 @@ internal fun WorkspaceDetailBarHost(
             backLabel =
                 stringResource(
                     if (sharing) UiR.string.updates_close
-                    else if (
-                        (frame.hub.artifactSource != null ||
-                            frame.linkedFrom?.fromPreview == true) && !findMatchOpen
-                    )
-                        R.string.artifact_return_preview
+                    else if (previewBackLabel) R.string.artifact_return_preview
                     else UiR.string.back,
                 ),
             backIcon = if (sharing) UiR.drawable.okou_ic_close else UiR.drawable.okou_ic_arrow_back,
@@ -707,6 +711,7 @@ internal fun WorkspaceConversationSubpageHost(
 
 @Composable
 internal fun ColumnScope.WorkspaceMainDetailHost(
+    route: WorkspaceDetailRoute,
     page: WorkspaceDetailPage.Main,
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
@@ -743,7 +748,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     val pageShowsBack =
         retainLivePageContent(
             currentMain,
-            if (currentMain) frame.showWorkspaceBack || frame.findVisit?.target != null
+            if (currentMain) frame.showWorkspaceBack || page.findMatch
             else underlayBack?.showsBack == true,
         )
     val pageBackLabel =
@@ -752,7 +757,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             if (currentMain) {
                 if (
                     (frame.hub.artifactSource != null || frame.linkedFrom?.fromPreview == true) &&
-                        frame.findVisit?.target == null
+                        !page.findMatch
                 )
                     R.string.artifact_return_preview
                 else UiR.string.back
@@ -788,7 +793,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             !(page.target == WorkspaceTarget.ForYou && detailBarMetrics.compactForYouEditor)
     ) {
         if (currentMain) {
-            WorkspaceDetailBarHost(page.key, state, frame)
+            WorkspaceDetailBarHost(route.key, page.findMatch, state, frame)
         } else {
             WorkspaceDetailTopBar(
                 title = pageChrome.title,
@@ -864,8 +869,9 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 (pageDraft != null || session.pendingNewChat == null)
         val pageContext =
             WorkspaceMainPageContext(
-                pageKey = page.key,
+                pageKey = route.key,
                 currentMain = currentMain,
+                findMatch = page.findMatch,
                 chatTarget = chatTarget,
                 pageThread = pageThread,
                 pageDraft = pageDraft,
@@ -1155,11 +1161,14 @@ private fun WorkspaceConversationTranscriptHost(
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
                     artifactActions = artifactActions,
                     findTarget =
-                        retainLivePageContent(
+                        if (pageContext.findMatch) {
+                            retainLivePageContent(
                                 LocalDestinationInteractive.current,
                                 frame.findVisit?.target,
                             )
-                            .takeIf { currentMain },
+                        } else {
+                            null
+                        },
                     linkPosition = frame.linkPosition.takeIf { currentMain && chatTarget != null },
                     onLink =
                         if (chatTarget != null) {

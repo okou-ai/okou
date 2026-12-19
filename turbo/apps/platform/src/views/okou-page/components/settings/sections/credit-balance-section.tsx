@@ -507,12 +507,14 @@ export function CreditBalanceSection() {
   const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const goToComparePlans = () => {
     setActiveSection("billing", signal);
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     setBillingSubPage(true, "credit_balance");
   };
 
   const recordEntry = useSet(recordBillingEntry$);
   const goToBuyCredits = () => {
     recordEntry("credit_balance");
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     requestBuyCredits();
     setActiveSection("billing", signal);
   };

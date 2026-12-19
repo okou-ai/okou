@@ -1,12 +1,20 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.resolvePalette
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -14,16 +22,21 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
@@ -152,11 +165,13 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
                 .onNodeWithTag("mail-review-batch-skeleton", useUnmergedTree = true)
                 .assert(expectedLoading)
 
-            // Release batch while holding first draft read -> opening first draft exposes detail
-            // skeleton label.
+            // Release batch while holding first draft read -> streaming delivers the row summary,
+            // and opening the row exposes the lazy detail skeleton label.
             batchGate.complete(Unit)
             val pendingFirstDraftRow =
-                hasTestTag("mail-review-batch-row") and hasText("Email draft") and hasText("Draft")
+                hasTestTag("mail-review-batch-row") and
+                    hasText("Release review") and
+                    hasText("Draft")
             compose.waitUntilAtLeastOneExists(pendingFirstDraftRow, 10_000)
             compose.onNode(pendingFirstDraftRow).performClick()
             compose.waitUntil(5_000) {
@@ -172,6 +187,118 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             batchGate.complete(Unit)
             draftGate.complete(Unit)
             compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun closingReconnectSheetRestoresKeyboardFocusToReconnectButton() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            withConnectorAuthorization({
+                it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
+            }) { _, authorization ->
+                withMailFixture(false, reconnectDraft(), authorization, keyboard = true) {
+                    compose.onNodeWithTag("mail-review-card").performClick()
+                    val reconnectButton =
+                        compose.onNode(hasText("Reconnect") and hasClickAction() and inPanel)
+                    reconnectButton.assertIsDisplayed().performClick()
+                    compose.waitUntilAtLeastOneExists(hasText("Draft mailbox") and inSheet, 10_000)
+                    compose.onNode(hasText("Cancel") and inSheet).performClick()
+                    compose.waitUntil(5_000) {
+                        compose.onAllNodes(inSheet).fetchSemanticsNodes().isEmpty()
+                    }
+                    reconnectButton.assertIsFocused()
+                }
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun closingReconnectSheetAfterDraftDeletedSkipsUnattachedFocusRestore() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            withConnectorAuthorization({
+                it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
+            }) { _, authorization ->
+                withMailFixture(false, reconnectDraft(), authorization, keyboard = true) { fixture
+                    ->
+                    compose.onNodeWithTag("mail-review-card").performClick()
+                    val reconnectButton =
+                        compose.onNode(hasText("Reconnect") and hasClickAction() and inPanel)
+                    reconnectButton.assertIsDisplayed().performClick()
+                    compose.waitUntilAtLeastOneExists(hasText("Draft mailbox") and inSheet, 10_000)
+
+                    compose.runOnIdle {
+                        fixture.setFirstDraft(reconnectDraft(status = MailDraftStatus.DELETED))
+                        fixture.invalidateFirstDraft()
+                    }
+                    compose.onNode(hasText("Cancel") and inSheet).performClick()
+                    compose.waitUntil(5_000) {
+                        compose.onAllNodes(inSheet).fetchSemanticsNodes().isEmpty()
+                    }
+                    compose.waitUntilAtLeastOneExists(hasText("Deleted") and inPanel, 10_000)
+                    compose
+                        .onNode(hasText("Reconnect") and hasClickAction() and inPanel)
+                        .assertDoesNotExist()
+                }
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun inlineBatchLinkKeepsSameDialogWindowAcrossCapabilityResolution() {
+        val release = CompletableDeferred<Unit>()
+        withMailFixture(
+            batchEnabled = true,
+            inlineBatch = true,
+            configure = { it.switchGate = release },
+            onFinally = { release.complete(Unit) },
+        ) {
+            compose.onNodeWithText("inline batch", substring = true).performFirstLinkClick()
+            compose.waitUntil(5_000) {
+                compose
+                    .onAllNodesWithTag("mail-review-batch-skeleton", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            val initialDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+
+            compose.runOnIdle { release.complete(Unit) }
+            compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up") and inPanel, 10_000)
+            val resolvedDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+            assertSame(initialDialog, resolvedDialog)
+        }
+    }
+
+    @Test
+    fun singleDraftWriteFailureRendersDirectlyAbovePinnedSendButton() {
+        val longBody = List(40) { "Paragraph $it of the draft email body." }.joinToString("\n\n")
+        withMailFixture(
+            batchEnabled = false,
+            draft = mailDraft().copy(body = longBody),
+            sendFailure = ApiFailure.Http(400, null, null, null),
+        ) {
+            compose.onNodeWithTag("mail-review-card").performClick()
+            val sendButton = compose.onNode(hasText("Send") and hasClickAction() and inPanel)
+            sendButton.assertIsDisplayed().performClick()
+            val errorMatcher =
+                hasText("Couldn’t complete the action. Check the draft and try again.") and inPanel
+            compose.waitUntilAtLeastOneExists(errorMatcher, 10_000)
+            compose.onAllNodes(errorMatcher).assertCountEquals(1)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+            compose.onNode(errorMatcher).assertIsDisplayed().assertTextColor(colors.error)
+            val errorBounds = compose.onNode(errorMatcher).getUnclippedBoundsInRoot()
+            val sendBounds = sendButton.getUnclippedBoundsInRoot()
+            assertTrue(errorBounds.bottom <= sendBounds.top)
         }
     }
 }

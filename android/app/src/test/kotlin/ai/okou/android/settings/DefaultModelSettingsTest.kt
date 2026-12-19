@@ -5,14 +5,13 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.*
-import ai.okou.android.api.generated.UserModelsModelsItemProvider as Provider
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.jsonResponse
 import ai.okou.android.settings.DefaultModelNotice as Notice
 import ai.okou.android.settings.ModelEffort as Effort
+import ai.okou.android.settings.ModelProvider as Provider
 import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.preferences.core.*
 import java.net.NoRouteToHostException
@@ -88,16 +87,16 @@ private fun DefaultModelApiFixture.setModelEffort(model: String, effort: String)
         )
 }
 
-private fun WorkspaceSession.onModels(fn: suspend () -> UserModels) =
+private fun WorkspaceSession.onModels(fn: suspend () -> UserModelCatalog) =
     object : WorkspaceSession by this {
         override suspend fun userModels() = fn()
     }
 
 private fun WorkspaceSession.onUpdate(
-    fn: suspend (UpdateDefaultModelPreference) -> DefaultModelPreference,
+    fn: suspend (DefaultModelPreferenceUpdate) -> DefaultModelPreference,
 ) =
     object : WorkspaceSession by this {
-        override suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) =
+        override suspend fun updateDefaultModelPreference(update: DefaultModelPreferenceUpdate) =
             fn(update)
     }
 

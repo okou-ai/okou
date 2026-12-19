@@ -4092,7 +4092,7 @@ describe("connectors BDD", () => {
       connectedGithubUsername: "bdd-github-user",
     });
     expect(channelsPublishedTo(context.mocks, "github:changed")).toContain(
-      `user:${admin.userId}`,
+      `user-org:${admin.userId}:${admin.orgId}:member`,
     );
   });
 });

@@ -224,7 +224,7 @@ class AndroidUpdateClientTest {
                         assertNull(request.getHeader("Cookie"))
                         assertEquals("Android", request.getHeader("X-Client-Type"))
                         try {
-                            business.preferences()
+                            business.organization()
                             fail("Expected retained exclusion")
                         } catch (_: ApiFailure.UpdateRequired) {}
                         assertEquals(2, server.requestCount)

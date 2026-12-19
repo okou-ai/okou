@@ -1,7 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.languageTag
 import android.content.Context
 import android.content.res.Configuration
@@ -46,8 +46,8 @@ class PackageOpenLocalizedResourcesTest {
             englishMessage,
         )
 
-        for (locale in UserPreferencesLocale.entries) {
-            if (locale == UserPreferencesLocale.EN_US) continue
+        for (locale in MemberLocale.entries) {
+            if (locale == MemberLocale.EN_US) continue
             val tag = locale.languageTag()
             val localized = resourcesFor(tag)
             for ((id, englishValue) in expectedPlain) {

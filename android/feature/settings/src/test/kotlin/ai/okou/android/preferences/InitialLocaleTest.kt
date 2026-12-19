@@ -1,6 +1,5 @@
-package ai.okou.android.api
+package ai.okou.android.preferences
 
-import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -9,19 +8,19 @@ class InitialLocaleTest {
     @Test
     fun initialLocaleMapsChineseScriptsAndFallbacks() {
         assertEquals(
-            InitializePreferencesRequestLocale.ZH_HANS,
+            MemberLocale.ZH_HANS,
             initialLocale(Locale.forLanguageTag("zh-Hans-CN")),
         )
         assertEquals(
-            InitializePreferencesRequestLocale.ZH_HANT,
+            MemberLocale.ZH_HANT,
             initialLocale(Locale.forLanguageTag("zh-TW")),
         )
         assertEquals(
-            InitializePreferencesRequestLocale.ID_ID,
+            MemberLocale.ID_ID,
             initialLocale(Locale.forLanguageTag("id-ID")),
         )
         assertEquals(
-            InitializePreferencesRequestLocale.EN_US,
+            MemberLocale.EN_US,
             initialLocale(Locale.forLanguageTag("sv-SE")),
         )
     }

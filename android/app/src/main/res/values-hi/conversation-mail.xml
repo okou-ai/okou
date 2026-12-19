@@ -33,6 +33,8 @@
     <string name="mail_review_deleted">मिटाया गया</string>
     <string name="mail_review_unavailable">ईमेल का ड्राफ़्ट उपलब्ध नहीं है</string>
     <string name="mail_review_read_failed">यह ड्राफ़्ट लोड नहीं हो सका।</string>
+    <string name="mail_review_load_failed">ड्राफ़्ट लोड नहीं हो सका</string>
+    <string name="mail_review_gmail_timeout">Gmail ने जवाब देने में बहुत समय लिया।</string>
     <string name="mail_review_batch_read_failed">यह ईमेल बैच लोड नहीं हो सका।</string>
     <string name="mail_review_rate_limited">आपका ईमेल सेवा प्रदाता अनुरोधों की संख्या सीमित कर रहा है। बाद में फिर से कोशिश करें।</string>
     <string name="mail_review_write_rejected">कार्रवाई पूरी नहीं हो सकी। ड्राफ़्ट देखें और फिर कोशिश करें।</string>

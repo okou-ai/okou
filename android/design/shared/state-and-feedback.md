@@ -73,7 +73,8 @@ Standard reads recover through automatic business triggers and show **no manual
 retry button**. Manual retry actions are explicitly limited to:
 1. Eligible [attachment uploads](../features/composer.md#attachments),
 2. [Rejected sends in an existing chat](../features/composer.md#send-and-queue),
-3. [App update checks and downloads](../features/app-updates.md#check-and-download-states).
+3. [App update checks and downloads](../features/app-updates.md#check-and-download-states),
+4. [Gmail draft read timeouts](../features/mail-review.md#gmail-read-timeouts).
 
 Forms reuse `Save` whenever edits are submittable. A bounded manual **status
 check** (`Check status` / `Check original reset`) is allowed only where a

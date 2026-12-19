@@ -331,7 +331,7 @@ const handleRejectedAntigravityGrant$ = command(
       );
     }
     if (marked.disconnectedAt === null) {
-      await publishPersonalModelProvidersChangedSafely(args.userId);
+      await publishPersonalModelProvidersChangedSafely(args);
       signal.throwIfAborted();
     }
     return new AntigravityAccountUnavailable(

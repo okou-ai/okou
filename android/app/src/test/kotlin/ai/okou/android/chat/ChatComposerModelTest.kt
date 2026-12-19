@@ -14,9 +14,6 @@ import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
 import ai.okou.android.api.generated.CreateThreadRequestServiceTier
 import ai.okou.android.api.generated.CreatedThread
-import ai.okou.android.api.generated.DefaultModelPreference
-import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValue
-import ai.okou.android.api.generated.DefaultModelPreferenceModelSettingsValueEffort
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.api.generated.SendRequestVariant4
@@ -25,9 +22,11 @@ import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
+import ai.okou.android.settings.DefaultModelPreference
 import ai.okou.android.settings.DefaultModelRecord
 import ai.okou.android.settings.DefaultModelState
 import ai.okou.android.settings.ModelEffort
+import ai.okou.android.settings.ModelSetting
 import android.net.Uri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -1710,12 +1709,12 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
                 modelSettings =
                     mapOf(
                         "current-model" to
-                            DefaultModelPreferenceModelSettingsValue(
-                                DefaultModelPreferenceModelSettingsValueEffort.LOW,
+                            ModelSetting(
+                                ModelEffort.LOW,
                             ),
                         "retired-model" to
-                            DefaultModelPreferenceModelSettingsValue(
-                                DefaultModelPreferenceModelSettingsValueEffort.HIGH,
+                            ModelSetting(
+                                ModelEffort.HIGH,
                             ),
                     ),
             )

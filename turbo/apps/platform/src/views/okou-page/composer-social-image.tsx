@@ -104,6 +104,7 @@ function FormatOptions({
                   });
                   if (first) {
                     setPlatform(name);
+                    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
                     setPreview(name === format.platform ? format : first);
                   }
                 }}
@@ -192,6 +193,7 @@ function SocialImagePicker({
   function commit(next: SocialFormat | null) {
     choose(next);
     if (next) {
+      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       remember((previous) => {
         return new Map(previous).set(
           design.slug,

@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.initialLocale
 import ai.okou.android.artifacts.ArtifactMediaCache
 import ai.okou.android.artifacts.ArtifactMediaHost
 import ai.okou.android.artifacts.configureAnimatedImageDecoding
@@ -24,6 +23,7 @@ import ai.okou.android.entry.HomeScreenSync
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
+import ai.okou.android.preferences.initialLocale
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.push.AndroidNotificationTray
 import ai.okou.android.push.AndroidPushPayload

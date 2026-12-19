@@ -333,7 +333,7 @@ async function removeInstallation(bot: Bot) {
 
 function feishuChanged(admin: Admin): number {
   return countPublishedTo(context.mocks, {
-    channel: `user:${admin.userId}`,
+    channel: `user-org:${admin.userId}:${admin.orgId}:member`,
     topic: "feishu:changed",
   });
 }

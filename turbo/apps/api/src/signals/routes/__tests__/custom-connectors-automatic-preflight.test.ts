@@ -229,7 +229,7 @@ async function reconnectOnlyExactAccount(registration: Registration) {
   expect(reconnectedId).toBe(accountId);
   await flushWaitUntilForTest();
   const notice = {
-    channel: `user:${admin.userId}`,
+    channel: `user-org:${admin.userId}:${admin.orgId}:member`,
     payload: { customConnectorId: connector.id },
   };
   expect(

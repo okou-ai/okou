@@ -1160,6 +1160,8 @@ internal class OkouLiveTransitionTest {
 
             override suspend fun getBatch(id: String) = getBatch(id)
 
+            override fun reviewBatch(id: String) = error("Unexpected batch review")
+
             override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
             override suspend fun sendBatch(ids: List<String>) = error("Unexpected batch send")
@@ -1284,7 +1286,7 @@ internal class OkouLiveTransitionTest {
                     modifier = Modifier.size(size).testTag("viewport"),
                     pauseOnDrag = pauseOnDrag,
                     onBack = if (showingDetail) ({ showingDetail = false }) else null,
-                    transition = { _, to ->
+                    transition = { _, to, _ ->
                         WorkspacePageTransition(
                             if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
                         )

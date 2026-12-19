@@ -116,9 +116,13 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         withBatch(Fixture(batchEnabled = true, moreDrafts = extraDrafts), hasText("Page 1 of 2")) {
             fixture ->
             waitMatcher(checkboxTag(firstMailId))
-            // Initial page read loads only page 1 (20 drafts), not page 2.
+            // Streaming review populates headers across all pages without eager per-draft GETs.
             val page2DraftId = extraIds[18]
-            compose.runOnIdle { assertTrue(page2DraftId !in fixture.reads) }
+            compose.runOnIdle {
+                assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
+                assertTrue(secondMailId !in fixture.reads)
+                assertTrue(page2DraftId !in fixture.reads)
+            }
 
             checkbox(firstMailId).performClick()
             selectAll().assertToggle(ToggleableState.Indeterminate)

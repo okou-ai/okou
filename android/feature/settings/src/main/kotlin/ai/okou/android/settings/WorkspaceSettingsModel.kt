@@ -3,11 +3,6 @@ package ai.okou.android.settings
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
-import ai.okou.android.api.generated.UsagePackCredits
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
@@ -48,16 +43,14 @@ enum class ModelAccountProvider {
     GoogleAi,
 }
 
-val RecoverySubscriptionsSubscriptionsItem.provider: ModelAccountProvider?
+val ModelAccountSubscription.provider: ModelAccountProvider?
     get() =
         when (type) {
-            RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN ->
-                ModelAccountProvider.ChatGPT
-            RecoverySubscriptionsSubscriptionsItemType.CLAUDE_CODE_OAUTH_TOKEN ->
-                ModelAccountProvider.Claude
-            RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY -> ModelAccountProvider.GoogleAi
-            RecoverySubscriptionsSubscriptionsItemType.OPENROUTER_CODEX,
-            RecoverySubscriptionsSubscriptionsItemType.BUILT_IN -> null
+            ModelAccountType.CODEX_OAUTH_TOKEN -> ModelAccountProvider.ChatGPT
+            ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN -> ModelAccountProvider.Claude
+            ModelAccountType.ANTIGRAVITY -> ModelAccountProvider.GoogleAi
+            ModelAccountType.OPENROUTER_CODEX,
+            ModelAccountType.BUILT_IN -> null
         }
 
 class SettingsRefreshFailure {
@@ -104,7 +97,7 @@ private val switchVisibleDestinations =
         SettingsDestination.FeatureSwitches,
     )
 
-private val accountsSerializer = ListSerializer(RecoverySubscriptionsSubscriptionsItem.serializer())
+private val accountsSerializer = ListSerializer(ModelAccountSubscription.serializer())
 
 private enum class WorkspaceSettingsResource(val cacheKey: String) {
     Accounts("accounts"),
@@ -116,7 +109,7 @@ private enum class WorkspaceSettingsResource(val cacheKey: String) {
 @Serializable
 data class WorkspaceCreditSummary(
     val credits: Double,
-    val creditBreakdown: List<RecoveryBillingCreditBreakdownItem>,
+    val creditBreakdown: List<WorkspaceCreditBreakdownItem>,
 )
 
 enum class SettingsNotice {
@@ -138,7 +131,7 @@ enum class SettingsNotice {
 }
 
 data class WorkspaceSettingsState(
-    val accounts: SettingsRead<List<RecoverySubscriptionsSubscriptionsItem>> = SettingsRead(),
+    val accounts: SettingsRead<List<ModelAccountSubscription>> = SettingsRead(),
     val usagePack: SettingsRead<UsagePackCredits> = SettingsRead(),
     val workspaceCredits: SettingsRead<WorkspaceCreditSummary> = SettingsRead(),
     val conversationOptions: SettingsRead<ConversationSwitches> = SettingsRead(),
@@ -788,18 +781,18 @@ class WorkspaceSettingsModel(
                     pendingResetKeys.remove(accountId)
                     shouldRefresh = true
                     when (result.outcome) {
-                        ResetSubscriptionResultOutcome.RESET,
-                        ResetSubscriptionResultOutcome.ALREADYREDEEMED -> {
+                        SubscriptionResetOutcome.RESET,
+                        SubscriptionResetOutcome.ALREADYREDEEMED -> {
                             updateAccountResetCredits(accountId) { current ->
                                 val decremented = (pending.baselineCredits - 1L).coerceAtLeast(0L)
                                 if (current != null) minOf(current, decremented) else decremented
                             }
                             saveCachedAccounts()
                         }
-                        ResetSubscriptionResultOutcome.NOTHINGTORESET -> {
+                        SubscriptionResetOutcome.NOTHINGTORESET -> {
                             reportActionFailure(SettingsNotice.ModelAccountResetNothingToReset)
                         }
-                        ResetSubscriptionResultOutcome.NOCREDIT -> {
+                        SubscriptionResetOutcome.NOCREDIT -> {
                             updateAccountResetCredits(accountId) { 0L }
                             saveCachedAccounts()
                             reportActionFailure(SettingsNotice.ModelAccountResetNoCredit)
@@ -861,7 +854,7 @@ class WorkspaceSettingsModel(
     }
 
     private fun reconcilePendingResetKeys(
-        accounts: List<RecoverySubscriptionsSubscriptionsItem>,
+        accounts: List<ModelAccountSubscription>,
     ) {
         if (pendingResetKeys.isEmpty()) return
         val byId = accounts.associateBy { it.id }

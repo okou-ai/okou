@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
@@ -11,6 +12,7 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.resolvePalette
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
@@ -424,6 +426,29 @@ class CustomConnectorConversationCardTest {
         return base.createConfigurationContext(config).resources.getString(resId)
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun unhealthyCustomReconnectShowsDistinctEmailAndReauthorizationRequired() {
+        withCustomServer(
+            CustomUiApi(
+                authMode = "manual",
+                initialConnected = false,
+                initialAccountExists = true,
+                externalEmail = "crm@example.com",
+            ),
+        ) { service ->
+            renderCard(service, reconnectBlock())
+            await(hasText("Reauthorization required"))
+            compose.onNodeWithText("Team CRM").assertIsDisplayed()
+            compose.onNodeWithText("crm@example.com").assertIsDisplayed()
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+            compose
+                .onNodeWithText("Reauthorization required")
+                .assertIsDisplayed()
+                .assertTextColor(colors.error)
+        }
+    }
+
     private fun withCustomServer(apiFixture: CustomUiApi, verify: (ConnectorService) -> Unit) {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
@@ -493,6 +518,7 @@ class CustomConnectorConversationCardTest {
         private val missingRequiredFields: List<String> = emptyList(),
         private val configuredFieldKeys: List<String> = emptyList(),
         private val failListStatus: Int? = null,
+        private val externalEmail: String? = null,
     ) : Dispatcher() {
         @Volatile private var connected = initialConnected
         @Volatile private var accountExists = initialAccountExists
@@ -593,7 +619,8 @@ class CustomConnectorConversationCardTest {
             val missing =
                 if (isConnected) "" else missingRequiredFields.joinToString(",") { """"$it"""" }
             val configured = configuredFieldKeys.joinToString(",") { """"$it"""" }
-            return """{"id":"$id","target":{"kind":"custom","customConnectorId":"$connectorId"},"authMethod":"$authMode","displayName":"Team CRM","isDefault":true,"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"$status","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","missingRequiredFields":[$missing],"configuredFieldKeys":[$configured]}"""
+            val emailJson = externalEmail?.let { """"$it"""" } ?: "null"
+            return """{"id":"$id","target":{"kind":"custom","customConnectorId":"$connectorId"},"authMethod":"$authMode","displayName":"Team CRM","isDefault":true,"externalId":null,"externalUsername":null,"externalEmail":$emailJson,"oauthScopes":null,"connectionStatus":"$status","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","missingRequiredFields":[$missing],"configuredFieldKeys":[$configured]}"""
         }
 
         private fun json(body: String) =

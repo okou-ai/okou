@@ -24,6 +24,9 @@ xcode_args=(
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM=
   MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION=1
 )
+if [[ -n "${IOS_PACKAGE_SOURCES_DIR:-}" ]]; then
+  xcode_args+=(-scmProvider system -disablePackageRepositoryCache)
+fi
 if [[ "${IOS_ARCHIVE_CACHE_ENABLED:-false}" == true ]]; then
   xcode_args+=(
     COMPILATION_CACHE_ENABLE_CACHING=YES

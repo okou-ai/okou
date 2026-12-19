@@ -43,6 +43,7 @@ export const setupWorkflowDetailPage$ = command(
     set(
       setAblyInvalidationLoop$,
       {
+        scope: "member",
         topic: "connector:changed",
         invalidations: [reloadWorkflowData$],
       },

@@ -42,7 +42,6 @@ import {
 } from "./model-selection-request.ts";
 import {
   setAblyInvalidationLoop$,
-  setAblyPayloadLoop$,
   setAblyLoop$,
   type RealtimeInvalidationCommands,
 } from "../realtime.ts";
@@ -118,7 +117,7 @@ function changedModelSettingsPatch(args: {
 type ChatRealtimeSubscription =
   | {
       readonly kind: "invalidate";
-      readonly scope?: "credential" | "user";
+      readonly scope: "credential" | "member";
       readonly topic: string;
       readonly invalidations: RealtimeInvalidationCommands;
     }
@@ -202,6 +201,7 @@ export const subscribeChatThreadRealtime$ = command(
       },
       {
         kind: "invalidate",
+        scope: "member",
         topic: `chatThreadAutomationsChanged:${threadId}`,
         invalidations: invalidations.automations,
       },
@@ -228,9 +228,7 @@ export const subscribeChatThreadRealtime$ = command(
         set(
           setAblyInvalidationLoop$,
           {
-            ...(subscription.scope === undefined
-              ? {}
-              : { scope: subscription.scope }),
+            scope: subscription.scope,
             topic: subscription.topic,
             invalidations: subscription.invalidations,
             options,
@@ -242,6 +240,7 @@ export const subscribeChatThreadRealtime$ = command(
       set(
         setAblyLoop$,
         {
+          scope: "member",
           topic: subscription.topic,
           loopCommand$: subscription.loopCommand$,
           options,
@@ -269,7 +268,7 @@ export function createRemoteChatThreadDraft(threadId: string) {
   });
 }
 
-// A receipt may refer to the editing branch. Its canonical Ably snapshot
+// A receipt may refer to the editing branch. The canonical API snapshot
 // can have the same revision but include another device's edits.
 function alreadyApplied(previous: DraftSnapshot | null, next: DraftSnapshot) {
   return (
@@ -308,15 +307,14 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
     return chatThreadDraftSchema.parse(result.body);
   });
   const receive$ = command(
-    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
-      const remote = chatThreadDraftSchema.parse(payload);
+    async ({ get, set }, remote: ChatThreadDraft, signal: AbortSignal) => {
       signal.throwIfAborted();
       if (!remote.sync) {
-        return false;
+        return;
       }
       const previous = get(snapshot$);
       if (alreadyApplied(previous, remote.sync)) {
-        return false;
+        return;
       }
       if (get(dirty$) || get(draft.composerDraftHandoff$)) {
         const queued = get(queuedRemote$)?.sync;
@@ -326,7 +324,7 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
         if (!previous) {
           set(snapshot$, remote.sync);
         }
-        return false;
+        return;
       }
       set(queuedRemote$, null);
       set(snapshot$, remote.sync);
@@ -334,7 +332,7 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
         previous?.epoch === remote.sync.epoch &&
         previous.ydoc === remote.sync.ydoc
       ) {
-        return false;
+        return;
       }
       const restored = userMessageDraftState(remote);
       if (restored) {
@@ -356,7 +354,6 @@ function createDraftReader(draft: DraftSignals, threadId: string | null) {
       if (threadId) {
         set(reloadSidebarDraftThreads$);
       }
-      return false;
     },
   );
 
@@ -376,6 +373,12 @@ function createDraftOpen(
   threadId: string | null,
   { read$, receive$ }: ReturnType<typeof createDraftReader>,
 ) {
+  const refresh$ = command(async ({ set }, signal: AbortSignal) => {
+    const remote = await set(read$, signal);
+    signal.throwIfAborted();
+    await set(receive$, remote, signal);
+    return false;
+  });
   return command(async ({ set }, signal: AbortSignal) => {
     if (threadId) {
       await set(waitForThreadCreation$, threadId, signal);
@@ -383,11 +386,11 @@ function createDraftOpen(
     }
     const ready = createDeferredPromise<void>({ rejection: "owner" }, signal);
     set(
-      setAblyPayloadLoop$,
+      setAblyLoop$,
       {
         scope: "credential",
         topic: "draftChanged:" + (threadId ?? "new"),
-        loopCommand$: receive$,
+        loopCommand$: refresh$,
         options: {
           onSubscribed: () => {
             ready.resolve();
@@ -513,8 +516,8 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
               signal,
             );
       signal.throwIfAborted();
-      // On a rejected write the matching projection arrives via Ably. Do not
-      // mark those bytes applied until the editor has consumed the projection.
+      // A rejected write triggers a refresh. Only the GET supplies the
+      // matching editor content, so the receipt alone cannot mark it applied.
       const stale =
         action === "clear"
           ? result.body.refresh

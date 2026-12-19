@@ -211,7 +211,11 @@ export function createWalletCardSignalsRegistry(context: ChatActionContext) {
     );
     set(
       setAblyPayloadLoop$,
-      { topic: "wallet:changed", loopCommand$: onWalletChanged$ },
+      {
+        scope: "member",
+        topic: "wallet:changed",
+        loopCommand$: onWalletChanged$,
+      },
       signal,
     );
   });

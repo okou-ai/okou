@@ -236,6 +236,7 @@ internal fun PermissionReviewSheet(
         fullScreenInShortWindow = true,
         dismissible = !busy,
         pinActions = true,
+        animateSize = true,
         actionStatusHeight = conversationFormFooterAllowance(),
         actions = {
             ConversationFormFooter(

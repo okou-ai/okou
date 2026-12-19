@@ -464,7 +464,7 @@ const publishBrowserMetadata$ = command(
     if (!args.notify) {
       return { kind: "ok", value: meta };
     }
-    await publishBrowserSessionChangedSafely(owner.userId, {
+    await publishBrowserSessionChangedSafely(owner, {
       threadId: owner.chatThreadId,
       ...(input.viewer && input.operationId
         ? { operationId: input.operationId }

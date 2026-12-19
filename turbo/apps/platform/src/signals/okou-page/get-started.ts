@@ -370,17 +370,17 @@ export const checkInGetStarted$ = command(
 /** An authenticated app daemon; reward availability never delays route readiness. */
 export const setupGetStartedRewards$ = command(
   ({ set }, signal: AbortSignal): void => {
-    for (const topic of [
-      GET_STARTED_REWARDS_CHANGED_EVENT,
-      "billing:changed",
-      "slack:changed",
-      "agentphone:changed",
+    for (const [scope, topic] of [
+      ["user", GET_STARTED_REWARDS_CHANGED_EVENT],
+      ["org", GET_STARTED_REWARDS_CHANGED_EVENT],
+      ["member", "billing:changed"],
+      ["member", "agentphone:changed"],
     ] as const) {
       set(
         setAblyInvalidationLoop$,
         {
           topic,
-          scope: topic === "slack:changed" ? "org" : "user",
+          scope,
           invalidations: [reloadGetStarted$],
         },
         signal,

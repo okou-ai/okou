@@ -1,15 +1,14 @@
 package ai.okou.android.preferences
 
-import ai.okou.android.api.generated.UserPreferencesLocale
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import java.util.Locale
 
-fun UserPreferencesLocale.languageTag(): String =
+fun MemberLocale.languageTag(): String =
     Locale.forLanguageTag(name.replace('_', '-')).toLanguageTag()
 
 /** Invoked on Main only after the root verifies the presented workspace generation. */
-fun applyApplicationLocale(locale: UserPreferencesLocale) =
+fun applyApplicationLocale(locale: MemberLocale) =
     updateApplicationLocales(LocaleListCompat.forLanguageTags(locale.languageTag()))
 
 fun resetApplicationLocale() = updateApplicationLocales(LocaleListCompat.getEmptyLocaleList())

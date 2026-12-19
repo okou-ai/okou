@@ -1,9 +1,9 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.instructions.PersonalInstructions
 import java.io.Closeable
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.serialization.json.Json

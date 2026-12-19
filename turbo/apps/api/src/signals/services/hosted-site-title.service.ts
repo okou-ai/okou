@@ -84,7 +84,7 @@ export const updateHostedSiteTitle$ = command(
     if (!site) {
       return null;
     }
-    await set(notifyArtifactCatalogChanged$, site);
+    await set(notifyArtifactCatalogChanged$, { ...site, orgId: args.orgId });
     signal.throwIfAborted();
     return {
       siteId: site.siteId,

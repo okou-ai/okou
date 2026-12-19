@@ -176,6 +176,7 @@ function createActivitySetup(
         set(
           setAblyInvalidationLoop$,
           {
+            scope: "credential",
             topic: threadActivityChangedEvent(threadId),
             invalidations: [refresh$],
           },

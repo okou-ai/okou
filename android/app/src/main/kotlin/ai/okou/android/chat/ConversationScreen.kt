@@ -1689,10 +1689,10 @@ internal fun ConversationRoute(
                                 onLink?.invoke(link, source)
                             }
                         }
-                    } else if (review is MailReviewLink.Batch && enabled == null) {
-                        MailBatchCapabilityPanel(mailModel, review.id, dismiss)
                     } else {
-                        if (awaitBatchSwitch) {
+                        if (
+                            awaitBatchSwitch && (review !is MailReviewLink.Batch || enabled == true)
+                        ) {
                             LaunchedWhenInteractive(activeMail) {
                                 actionCards.clearMailBatchSwitchPending(activeMail)
                             }

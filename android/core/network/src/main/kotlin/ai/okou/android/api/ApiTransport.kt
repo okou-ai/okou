@@ -126,7 +126,11 @@ class ApiTransport(
                             .header(VERSION_HEADER, version)
                             .header(SESSION_HEADER, sessionId)
                             .header(REQUEST_HEADER, UUID.randomUUID().toString())
-                            .header("Accept", "application/json")
+                            .apply {
+                                if (request.header("Accept") == null) {
+                                    header("Accept", "application/json")
+                                }
+                            }
                             .build(),
                     )
                 }

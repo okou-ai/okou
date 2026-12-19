@@ -214,7 +214,11 @@ const completeBuiltinAutomatic$ = command(
     // The account notification can precede this attempt's completion receipt.
     // Wake its OAuth owner again now that the receipt can be read.
     await publishBuiltinConnectorInvalidationAfterCommit(
-      { userId: completed.userId, connectorSlug: completed.connectorSlug },
+      {
+        orgId: completed.orgId,
+        userId: completed.userId,
+        connectorSlug: completed.connectorSlug,
+      },
       signal,
     );
     return {

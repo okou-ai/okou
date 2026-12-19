@@ -275,6 +275,7 @@ export function createChatConnectorOverviewSignals() {
     set(
       setAblyPayloadLoop$,
       {
+        scope: "member",
         topic: "connector:changed",
         loopCommand$: changed$,
         options: {

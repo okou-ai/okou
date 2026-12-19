@@ -178,6 +178,7 @@ function AgentPhoneOverview() {
           spinnerClassName="animate-spin mr-2"
           onConnect={() => {
             detach(createCode(pageSignal), Reason.DomCallback);
+            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
             setOpen(true);
           }}
         />

@@ -594,6 +594,7 @@ dependencies {
     implementation(project(":feature:workflows"))
     implementation(libs.datastore.preferences.core)
     testImplementation(testFixtures(project(":core:network")))
+    testImplementation(testFixtures(project(":core:ui")))
     testImplementation(testFixtures(project(":feature:artifacts")))
     testImplementation(testFixtures(project(":feature:connectors")))
     testImplementation(libs.browser)

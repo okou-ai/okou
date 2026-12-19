@@ -12,7 +12,7 @@ import { settle, settleIncludingAbort } from "../utils";
 import { availableForSite$ } from "./hosted-site-url-availability.service";
 import { isDeepStrictEqual } from "node:util";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { randomBytes, randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
@@ -868,8 +868,8 @@ const persistHostedDomainVerification$ = command(
         verificationProgress(verification),
       )
     ) {
-      await publishUserSignal(
-        [owner.userId],
+      await publishMemberSignal(
+        owner,
         `hostedSiteDomainsChanged:${domain.siteId}`,
       );
     }

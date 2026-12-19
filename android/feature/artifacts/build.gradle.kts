@@ -52,6 +52,7 @@ dependencies {
     testFixturesApi(libs.androidx.pdf.compose)
     testFixturesImplementation(libs.core.ktx)
     testImplementation(testFixtures(project(":core:network")))
+    testImplementation(testFixtures(project(":core:ui")))
     testImplementation(libs.activity.compose)
     testImplementation(libs.browser)
     testImplementation(libs.coil.network.okhttp)
