@@ -8,7 +8,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -538,8 +537,8 @@ fun OkouActionButton(
 }
 
 /**
- * Shared Material 3 button pill surface that keeps focus indication attached on the same
- * [MutableInteractionSource] while suppressing hover/press ripples during [pending] writes.
+ * Shared Material 3 button pill surface that keeps its inset keyboard focus outline inside the
+ * clipped pill while suppressing hover/press ripples during [pending] writes.
  */
 @Composable
 fun OkouActionSurface(
@@ -588,23 +587,7 @@ fun OkouActionSurface(
     val focusOutlineColor =
         if (active && treatment == OkouActionTreatment.Primary) themeColors.onPrimary
         else themeColors.onSurface
-    val focusIndication =
-        remember(shape) {
-            ripple(
-                focusRingShape = shape,
-                enablePressIndication = false,
-                enableFocusIndication = true,
-                enableHoverIndication = false,
-                enableDragIndication = false,
-            )
-        }
-    val stateLayerIndication =
-        remember(shape) {
-            ripple(
-                focusRingShape = shape,
-                enableFocusIndication = false,
-            )
-        }
+    val stateLayerIndication = remember { ripple(enableFocusIndication = false) }
     val pendingSemantics =
         if (pending) {
             Modifier.semantics {
@@ -612,42 +595,40 @@ fun OkouActionSurface(
                 if (announcePending) liveRegion = LiveRegionMode.Polite
             }
         } else Modifier
-    WithButtonFocusOutline(focusOutlineColor) {
-        CompositionLocalProvider(
-            LocalContentColor provides contentColor,
-            LocalTextStyle provides MaterialTheme.typography.labelLarge,
-        ) {
-            Row(
-                modifier =
-                    modifier
-                        .minimumInteractiveComponentSize()
-                        .indication(interactionSource, focusIndication)
-                        .then(
-                            if (shadowElevation > 0.dp) {
-                                Modifier.shadow(shadowElevation, shape, clip = false)
-                            } else Modifier,
-                        )
-                        .then(if (border != null) Modifier.border(border, shape) else Modifier)
-                        .background(containerColor, shape)
-                        .clip(shape)
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = if (pending) null else stateLayerIndication,
-                            enabled = active || pending,
-                            role = Role.Button,
-                            onClick = activate,
-                        )
-                        .then(pendingSemantics)
-                        .defaultMinSize(
-                            minWidth = ButtonDefaults.MinWidth,
-                            minHeight = ButtonDefaults.MinHeight,
-                        )
-                        .padding(contentPadding),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-                content = content,
-            )
-        }
+    CompositionLocalProvider(
+        LocalContentColor provides contentColor,
+        LocalTextStyle provides MaterialTheme.typography.labelLarge,
+    ) {
+        Row(
+            modifier =
+                modifier
+                    .minimumInteractiveComponentSize()
+                    .then(
+                        if (shadowElevation > 0.dp) {
+                            Modifier.shadow(shadowElevation, shape, clip = false)
+                        } else Modifier,
+                    )
+                    .then(if (border != null) Modifier.border(border, shape) else Modifier)
+                    .background(containerColor, shape)
+                    .clip(shape)
+                    .updateFocusOutline(shape, focusOutlineColor, keyboardOnly = true)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = if (pending) null else stateLayerIndication,
+                        enabled = active || pending,
+                        role = Role.Button,
+                        onClick = activate,
+                    )
+                    .then(pendingSemantics)
+                    .defaultMinSize(
+                        minWidth = ButtonDefaults.MinWidth,
+                        minHeight = ButtonDefaults.MinHeight,
+                    )
+                    .padding(contentPadding),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
     }
 }
 

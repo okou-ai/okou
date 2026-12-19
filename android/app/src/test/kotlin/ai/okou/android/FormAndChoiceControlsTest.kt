@@ -41,7 +41,6 @@ import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.SettingsRead
 import ai.okou.android.settings.WorkspaceSettingsState
-import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -946,13 +945,7 @@ class FormAndChoiceControlsTest {
             pending.value = false
         }
         confirm.assertIsEnabled().assertIsFocused()
-        val restoredAppearance = confirm.captureToImage().asAndroidBitmap()
-        val restoredMatches = enabledAppearance.sameAs(restoredAppearance)
-        assertTrue(
-            if (restoredMatches) ""
-            else describeBitmapDifference(enabledAppearance, restoredAppearance),
-            restoredMatches,
-        )
+        assertTrue(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
         confirm.performMouseInput { moveTo(center) }
         assertFalse(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
     }
@@ -1080,26 +1073,4 @@ class FormAndChoiceControlsTest {
 
     private fun textColor(label: String): Color =
         text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style.color
-
-    private fun describeBitmapDifference(expected: Bitmap, actual: Bitmap): String {
-        if (expected.width != actual.width || expected.height != actual.height) {
-            return "Bitmap size mismatch: expected ${expected.width}x${expected.height}, actual ${actual.width}x${actual.height}"
-        }
-        var diffCount = 0
-        var first = ""
-        for (y in 0 until expected.height) {
-            for (x in 0 until expected.width) {
-                val e = expected.getPixel(x, y)
-                val a = actual.getPixel(x, y)
-                if (e != a) {
-                    if (diffCount == 0) {
-                        first =
-                            "($x,$y) expected=#${e.toUInt().toString(16)} actual=#${a.toUInt().toString(16)}"
-                    }
-                    diffCount++
-                }
-            }
-        }
-        return "Bitmap mismatch: $diffCount/${expected.width * expected.height} pixels differ; first=$first"
-    }
 }
