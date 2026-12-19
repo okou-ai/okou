@@ -1,11 +1,15 @@
 import { command, computed, state } from "ccstate";
 import { delay } from "signal-timers";
 import type { AgentPhoneLinkCodeResponse } from "@okouai/api-contracts/contracts/integrations-agentphone";
+import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/validators/integrations-telegram";
 import { now } from "../../lib/time.ts";
+import { captureSourceOnboardingChannelClicked$ } from "../bootstrap/source-onboarding-telemetry.ts";
 import {
   agentPhoneLinkStatus$,
   createAgentPhoneLinkCode$,
 } from "../okou-page/agentphone.ts";
+import { connectDiscordFromWorks$ } from "../okou-page/discord-connect-signals.ts";
+import { authorizeTelegramBot$ } from "../okou-page/telegram-authorization.ts";
 import { detach, Reason, resetSignal } from "../utils.ts";
 
 /** Transport lifecycle belongs to the promise; these are the domain outcomes. */
@@ -84,5 +88,24 @@ export const enterOnboardingPhoneCode$ = command(
       "onboarding phone code creation",
     );
     return Promise.resolve();
+  },
+);
+
+export const connectOnboardingTelegram$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    set(captureSourceOnboardingChannelClicked$, "telegram", true);
+    return await set(
+      authorizeTelegramBot$,
+      OFFICIAL_TELEGRAM_BOT_ID,
+      "onboarding",
+      signal,
+    );
+  },
+);
+
+export const connectOnboardingDiscord$ = command(
+  async ({ set }, signal: AbortSignal): Promise<void> => {
+    set(captureSourceOnboardingChannelClicked$, "discord", true);
+    await set(connectDiscordFromWorks$, {}, signal);
   },
 );

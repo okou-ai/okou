@@ -11,15 +11,13 @@ import {
   ONBOARDING_INDUSTRY_IDS,
   type OnboardingIndustry,
 } from "@okouai/core/onboarding-industry";
-import {
-  captureSourceOnboardingPromptEdited$,
-  captureSourceOnboardingStartClicked$,
-} from "../../signals/bootstrap/source-onboarding-telemetry.ts";
 import { onboardingSourceConnectors$ } from "../../signals/onboarding/onboarding-sources-first-catalog.ts";
-import { runOnboardingRequest$ } from "../../signals/onboarding/onboarding-actions.ts";
+import {
+  editSourcesFirstStartingPrompt$,
+  startSourcesFirstOnboardingRequest$,
+} from "../../signals/onboarding/onboarding-actions.ts";
 import { onboardingRecommendation$ } from "../../signals/onboarding/onboarding-recommendation.ts";
 import {
-  editStartingPrompt$,
   selectStartingPromptOutput$,
   sourcesFirstDraft$,
   type SourcesFirstDraft,
@@ -196,12 +194,12 @@ export function OnboardingReadyPage() {
   const { t } = useTranslation();
   const mobile = useMobileOnboarding();
   const flow = useSourcesFirstFlow("ready");
-  const editPrompt = useSet(editStartingPrompt$);
-  const capturePromptEdited = useSet(captureSourceOnboardingPromptEdited$);
-  const captureStartClicked = useSet(captureSourceOnboardingStartClicked$);
+  const editPrompt = useSet(editSourcesFirstStartingPrompt$);
   const catalogLoadable = useLastLoadable(onboardingSourceConnectors$);
   const pageSignal = useGet(pageSignal$);
-  const [runLoadable, runRequest] = useLoadableSet(runOnboardingRequest$);
+  const [runLoadable, startRequest] = useLoadableSet(
+    startSourcesFirstOnboardingRequest$,
+  );
   // Keep the settled job while a notification re-reads it.
   const recommendationJob = useLastLoadable(onboardingRecommendation$);
 
@@ -258,23 +256,7 @@ export function OnboardingReadyPage() {
           : $.onboarding.sourcesFirst.welcome.start;
       })}
       onPrimary={() => {
-        const request = text.trim();
-        // The request's length, never the request itself.
-        captureStartClicked(request.length);
-        // Starting it completes onboarding first: an owner completes the
-        // workspace's onboarding; a member completes only their own.
-        detach(
-          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-          runRequest(
-            request,
-            null,
-            flow.draft.startingPromptOutput
-              ? [flow.draft.startingPromptOutput]
-              : [],
-            pageSignal,
-          ),
-          Reason.DomCallback,
-        );
+        detach(startRequest(text, pageSignal), Reason.DomCallback);
       }}
       primaryDisabled={isLoading || text.trim().length === 0}
       primaryBusy={runLoadable.state === "loading"}
@@ -299,8 +281,6 @@ export function OnboardingReadyPage() {
           busy={runLoadable.state === "loading"}
           onChange={(value) => {
             editPrompt(value, promptKey);
-            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-            capturePromptEdited(value.length);
           }}
         />
       </div>
