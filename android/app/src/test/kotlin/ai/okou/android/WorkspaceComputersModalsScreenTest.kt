@@ -1,12 +1,27 @@
 package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ChatCacheStore
+import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.HistoryCursor
+import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.RemoteDeviceAccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.entry.AppEntryAction
+import ai.okou.android.entry.AppEntryInbox
+import ai.okou.android.entry.AppEntryRequest
+import ai.okou.android.entry.WorkspaceAppEntry
 import ai.okou.android.remotedevices.ActiveCloudChat
 import ai.okou.android.remotedevices.CloudComputersUsage
 import ai.okou.android.remotedevices.ComputersCatalogBody
@@ -33,21 +48,31 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.serialization.json.Json
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -58,6 +83,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WorkspaceComputersModalsScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
 
     private class FakeDirectoryService(
         private val devices: List<RemoteDeviceItem> = listOf(ownedDevice()),
@@ -397,6 +423,165 @@ class WorkspaceComputersModalsScreenTest {
             }
             compose.waitForIdle()
             compose.onNodeWithTag(activeCloudChatRowKey("chat-2")).assertIsFocused()
+        }
+
+    @Test
+    fun activeCloudChatOpenAndBackRestoresFocusViaOkouAppAndUnrelatedEntryClearsReturnKey() =
+        compose.withKeyboardInput {
+            val app = compose.activity.application as TestOkouApplication
+            val identity =
+                WorkspaceIdentity(
+                    "https://api.okou.ai",
+                    "user-1",
+                    "session-computers-modals",
+                    "org-computers-modals",
+                )
+            val json = Json { ignoreUnknownKeys = true }
+            val chatService =
+                object : TestChatService() {
+                    override suspend fun chatEvents(since: Long?): ChatEvents =
+                        if (since == null) {
+                            json.decodeFromString(
+                                """{"events":[${chatEventWire()},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, title = "Project chat")}],"hasMore":false}""",
+                            )
+                        } else {
+                            ChatEvents(emptyList(), false)
+                        }
+
+                    override suspend fun indicators() =
+                        Indicators(
+                            threads = mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE),
+                            unreadAt = emptyMap(),
+                        )
+
+                    override suspend fun historySnapshot(threadId: String) =
+                        throw ApiFailure.Http(
+                            404,
+                            "CHAT_EVENT_SNAPSHOT_NOT_FOUND",
+                            "Not archived",
+                            null,
+                        )
+
+                    override suspend fun historyRows(
+                        threadId: String,
+                        cursor: HistoryCursor,
+                    ) = HistoryPage(emptyList(), HistoryCursor(null, 0L), false)
+
+                    override suspend fun threadDetail(threadId: String) =
+                        ThreadDetail(lastReadAt = null)
+
+                    override suspend fun markRead(
+                        threadId: String,
+                        throughEventId: String?,
+                    ) = ReadState(lastReadAt = CHAT_DATE)
+                }
+            val cache = ChatCacheStore(app, temporary.newFolder(), Dispatchers.Unconfined)
+            val owners = ViewModelStore()
+            try {
+                val (chats, composer) =
+                    compose.runOnUiThread {
+                        val provider =
+                            ViewModelProvider(
+                                owners,
+                                viewModelFactory {
+                                    initializer {
+                                        ChatListModel(
+                                            chatService,
+                                            cache,
+                                            identity,
+                                            { true },
+                                            { throw it },
+                                            dispatcher = Dispatchers.Unconfined,
+                                        )
+                                    }
+                                    initializer {
+                                        ChatComposerModel(
+                                            TestChatComposerService(),
+                                            app.composerJournal,
+                                            identity,
+                                            { true },
+                                            {},
+                                            {},
+                                        )
+                                    }
+                                },
+                            )
+                        val list =
+                            provider[ChatListModel::class.java].apply {
+                                activityForegroundChanged(true)
+                            }
+                        list to provider[ChatComposerModel::class.java]
+                    }
+                val computers = buildModel(FakeDirectoryService())
+                val pendingAppEntry = mutableStateOf<WorkspaceAppEntry?>(null)
+                compose.setContent {
+                    OkouTheme(false) {
+                        OkouApp(
+                            models =
+                                OkouAppModels(
+                                    chats = chats,
+                                    composer = composer,
+                                    computers = computers,
+                                ),
+                            host = OkouAppHost(settingsContent = { _, _, _, _ -> }),
+                            config =
+                                OkouAppConfig(
+                                    workspaceReady = true,
+                                    actionOrgId = identity.workspaceId,
+                                    actionUserId = identity.userId,
+                                    pendingAppEntry = pendingAppEntry.value,
+                                ),
+                        )
+                    }
+                }
+                compose.waitUntil(timeoutMillis = 5_000) {
+                    chats.uiState.value.threads.isNotEmpty() &&
+                        chats.uiState.value.indicators != null
+                }
+                compose.waitForIdle()
+
+                // Open Search -> Computers -> active cloud chat -> Back restores focus to row.
+                compose.onNodeWithTag("workspace_search_entry").performClick()
+                compose.waitForIdle()
+                compose.onNodeWithTag("search_directory_Computers").performClick()
+                compose.waitUntil(timeoutMillis = 5_000) {
+                    compose
+                        .onAllNodesWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                compose.onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL)).performClick()
+                compose.waitForIdle()
+                compose.onNodeWithContentDescription("Back").performClick()
+                compose.waitForIdle()
+                compose
+                    .onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
+                    .assertIsDisplayed()
+                    .assertIsFocused()
+
+                // Opening the active cloud chat then navigating to an unrelated new chat
+                // clears the Computers return chat key instead of replaying stale focus later.
+                compose.onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL)).performClick()
+                compose.waitForIdle()
+                val inbox = AppEntryInbox()
+                val request = AppEntryRequest(action = AppEntryAction.NewChat)
+                inbox.submit(request)
+                compose.runOnIdle { pendingAppEntry.value = WorkspaceAppEntry(request, inbox) }
+                compose.waitForIdle()
+                compose.runOnIdle { pendingAppEntry.value = null }
+                compose.onNodeWithContentDescription("Back").performClick()
+                compose.waitForIdle()
+                compose.onNodeWithTag("workspace_search_entry").assertIsDisplayed().performClick()
+                compose.waitForIdle()
+                compose.onNodeWithTag("search_directory_Computers").performClick()
+                compose.waitForIdle()
+                compose
+                    .onNodeWithTag(activeCloudChatRowKey(CHAT_PERSONAL))
+                    .assertIsDisplayed()
+                    .assertIsNotFocused()
+            } finally {
+                compose.runOnUiThread { owners.clear() }
+            }
         }
 
     companion object {

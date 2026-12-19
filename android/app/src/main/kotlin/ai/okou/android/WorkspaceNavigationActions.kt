@@ -782,6 +782,9 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             chrome.conversations.open(ComposerTarget(projectId = destination.projectId).key)
         }
         chrome.restoreModelAccountsFailureId = null
+        if (!fromLink) {
+            chrome.computersReturnChatKey = null
+        }
         val currentNav = state.navigation
         state.navigation =
             currentNav.copy(
@@ -1058,6 +1061,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             clearArtifactSelection()
         }
         if (resetDestination) activeComposer.beginNew(projectId)
+        chrome.computersReturnChatKey = null
         chrome.conversations.open(ComposerTarget(projectId = projectId).key)
         val search =
             resolveStartNewChatSearchRoute(

@@ -189,11 +189,12 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             model.foregroundChanged(true)
             runCurrent()
             val orgAResource = resources.single()
+            assertEquals(1, orgAReads)
             model.readyWorkspace().chats.updates.foreground(true)
             runCurrent()
             assertEquals(2L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
-            assertEquals(1, orgAReads)
+            assertEquals(2, orgAReads)
 
             // computerAccessLimitChanged -> ChatChanges(organization = true) refreshes
             // computerLimit
@@ -205,7 +206,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
                     changes = ChatChanges(remoteDevices = true, organization = true),
                 )
             runCurrent()
-            assertEquals(2, orgAReads)
+            assertEquals(3, orgAReads)
             assertEquals(10L, model.readyWorkspace().organization.computerLimit)
 
             // billing:changed -> ChatChanges(billing = true) refreshes role/plan metadata
@@ -218,9 +219,24 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
                     changes = ChatChanges(billing = true),
                 )
             runCurrent()
-            assertEquals(3, orgAReads)
+            assertEquals(4, orgAReads)
             assertEquals(25L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.ADMIN, model.readyWorkspace().organization.role)
+
+            // Continuity gap / foreground resume -> ChatChanges(resync = true) refreshes
+            // organization
+            orgAComputerLimit = 40L
+            orgARole = OrganizationRole.MEMBER
+            orgAResource.realtime.snapshot.value =
+                RealtimeSnapshot(
+                    RealtimePhase.Connected,
+                    revision = 3,
+                    changes = ChatChanges(resync = true),
+                )
+            runCurrent()
+            assertEquals(5, orgAReads)
+            assertEquals(40L, model.readyWorkspace().organization.computerLimit)
+            assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
 
             // In-flight organization refresh is cancelled and ignored when switching workspaces
             val staleRefresh = CompletableDeferred<Organization>()
@@ -228,11 +244,11 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             orgAResource.realtime.snapshot.value =
                 RealtimeSnapshot(
                     RealtimePhase.Connected,
-                    revision = 3,
+                    revision = 4,
                     changes = ChatChanges(organization = true),
                 )
             runCurrent()
-            assertEquals(4, orgAReads)
+            assertEquals(6, orgAReads)
 
             model.chooseWorkspace("org-b", model.uiState.value.generation)
             runCurrent()

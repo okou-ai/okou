@@ -1813,7 +1813,7 @@ class SessionModel(
         pendingOrganizationRefresh = false
         organizationObserver = viewModelScope.launch {
             chats.chatChanges.collect { changes ->
-                if (changes.organization || changes.billing) {
+                if (changes.resync || changes.organization || changes.billing) {
                     refreshOrganization(owner, ticket, snapshot)
                 }
             }
@@ -1826,6 +1826,10 @@ class SessionModel(
         snapshot: AuthenticationState,
     ) {
         if (!current(ticket, snapshot)) return
+        val currentState = mutable.value
+        if (currentState.ready == null && currentState.opening !is OpeningWorkspace.Authorized) {
+            return
+        }
         if (organizationRefreshJob?.isActive == true) {
             pendingOrganizationRefresh = true
             return
