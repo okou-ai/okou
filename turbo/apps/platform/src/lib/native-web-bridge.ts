@@ -10,10 +10,8 @@ import {
 } from "zod";
 import {
   createDeferredPromise,
-  detach,
   isNonArrayRecord,
   jsonParseOr,
-  Reason,
 } from "../signals/utils.ts";
 
 const DEFAULT_BRIDGE_TIMEOUT_MS = 15_000;
@@ -78,68 +76,38 @@ export interface NativeWebBridge {
   notifyWorkspaceUpdated(): void;
 }
 
-type WebMessageBridge = NonNullable<Window["__okouNativeWeb"]>;
-type WebKitMessageHandler = NonNullable<
-  NonNullable<
-    NonNullable<Window["webkit"]>["messageHandlers"]
-  >["__okouNativeWeb"]
->;
+type NativeWebHost = NonNullable<Window["__okouNativeWeb"]>;
 
-type NativeWebTransport =
-  | { readonly kind: "webMessage"; readonly host: WebMessageBridge }
-  | { readonly kind: "webKit"; readonly host: WebKitMessageHandler };
-
-function detectNativeWebTransport(): NativeWebTransport | null {
+function readNativeWebHost(): NativeWebHost | null {
   if (typeof window === "undefined") {
     return null;
   }
-  const webMessageBridge = window.__okouNativeWeb;
+  const host = window.__okouNativeWeb;
   if (
-    webMessageBridge &&
-    typeof webMessageBridge.postMessage === "function" &&
-    typeof webMessageBridge.addEventListener === "function" &&
-    typeof webMessageBridge.removeEventListener === "function"
+    host &&
+    typeof host.postMessage === "function" &&
+    typeof host.addEventListener === "function" &&
+    typeof host.removeEventListener === "function"
   ) {
-    return { kind: "webMessage", host: webMessageBridge };
-  }
-  const webKitHandler = window.webkit?.messageHandlers?.__okouNativeWeb;
-  if (webKitHandler && typeof webKitHandler.postMessage === "function") {
-    return { kind: "webKit", host: webKitHandler };
+    return host;
   }
   return null;
 }
 
 /**
  * Returns true when running inside an embedded native WebView that injected
- * either a WebMessageListener bridge (`window.__okouNativeWeb`) or a WebKit
- * message handler (`window.webkit.messageHandlers.__okouNativeWeb`).
+ * `window.__okouNativeWeb`.
  */
 export function isNativeWebEmbedded(): boolean {
-  return detectNativeWebTransport() !== null;
+  return readNativeWebHost() !== null;
 }
 
 /**
- * Send a fire-and-forget notification to the active native host bridge.
+ * Send a fire-and-forget notification to `window.__okouNativeWeb`.
  * No-ops outside an embedded native WebView.
  */
 export function notifyNativeWebHost(notification: NativeWebNotification): void {
-  const transport = detectNativeWebTransport();
-  if (!transport) {
-    return;
-  }
-  if (transport.kind === "webMessage") {
-    transport.host.postMessage(JSON.stringify(notification));
-    return;
-  }
-  // WKScriptMessageHandlerWithReply always returns a Promise; settle it so
-  // rejected fire-and-forget notifications do not produce unhandled rejections.
-  detach(
-    Promise.allSettled([
-      Promise.resolve(transport.host.postMessage(notification)),
-    ]),
-    Reason.DomCallback,
-    "native-web-notify",
-  );
+  readNativeWebHost()?.postMessage(JSON.stringify(notification));
 }
 
 function composeRequestSignal(
@@ -160,36 +128,12 @@ function composeRequestSignal(
   return signals.length === 1 ? primary : AbortSignal.any(signals);
 }
 
-async function awaitWithAbort<T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-): Promise<T> {
-  signal.throwIfAborted();
-  const aborted = createDeferredPromise<never>({ rejection: "owner" }, signal);
-  const [outcome] = await Promise.allSettled([
-    Promise.race([promise, aborted.promise]),
-  ]);
-  if (!aborted.settled()) {
-    aborted.reject(
-      new DOMException("Native bridge call settled", "AbortError"),
-    );
-  }
-  if (outcome.status === "rejected") {
-    throw outcome.reason;
-  }
-  return outcome.value;
-}
-
 function parseBridgeReply<T>(
   rawReply: unknown,
   dataSchema: ZodType<T>,
   requestType: NativeWebRequestPayload["type"],
 ): T {
-  const normalized =
-    typeof rawReply === "string"
-      ? jsonParseOr<unknown>(rawReply, null)
-      : rawReply;
-  const envelope = responseEnvelopeSchema.safeParse(normalized);
+  const envelope = responseEnvelopeSchema.safeParse(rawReply);
   if (!envelope.success) {
     throw new Error("Invalid native web bridge response envelope");
   }
@@ -205,8 +149,8 @@ function parseBridgeReply<T>(
   return parsed.data;
 }
 
-async function sendWebMessageRequest(
-  host: WebMessageBridge,
+async function sendHostRequest(
+  host: NativeWebHost,
   id: string,
   payload: NativeWebRequestPayload,
   signal: AbortSignal,
@@ -245,9 +189,8 @@ async function sendWebMessageRequest(
 }
 
 /**
- * Create a Store-scoped client for the injected native WebView session bridge.
- * Supports both WebMessageListener (`window.__okouNativeWeb`) and WebKit
- * Promise (`window.webkit.messageHandlers.__okouNativeWeb`) transports.
+ * Create a Store-scoped client for the injected `window.__okouNativeWeb`
+ * session bridge.
  */
 export function createNativeWebBridge(
   timeoutMs = DEFAULT_BRIDGE_TIMEOUT_MS,
@@ -259,21 +202,15 @@ export function createNativeWebBridge(
     dataSchema: ZodType<T>,
     signal: AbortSignal,
   ): Promise<T> => {
-    const transport = detectNativeWebTransport();
-    if (!transport) {
+    const host = readNativeWebHost();
+    if (!host) {
       throw new Error("Native web bridge is unavailable");
     }
     signal.throwIfAborted();
     nextRequestId += 1;
     const id = String(nextRequestId);
 
-    const rawReply =
-      transport.kind === "webMessage"
-        ? await sendWebMessageRequest(transport.host, id, payload, signal)
-        : await awaitWithAbort(
-            Promise.resolve(transport.host.postMessage({ ...payload, id })),
-            signal,
-          );
+    const rawReply = await sendHostRequest(host, id, payload, signal);
     signal.throwIfAborted();
     return parseBridgeReply(rawReply, dataSchema, payload.type);
   };

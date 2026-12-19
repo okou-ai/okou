@@ -22,8 +22,7 @@ import {
   startPage,
 } from "../../__tests__/page-helper.ts";
 import {
-  installWebKitMessageHandler,
-  installWebMessageBridge,
+  installNativeWebHost,
   sampleNativeSession,
 } from "../../lib/__tests__/native-web-bridge-test-helpers.ts";
 import type { NativeWebSessionData } from "../../lib/native-web-bridge.ts";
@@ -47,14 +46,13 @@ interface NativeBridgeMessage {
 }
 
 interface NativeHostOptions {
-  readonly transport: "webMessage" | "webKit";
   readonly session?: NativeWebSessionData;
   readonly sessionError?: string;
   readonly tokenForRequest?: (request: NativeBridgeMessage) => string | null;
   readonly reverify?: () => boolean;
 }
 
-function installNativeHost(options: NativeHostOptions): {
+function installNativeHost(options: NativeHostOptions = {}): {
   readonly requests: NativeBridgeMessage[];
   readonly notifications: NativeBridgeMessage[];
 } {
@@ -92,24 +90,16 @@ function installNativeHost(options: NativeHostOptions): {
     return { ok: false, error: `Unsupported type: ${message.type}` };
   };
 
-  if (options.transport === "webMessage") {
-    const host = installWebMessageBridge(context.signal, (parsed) => {
-      const message = parsed as unknown as NativeBridgeMessage;
-      const reply = handleMessage(message);
-      if (!reply || !message.id) {
-        return;
-      }
-      queueMicrotask(() => {
-        host.emitJson({ id: message.id, ...reply });
-      });
+  const host = installNativeWebHost(context.signal, (parsed) => {
+    const message = parsed as unknown as NativeBridgeMessage;
+    const reply = handleMessage(message);
+    if (!reply || !message.id) {
+      return;
+    }
+    queueMicrotask(() => {
+      host.emitJson({ id: message.id, ...reply });
     });
-  } else {
-    installWebKitMessageHandler(context.signal, (raw) => {
-      const message = raw as NativeBridgeMessage;
-      const reply = handleMessage(message);
-      return Promise.resolve(reply ? { id: message.id, ...reply } : null);
-    });
-  }
+  });
 
   return { requests, notifications };
 }
@@ -135,51 +125,46 @@ function approvalPayload(): McpElicitationPayload {
   };
 }
 
-test.each(["webMessage", "webKit"] as const)(
-  "embedded %s WebView authenticates /browsers/:threadId via native bridge Bearer tokens",
-  async (transport) => {
-    const nativeToken = `native-jwt-${transport}`;
-    const host = installNativeHost({
-      transport,
-      tokenForRequest: () => {
-        return nativeToken;
-      },
+test("embedded native WebView authenticates /browsers/:threadId via native bridge Bearer tokens", async () => {
+  const nativeToken = "native-jwt-embedded";
+  const host = installNativeHost({
+    tokenForRequest: () => {
+      return nativeToken;
+    },
+  });
+  const session = arrangeNativePage(context);
+  const seenAuthHeaders: (string | null)[] = [];
+  context.mocks.api(browserContract.get, ({ request, respond }) => {
+    seenAuthHeaders.push(request.headers.get("authorization"));
+    return respond(200, {
+      browser: session.viewer.browser,
+      viewer: session.viewer,
     });
-    const session = arrangeNativePage(context);
-    const seenAuthHeaders: (string | null)[] = [];
-    context.mocks.api(browserContract.get, ({ request, respond }) => {
-      seenAuthHeaders.push(request.headers.get("authorization"));
-      return respond(200, {
-        browser: session.viewer.browser,
-        viewer: session.viewer,
-      });
-    });
+  });
 
-    await session.openPage();
+  await session.openPage();
 
-    const address = await screen.findByLabelText("Address");
-    await waitFor(() => {
-      expect(address).toHaveValue("https://example.com");
-    });
-    expect(seenAuthHeaders).toContain(`Bearer ${nativeToken}`);
-    expect(
-      host.requests.some((req) => {
-        return req.type === "getSession";
-      }),
-    ).toBeTruthy();
-    expect(
-      host.requests.some((req) => {
-        return req.type === "getToken";
-      }),
-    ).toBeTruthy();
-  },
-);
+  const address = await screen.findByLabelText("Address");
+  await waitFor(() => {
+    expect(address).toHaveValue("https://example.com");
+  });
+  expect(seenAuthHeaders).toContain(`Bearer ${nativeToken}`);
+  expect(
+    host.requests.some((req) => {
+      return req.type === "getSession";
+    }),
+  ).toBeTruthy();
+  expect(
+    host.requests.some((req) => {
+      return req.type === "getToken";
+    }),
+  ).toBeTruthy();
+});
 
 test("embedded /elicitation MemberConfirmation delegates reverification to native bridge and refreshes token with forceRefresh", async () => {
   let reverifyAttempts = 0;
   let currentToken = "native-jwt-initial";
   const host = installNativeHost({
-    transport: "webMessage",
     reverify: () => {
       reverifyAttempts += 1;
       return reverifyAttempts > 1;
@@ -270,7 +255,7 @@ test("embedded /elicitation MemberConfirmation delegates reverification to nativ
 });
 
 test("embedded /?settings=model skips onboarding redirect and notifies close on dismiss", async () => {
-  const host = installNativeHost({ transport: "webMessage" });
+  const host = installNativeHost();
   context.mocks.data.onboardingStatus({
     needsOnboarding: true,
     onboardingComplete: false,
@@ -298,7 +283,7 @@ test("embedded /?settings=model skips onboarding redirect and notifies close on 
 });
 
 test("embedded workspace rename notifies workspaceUpdated and workspace exit notifies workspace_exited without redirecting", async () => {
-  const host = installNativeHost({ transport: "webMessage" });
+  const host = installNativeHost();
   const workspace = {
     id: "org_native_embedded",
     name: "Native Workspace",
@@ -348,7 +333,6 @@ test("embedded workspace rename notifies workspaceUpdated and workspace exit not
 
 test("embedded WebView surfaces AuthV1LoadError when native getSession fails", async () => {
   installNativeHost({
-    transport: "webMessage",
     sessionError: "Native session unavailable",
   });
   context.mocks.http.get("https://api.instatus.com/issues", () => {

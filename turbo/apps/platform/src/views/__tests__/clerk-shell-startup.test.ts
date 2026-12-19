@@ -103,73 +103,51 @@ test("clerk-bootstrap-005 Each shell uses its own host for sign-in", async () =>
   }
 });
 
-test.each(["webMessage", "webKit"] as const)(
-  "clerk-bootstrap-006 Embedded %s native WebView skips Clerk core and UI bootstrap",
-  (transport) => {
-    const page = new DOMParser().parseFromString(
-      html
-        .replaceAll("%VITE_CLERK_PUBLISHABLE_KEY_PROD%", "fixture-production")
-        .replaceAll("%VITE_CLERK_PUBLISHABLE_KEY_PREVIEW%", "fixture-preview"),
-      "text/html",
-    );
-    const core = page.querySelector<HTMLScriptElement>(
-      "#okou-clerk-core-script",
-    );
-    const source = page.querySelector(
-      "script[data-okou-clerk-bootstrap]",
-    )?.textContent;
-    if (!core || !source) {
-      throw new Error("Missing Clerk bootstrap in deployed document");
-    }
-    const provider = {
-      on: vi.fn<() => void>(),
-      load: vi.fn<() => Promise<void>>(() => {
-        return Promise.resolve();
-      }),
-    };
-    const shell: Pick<
-      Window,
-      | "__okouClerkBootstrap"
-      | "__okouClerkRouter"
-      | "__okouNativeWeb"
-      | "webkit"
-    > & {
-      Clerk: typeof provider;
-    } =
-      transport === "webMessage"
-        ? {
-            Clerk: provider,
-            __okouNativeWeb: {
-              postMessage: vi.fn<() => void>(),
-              addEventListener: vi.fn<() => void>(),
-              removeEventListener: vi.fn<() => void>(),
-            },
-          }
-        : {
-            Clerk: provider,
-            webkit: {
-              messageHandlers: {
-                __okouNativeWeb: {
-                  postMessage: vi.fn<() => Promise<unknown>>(() => {
-                    return Promise.resolve({ ok: true, data: {} });
-                  }),
-                },
-              },
-            },
-          };
-    const run = new Function("location", "document", "window", source) as (
-      location: URL,
-      document: Document,
-      window: typeof shell,
-    ) => void;
-    run(new URL("/sign-in", "https://app.okou.ai"), page, shell);
+test("clerk-bootstrap-006 Embedded native WebView skips Clerk core and UI bootstrap", () => {
+  const page = new DOMParser().parseFromString(
+    html
+      .replaceAll("%VITE_CLERK_PUBLISHABLE_KEY_PROD%", "fixture-production")
+      .replaceAll("%VITE_CLERK_PUBLISHABLE_KEY_PREVIEW%", "fixture-preview"),
+    "text/html",
+  );
+  const core = page.querySelector<HTMLScriptElement>("#okou-clerk-core-script");
+  const source = page.querySelector(
+    "script[data-okou-clerk-bootstrap]",
+  )?.textContent;
+  if (!core || !source) {
+    throw new Error("Missing Clerk bootstrap in deployed document");
+  }
+  const provider = {
+    on: vi.fn<() => void>(),
+    load: vi.fn<() => Promise<void>>(() => {
+      return Promise.resolve();
+    }),
+  };
+  const shell: Pick<
+    Window,
+    "__okouClerkBootstrap" | "__okouClerkRouter" | "__okouNativeWeb"
+  > & {
+    Clerk: typeof provider;
+  } = {
+    Clerk: provider,
+    __okouNativeWeb: {
+      postMessage: vi.fn<() => void>(),
+      addEventListener: vi.fn<() => void>(),
+      removeEventListener: vi.fn<() => void>(),
+    },
+  };
+  const run = new Function("location", "document", "window", source) as (
+    location: URL,
+    document: Document,
+    window: typeof shell,
+  ) => void;
+  run(new URL("/sign-in", "https://app.okou.ai"), page, shell);
 
-    expect(page.querySelector("#okou-clerk-core-script")).toBeNull();
-    expect(core.dataset.clerkPublishableKey).toBeUndefined();
-    expect(shell.__okouClerkBootstrap).toBeUndefined();
-    expect(provider.load).not.toHaveBeenCalled();
-    expect(
-      page.querySelector('script[src="__OKOU_CLERK_UI_SCRIPT_URL__"]'),
-    ).toBeNull();
-  },
-);
+  expect(page.querySelector("#okou-clerk-core-script")).toBeNull();
+  expect(core.dataset.clerkPublishableKey).toBeUndefined();
+  expect(shell.__okouClerkBootstrap).toBeUndefined();
+  expect(provider.load).not.toHaveBeenCalled();
+  expect(
+    page.querySelector('script[src="__OKOU_CLERK_UI_SCRIPT_URL__"]'),
+  ).toBeNull();
+});

@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import {
   createNativeWebBridge,
   isNativeWebEmbedded,
@@ -6,30 +6,31 @@ import {
 } from "../native-web-bridge.ts";
 import { testContext } from "../../signals/__tests__/test-helpers.ts";
 import {
-  installWebKitMessageHandler,
-  installWebMessageBridge,
+  installNativeWebHost,
   sampleNativeSession,
 } from "./native-web-bridge-test-helpers.ts";
 
 const context = testContext();
 
-test("isNativeWebEmbedded detects absent, WebMessage, and WebKit bridges", () => {
+test("isNativeWebEmbedded detects absent, incomplete, and valid __okouNativeWeb hosts", () => {
   expect(isNativeWebEmbedded()).toBeFalsy();
 
-  installWebMessageBridge(context.signal);
+  Object.defineProperty(window, "__okouNativeWeb", {
+    configurable: true,
+    value: { postMessage: () => {} },
+  });
+  expect(isNativeWebEmbedded()).toBeFalsy();
+  Reflect.deleteProperty(window, "__okouNativeWeb");
+
+  installNativeWebHost(context.signal);
   expect(isNativeWebEmbedded()).toBeTruthy();
 
   Reflect.deleteProperty(window, "__okouNativeWeb");
   expect(isNativeWebEmbedded()).toBeFalsy();
-
-  installWebKitMessageHandler(context.signal, () => {
-    return Promise.resolve({ ok: true, data: {} });
-  });
-  expect(isNativeWebEmbedded()).toBeTruthy();
 });
 
-test("WebMessage transport correlates out-of-order concurrent requests and removes listeners on settle", async () => {
-  const host = installWebMessageBridge(context.signal);
+test("native bridge correlates out-of-order concurrent requests, removes listeners, and sends notifications", async () => {
+  const host = installNativeWebHost(context.signal);
   const bridge = createNativeWebBridge();
 
   expect(host.listenerCount()).toBe(0);
@@ -42,16 +43,6 @@ test("WebMessage transport correlates out-of-order concurrent requests and remov
   const reverifyPromise = bridge.reverify(context.signal);
 
   expect(host.listenerCount()).toBe(3);
-  expect(host.sent).toStrictEqual([
-    { id: "1", type: "getSession" },
-    {
-      id: "2",
-      type: "getToken",
-      forceRefresh: true,
-      organizationId: "org_override",
-    },
-    { id: "3", type: "reverify" },
-  ]);
 
   // Ignore unrelated / malformed JSON frames without disrupting in-flight calls.
   host.emitRaw("{not-valid-json");
@@ -70,32 +61,53 @@ test("WebMessage transport correlates out-of-order concurrent requests and remov
   host.emitJson({ id: "1", ok: true, data: sampleNativeSession() });
   await expect(sessionPromise).resolves.toStrictEqual(sampleNativeSession());
   expect(host.listenerCount()).toBe(0);
+
+  notifyNativeWebHost({ type: "close", reason: "settings_dismissed" });
+  notifyNativeWebHost({ type: "workspaceUpdated" });
+
+  expect(host.sent).toStrictEqual([
+    { id: "1", type: "getSession" },
+    {
+      id: "2",
+      type: "getToken",
+      forceRefresh: true,
+      organizationId: "org_override",
+    },
+    { id: "3", type: "reverify" },
+    { type: "close", reason: "settings_dismissed" },
+    { type: "workspaceUpdated" },
+  ]);
 });
 
-test("WebMessage transport rejects invalid envelopes, invalid payloads, timeouts, and sync throws while cleaning up listeners", async () => {
-  const host = installWebMessageBridge(context.signal);
+test("native bridge rejects error envelopes, invalid replies, timeouts, and sync throws while cleaning up listeners", async () => {
+  const host = installNativeWebHost(context.signal);
   const bridge = createNativeWebBridge(20);
 
+  const hostError = bridge.reverify(context.signal);
+  host.emitJson({ id: "1", ok: false, error: "Biometric unavailable" });
+  await expect(hostError).rejects.toThrow("Biometric unavailable");
+  expect(host.listenerCount()).toBe(0);
+
   const badEnvelope = bridge.getSession(context.signal);
-  host.emitJson({ id: "1", unexpected: true });
+  host.emitJson({ id: "2", unexpected: true });
   await expect(badEnvelope).rejects.toThrow(
     "Invalid native web bridge response envelope",
   );
   expect(host.listenerCount()).toBe(0);
 
   const badPayload = bridge.getSession(context.signal);
-  host.emitJson({ id: "2", ok: true, data: { sessionId: "" } });
+  host.emitJson({ id: "3", ok: true, data: { sessionId: "" } });
   await expect(badPayload).rejects.toThrow(
     "Invalid native web bridge getSession response payload",
   );
   expect(host.listenerCount()).toBe(0);
 
   const nullToken = bridge.getToken(undefined, context.signal);
-  host.emitJson({ id: "3", ok: true, data: { token: null } });
+  host.emitJson({ id: "4", ok: true, data: { token: null } });
   await expect(nullToken).resolves.toBeNull();
 
   const emptyToken = bridge.getToken(undefined, context.signal);
-  host.emitJson({ id: "4", ok: true, data: { token: "" } });
+  host.emitJson({ id: "5", ok: true, data: { token: "" } });
   await expect(emptyToken).resolves.toBeNull();
 
   const timedOut = bridge.getToken(undefined, context.signal);
@@ -103,62 +115,11 @@ test("WebMessage transport rejects invalid envelopes, invalid payloads, timeouts
   await expect(timedOut).rejects.toMatchObject({ name: "TimeoutError" });
   expect(host.listenerCount()).toBe(0);
 
-  const throwingHost = installWebMessageBridge(context.signal, () => {
+  const throwingHost = installNativeWebHost(context.signal, () => {
     throw new Error("WebView IPC unavailable");
   });
   await expect(bridge.getSession(context.signal)).rejects.toThrow(
     "WebView IPC unavailable",
   );
   expect(throwingHost.listenerCount()).toBe(0);
-});
-
-test("WebKit Promise transport supports object and JSON replies, error envelopes, and fire-and-forget notifications", async () => {
-  const replySpy = vi.fn<(message: unknown) => Promise<unknown>>(
-    (message: unknown) => {
-      const request = message as { readonly type: string };
-      if (request.type === "getSession") {
-        return Promise.resolve({ ok: true, data: sampleNativeSession() });
-      }
-      if (request.type === "getToken") {
-        return Promise.resolve(
-          JSON.stringify({ ok: true, data: { token: "webkit_jwt_1" } }),
-        );
-      }
-      if (request.type === "reverify") {
-        return Promise.resolve({ ok: false, error: "Biometric unavailable" });
-      }
-      return Promise.reject(new Error("Host ignored notification"));
-    },
-  );
-  const { sent } = installWebKitMessageHandler(context.signal, replySpy);
-  const bridge = createNativeWebBridge();
-
-  await expect(bridge.getSession(context.signal)).resolves.toStrictEqual(
-    sampleNativeSession(),
-  );
-  await expect(
-    bridge.getToken(
-      { forceRefresh: true, organizationId: "org_webkit" },
-      context.signal,
-    ),
-  ).resolves.toBe("webkit_jwt_1");
-  await expect(bridge.reverify(context.signal)).rejects.toThrow(
-    "Biometric unavailable",
-  );
-
-  notifyNativeWebHost({ type: "close", reason: "settings_dismissed" });
-  notifyNativeWebHost({ type: "workspaceUpdated" });
-
-  expect(sent).toStrictEqual([
-    { id: "1", type: "getSession" },
-    {
-      id: "2",
-      type: "getToken",
-      forceRefresh: true,
-      organizationId: "org_webkit",
-    },
-    { id: "3", type: "reverify" },
-    { type: "close", reason: "settings_dismissed" },
-    { type: "workspaceUpdated" },
-  ]);
 });

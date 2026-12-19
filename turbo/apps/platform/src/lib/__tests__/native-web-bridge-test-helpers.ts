@@ -1,11 +1,6 @@
 import type { NativeWebSessionData } from "../native-web-bridge.ts";
 
-type WebMessageBridge = NonNullable<Window["__okouNativeWeb"]>;
-type WebKitMessageHandler = NonNullable<
-  NonNullable<
-    NonNullable<Window["webkit"]>["messageHandlers"]
-  >["__okouNativeWeb"]
->;
+type NativeWebHost = NonNullable<Window["__okouNativeWeb"]>;
 
 export function sampleNativeSession(): NativeWebSessionData {
   return {
@@ -26,21 +21,21 @@ export function sampleNativeSession(): NativeWebSessionData {
   };
 }
 
-export interface FakeWebMessageBridge {
+export interface FakeNativeWebHost {
   readonly sent: unknown[];
   readonly listenerCount: () => number;
   readonly emitRaw: (data: unknown) => void;
   readonly emitJson: (payload: unknown) => void;
 }
 
-export function installWebMessageBridge(
+export function installNativeWebHost(
   signal: AbortSignal,
   onPostMessage?: (parsed: Record<string, unknown>, raw: string) => void,
-): FakeWebMessageBridge {
+): FakeNativeWebHost {
   const listeners = new Set<(event: MessageEvent<unknown>) => void>();
   const sent: unknown[] = [];
 
-  const host: WebMessageBridge = {
+  const host: NativeWebHost = {
     postMessage(message: string) {
       const parsed = JSON.parse(message) as Record<string, unknown>;
       sent.push(parsed);
@@ -87,31 +82,4 @@ export function installWebMessageBridge(
       emitRaw(JSON.stringify(payload));
     },
   };
-}
-
-export function installWebKitMessageHandler(
-  signal: AbortSignal,
-  handler: (message: unknown) => Promise<unknown>,
-): { readonly sent: unknown[] } {
-  const sent: unknown[] = [];
-  const host: WebKitMessageHandler = {
-    postMessage(message: unknown) {
-      sent.push(message);
-      return handler(message);
-    },
-  };
-
-  Object.defineProperty(window, "webkit", {
-    configurable: true,
-    value: { messageHandlers: { __okouNativeWeb: host } },
-  });
-  signal.addEventListener(
-    "abort",
-    () => {
-      Reflect.deleteProperty(window, "webkit");
-    },
-    { once: true },
-  );
-
-  return { sent };
 }

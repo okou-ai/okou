@@ -44,10 +44,9 @@ interface OkouGlobal {
 }
 
 /**
- * WebMessageListener bridge injected by `WebViewCompat.addWebMessageListener`
- * (`window.__okouNativeWeb`).
+ * Embedded native WebView message bridge (`window.__okouNativeWeb`).
  */
-interface OkouWebMessageBridge {
+interface OkouNativeWebBridge {
   postMessage(message: string): void;
   addEventListener(
     type: "message",
@@ -59,25 +58,12 @@ interface OkouWebMessageBridge {
   ): void;
 }
 
-/**
- * WebKit message handler injected by `WKScriptMessageHandlerWithReply`
- * (`window.webkit.messageHandlers.__okouNativeWeb`).
- */
-interface OkouWebKitMessageHandler {
-  postMessage(message: unknown): Promise<unknown>;
-}
-
 declare global {
   const __OKOU_APP_VERSION__: string;
 
   interface Window {
     _okou: OkouGlobal | undefined;
-    readonly __okouNativeWeb?: OkouWebMessageBridge;
-    readonly webkit?: {
-      readonly messageHandlers?: {
-        readonly __okouNativeWeb?: OkouWebKitMessageHandler;
-      };
-    };
+    readonly __okouNativeWeb?: OkouNativeWebBridge;
     __okouClerkBootstrap?: OkouClerkBootstrap;
     /** Route-owned handlers used by the callbacks captured during Clerk load. */
     __okouClerkRouter?: OkouClerkRouterHandlers;

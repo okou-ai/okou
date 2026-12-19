@@ -507,19 +507,13 @@
     <meta name="okou-clerk-ui-script" content="__OKOU_CLERK_UI_SCRIPT_URL__" />
     <script data-okou-clerk-bootstrap="">
       (function () {
-        var webMessageBridge = window.__okouNativeWeb;
-        var hasWebMessageBridge =
-          webMessageBridge &&
-          typeof webMessageBridge.postMessage === "function" &&
-          typeof webMessageBridge.addEventListener === "function" &&
-          typeof webMessageBridge.removeEventListener === "function";
-        var webKitHandler =
-          window.webkit &&
-          window.webkit.messageHandlers &&
-          window.webkit.messageHandlers.__okouNativeWeb;
-        var hasWebKitHandler =
-          webKitHandler && typeof webKitHandler.postMessage === "function";
-        if (hasWebMessageBridge || hasWebKitHandler) {
+        var nativeBridge = window.__okouNativeWeb;
+        if (
+          nativeBridge &&
+          typeof nativeBridge.postMessage === "function" &&
+          typeof nativeBridge.addEventListener === "function" &&
+          typeof nativeBridge.removeEventListener === "function"
+        ) {
           var coreScript = document.getElementById("okou-clerk-core-script");
           if (coreScript) {
             coreScript.remove();
