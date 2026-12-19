@@ -24,9 +24,11 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Message
 import android.view.View
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -124,7 +126,7 @@ internal fun AuthenticatedWebScreen(
             mutableStateOf(initialTitle.ifBlank { fallbackTitle })
         }
     var currentBrowserUrl by
-        remember(destinationUrl, policy) {
+        remember(destinationUrl, retryToken, policy) {
             mutableStateOf(policy.stripClerkQueryParams(destinationUrl))
         }
     var webCanGoBack by
@@ -630,6 +632,23 @@ internal class AuthenticatedWebAttempt(
             ) {
                 if (inactive || !request.isForMainFrame || transferJob?.isActive == true) return
                 if (errorResponse.statusCode >= 400) {
+                    failAttempt(view)
+                }
+            }
+
+            override fun onReceivedSslError(
+                view: WebView,
+                handler: SslErrorHandler,
+                error: SslError,
+            ) {
+                handler.cancel()
+                if (inactive || transferJob?.isActive == true) return
+                val failingUrl = error.url?.toHttpUrlOrNull()
+                if (
+                    failingUrl != null &&
+                        (policy.isClerkFrontendApiOrigin(failingUrl) ||
+                            policy.isSameWebOrigin(failingUrl))
+                ) {
                     failAttempt(view)
                 }
             }

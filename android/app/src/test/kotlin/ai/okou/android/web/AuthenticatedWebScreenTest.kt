@@ -4,10 +4,13 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import android.content.Context
 import android.net.Uri
+import android.net.http.SslCertificate
+import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -43,6 +46,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,6 +58,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
@@ -895,5 +900,87 @@ class AuthenticatedWebScreenTest {
         }
         assertEquals(1, view.clearHistoryCalls)
         assertFalse(view.canGoBackOverride)
+    }
+
+    @Test
+    fun firstPartySslErrorsFailClosedWhileThirdPartySubresourceSslErrorsAreIgnored() {
+        val backend = FakeProfileBackend()
+        val store = createStore(backend)
+        val createdViews = CopyOnWriteArrayList<SpyWebView>()
+        val transferAttempts = AtomicInteger(0)
+        val certificate = SslCertificate(HeldCertificate.Builder().build().certificate)
+
+        compose.setContent {
+            OkouTheme(dark = false) {
+                AuthenticatedWebScreen(
+                    destinationUrl = destination,
+                    initialTitle = "Cloud Browser",
+                    sessionScope = sessionScope,
+                    policy = policy,
+                    profileStore = store,
+                    sessionTransfer = { _, _, _ ->
+                        transferAttempts.incrementAndGet()
+                        AuthenticatedWebTransferResult.Success
+                    },
+                    onClose = {},
+                    onCanGoBackChanged = {},
+                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { transferAttempts.get() == 1 && createdViews.isNotEmpty() }
+        val firstView = createdViews.first()
+        compose.runOnIdle {
+            // Third-party subresource SSL errors are cancelled without tearing down the session.
+            firstView.installedClient!!.onReceivedSslError(
+                firstView,
+                Shadow.newInstanceOf(SslErrorHandler::class.java),
+                SslError(SslError.SSL_UNTRUSTED, certificate, "https://cdn.example.invalid/a.png"),
+            )
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("authenticated-web-error").assertDoesNotExist()
+
+        // First-party Clerk FAPI SSL errors cancel and transition to the error screen rather than
+        // stalling indefinitely in Loading.
+        compose.runOnIdle {
+            firstView.installedClient!!.onReceivedSslError(
+                firstView,
+                Shadow.newInstanceOf(SslErrorHandler::class.java),
+                SslError(
+                    SslError.SSL_UNTRUSTED,
+                    certificate,
+                    "https://clerk.okou.ai/v1/client/sessions/s1/transfer",
+                ),
+            )
+            firstView.installedClient!!.onPageFinished(firstView, destination.toString())
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
+        assertEquals(
+            AuthenticatedWebLoadMode.TransferSso,
+            runBlocking { store.prepareForOpen(sessionScope.toOwner()) },
+        )
+
+        // Retry and verify WEB_ORIGIN SSL errors also fail closed without persisting owner.
+        compose.onNodeWithTag("authenticated-web-retry").performClick()
+        compose.waitUntil(5_000) { transferAttempts.get() == 2 && createdViews.size == 2 }
+        val secondView = createdViews[1]
+        compose.runOnIdle {
+            secondView.installedClient!!.onReceivedSslError(
+                secondView,
+                Shadow.newInstanceOf(SslErrorHandler::class.java),
+                SslError(SslError.SSL_UNTRUSTED, certificate, destination.toString()),
+            )
+            secondView.installedClient!!.onPageFinished(secondView, destination.toString())
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
+        assertEquals(
+            AuthenticatedWebLoadMode.TransferSso,
+            runBlocking { store.prepareForOpen(sessionScope.toOwner()) },
+        )
     }
 }
