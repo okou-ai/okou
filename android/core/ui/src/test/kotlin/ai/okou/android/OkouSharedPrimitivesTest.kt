@@ -698,14 +698,27 @@ class OkouSharedPrimitivesTest {
             pending.value = true
         }
         button.assertIsFocused().assertIsNotEnabled()
-        val pendingBitmap = host.captureToImage().asAndroidBitmap()
+        val pendingImage = host.captureToImage()
+        assertTrue(
+            "Pending icon OkouActionButton should retain an onSurface keyboard focus outline",
+            hasColorPixels(pendingImage.toPixelMap(), colors.onSurface.toArgb()),
+        )
+        val pendingBitmap = pendingImage.asAndroidBitmap()
+        button.performMouseInput { moveTo(center) }
+        assertTrue(
+            "Pending icon OkouActionButton should suppress hover ripples",
+            pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()),
+        )
         button.performMouseInput { press() }
         compose.mainClock.advanceTimeBy(150)
         assertTrue(
             "Pending icon OkouActionButton should suppress press ripples",
             pendingBitmap.sameAs(host.captureToImage().asAndroidBitmap()),
         )
-        button.performMouseInput { release() }
+        button.performMouseInput {
+            release()
+            exit()
+        }
         button.performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { assertEquals(1, clicks) }
     }
