@@ -9,8 +9,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,26 +35,44 @@ class WorkspaceRealtimeLifecycleTest {
         compose.runOnIdle { assertEquals(listOf(false), events) }
 
         compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
-        compose.runOnIdle { assertTrue(events.last()) }
+        compose.runOnIdle { assertEquals(listOf(false, true), events) }
 
         compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
-        compose.runOnIdle { assertTrue(events.last()) }
+        compose.runOnIdle { assertEquals(listOf(false, true), events) }
 
         compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
-        compose.runOnIdle { assertTrue(events.last()) }
+        compose.runOnIdle { assertEquals(listOf(false, true), events) }
 
         compose.runOnIdle { lifecycle.currentState = Lifecycle.State.CREATED }
-        compose.runOnIdle { assertFalse(events.last()) }
+        compose.runOnIdle { assertEquals(listOf(false, true, false), events) }
 
         compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
-        compose.runOnIdle { assertTrue(events.last()) }
+        compose.runOnIdle { assertEquals(listOf(false, true, false, true), events) }
 
-        val countBeforeDispose = events.size
         compose.runOnIdle { mounted = false }
-        compose.runOnIdle {
-            assertEquals(countBeforeDispose + 1, events.size)
-            assertFalse(events.last())
+        compose.runOnIdle { assertEquals(listOf(false, true, false, true, false), events) }
+
+        compose.runOnIdle { lifecycle.currentState = Lifecycle.State.CREATED }
+        compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+        compose.runOnIdle { assertEquals(listOf(false, true, false, true, false), events) }
+    }
+
+    @Test
+    fun disposingWhileStoppedDoesNotEmitDuplicateBackgroundSignal() {
+        val lifecycle = TestLifecycleOwner(Lifecycle.State.CREATED)
+        val events = mutableListOf<Boolean>()
+        var mounted by mutableStateOf(true)
+        val controller = RealtimeForegroundController { events += it }
+
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                if (mounted) WorkspaceRealtimeLifecycle(controller)
+            }
         }
+        compose.runOnIdle { assertEquals(listOf(false), events) }
+
+        compose.runOnIdle { mounted = false }
+        compose.runOnIdle { assertEquals(listOf(false), events) }
     }
 
     @Test

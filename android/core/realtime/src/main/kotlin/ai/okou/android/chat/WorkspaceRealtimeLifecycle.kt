@@ -14,14 +14,20 @@ fun interface RealtimeForegroundController {
 fun WorkspaceRealtimeLifecycle(controller: RealtimeForegroundController) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(controller, lifecycle) {
-        fun update() =
-            controller.foreground(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-        val observer = LifecycleEventObserver { _, _ -> update() }
+        var last: Boolean? = null
+        fun update(next: Boolean) {
+            if (last == next) return
+            last = next
+            controller.foreground(next)
+        }
+        val observer = LifecycleEventObserver { _, _ ->
+            update(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        }
         lifecycle.addObserver(observer)
-        update()
+        update(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         onDispose {
             lifecycle.removeObserver(observer)
-            controller.foreground(false)
+            update(false)
         }
     }
 }
