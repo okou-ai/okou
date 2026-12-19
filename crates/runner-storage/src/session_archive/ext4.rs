@@ -285,15 +285,15 @@ fn scan_ext4_codex_rollouts(
         .map_err(map_ext4_read_error)?
     {
         let entry = entry.map_err(map_ext4_read_error)?;
+        *remaining = remaining.checked_sub(1).ok_or_else(|| {
+            SessionArchiveError::Invalid("Codex session scan limit exceeded".into())
+        })?;
         let Ok(name) = entry.file_name().as_str() else {
             continue;
         };
         if name == "." || name == ".." {
             continue;
         }
-        *remaining = remaining.checked_sub(1).ok_or_else(|| {
-            SessionArchiveError::Invalid("Codex session scan limit exceeded".into())
-        })?;
         if depth == 3 {
             if codex_rollout_thread_id(name).as_deref() == Some(target_thread) {
                 if matched.is_some() {
