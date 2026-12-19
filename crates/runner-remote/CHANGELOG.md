@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.37.26](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.25...runner-remote-v0.37.26) (2026-12-19)
+
+
+### Refactoring
+
+* **runner:** send dispatch timings to axiom and remove the legacy telemetry webhook ([#57813](https://github.com/okou-ai/okou/issues/57813)) ([bea99cd](https://github.com/okou-ai/okou/commit/bea99cdc155f06db9cb9d10f79393942671d6343))
+
+
+### Performance Improvements
+
+* publish session output from the runner behind a beta switch ([#57816](https://github.com/okou-ai/okou/issues/57816)) ([33b4284](https://github.com/okou-ai/okou/commit/33b4284076d20b76c8f59562f237eef9b14cab17))
+
 ## [0.37.25](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.24...runner-remote-v0.37.25) (2026-12-19)
 
 

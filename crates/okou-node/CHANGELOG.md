@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.1](https://github.com/okou-ai/okou/compare/okou-node-v1.33.0...okou-node-v1.33.1) (2026-12-19)
+
+
+### Refactoring
+
+* **node:** make tunnel v3 the only transport ([#57767](https://github.com/okou-ai/okou/issues/57767)) ([48c9af8](https://github.com/okou-ai/okou/commit/48c9af8ece6abbfaae13172686da0d2495260c80))
+
 ## [1.33.0](https://github.com/okou-ai/okou/compare/okou-node-v1.32.2...okou-node-v1.33.0) (2026-12-19)
 
 
