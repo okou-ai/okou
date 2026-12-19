@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1330.0](https://github.com/okou-ai/okou/compare/app-v0.1329.0...app-v0.1330.0) (2026-12-19)
+
+
+### Features
+
+* **app:** open account settings in a standalone clerk dialog ([#57710](https://github.com/okou-ai/okou/issues/57710)) ([c4d54e0](https://github.com/okou-ai/okou/commit/c4d54e03f104f6d20756de711334d0f941e8f603))
+
+
+### Bug Fixes
+
+* restore live plan updates and scope member events by workspace ([#57697](https://github.com/okou-ai/okou/issues/57697)) ([fedf570](https://github.com/okou-ai/okou/commit/fedf570f6bc9b2e8c5143425a95daa35cd2f0c5d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.77.0
+    * @okouai/core bumped to 8.1003.0
+    * @okouai/ui bumped to 1.32.18
+
 ## [0.1329.0](https://github.com/okou-ai/okou/compare/app-v0.1328.0...app-v0.1329.0) (2026-12-19)
 
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.171.0](https://github.com/okou-ai/okou/compare/android-v0.170.1...android-v0.171.0) (2026-12-19)
+
+
+### Features
+
+* **android:** align mail review with gmail timeout retry and streaming batch headers ([#57670](https://github.com/okou-ai/okou/issues/57670)) ([d86fb81](https://github.com/okou-ai/okou/commit/d86fb8156985e98ce9badc5c7da04c0782d743a8))
+
+
+### Bug Fixes
+
+* **android:** warm robolectric jniconstants on api 35+ native sandboxes ([#57682](https://github.com/okou-ai/okou/issues/57682)) ([0738f98](https://github.com/okou-ai/okou/commit/0738f983158072e02dc8114c22e88bd1f4f1fd5f))
+* restore live plan updates and scope member events by workspace ([#57697](https://github.com/okou-ai/okou/issues/57697)) ([fedf570](https://github.com/okou-ai/okou/commit/fedf570f6bc9b2e8c5143425a95daa35cd2f0c5d))
+
+
+### Refactoring
+
+* **android:** extract :core:api-settings and isolate :feature:settings ([#57677](https://github.com/okou-ai/okou/issues/57677)) ([488af80](https://github.com/okou-ai/okou/commit/488af806c18f7f5cc5ebf5fb08ecccb52c164798))
+
 ## [0.170.1](https://github.com/okou-ai/okou/compare/android-v0.170.0...android-v0.170.1) (2026-12-19)
 
 
