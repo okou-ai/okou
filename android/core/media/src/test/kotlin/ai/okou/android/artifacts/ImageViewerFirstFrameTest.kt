@@ -196,8 +196,7 @@ class ImageViewerFirstFrameTest {
                 assertEquals(Color.RED, frame.getPixel(frame.width - 1, 100))
             }
             checkOriginalCrop()
-            fun markerLeft() =
-                (0 until frame.width).first { frame.getPixel(it, 20) == Color.GREEN }
+            fun markerLeft() = (0 until frame.width).first { frame.getPixel(it, 20) == Color.GREEN }
             val firstEdge = markerLeft()
             harness.runEffects()
             harness.drawFrame()

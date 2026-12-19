@@ -67,7 +67,10 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             val archivedChat = "99999999-9999-4999-8999-999999999999"
             fixture.setInitialEvents(
                 listOf(
-                    chatEventWire(extra = ""","projectId":"$CHAT_PROJECT"""", title = "Pinned chat"),
+                    chatEventWire(
+                        extra = ""","projectId":"$CHAT_PROJECT"""",
+                        title = "Pinned chat",
+                    ),
                     chatEventWire(id = CHAT_PERSONAL, seq = 18, kind = "pinned"),
                     chatEventWire(
                         id = CHAT_IN_PROJECT,

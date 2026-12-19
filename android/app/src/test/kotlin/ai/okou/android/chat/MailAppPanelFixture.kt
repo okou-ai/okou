@@ -85,7 +85,8 @@ abstract class MailAppPanelFixture {
                 var restoreKey by remember { mutableStateOf<String?>(null) }
                 val providers = buildList {
                     add(LocalConversationActionCards provides fixture.cards)
-                    if (keyboard) add(LocalInputModeManager provides WorkspaceKeyboardInputModeManager)
+                    if (keyboard)
+                        add(LocalInputModeManager provides WorkspaceKeyboardInputModeManager)
                     addAll(extraProviders)
                 }
                 CompositionLocalProvider(*providers.toTypedArray()) {

@@ -1141,16 +1141,18 @@ private suspend fun withCleanups(
         primary = error
         throw error
     } finally {
-        var secondary: Throwable? = null
-        for (cleanup in cleanups) {
-            try {
-                cleanup()
-            } catch (error: Throwable) {
-                if (primary != null) primary.addSuppressed(error)
-                else if (secondary == null) secondary = error
-                else secondary.addSuppressed(error)
+        withContext(NonCancellable) {
+            var secondary: Throwable? = null
+            for (cleanup in cleanups) {
+                try {
+                    cleanup()
+                } catch (error: Throwable) {
+                    if (primary != null) primary.addSuppressed(error)
+                    else if (secondary == null) secondary = error
+                    else secondary.addSuppressed(error)
+                }
             }
+            if (primary == null && secondary != null) throw secondary
         }
-        if (primary == null && secondary != null) throw secondary
     }
 }

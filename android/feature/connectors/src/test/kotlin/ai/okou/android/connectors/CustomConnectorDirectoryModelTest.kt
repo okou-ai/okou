@@ -216,8 +216,10 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             assertTrue(ConnectorTarget.Custom(CUSTOM_HTTP_ID) in visibleConnected)
             assertFalse(ConnectorTarget.Custom(CUSTOM_FEISHU_ID) in visibleConnected)
 
-            val directError =
-                runCatching { fixture.service.customDetail(CUSTOM_FEISHU_ID) }.exceptionOrNull()
+            val directError = runCatching {
+                fixture.service.customDetail(CUSTOM_FEISHU_ID)
+            }
+                .exceptionOrNull()
             assertEquals(404, (directError as? ApiFailure.Http)?.status)
 
             model.select(ConnectorTarget.Custom(CUSTOM_FEISHU_ID))
@@ -439,14 +441,21 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
 
                     model.selectCustom(CUSTOM_MCP_ID, requireAccounts = true)
                     model.openCustomAuthorization(connectionId = null, addingAccount = false)
-                    assertEquals(CUSTOM_MCP_ID, model.customAuthorization.state.value?.connector?.id)
+                    assertEquals(
+                        CUSTOM_MCP_ID,
+                        model.customAuthorization.state.value?.connector?.id,
+                    )
 
                     readbackGate.countDown()
 
                     // First target's directory entry is published, while second target's active
-                    // customAuthorization session stays intact and no stale Authorized action leaks.
+                    // customAuthorization session stays intact and no stale Authorized action
+                    // leaks.
                     model.await { it.visibleConnected?.containsKey(firstTarget) == true }
-                    assertEquals(CUSTOM_MCP_ID, model.customAuthorization.state.value?.connector?.id)
+                    assertEquals(
+                        CUSTOM_MCP_ID,
+                        model.customAuthorization.state.value?.connector?.id,
+                    )
                     assertEquals(
                         emptyList<ConnectorSavedAccount>(),
                         model.uiState.value.accounts.data,
@@ -543,9 +552,9 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun shareHandles403OwnershipRefreshAnd404ConnectorEviction() =
-        withCustomModel(configure = { it.addCustomConnector(httpConnector(accessMode = "viewer")) }) {
-            fixture,
-            model ->
+        withCustomModel(
+            configure = { it.addCustomConnector(httpConnector(accessMode = "viewer")) },
+        ) { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireDirectory = true)
 
             // 403 refreshes stale ownership without removing connector locally.
@@ -618,9 +627,9 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun deleteHandles403ByPreservingAnd404ByConvergingToDeleted() =
-        withCustomModel(configure = { it.addCustomConnector(httpConnector(accessMode = "viewer")) }) {
-            fixture,
-            model ->
+        withCustomModel(
+            configure = { it.addCustomConnector(httpConnector(accessMode = "viewer")) },
+        ) { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireDirectory = true)
 
             // 403 keeps local definition intact and refreshes ownership.

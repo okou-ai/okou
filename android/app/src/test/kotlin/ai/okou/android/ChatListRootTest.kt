@@ -656,7 +656,8 @@ private fun SemanticsNodeInteraction.replaceAndSelect(
     selection: TextRange,
 ): SemanticsNodeInteraction {
     performTextReplacement(text)
-    return performTextInputSelection(selection)
+    performTextInputSelection(selection)
+    return this
 }
 
 private fun SemanticsNodeInteraction.longPress(): SemanticsNodeInteraction = performTouchInput {

@@ -484,7 +484,14 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             for (run in 1..20) {
                 val seq = (run - 1) * 3L + 1
                 add(input(seq, "run-$run", "auto"))
-                add(noticeEvent(seq + 1, "run-$run", "output.message", """{"content":"Reply $run"}"""))
+                add(
+                    noticeEvent(
+                        seq + 1,
+                        "run-$run",
+                        "output.message",
+                        """{"content":"Reply $run"}""",
+                    ),
+                )
                 if (run < 20) add(noticeEvent(seq + 2, "run-$run", "run.completed"))
             }
         }

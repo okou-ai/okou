@@ -2,6 +2,8 @@ package ai.okou.android
 
 import android.graphics.Bitmap
 import android.os.Looper
+import android.view.WindowManager
+import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -26,7 +28,6 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertTrue
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowWindowManagerGlobal
 
 internal object WorkspaceKeyboardInputModeManager : InputModeManager {
     override val inputMode = InputMode.Keyboard
@@ -130,8 +131,9 @@ internal fun ComposeTestRule.openChatListSettings(settings: String = "Settings")
 }
 
 internal fun testPopupWindows() =
-    ShadowWindowManagerGlobal.getViews().filter { view ->
-        view.javaClass.name.contains("PopupLayout")
+    WindowInspector.getGlobalWindowViews().filter {
+        (it.layoutParams as? WindowManager.LayoutParams)?.type ==
+            WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
     }
 
 internal fun testPngBytes(width: Int = 16, height: Int = width, color: Int? = null): ByteArray {

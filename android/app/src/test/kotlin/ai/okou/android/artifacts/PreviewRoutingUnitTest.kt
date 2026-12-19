@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
@@ -10,7 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 class PreviewRoutingUnitTest {
     @get:Rule val temporary = TemporaryFolder()
 

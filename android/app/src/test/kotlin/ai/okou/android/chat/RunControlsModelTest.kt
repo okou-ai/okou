@@ -90,7 +90,7 @@ internal abstract class RunControlsModelTestFixture {
             revoke = revoke,
         )
 
-    protected class Remote(api: ChatListApiFixture) {
+    protected inner class Remote(api: ChatListApiFixture) {
         val rows = AtomicReference<List<HistoryEvent>>(emptyList())
         val posts = ConcurrentLinkedQueue<JsonObject>()
         val requests = ConcurrentLinkedQueue<RecordedRequest>()
@@ -334,8 +334,11 @@ internal abstract class RunControlsModelTestFixture {
         return accepted
     }
 
-    protected suspend fun Fixture.acceptStop(): RunControlIntent =
-        accept { stopRuns() }.pending.single()
+    protected suspend fun Fixture.acceptStop(): RunControlIntent = accept {
+        stopRuns()
+    }
+        .pending
+        .single()
 
     protected suspend fun Fixture.withHeldEventRows(
         onHold: (RecordedRequest) -> Unit = {},

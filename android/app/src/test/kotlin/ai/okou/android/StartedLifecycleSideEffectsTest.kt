@@ -41,10 +41,13 @@ import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.MailDraftAttachment
 import ai.okou.android.chat.MailDraftBody
 import ai.okou.android.chat.MailDraftImage
 import ai.okou.android.chat.MailPartPreview
+import ai.okou.android.chat.MailReviewCard
+import ai.okou.android.chat.MailReviewLink
 import ai.okou.android.chat.RestoreRenameOriginFocus
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.RunControlPhase
@@ -94,6 +97,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -432,7 +436,7 @@ internal class StartedLifecycleSideEffectsTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun mailInlineImageDefersWhileStartedAndKeepsCacheAcrossPause() {
+    fun mailReviewCardAndInlineImageDeferWhileStartedAndKeepCacheAcrossPause() {
         val png = testPngBytes(width = 2)
         val draftId = "10000000-0000-4000-8000-000000000010"
         val draft =
@@ -440,13 +444,36 @@ internal class StartedLifecycleSideEffectsTest {
                 bodyHtml = """<p>Hello</p><img src="cid:chart1" alt="Inline chart"/>""",
                 inlineImages = listOf(MailDraftImage("chart1", "part-1", "Inline chart")),
             )
+        val draftReads = AtomicInteger()
         val partReads = AtomicInteger()
         compose.withMailCards(
-            testMailDraftService(onPart = { _, _ -> png.also { partReads.incrementAndGet() } }),
-        ) { _, model ->
-            val lifecycle = mountScoped { MailDraftBody(model, draftId, draft) {} }
-            lifecycle.onIdleThenResume { assertEquals(0, partReads.get()) }
-            awaitCondition { partReads.get() == 1 }
+            testMailDraftService(
+                get = { draft.also { draftReads.incrementAndGet() } },
+                onPart = { _, _ -> png.also { partReads.incrementAndGet() } },
+            ),
+        ) { cards, model ->
+            val lifecycle = mountScoped {
+                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                    Column {
+                        MailReviewCard(
+                            review = MailReviewLink.Single(draftId),
+                            model = model,
+                            canOpen = false,
+                            onOpen = {},
+                            focusKey = "mail-card",
+                            restoreFocusKey = null,
+                            onFocusRestored = {},
+                            unavailable = {},
+                        )
+                        MailDraftBody(model, draftId, draft) {}
+                    }
+                }
+            }
+            lifecycle.onIdleThenResume {
+                assertEquals(0, draftReads.get())
+                assertEquals(0, partReads.get())
+            }
+            awaitCondition { draftReads.get() == 1 && partReads.get() == 1 }
             compose.waitUntilAtLeastOneExists(hasContentDescription("Inline chart"), 5_000)
             val chart = compose.onNodeWithContentDescription("Inline chart").assertIsDisplayed()
             lifecycle.pauseAndWait()

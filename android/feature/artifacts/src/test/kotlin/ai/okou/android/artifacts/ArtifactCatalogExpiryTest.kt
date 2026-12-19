@@ -354,7 +354,9 @@ class ArtifactCatalogExpiryTest {
         commandResponse = { request ->
             if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
                 artifactJsonResponse(
-                    singleArtifactCatalogJson(idForKind(request.requestUrl?.queryParameter("kind"))),
+                    singleArtifactCatalogJson(
+                        idForKind(request.requestUrl?.queryParameter("kind")),
+                    ),
                 )
             } else null
         }

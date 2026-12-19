@@ -69,9 +69,10 @@ internal abstract class PersonalInstructionsModelTestFixture {
         fun updateSaved(
             content: String = saved.content,
             version: String = saved.version,
-        ): PersonalInstructions = saved.copy(content = content, version = version).also {
-            saved = it
-        }
+        ): PersonalInstructions =
+            saved.copy(content = content, version = version).also {
+                saved = it
+            }
 
         fun holdRead() =
             CompletableDeferred<PersonalInstructions>().also { deferred ->

@@ -770,8 +770,9 @@ class MemberPreferencesRefreshTest {
 
     @Test
     fun lateReadCannotPublishAndDueRefreshWaitsForThePendingWrite() = check {
-        val readGate =
-            api.holdFirstNonCancellableLoad { api.stored.copy(locale = MemberLocale.JA_JP) }
+        val readGate = api.holdFirstNonCancellableLoad {
+            api.stored.copy(locale = MemberLocale.JA_JP)
+        }
         val writeGate = api.holdWrite()
         model.foreground(true)
         advance(600_000)
@@ -927,8 +928,9 @@ class MemberPreferencesRefreshTest {
         triggerTimezoneConflict("Asia/Tokyo")
         model.showSettings(false)
 
-        val lateRead =
-            api.holdFirstNonCancellableLoad { api.stored.copy(timezone = "Asia/Shanghai") }
+        val lateRead = api.holdFirstNonCancellableLoad {
+            api.stored.copy(timezone = "Asia/Shanghai")
+        }
         advance(600_000)
         assertEquals(1, api.reads)
 

@@ -130,9 +130,9 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
     @Test
     fun fallbackToBrowserStartsFreshNonNativeAttemptWithoutReverifyingAgain() {
         val reverifyCalls = AtomicInteger()
-        withGoogleNativeModel(configure = { it.onReverify = { reverifyCalls.incrementAndGet() } }) {
-            fixture,
-            model ->
+        withGoogleNativeModel(
+            configure = { it.onReverify = { reverifyCalls.incrementAndGet() } },
+        ) { fixture, model ->
             val step = model.startGoogleNative()
             assertEquals(1, reverifyCalls.get())
 

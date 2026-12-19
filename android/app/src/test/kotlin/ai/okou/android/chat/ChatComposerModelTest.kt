@@ -199,7 +199,7 @@ internal abstract class ChatComposerModelTestFixture {
         }
         var write: suspend (SendRequestVariant1) -> AcceptedInput = acceptWrite
         var read: suspend (String, String) -> InputObservation = { thread, event ->
-            InputObservation(thread, event, if (event in accepted) TextDisposition.Queued else null)
+            InputObservation(thread, event, if (event in accepted) Disposition.Queued else null)
         }
 
         override suspend fun newChatReady(): Boolean {
@@ -397,9 +397,10 @@ internal abstract class ChatComposerModelTestFixture {
         settle: Boolean = false,
         sendClock: TestTimeSource = TestTimeSource(),
         action: suspend TestScope.(Service, ComposerJournalStore, ChatComposerModel) -> Unit,
-    ) = check(sendClock = sendClock) { service, store, create ->
-        action(service, store, openModel(create, target, settle = settle))
-    }
+    ) =
+        check(sendClock = sendClock) { service, store, create ->
+            action(service, store, openModel(create, target, settle = settle))
+        }
 
     protected fun TestScope.openModel(
         create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
@@ -784,9 +785,10 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
     private fun checkAt10s(
         onFailure: (Exception) -> Unit = {},
         action: suspend TestScope.(Service, ComposerJournalStore, ChatComposerModel) -> Unit,
-    ) = check(wallMillis = { 10_000L }, onFailure = onFailure) { service, store, create ->
-        action(service, store, create(false, identity))
-    }
+    ) =
+        check(wallMillis = { 10_000L }, onFailure = onFailure) { service, store, create ->
+            action(service, store, create(false, identity))
+        }
 
     @Test
     fun presetRetriesAfterCheckingStatusAndUsesReadReceiptOnLostResponse() {
@@ -802,7 +804,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertTrue(service.observations.isEmpty())
             advance(1)
             assertTrue(result.isCompleted)
-            assertEquals(TextDisposition.Accepted, result.await()?.disposition)
+            assertEquals(Disposition.Accepted, result.await()?.disposition)
             assertEquals(listOf(original, original), service.requests)
             assertEquals(1, service.creates.size)
             assertEquals(listOf(original), service.accepted.values.toList())
@@ -906,7 +908,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val createdId = service.creates.single().clientThreadId
             advance(3_000)
             assertTrue(retried.isCompleted)
-            assertEquals(TextDisposition.Accepted, retried.await()?.disposition)
+            assertEquals(Disposition.Accepted, retried.await()?.disposition)
             assertEquals(1, service.observations.size)
             assertEquals(2, service.requests.size)
             assertEquals(createdId, service.requests.last().threadId)
@@ -1295,10 +1297,11 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
                     assertEquals("ok", file.readText())
                     started.complete(Unit)
                     withContext(NonCancellable) { release.await() }
-                    checkNotNull(ready.reference).copy(
-                        id = "fe1f9326-c401-4866-a34f-b065a5fcddef",
-                        filename = attachment.filename,
-                    )
+                    checkNotNull(ready.reference)
+                        .copy(
+                            id = "fe1f9326-c401-4866-a34f-b065a5fcddef",
+                            filename = attachment.filename,
+                        )
                 },
             )
             val model = create(false, identity)
@@ -1339,14 +1342,14 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             model.edit(existing, "new draft")
             service.read = { thread, event ->
                 assertEquals(frozen.clientEventId, event)
-                InputObservation(thread, event, TextDisposition.Queued)
+                InputObservation(thread, event, Disposition.Queued)
             }
             advance(2_999)
             assertTrue(model.messages().single().sending)
             advance(1)
             assertEquals(listOf(frozen), service.requests)
-            assertEquals(TextDisposition.Queued, model.messages().single().disposition)
-            assertEquals(TextDisposition.Queued, model.entry().receipt!!.disposition)
+            assertEquals(Disposition.Queued, model.messages().single().disposition)
+            assertEquals(Disposition.Queued, model.entry().receipt!!.disposition)
             assertEquals("new draft", model.entry().text)
         }
 
@@ -1750,7 +1753,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
 
             service.read = { thread, event ->
                 assertEquals(request.eventKey, thread to event)
-                InputObservation(thread, event, TextDisposition.Queued)
+                InputObservation(thread, event, Disposition.Queued)
             }
             assertNotNull(model.entry(projectTarget).pending)
             val conversation = ComposerTarget(threadId = request.clientThreadId)

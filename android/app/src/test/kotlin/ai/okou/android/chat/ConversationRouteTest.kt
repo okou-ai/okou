@@ -398,7 +398,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun staleHistoryUsesRecoveryFeedbackUntilTheBarIsVisible() {
         var now = System.currentTimeMillis()
-        val model = createListModel { now }
+        val model = createListModel(clock = { now })
         val recovering = mutableStateOf(true)
         val controls = createRunControlsModel(model.history)
         setRouteContent(model) { list ->
