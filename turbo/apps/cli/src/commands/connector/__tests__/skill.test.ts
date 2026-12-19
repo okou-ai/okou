@@ -1,9 +1,15 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { isJSONRPCRequest } from "@modelcontextprotocol/client";
 import { prepareContentBundle } from "@okouai/core/content-bundle";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 import { testContext } from "../../../test/cli-context";
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
+import {
+  runMcpConnector,
+  stubRunMcpConnectors,
+} from "../../__tests__/helpers/custom-connectors";
 
 const cli = testContext();
 const endpoint = "https://api.okou.ai/api/connectors/skill";
@@ -72,4 +78,84 @@ it("rejects tampered bytes before writing any files", async () => {
   expect(result.code).toBe(1);
   expect(result.stderr).toContain("integrity mismatch");
   expect(await readdir(root)).toEqual([]);
+});
+
+function missingSkill() {
+  return http.get(endpoint, () => {
+    return HttpResponse.json(
+      { error: { code: "NOT_FOUND", message: "Skill unavailable" } },
+      { status: 404 },
+    );
+  });
+}
+
+it("writes a private MCP guide with CLI usage and permitted tool summaries without calling a tool", async () => {
+  vi.stubEnv("TMPDIR", await cli.directory());
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+  const slug = "google-gmail-mcp";
+  const connector = runMcpConnector({
+    slug,
+    target: { kind: "builtin", connectorSlug: slug },
+    server: "mail",
+    toolPermissions: { allowed: ["list_messages"], presets: [] },
+  });
+  const methods: string[] = [];
+  cli.use(
+    missingSkill(),
+    stubRunMcpConnectors([connector], "https://api.okou.ai"),
+    http.post(connector.endpoint, async ({ request }) => {
+      const rpc: unknown = await request.json();
+      if (!isJSONRPCRequest(rpc)) return HttpResponse.error();
+      methods.push(rpc.method);
+      const result =
+        rpc.method === "server/discover"
+          ? { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } }
+          : {
+              resultType: "complete",
+              ttlMs: 0,
+              cacheScope: "private",
+              tools: [
+                {
+                  name: "list_messages",
+                  description: "List\nmessages",
+                  inputSchema: { type: "object" },
+                },
+                { name: "get_message", inputSchema: { type: "object" } },
+                { name: "send_message", inputSchema: { type: "object" } },
+              ],
+            };
+      return HttpResponse.json({ jsonrpc: "2.0", id: rpc.id, result });
+    }),
+  );
+
+  const result = await cli.runCli(["connector", "skill", slug]);
+  expect(result.code, result.stderr).toBe(0);
+  const path = result.stdout.trim();
+  expect(basename(path)).toBe("SKILL.md");
+  expect((await stat(path)).mode & 0o077).toBe(0);
+  const text = await readFile(path, "utf8");
+  expect(text).toContain("okou mcp list-tools google-gmail-mcp --json");
+  expect(text).toContain("okou mcp call google-gmail-mcp TOOL --input");
+  expect(text).toContain("list_messages");
+  expect(text).toContain("List messages");
+  expect(text).toContain("--server mail");
+  expect(text).toContain("get_message");
+  expect(text).toContain("requestable");
+  expect(text).not.toContain("send_message");
+  expect(text).not.toContain("inputSchema");
+  expect(methods).toEqual(["server/discover", "tools/list"]);
+});
+
+it("preserves the missing skill error when only an MCP display name matches", async () => {
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+  cli.use(
+    missingSkill(),
+    stubRunMcpConnectors(
+      [runMcpConnector({ displayName: "github" })],
+      "https://api.okou.ai",
+    ),
+  );
+  const result = await cli.runCli(["connector", "skill", "github"]);
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain("404: Skill unavailable");
 });
