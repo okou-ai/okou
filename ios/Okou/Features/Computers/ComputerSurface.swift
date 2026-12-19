@@ -2,30 +2,65 @@ import ChatData
 import SwiftUI
 import WebKit
 
+extension EnvironmentValues {
+  @Entry var computerOrientation: ComputerOrientation?
+}
+
+/// SwiftUI can install a forwarding scene delegate. Share the actual app
+/// delegate's orientation policy with the presented viewer through SwiftUI.
+@MainActor
+final class ComputerOrientation {
+  private weak var landscapeView: UIView?
+  private weak var activeWindow: UIWindow?
+
+  func supportedOrientations(for window: UIWindow?) -> UIInterfaceOrientationMask {
+    guard landscapeView != nil, let activeWindow,
+      window == nil || window === activeWindow
+    else { return .portrait }
+    return .landscape
+  }
+
+  func rotate(_ view: UIView, landscape: Bool, failed: @escaping @MainActor () -> Void) {
+    let window = view.window ?? (landscapeView === view ? activeWindow : nil)
+    guard let window, let scene = window.windowScene else {
+      failed()
+      return
+    }
+    landscapeView = landscape ? view : nil
+    activeWindow = landscape ? window : nil
+    var controller = window.rootViewController
+    while let current = controller {
+      current.setNeedsUpdateOfSupportedInterfaceOrientations()
+      controller = current.presentedViewController
+    }
+    let mask: UIInterfaceOrientationMask = landscape ? .landscape : .portrait
+    let geometry = UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: mask)
+    scene.requestGeometryUpdate(geometry) { [weak self, weak window] _ in
+      self?.landscapeView = nil
+      self?.activeWindow = nil
+      window?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+      failed()
+    }
+  }
+
+  func release(_ view: UIView) {
+    if landscapeView === view { rotate(view, landscape: false) {} }
+  }
+}
+
 /// An imperative input adapter for one mounted WebKit viewport. Commands are
 /// argument values, never interpolated into JavaScript source.
 @MainActor
 final class ComputerInput {
   weak var view: WKWebView?
+  weak var orientation: ComputerOrientation?
 
   func rotate(landscape: Bool, failed: @escaping @MainActor () -> Void) {
-    guard let view, let window = view.window, let scene = window.windowScene,
-      let delegate = scene.delegate as? NewChatSceneDelegate
-    else {
+    guard let view, let orientation else {
       failed()
       return
     }
-    delegate.landscapeComputer = landscape ? view : nil
-    var controller = window.rootViewController
-    while let presented = controller?.presentedViewController { controller = presented }
-    controller?.setNeedsUpdateOfSupportedInterfaceOrientations()
-    let mask: UIInterfaceOrientationMask = landscape ? .landscape : .portrait
-    let geometry = UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: mask)
-    scene.requestGeometryUpdate(geometry) { [weak delegate, weak controller] _ in
-      delegate?.landscapeComputer = nil
-      controller?.setNeedsUpdateOfSupportedInterfaceOrientations()
-      failed()
-    }
+    orientation.rotate(view, landscape: landscape, failed: failed)
   }
 
   func send(_ action: String, _ value: String = "", delta: CGSize = .zero) {
@@ -73,6 +108,7 @@ struct ComputerFrame: Equatable {
 /// Only bundled scripts run in this document. In particular no sign-in cookie,
 /// account token, external web content or API proxy is available to the renderer.
 struct ComputerSurface: UIViewRepresentable {
+  @Environment(\.computerOrientation) private var orientation
   let resources: RemoteDeviceResources
   let session: ChatComputer.Session
   let input: ComputerInput
@@ -104,6 +140,7 @@ struct ComputerSurface: UIViewRepresentable {
       context.coordinator, contentWorld: .defaultClient, name: "computer")
     let view = WKWebView(frame: .zero, configuration: config)
     input.view = view
+    input.orientation = orientation
     view.isOpaque = false
     view.navigationDelegate = context.coordinator
     view.scrollView.isScrollEnabled = false
@@ -258,11 +295,8 @@ struct ComputerSurface: UIViewRepresentable {
       opening?.cancel()
       pairing?.cancel()
       if surface.input.view === view {
-        if let delegate = view.window?.windowScene?.delegate as? NewChatSceneDelegate,
-          delegate.landscapeComputer === view
-        {
-          surface.input.rotate(landscape: false) {}
-        }
+        surface.input.orientation?.release(view)
+        surface.input.orientation = nil
         surface.input.view = nil
       }
       view.navigationDelegate = nil

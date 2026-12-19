@@ -6,14 +6,12 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate,
   UNUserNotificationCenterDelegate
 {
   let notifications: NotificationService
+  let computerOrientation = ComputerOrientation()
 
   func application(
     _ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?
   ) -> UIInterfaceOrientationMask {
-    guard let delegate = window?.windowScene?.delegate as? NewChatSceneDelegate,
-      delegate.landscapeComputer != nil
-    else { return .portrait }
-    return .landscape
+    computerOrientation.supportedOrientations(for: window)
   }
 
   override init() {
