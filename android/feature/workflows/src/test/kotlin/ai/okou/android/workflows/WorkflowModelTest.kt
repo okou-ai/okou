@@ -88,12 +88,21 @@ internal abstract class WorkflowModelTestFixture {
                 },
             )[WorkflowModel::class.java]
         try {
-            model.foregroundChanged(true)
-            action(service, model)
+            try {
+                model.foregroundChanged(true)
+                action(service, model)
+            } finally {
+                try {
+                    store.clear()
+                } finally {
+                    try {
+                        afterClear(service)
+                    } finally {
+                        if (!immediate) runCurrent()
+                    }
+                }
+            }
         } finally {
-            store.clear()
-            afterClear(service)
-            if (!immediate) runCurrent()
             Dispatchers.resetMain()
         }
     }

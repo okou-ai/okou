@@ -80,6 +80,40 @@ class PushDiagnosticsLayoutTest {
         compose.onNodeWithText("Not created").assertExists()
         compose.onNodeWithText("Registered").assertExists()
         compose.onNodeWithText("Skipped while workspace was in the foreground").assertExists()
+        compose.runOnIdle {
+            device.value = DevicePushStatus(true, true, R.string.settings_notifications_on)
+        }
+        val registrationLabels =
+            listOf(
+                PushRegistrationOutcome.NotRegistered to "Not registered",
+                PushRegistrationOutcome.PermissionDenied to "Blocked by system settings",
+                PushRegistrationOutcome.Unavailable to "Unavailable",
+                PushRegistrationOutcome.Failed to "Registration sync failed",
+            )
+        for ((outcome, label) in registrationLabels) {
+            compose.runOnIdle {
+                events.value =
+                    PushDiagnosticSnapshot(
+                        registration = PushDiagnosticEvent(1_765_000_000_000L, outcome),
+                    )
+            }
+            compose.onNodeWithText(label).assertExists()
+        }
+        val receiptLabels =
+            listOf(
+                NotificationPostResult.Posted to "Posted to notification tray",
+                NotificationPostResult.Blocked to "Blocked by system settings",
+                NotificationPostResult.SessionRejected to "Skipped for current session",
+            )
+        for ((outcome, label) in receiptLabels) {
+            compose.runOnIdle {
+                events.value =
+                    PushDiagnosticSnapshot(
+                        receipt = PushDiagnosticEvent(1_765_000_000_000L, outcome),
+                    )
+            }
+            compose.onNodeWithText(label).assertExists()
+        }
     }
 
     @Test

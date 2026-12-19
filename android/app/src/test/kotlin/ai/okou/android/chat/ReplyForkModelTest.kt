@@ -53,10 +53,6 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         return checkNotNull(replyFork)
     }
 
-    private fun ChatComposerModel.entry(target: ComposerTarget) = uiState.value.entry(target)
-
-    private fun ChatComposerModel.canSend(target: ComposerTarget) = uiState.value.canSend(target)
-
     @Test
     fun voiceBelongsOnlyToTheOpenForkAndSendsWithItsSource() = check { service, _, create ->
         val uploaded = mutableListOf<String>()

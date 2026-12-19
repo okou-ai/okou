@@ -110,7 +110,7 @@ internal class ChatDraftAttachmentLayoutTest {
                 else
                     object : ChatComposerService by service {
                         override val voiceService: VoiceService =
-                            object : VoiceService by service.voiceService {
+                            object : VoiceService by checkNotNull(service.voiceService) {
                                 override suspend fun readClip(file: File?, fileId: String?) =
                                     encodeVoiceWav(ShortArray(3200), 3200)
 

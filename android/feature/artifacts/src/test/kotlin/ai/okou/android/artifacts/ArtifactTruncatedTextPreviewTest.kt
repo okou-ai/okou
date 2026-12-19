@@ -153,26 +153,11 @@ class ArtifactTruncatedTextPreviewTest {
         }
 
         fun updateNotice(
-            title: String,
-            text: String,
-            truncation: ArtifactTextTruncation,
-            previewOnly: Boolean,
-            exportable: Boolean,
-            structured: ArtifactStructuredText? = null,
+            state: ArtifactPreviewState,
             expectedResId: Int,
             vararg expectedArgs: Any,
         ) {
-            compose.runOnIdle {
-                previewState.value =
-                    truncatedTextState(
-                        title = title,
-                        text = text,
-                        truncation = truncation,
-                        previewOnly = previewOnly,
-                        exportable = exportable,
-                        structured = structured,
-                    )
-            }
+            compose.runOnIdle { previewState.value = state }
             assertNotice(expectedResId, *expectedArgs)
         }
 
@@ -181,24 +166,28 @@ class ArtifactTruncatedTextPreviewTest {
 
         // 2. Preview-only artifact omits Save/Open guidance while keeping scope notice.
         updateNotice(
-            title = "restricted.log",
-            text = "INFO restricted",
-            truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, 4_200_000L),
-            previewOnly = true,
-            exportable = false,
-            expectedResId = R.string.artifact_text_truncated_of_total,
+            truncatedTextState(
+                title = "restricted.log",
+                text = "INFO restricted",
+                truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, 4_200_000L),
+                previewOnly = true,
+                exportable = false,
+            ),
+            R.string.artifact_text_truncated_of_total,
             previewLabel,
             totalLabel,
         )
 
         // 3. Total rounding to same label as previewBytes omits redundant "of 262 kB".
         updateNotice(
-            title = "near-limit.log",
-            text = "INFO near limit",
-            truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, MAX_TEXT_BYTES + 1L),
-            previewOnly = false,
-            exportable = true,
-            expectedResId = R.string.artifact_text_truncated_exportable,
+            truncatedTextState(
+                title = "near-limit.log",
+                text = "INFO near limit",
+                truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, MAX_TEXT_BYTES + 1L),
+                previewOnly = false,
+                exportable = true,
+            ),
+            R.string.artifact_text_truncated_exportable,
             previewLabel,
         )
 
@@ -206,13 +195,15 @@ class ArtifactTruncatedTextPreviewTest {
         val csvRows = listOf(listOf("id", "value")) + (1..499).map { listOf("$it", "v$it") }
         val csvTable = ArtifactStructuredText.Table("CSV", csvRows, truncated = true)
         updateNotice(
-            title = "rows.csv",
-            text = "id,value",
-            truncation = ArtifactTextTruncation(displayedRows = 500),
-            previewOnly = false,
-            exportable = true,
-            structured = csvTable,
-            expectedResId = R.string.artifact_table_truncated_exportable,
+            truncatedTextState(
+                title = "rows.csv",
+                text = "id,value",
+                truncation = ArtifactTextTruncation(displayedRows = 500),
+                previewOnly = false,
+                exportable = true,
+                structured = csvTable,
+            ),
+            R.string.artifact_table_truncated_exportable,
             "500",
         )
         compose.onNodeWithTag("artifact_text_truncation_notice").assertIsDisplayed()
@@ -220,18 +211,20 @@ class ArtifactTruncatedTextPreviewTest {
 
         // 5. Byte + row truncated CSV on preview-only shows row count + total without export hint.
         updateNotice(
-            title = "huge.csv",
-            text = "id,value",
-            truncation =
-                ArtifactTextTruncation(
-                    previewBytes = MAX_TEXT_BYTES,
-                    totalBytes = 4_200_000L,
-                    displayedRows = 500,
-                ),
-            previewOnly = true,
-            exportable = false,
-            structured = csvTable,
-            expectedResId = R.string.artifact_table_truncated_of_total,
+            truncatedTextState(
+                title = "huge.csv",
+                text = "id,value",
+                truncation =
+                    ArtifactTextTruncation(
+                        previewBytes = MAX_TEXT_BYTES,
+                        totalBytes = 4_200_000L,
+                        displayedRows = 500,
+                    ),
+                previewOnly = true,
+                exportable = false,
+                structured = csvTable,
+            ),
+            R.string.artifact_table_truncated_of_total,
             "500",
             totalLabel,
         )

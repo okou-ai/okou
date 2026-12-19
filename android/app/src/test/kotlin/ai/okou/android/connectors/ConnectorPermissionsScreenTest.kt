@@ -64,11 +64,17 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
             if (restoration == null) setContent(themed) else restoration.setContent(themed)
             verify(fixture, model)
         } finally {
-            activityRule.scenario.close()
-            runOnUiThread { store.clear() }
-            waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                job.isCompleted
+            try {
+                activityRule.scenario.close()
+            } finally {
+                try {
+                    runOnUiThread { store.clear() }
+                } finally {
+                    waitUntil(10_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        job.isCompleted
+                    }
+                }
             }
         }
     }

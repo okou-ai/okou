@@ -380,7 +380,7 @@ class BankingActionModelTest {
             cont()
             assertTrue(st().grantExpired)
             assertFalse(st().matches(bankingRequest))
-            assertFalse(key.clientEventId in api.composer.inputs)
+            assertFalse(api.composer.inputs.containsKey(key.clientEventId))
             assertFollowups(Idle)
 
             api.status = granted()

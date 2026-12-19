@@ -49,11 +49,16 @@ class ApiTransportTest {
     private fun withTransport(
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "token" },
         onUpdateRequired: (RequiredUpdate) -> Unit = {},
-        block: suspend (MockWebServer, ApiTransport, PrimaryTransportTestService) -> Unit,
+        block:
+            suspend (
+                MockWebServer,
+                ApiTransport,
+                ApiTransport.Service<PrimaryTransportTestService>,
+            ) -> Unit,
     ) = runTest {
         MockWebServer().use { server ->
             transportFor(server, tokens, onUpdateRequired).use { transport ->
-                block(server, transport, transport.createService())
+                block(server, transport, transport.createService<PrimaryTransportTestService>())
             }
         }
     }

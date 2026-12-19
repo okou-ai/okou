@@ -986,7 +986,7 @@ internal fun withReadyChatListModel(
                                 cache,
                                 api.identity,
                                 allowed::get,
-                                onError ?: errors::add,
+                                onError ?: { errors += it },
                                 dispatcher,
                                 realtime,
                                 { testScheduler.currentTime },
