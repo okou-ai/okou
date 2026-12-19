@@ -630,8 +630,9 @@ test("realtime new chat applies remote input and saves the next edit against tha
     signature: "2".repeat(64),
   };
   const saved = context.mocks.deferred<ComposerDraftRequest>();
+  let current = { ...textContinuityDraft("First"), sync };
   context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, { ...textContinuityDraft("First"), sync });
+    return respond(200, current);
   });
   context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
     saved.resolve(body);
@@ -646,10 +647,8 @@ test("realtime new chat applies remote input and saves the next edit against tha
   await waitFor(() => {
     expect(editor).toHaveTextContent("First");
   });
-  context.mocks.ably.trigger("draftChanged:new", {
-    ...textContinuityDraft("From phone"),
-    sync: remote,
-  });
+  current = { ...textContinuityDraft("From phone"), sync: remote };
+  context.mocks.ably.trigger("draftChanged:new", null);
   await waitFor(() => {
     expect(editor).toHaveTextContent("From phone");
   });
@@ -718,7 +717,7 @@ test("realtime thread waits for message acceptance before starting the next draf
   });
 });
 
-test("a newly created chat reads one draft after creation and follows phone edits without reopening", async () => {
+test("a new chat reads once after creation and refreshes on a draft signal", async () => {
   const sync = {
     epoch: 0,
     revision: 1,
@@ -760,12 +759,10 @@ test("a newly created chat reads one draft after creation and follows phone edit
       });
     },
   );
+  let current = { ...textContinuityDraft("First draft from phone"), sync };
   context.mocks.api(chatThreadDraftContract.get, ({ params, respond }) => {
     reads.push(params.id);
-    return respond(200, {
-      ...textContinuityDraft("First draft from phone"),
-      sync,
-    });
+    return respond(200, current);
   });
   await setupPage({
     context,
@@ -795,17 +792,19 @@ test("a newly created chat reads one draft after creation and follows phone edit
   await waitFor(() => {
     expect(next).toHaveTextContent("First draft from phone");
   });
-  context.mocks.ably.trigger("draftChanged:" + id, {
+  expect(reads).toStrictEqual([id]);
+  current = {
     ...textContinuityDraft("Updated on phone"),
     sync: { ...sync, revision: 2, ydoc: "second" },
-  });
+  };
+  context.mocks.ably.trigger("draftChanged:" + id, null);
   await waitFor(() => {
     expect(next).toHaveTextContent("Updated on phone");
   });
-  expect(reads).toStrictEqual([id]);
+  expect(reads).toStrictEqual([id, id]);
 });
 
-test("a concurrent phone edit merges with an in-flight save without another draft read", async () => {
+test("a refresh during an in-flight save applies the merged draft at the receipt revision", async () => {
   const first = continuityThread(772, 1, "Shared draft");
   const workspace = installContinuityWorkspace(context, {
     caseId: 772,
@@ -820,9 +819,10 @@ test("a concurrent phone edit merges with an in-flight save without another draf
   const saving = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   const reads: string[] = [];
+  let current = { ...textContinuityDraft("Initial"), sync };
   context.mocks.api(chatThreadDraftContract.get, ({ params, respond }) => {
     reads.push(params.id);
-    return respond(200, { ...textContinuityDraft("Initial"), sync });
+    return respond(200, current);
   });
   context.mocks.api(
     chatThreadDraftContract.sync,
@@ -847,13 +847,22 @@ test("a concurrent phone edit merges with an in-flight save without another draf
   });
   await fill(editor, "Initial web");
   await saving.promise;
-  context.mocks.ably.trigger("draftChanged:" + first.id, {
+  current = {
     ...textContinuityDraft("Phone Initial web"),
     sync: { ...sync, revision: 3, ydoc: "merged" },
+  };
+  // An older publisher may include a snapshot that is already out of date.
+  context.mocks.ably.trigger("draftChanged:" + first.id, {
+    ...textContinuityDraft("Phone Initial"),
+    sync: { ...sync, revision: 2, ydoc: "phone" },
   });
+  await waitFor(() => {
+    expect(reads).toStrictEqual([first.id, first.id]);
+  });
+  expect(editor.textContent).toBe("Initial web");
   release.resolve();
   await waitFor(() => {
     expect(editor).toHaveTextContent("Phone Initial web");
   });
-  expect(reads).toStrictEqual([first.id]);
+  expect(reads).toStrictEqual([first.id, first.id]);
 });
