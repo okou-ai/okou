@@ -708,6 +708,8 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         openLink("Missing event", partial = true)
         assertConversationUnavailable()
         assertLinkFocused("Missing event")
+        compose.mainClock.advanceTimeBy(5_500)
+        text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
         openLink("Hidden chat", partial = true)
         assertConversationUnavailable()
     }

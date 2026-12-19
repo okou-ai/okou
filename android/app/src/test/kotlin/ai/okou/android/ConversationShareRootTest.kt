@@ -6,6 +6,7 @@ import ai.okou.android.chat.conversationShareUrl
 import ai.okou.android.push.NotificationDestination
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.Build
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.activity.ComponentDialog
@@ -92,10 +93,12 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    @Config(sdk = [32], shadows = [ConversationClipboardShadow::class])
+    @Config(sdk = [32, 35], shadows = [ConversationClipboardShadow::class])
     fun copyingAConversationLinkKeepsThePanelUsableAfterRejection() {
-        shadowOf(app)
-            .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        if (Build.VERSION.SDK_INT == 32) {
+            shadowOf(app)
+                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
         val sharing = openReplyLink()
         val url = conversationShareUrl(checkNotNull(sharing.creates.single().id)).toString()
         val clipboard = compose.runOnIdle {
@@ -123,7 +126,9 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         tryCopy(null)
         error.assertDoesNotExist()
         assertEquals(url, clipText())
-        text("Link copied").assertIsDisplayed()
+        val confirmation = text("Link copied")
+        if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
+        else confirmation.assertDoesNotExist()
     }
 
     @Test
