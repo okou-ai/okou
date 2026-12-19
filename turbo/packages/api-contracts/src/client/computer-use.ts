@@ -113,6 +113,7 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       401: true,
       403: true,
       409: true,
+      426: true,
       429: true,
       503: true,
     },

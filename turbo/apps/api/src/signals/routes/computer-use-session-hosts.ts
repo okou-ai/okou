@@ -504,22 +504,23 @@ const register$ = command(
   },
 );
 
-function createHeartbeatHandler(
-  route: typeof contract.heartbeat | typeof contract.state,
-  publishHostsChanged: boolean,
-) {
+function createHeartbeatHandler(kind: "heartbeat" | "state") {
+  const route = contract[kind];
   return hostBodyHandler(
     pathParamsOf(route),
     bodyResultOf(route),
     async ({ set }, { auth, params, body }, signal) => {
       const result = await set(
         heartbeatComputerUseHost$,
-        { ...params, ...body, ...auth.identity },
+        { ...params, ...body, ...auth.identity, kind },
         signal,
       );
       signal.throwIfAborted();
       if (result.status === "invalid_connection") {
         return invalidConnection;
+      }
+      if (result.status === "upgrade_required") {
+        return desktopUpgradeRequired(result.minimumSupportedVersion);
       }
       if (result.status === "invalid_iroh_transport") {
         return invalidIrohTransport;
@@ -541,7 +542,7 @@ function createHeartbeatHandler(
       if (relaySession) {
         set(setResHeader$, "Cache-Control", "private, no-store");
       }
-      if (publishHostsChanged) {
+      if (kind === "state") {
         await publishMemberSignal(auth.identity, "computerUseHostsChanged");
         signal.throwIfAborted();
       }
@@ -563,8 +564,8 @@ function createHeartbeatHandler(
   );
 }
 
-const heartbeat$ = createHeartbeatHandler(contract.heartbeat, false);
-const state$ = createHeartbeatHandler(contract.state, true);
+const heartbeat$ = createHeartbeatHandler("heartbeat");
+const state$ = createHeartbeatHandler("state");
 
 const rendezvous$ = hostBodyHandler(
   pathParamsOf(contract.rendezvous),

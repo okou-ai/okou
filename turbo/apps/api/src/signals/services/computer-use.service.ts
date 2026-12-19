@@ -114,6 +114,7 @@ interface StartComputerUseHostResult {
 }
 
 type HeartbeatComputerUseHostResult =
+  | DesktopUpgradeRequired
   | {
       readonly status: "ok";
       readonly hostId: string;
@@ -1384,6 +1385,16 @@ function computerUseHostLivenessIsFresh(
   );
 }
 
+function hostUpdateCapabilities(
+  registered: readonly string[],
+  advertised: string[],
+) {
+  return supportsTunnelV3(registered) &&
+    !registered.includes(NODE_TUNNEL_CAPABILITY)
+    ? v3HostCapabilities(advertised)
+    : advertised;
+}
+
 /**
  * The heartbeat refreshes a host row that already exists without a transaction:
  * one plain read, and a write only when the host went offline, its reported
@@ -1393,6 +1404,7 @@ export const heartbeatComputerUseHost$ = command(
   async (
     { set },
     params: ComputerUseHostAuthority & {
+      readonly kind: "heartbeat" | "state";
       readonly hostName: string;
       readonly appVersion: string;
       readonly osVersion: string;
@@ -1416,11 +1428,20 @@ export const heartbeatComputerUseHost$ = command(
       return { status: "invalid_connection" };
     }
 
-    const supportedCapabilities =
-      supportsTunnelV3(host.supportedCapabilities) &&
-      !host.supportedCapabilities.includes(NODE_TUNNEL_CAPABILITY)
-        ? v3HostCapabilities(advertised)
-        : advertised;
+    if (params.kind === "state") {
+      const upgradeRequired = checkMinimumHostVersion(
+        appVersion,
+        hostMinimumSupportedVersion(host.sessionId),
+      );
+      if (upgradeRequired) {
+        return upgradeRequired;
+      }
+    }
+
+    const supportedCapabilities = hostUpdateCapabilities(
+      host.supportedCapabilities,
+      advertised,
+    );
     const now = nowDate();
     const verifiedIroh = verifyHostIrohTransport(
       params.irohTransport,
