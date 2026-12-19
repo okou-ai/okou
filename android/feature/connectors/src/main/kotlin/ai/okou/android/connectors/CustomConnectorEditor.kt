@@ -465,7 +465,7 @@ internal fun CustomConnectorEditorScreen(
             confirm = stringResource(R.string.connector_custom_oauth_disconnect_confirm),
             onDismiss = model::dismissCustomEditorOAuthConfirm,
             onConfirm = { model.confirmCustomEditorOAuthSave() },
-            confirmEnabled = actionsEnabled && !editorState.saving && !editorState.iconLoading,
+            confirmEnabled = editable && !editorState.iconLoading,
             dismissEnabled = !editorState.saving,
             destructive = true,
             pendingConfirmLabel = stringResource(UiR.string.settings_saving),

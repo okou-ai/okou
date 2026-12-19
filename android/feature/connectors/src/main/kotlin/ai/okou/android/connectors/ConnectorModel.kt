@@ -1157,6 +1157,7 @@ class ConnectorModel(
         if (!authorized()) return false
         val editor = mutableState.value.customEditor ?: return false
         if (editor.saving || editor.iconLoading || !editor.oauthConfirmPending) return false
+        if (editor.session.isEditing && editor.session.baseline?.canEdit == false) return false
         val pending = pendingOAuthWrite?.takeIf { it.first === editor.session } ?: return false
         return submitCustomEditorWrite(editor.session, pending.second)
     }

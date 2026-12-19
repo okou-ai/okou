@@ -773,11 +773,16 @@ fun ConnectorCatalogBody(
         }
     val createUnavailable = failure == ConnectorReadFailure.Unavailable
     val inputMode = LocalInputModeManager.current
-    LaunchedWhenInteractive(restoreCreateCustomFocus, showCatalogHeader, canCreateCustom) {
+    LaunchedWhenInteractive(
+        restoreCreateCustomFocus,
+        showCatalogHeader,
+        canCreateCustom,
+        createUnavailable,
+    ) {
         if (!restoreCreateCustomFocus) return@LaunchedWhenInteractive
         if (showCatalogHeader && canCreateCustom && !createUnavailable) {
-            position.scrollToItem(0)
             if (inputMode.inputMode == InputMode.Keyboard) {
+                position.scrollToItem(0)
                 withFrameNanos {}
                 createCustomFocus.requestFocus()
             }

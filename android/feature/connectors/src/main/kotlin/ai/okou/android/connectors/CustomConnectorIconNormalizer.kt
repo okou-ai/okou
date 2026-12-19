@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.net.Uri
+import androidx.core.graphics.createBitmap
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -162,12 +163,7 @@ internal fun normalizeCustomConnectorIconBytes(
             ?: return CustomConnectorIconResult.Failure(CustomConnectorIconError.Unreadable)
     var rendered: Bitmap? = null
     return try {
-        val target =
-            Bitmap.createBitmap(
-                CUSTOM_CONNECTOR_ICON_SIZE,
-                CUSTOM_CONNECTOR_ICON_SIZE,
-                Bitmap.Config.ARGB_8888,
-            )
+        val target = createBitmap(CUSTOM_CONNECTOR_ICON_SIZE, CUSTOM_CONNECTOR_ICON_SIZE)
         rendered = target
         val canvas = Canvas(target)
         val matrix = buildCenteredIconMatrix(source.width, source.height, orientation, swapped)

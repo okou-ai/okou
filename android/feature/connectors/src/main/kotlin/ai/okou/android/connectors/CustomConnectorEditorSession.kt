@@ -677,7 +677,7 @@ private constructor(
             authMode = activeMode,
             injections =
                 if (activeMode == CustomConnectorAuthMode.Manual && !advancedApiPreserved) {
-                    injections.map {
+                    val canonical = injections.map {
                         InjectionSnapshot(
                             it.target,
                             it.nameState.text.toString().trim(),
@@ -686,6 +686,8 @@ private constructor(
                                 .replace(SECRET_SHORT_PLACEHOLDER, SECRET_FULL_PLACEHOLDER),
                         )
                     }
+                    canonical.filter { it.target == CustomConnectorInjectionTarget.Header } +
+                        canonical.filter { it.target == CustomConnectorInjectionTarget.Query }
                 } else emptyList(),
             oauthAuthorizationUrl =
                 if (activeMode == CustomConnectorAuthMode.OAuth) {

@@ -149,9 +149,10 @@ class CustomConnectorEditorUiTest {
                 .onNode(hasTestTag("custom-connector-prefixes") and hasSetTextAction())
                 .performScrollTo()
                 .performTextReplacement("https://billing.example.com/v1")
-            compose
-                .onNodeWithText("Enter valid HTTPS URL prefixes, one per line.")
-                .assertDoesNotExist()
+            compose.waitUntilDoesNotExist(
+                hasText("Enter valid HTTPS URL prefixes, one per line."),
+                10_000,
+            )
 
             createButton.assertIsEnabled().performClick()
 
