@@ -78,15 +78,22 @@ export interface NativeWebBridge {
   notifyWorkspaceUpdated(): void;
 }
 
+type WebMessageBridge = NonNullable<Window["__okouNativeWeb"]>;
+type WebKitMessageHandler = NonNullable<
+  NonNullable<
+    NonNullable<Window["webkit"]>["messageHandlers"]
+  >["__okouNativeWeb"]
+>;
+
 type NativeWebTransport =
-  | { readonly kind: "android"; readonly host: OkouAndroidNativeWebHost }
-  | { readonly kind: "apple"; readonly host: OkouAppleNativeWebHost };
+  | { readonly kind: "android"; readonly host: WebMessageBridge }
+  | { readonly kind: "apple"; readonly host: WebKitMessageHandler };
 
 function detectNativeWebTransport(): NativeWebTransport | null {
   if (typeof window === "undefined") {
     return null;
   }
-  const androidHost = window.okouNativeWeb;
+  const androidHost = window.__okouNativeWeb;
   if (
     androidHost &&
     typeof androidHost.postMessage === "function" &&
@@ -95,7 +102,7 @@ function detectNativeWebTransport(): NativeWebTransport | null {
   ) {
     return { kind: "android", host: androidHost };
   }
-  const appleHost = window.webkit?.messageHandlers?.okouNativeWeb;
+  const appleHost = window.webkit?.messageHandlers?.__okouNativeWeb;
   if (appleHost && typeof appleHost.postMessage === "function") {
     return { kind: "apple", host: appleHost };
   }
@@ -104,8 +111,8 @@ function detectNativeWebTransport(): NativeWebTransport | null {
 
 /**
  * Returns true when running inside an embedded native WebView that injected
- * either the Android (`window.okouNativeWeb`) or Apple
- * (`window.webkit.messageHandlers.okouNativeWeb`) bridge host.
+ * either the Android (`window.__okouNativeWeb`) or Apple
+ * (`window.webkit.messageHandlers.__okouNativeWeb`) bridge host.
  */
 export function isNativeWebEmbedded(): boolean {
   return detectNativeWebTransport() !== null;
@@ -199,7 +206,7 @@ function parseBridgeReply<T>(
 }
 
 async function sendAndroidRequest(
-  host: OkouAndroidNativeWebHost,
+  host: WebMessageBridge,
   id: string,
   payload: NativeWebRequestPayload,
   signal: AbortSignal,
@@ -239,8 +246,8 @@ async function sendAndroidRequest(
 
 /**
  * Create a Store-scoped client for the injected native WebView session bridge.
- * Supports both Android EventTarget (`window.okouNativeWeb`) and Apple Promise
- * (`window.webkit.messageHandlers.okouNativeWeb`) transports.
+ * Supports both Android EventTarget (`window.__okouNativeWeb`) and Apple Promise
+ * (`window.webkit.messageHandlers.__okouNativeWeb`) transports.
  */
 export function createNativeWebBridge(
   timeoutMs = DEFAULT_BRIDGE_TIMEOUT_MS,

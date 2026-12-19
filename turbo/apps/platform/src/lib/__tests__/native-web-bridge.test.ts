@@ -19,7 +19,7 @@ test("isNativeWebEmbedded detects absent, Android, and Apple hosts", () => {
   installAndroidNativeHost(context.signal);
   expect(isNativeWebEmbedded()).toBeTruthy();
 
-  Reflect.deleteProperty(window, "okouNativeWeb");
+  Reflect.deleteProperty(window, "__okouNativeWeb");
   expect(isNativeWebEmbedded()).toBeFalsy();
 
   installAppleNativeHost(context.signal, () => {

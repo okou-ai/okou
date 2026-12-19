@@ -507,7 +507,7 @@
     <meta name="okou-clerk-ui-script" content="__OKOU_CLERK_UI_SCRIPT_URL__" />
     <script data-okou-clerk-bootstrap="">
       (function () {
-        var androidHost = window.okouNativeWeb;
+        var androidHost = window.__okouNativeWeb;
         var hasAndroidHost =
           androidHost &&
           typeof androidHost.postMessage === "function" &&
@@ -516,7 +516,7 @@
         var appleHost =
           window.webkit &&
           window.webkit.messageHandlers &&
-          window.webkit.messageHandlers.okouNativeWeb;
+          window.webkit.messageHandlers.__okouNativeWeb;
         var hasAppleHost =
           appleHost && typeof appleHost.postMessage === "function";
         if (hasAndroidHost || hasAppleHost) {

@@ -43,39 +43,39 @@ interface OkouGlobal {
   getBuildVersion?: () => string | null;
 }
 
+/**
+ * WebMessageListener bridge injected by `WebViewCompat.addWebMessageListener`
+ * (`window.__okouNativeWeb`).
+ */
+interface OkouWebMessageBridge {
+  postMessage(message: string): void;
+  addEventListener(
+    type: "message",
+    listener: (event: MessageEvent<unknown>) => void,
+  ): void;
+  removeEventListener(
+    type: "message",
+    listener: (event: MessageEvent<unknown>) => void,
+  ): void;
+}
+
+/**
+ * WebKit message handler injected by `WKScriptMessageHandlerWithReply`
+ * (`window.webkit.messageHandlers.__okouNativeWeb`).
+ */
+interface OkouWebKitMessageHandler {
+  postMessage(message: unknown): Promise<unknown>;
+}
+
 declare global {
   const __OKOU_APP_VERSION__: string;
 
-  /**
-   * Android WebView bridge injected by `WebViewCompat.addWebMessageListener`
-   * (`window.okouNativeWeb`).
-   */
-  interface OkouAndroidNativeWebHost {
-    postMessage(message: string): void;
-    addEventListener(
-      type: "message",
-      listener: (event: MessageEvent<unknown>) => void,
-    ): void;
-    removeEventListener(
-      type: "message",
-      listener: (event: MessageEvent<unknown>) => void,
-    ): void;
-  }
-
-  /**
-   * Apple WKWebView bridge injected by `WKScriptMessageHandlerWithReply`
-   * (`window.webkit.messageHandlers.okouNativeWeb`).
-   */
-  interface OkouAppleNativeWebHost {
-    postMessage(message: unknown): Promise<unknown>;
-  }
-
   interface Window {
     _okou: OkouGlobal | undefined;
-    readonly okouNativeWeb?: OkouAndroidNativeWebHost;
+    readonly __okouNativeWeb?: OkouWebMessageBridge;
     readonly webkit?: {
       readonly messageHandlers?: {
-        readonly okouNativeWeb?: OkouAppleNativeWebHost;
+        readonly __okouNativeWeb?: OkouWebKitMessageHandler;
       };
     };
     __okouClerkBootstrap?: OkouClerkBootstrap;

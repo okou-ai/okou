@@ -1,5 +1,12 @@
 import type { NativeWebSessionData } from "../native-web-bridge.ts";
 
+type WebMessageBridge = NonNullable<Window["__okouNativeWeb"]>;
+type WebKitMessageHandler = NonNullable<
+  NonNullable<
+    NonNullable<Window["webkit"]>["messageHandlers"]
+  >["__okouNativeWeb"]
+>;
+
 export function sampleNativeSession(): NativeWebSessionData {
   return {
     sessionId: "sess_native_embedded",
@@ -33,7 +40,7 @@ export function installAndroidNativeHost(
   const listeners = new Set<(event: MessageEvent<unknown>) => void>();
   const sent: unknown[] = [];
 
-  const host: OkouAndroidNativeWebHost = {
+  const host: WebMessageBridge = {
     postMessage(message: string) {
       const parsed = JSON.parse(message) as Record<string, unknown>;
       sent.push(parsed);
@@ -51,14 +58,14 @@ export function installAndroidNativeHost(
     },
   };
 
-  Object.defineProperty(window, "okouNativeWeb", {
+  Object.defineProperty(window, "__okouNativeWeb", {
     configurable: true,
     value: host,
   });
   signal.addEventListener(
     "abort",
     () => {
-      Reflect.deleteProperty(window, "okouNativeWeb");
+      Reflect.deleteProperty(window, "__okouNativeWeb");
     },
     { once: true },
   );
@@ -87,7 +94,7 @@ export function installAppleNativeHost(
   handler: (message: unknown) => Promise<unknown>,
 ): { readonly sent: unknown[] } {
   const sent: unknown[] = [];
-  const host: OkouAppleNativeWebHost = {
+  const host: WebKitMessageHandler = {
     postMessage(message: unknown) {
       sent.push(message);
       return handler(message);
@@ -96,7 +103,7 @@ export function installAppleNativeHost(
 
   Object.defineProperty(window, "webkit", {
     configurable: true,
-    value: { messageHandlers: { okouNativeWeb: host } },
+    value: { messageHandlers: { __okouNativeWeb: host } },
   });
   signal.addEventListener(
     "abort",

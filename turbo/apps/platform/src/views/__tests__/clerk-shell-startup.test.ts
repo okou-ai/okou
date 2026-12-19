@@ -129,14 +129,17 @@ test.each(["android", "apple"] as const)(
     };
     const shell: Pick<
       Window,
-      "__okouClerkBootstrap" | "__okouClerkRouter" | "okouNativeWeb" | "webkit"
+      | "__okouClerkBootstrap"
+      | "__okouClerkRouter"
+      | "__okouNativeWeb"
+      | "webkit"
     > & {
       Clerk: typeof provider;
     } =
       platform === "android"
         ? {
             Clerk: provider,
-            okouNativeWeb: {
+            __okouNativeWeb: {
               postMessage: vi.fn<() => void>(),
               addEventListener: vi.fn<() => void>(),
               removeEventListener: vi.fn<() => void>(),
@@ -146,7 +149,7 @@ test.each(["android", "apple"] as const)(
             Clerk: provider,
             webkit: {
               messageHandlers: {
-                okouNativeWeb: {
+                __okouNativeWeb: {
                   postMessage: vi.fn<() => Promise<unknown>>(() => {
                     return Promise.resolve({ ok: true, data: {} });
                   }),
