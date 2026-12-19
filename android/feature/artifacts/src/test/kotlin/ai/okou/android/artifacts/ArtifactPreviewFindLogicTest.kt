@@ -8,14 +8,18 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.pdf.content.PageMatchBounds
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.startCoroutine
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -59,13 +63,23 @@ class ArtifactPreviewFindLogicTest {
         assertEquals(100, completed.ranges.size)
         assertTrue(completed.hasMore)
 
-        coroutineContext.cancel()
-        try {
-            findTextMatchesSuspend(large, "token")
-            fail("Expected CancellationException")
-        } catch (_: CancellationException) {
-            // Expected cancellation path.
-        }
+        val cancelledContext = Job().apply { cancel() }
+        val outcome =
+            suspendCancellableCoroutine<Result<TextFindMatches>> { cont ->
+                val invoke: suspend () -> TextFindMatches = {
+                    findTextMatchesSuspend(large, "token")
+                }
+                invoke.startCoroutine(
+                    object : Continuation<TextFindMatches> {
+                        override val context: CoroutineContext = cancelledContext
+
+                        override fun resumeWith(result: Result<TextFindMatches>) {
+                            cont.resume(result)
+                        }
+                    },
+                )
+            }
+        assertTrue(outcome.exceptionOrNull() is CancellationException)
     }
 
     @Test

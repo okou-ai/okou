@@ -54,11 +54,13 @@ internal class ArtifactPdfFindTest {
             checkNotNull(findPdfView(compose.activity.window.decorView)) {
                 "Expected PdfView in hierarchy"
             }
-        val field =
-            pdfView.javaClass.getDeclaredField("appliedHighlights").apply {
-                isAccessible = true
-            }
-        (field.get(pdfView) as? List<*>)?.filterIsInstance<Highlight>().orEmpty()
+        val pageManagerField =
+            pdfView.javaClass.getDeclaredField("pageManager").apply { isAccessible = true }
+        val pageManager = pageManagerField.get(pdfView) ?: return@runOnIdle emptyList()
+        val highlightsField =
+            pageManager.javaClass.getDeclaredField("highlights").apply { isAccessible = true }
+        val byPage = highlightsField.get(pageManager) as? Map<*, *> ?: return@runOnIdle emptyList()
+        byPage.values.filterIsInstance<List<*>>().flatten().filterIsInstance<Highlight>()
     }
 
     private fun findPdfView(view: View): PdfView? {
@@ -291,5 +293,111 @@ internal class ArtifactPdfFindTest {
         compose.waitUntilExactlyOneExists(hasText("0 / 0"), 5_000)
         compose.onNodeWithTag("artifact_find_bar").assertIsDisplayed()
         assertTrue(readAppliedHighlights().isEmpty())
+    }
+
+    @Test
+    fun zeroPagePdfOpensAndDisposesWithoutCallingHighlights() {
+        attachRobolectricDisplay(compose.activity)
+        val file = tempPdf("empty-pages.pdf")
+        val handle = FakePdfDocumentHandle(uri = Uri.fromFile(file), pageCount = 0)
+        val mounted = mutableStateOf(true)
+        lateinit var controller: PreviewFindController
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(
+                    LocalPdfDocumentOpener provides
+                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfTextSearchSupported provides true,
+                ) {
+                    controller = rememberPreviewFindController(pageKey = "pdf-zero-pages")
+                    if (mounted.value) {
+                        PdfViewerPage(
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
+                            description = "EmptyPages.pdf",
+                            modifier = Modifier.fillMaxSize(),
+                            active = true,
+                            find = controller,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        assertFalse(controller.canFind)
+        compose.runOnIdle { mounted.value = false }
+        compose.waitForIdle()
+        assertTrue(handle.closed.get())
+    }
+
+    @Test
+    fun changingPdfQueryReplacesStaleHighlightsWithNewMatch() {
+        attachRobolectricDisplay(compose.activity)
+        val file = tempPdf("query-switch.pdf")
+        val handle =
+            FakePdfDocumentHandle(
+                uri = Uri.fromFile(file),
+                pageCount = 12,
+                searchHandler = { query, pageRange ->
+                    val results = SparseArray<List<PageMatchBounds>>()
+                    if (query == "alpha" && 0 in pageRange) {
+                        results.put(
+                            0,
+                            listOf(PageMatchBounds(listOf(RectF(10f, 10f, 60f, 24f)), 0)),
+                        )
+                    }
+                    if (query == "alphab" && 10 in pageRange) {
+                        results.put(
+                            10,
+                            listOf(PageMatchBounds(listOf(RectF(20f, 30f, 80f, 46f)), 0)),
+                        )
+                    }
+                    results
+                },
+            )
+        lateinit var controller: PreviewFindController
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(
+                    LocalPdfDocumentOpener provides
+                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfTextSearchSupported provides true,
+                ) {
+                    controller = rememberPreviewFindController(pageKey = "pdf-query-switch")
+                    Column(Modifier.fillMaxSize()) {
+                        PreviewFindToolbarHost(
+                            find = controller,
+                            wide = false,
+                            expanded = false,
+                            wideDetailInset = false,
+                        ) {}
+                        PdfViewerPage(
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
+                            description = "Switch.pdf",
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            active = true,
+                            find = controller,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        compose.runOnIdle { controller.open() }
+        compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
+        compose.waitUntil(5_000) {
+            readAppliedHighlights().any {
+                it.area.pageNum == 0 && it.color == PdfHighlightActiveColor
+            }
+        }
+
+        // Append directly (non-blank -> non-blank query transition) without clearing first.
+        compose.onNodeWithTag("artifact_find_input").performTextInput("b")
+        compose.waitUntil(5_000) {
+            val applied = readAppliedHighlights()
+            applied.none { it.area.pageNum == 0 } &&
+                applied.any { it.area.pageNum == 10 && it.color == PdfHighlightActiveColor }
+        }
     }
 }

@@ -24,6 +24,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -39,7 +41,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -232,13 +233,18 @@ class ArtifactPreviewFindBarTest {
         compose.onNodeWithTag("artifact_find_input").performTextInput("match")
         compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
 
-        val closeBounds =
-            compose.onNodeWithContentDescription("Close find").getUnclippedBoundsInRoot()
-        val prevBounds = compose.onNodeWithTag("artifact_find_prev").getUnclippedBoundsInRoot()
-        val nextBounds = compose.onNodeWithTag("artifact_find_next").getUnclippedBoundsInRoot()
-        assertTrue(closeBounds.width >= 48.dp && closeBounds.height >= 48.dp)
-        assertTrue(prevBounds.width >= 48.dp && prevBounds.height >= 48.dp)
-        assertTrue(nextBounds.width >= 48.dp && nextBounds.height >= 48.dp)
+        compose
+            .onNodeWithContentDescription("Close find")
+            .assertTouchWidthIsEqualTo(48.dp)
+            .assertTouchHeightIsEqualTo(48.dp)
+        compose
+            .onNodeWithTag("artifact_find_prev")
+            .assertTouchWidthIsEqualTo(48.dp)
+            .assertTouchHeightIsEqualTo(48.dp)
+        compose
+            .onNodeWithTag("artifact_find_next")
+            .assertTouchWidthIsEqualTo(48.dp)
+            .assertTouchHeightIsEqualTo(48.dp)
     }
 
     @Test

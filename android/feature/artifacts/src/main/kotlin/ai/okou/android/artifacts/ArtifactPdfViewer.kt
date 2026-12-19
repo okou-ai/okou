@@ -235,6 +235,8 @@ private data class PdfOpenRequest(
     val passwordAttempt: Boolean,
 )
 
+private data class PdfFindState(val query: String, val matches: List<PdfSearchMatch>)
+
 @OptIn(ExperimentalPdfApi::class)
 @Composable
 fun PdfViewerPage(
@@ -449,14 +451,14 @@ fun PdfViewerPage(
     val activeFind = find?.takeIf { active && searchSupported && it.isOpen }
     val findOpen = activeFind != null
     val findQuery = activeFind?.debouncedQuery.orEmpty()
-    var pdfMatches by remember(readyDocument) { mutableStateOf<List<PdfSearchMatch>>(emptyList()) }
+    var pdfFindState by remember(readyDocument) { mutableStateOf(PdfFindState("", emptyList())) }
     LaunchedEffect(readyDocument, activeFind, findQuery) {
         if (activeFind == null || readyDocument == null || findQuery.isBlank()) {
-            pdfMatches = emptyList()
+            pdfFindState = PdfFindState("", emptyList())
             activeFind?.updateStatus(PreviewFindStatus.Idle)
             return@LaunchedEffect
         }
-        pdfMatches = emptyList()
+        pdfFindState = PdfFindState("", emptyList())
         activeFind.updateStatus(PreviewFindStatus.Searching)
         val accumulated = ArrayList<PdfSearchMatch>()
         try {
@@ -471,7 +473,7 @@ fun PdfViewerPage(
                 if (chunkMatches.isNotEmpty()) {
                     accumulated.addAll(chunkMatches)
                     val snapshot = accumulated.toList()
-                    pdfMatches = snapshot
+                    pdfFindState = PdfFindState(findQuery, snapshot)
                     val activeIdx = activeFind.activeMatchIndex.coerceIn(0, snapshot.lastIndex)
                     activeFind.updateStatus(
                         PreviewFindStatus.Matches(
@@ -483,7 +485,7 @@ fun PdfViewerPage(
                 }
             }
             val finalMatches = accumulated.toList()
-            pdfMatches = finalMatches
+            pdfFindState = PdfFindState(findQuery, finalMatches)
             val activeIdx =
                 if (finalMatches.isEmpty()) 0
                 else activeFind.activeMatchIndex.coerceIn(0, finalMatches.lastIndex)
@@ -498,7 +500,7 @@ fun PdfViewerPage(
             throw cancelled
         } catch (_: Exception) {
             val finalMatches = accumulated.toList()
-            pdfMatches = finalMatches
+            pdfFindState = PdfFindState(findQuery, finalMatches)
             val activeIdx =
                 if (finalMatches.isEmpty()) 0
                 else activeFind.activeMatchIndex.coerceIn(0, finalMatches.lastIndex)
@@ -511,6 +513,8 @@ fun PdfViewerPage(
             )
         }
     }
+    val pdfMatches =
+        if (findOpen && pdfFindState.query == findQuery) pdfFindState.matches else emptyList()
     val passwordDialogState =
         (loadState as? PdfDocumentLoadState.PasswordRequired)?.takeIf { it.promptOpen }
     val modalOpen = passwordDialogState != null || pendingExternalLink != null
@@ -639,11 +643,13 @@ fun PdfViewerPage(
                                 )
                             }
                         }
-                    LaunchedEffect(pdfState, scopedHighlights) {
-                        pdfState.setHighlights(scopedHighlights)
-                    }
-                    DisposableEffect(pdfState) {
-                        onDispose { pdfState.setHighlights(emptyList()) }
+                    if (readyDocument.pageCount > 0) {
+                        LaunchedEffect(pdfState, scopedHighlights) {
+                            pdfState.setHighlights(scopedHighlights)
+                        }
+                        DisposableEffect(pdfState) {
+                            onDispose { pdfState.setHighlights(emptyList()) }
+                        }
                     }
                     var lastScrolledQuery by remember(pdfState) { mutableStateOf<String?>(null) }
                     var lastScrolledEpoch by remember(pdfState, findQuery) { mutableIntStateOf(-1) }

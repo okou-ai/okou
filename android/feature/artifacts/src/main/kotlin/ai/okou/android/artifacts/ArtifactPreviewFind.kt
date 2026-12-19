@@ -384,12 +384,12 @@ class PreviewFindController {
     fun disable() {
         bindingOwner = null
         mode = null
+        pendingRestoreTriggerFocus = false
+        restoreTriggerFocusOnClose = false
         if (!isOpen) return
         isOpen = false
         focusOnOpen = false
         resetSearchState()
-        if (restoreTriggerFocusOnClose) pendingRestoreTriggerFocus = true
-        restoreTriggerFocusOnClose = false
     }
 
     fun consumeOpenFocus() {

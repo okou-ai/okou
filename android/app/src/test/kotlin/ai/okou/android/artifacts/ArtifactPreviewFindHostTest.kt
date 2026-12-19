@@ -5,8 +5,10 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.LocalFilePreviewItem
 import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
+import ai.okou.android.chat.ModalLocalFileViewerDialog
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +34,7 @@ import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,6 +42,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -406,5 +410,68 @@ class ArtifactPreviewFindHostTest {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_toolbar"), 5_000)
         compose.onNodeWithTag("artifact_find_bar").assertDoesNotExist()
         compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
+    }
+
+    @Test
+    fun modalLocalFileViewerDialogBackClosesFindBeforeDismissingModal() {
+        val logFile = temporary.newFile("modal.log").apply { writeText("alpha one alpha two") }
+        val item =
+            LocalFilePreviewItem(
+                accessKey = "modal-doc-1",
+                kind = LocalFilePreviewKind.Document,
+                filename = "modal.log",
+                contentType = "text/plain",
+                size = logFile.length(),
+                file = LocalFileState.Ready(logFile),
+            )
+        var modalOpen by mutableStateOf(true)
+        var modalDismissed = 0
+        compose.setContent {
+            OkouTheme(dark = false) {
+                if (modalOpen) {
+                    ModalLocalFileViewerDialog(
+                        onBack = {
+                            modalDismissed += 1
+                            modalOpen = false
+                        },
+                    ) {
+                        LocalFileViewer(
+                            item = item,
+                            wide = false,
+                            handleSystemBack = false,
+                            onBack = {
+                                modalDismissed += 1
+                                modalOpen = false
+                            },
+                            scopeTitle = "Attachments",
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_plain_text_source"), 5_000)
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Find"), 5_000)
+        compose.onNodeWithText("Find").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
+
+        // First System Back on the modal Dialog closes Find without dismissing the modal.
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog)
+                .onBackPressedDispatcher
+                .onBackPressed()
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_toolbar"), 5_000)
+        compose.onNodeWithTag("artifact_find_bar").assertDoesNotExist()
+        assertEquals(0, modalDismissed)
+
+        // Second System Back dismisses the modal Dialog.
+        compose.runOnIdle {
+            (ShadowDialog.getLatestDialog() as ComponentDialog)
+                .onBackPressedDispatcher
+                .onBackPressed()
+        }
+        compose.waitUntil(5_000) { modalDismissed == 1 }
     }
 }

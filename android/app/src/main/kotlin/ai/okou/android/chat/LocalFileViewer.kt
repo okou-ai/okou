@@ -67,6 +67,8 @@ import ai.okou.android.openWebLink
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -76,6 +78,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,6 +89,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import java.io.ByteArrayOutputStream
@@ -786,7 +790,16 @@ internal fun ModalLocalFileViewerDialog(
     onBack: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    SettingsModal(onDismiss = onBack, fullScreen = true) { content() }
+    SettingsModal(onDismiss = onBack, fullScreen = true) {
+        val dialogBackOwner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
+        if (dialogBackOwner != null) {
+            CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides dialogBackOwner) {
+                content()
+            }
+        } else {
+            content()
+        }
+    }
 }
 
 @Composable
