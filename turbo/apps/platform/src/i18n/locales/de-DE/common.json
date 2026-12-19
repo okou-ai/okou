@@ -5412,6 +5412,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "Kontoeinstellungen",
       "addAccount": "Konto hinzufügen",
       "creditBalance_one": "{{value}} Credit",
       "creditBalance_other": "{{value}} Credits",
@@ -5762,8 +5763,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Verwalten",
-        "sectionTitle": "Konto & Sicherheit"
+        "manage": "Verwalten"
       },
       "appearance": {
         "colorTheme": {
@@ -5851,7 +5851,7 @@
         "sectionTitle": "E-Mail-Abonnements",
         "title": "E-Mail-Updates",
         "unavailable": "E-Mail nicht verfügbar",
-        "unavailableDescription": "Prüfe deine E-Mail unter Konto & Sicherheit oder kontaktiere den Support, wenn die Zustellung blockiert ist."
+        "unavailableDescription": "Prüfe deine E-Mail unter Kontoeinstellungen oder kontaktiere den Support, wenn die Zustellung blockiert ist."
       },
       "language": {
         "description": "Wählen Sie Ihre bevorzugte Sprache für die Benutzeroberfläche von {{brandName}}",

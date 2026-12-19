@@ -5382,6 +5382,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "アカウント設定",
       "addAccount": "アカウントを追加",
       "creditBalance_one": "{{value}} クレジット",
       "creditBalance_other": "{{value}} クレジット",
@@ -5731,8 +5732,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "管理",
-        "sectionTitle": "アカウントとセキュリティ"
+        "manage": "管理"
       },
       "appearance": {
         "colorTheme": {
@@ -5820,7 +5820,7 @@
         "sectionTitle": "メール配信設定",
         "title": "メール通知",
         "unavailable": "メールを利用できません",
-        "unavailableDescription": "「アカウントとセキュリティ」でメールアドレスを確認してください。配信がブロックされている場合はサポートにお問い合わせください。"
+        "unavailableDescription": "「アカウント設定」でメールアドレスを確認してください。配信がブロックされている場合はサポートにお問い合わせください。"
       },
       "language": {
         "description": "{{brandName}}のインターフェースで使用する言語を選択します",

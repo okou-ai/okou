@@ -5471,6 +5471,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "Impostazioni account",
       "addAccount": "Aggiungi account",
       "creditBalance_one": "{{value}} credito",
       "creditBalance_many": "{{value}} crediti",
@@ -5824,8 +5825,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Gestisci",
-        "sectionTitle": "Conto e sicurezza"
+        "manage": "Gestisci"
       },
       "appearance": {
         "colorTheme": {
@@ -5914,7 +5914,7 @@
         "sectionTitle": "Iscrizioni email",
         "title": "Aggiornamenti email",
         "unavailable": "Email non disponibile",
-        "unavailableDescription": "Controlla l’email in Account e sicurezza o contatta l’assistenza se la consegna è bloccata."
+        "unavailableDescription": "Controlla l’email in Impostazioni account o contatta l’assistenza se la consegna è bloccata."
       },
       "language": {
         "description": "Scegli la tua lingua preferita per l'interfaccia {{brandName}}",

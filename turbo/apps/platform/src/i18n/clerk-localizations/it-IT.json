@@ -987,7 +987,12 @@
     "session_exists": "Sei già loggato.",
     "web3_signature_request_rejected": "Hai rifiutato la richiesta di firma. Riprova per continuare.",
     "web3_solana_signature_generation_failed": "Si è verificato un errore durante la generazione della firma. Riprova per continuare.",
-    "zxcvbn": { "suggestions": {}, "warnings": {} }
+    "zxcvbn": { "suggestions": {}, "warnings": {} },
+    "passkey_already_exists": "Su questo dispositivo è già registrata una passkey.",
+    "passkey_not_supported": "Questo dispositivo non supporta le passkey.",
+    "passkey_pa_not_supported": "La registrazione richiede un autenticatore di piattaforma non supportato da questo dispositivo.",
+    "passkey_registration_cancelled": "Registrazione della passkey annullata o scaduta.",
+    "passkey_retrieval_cancelled": "Verifica della passkey annullata o scaduta."
   },
   "userButton": {
     "action__addAccount": "Aggiungi account",
@@ -1106,7 +1111,10 @@
         "resendButton": "Rinvia link",
         "successMessage": "L'indirizzo email {{identifier}} è stato aggiunto al tuo account."
       },
-      "enterpriseSSOLink": {},
+      "enterpriseSSOLink": {
+        "formButton": "Accedi",
+        "formSubtitle": "Completa l’accesso con {{identifier}}"
+      },
       "removeResource": {
         "messageLine1": "{{identifier}} sarà rimosso dal tuo account.",
         "messageLine2": "Non sarai piú in grado di accedere utilizzando questo indirizzo email.",
@@ -1114,7 +1122,8 @@
         "title": "Rimuovi indirizzo email"
       },
       "title": "Aggiungi un indirizzo email",
-      "verifyTitle": "Verifica indirizzo email"
+      "verifyTitle": "Verifica indirizzo email",
+      "formHint": "Verifica questo indirizzo email prima di aggiungerlo al tuo account."
     },
     "formButtonPrimary__add": "Aggiungi",
     "formButtonPrimary__continue": "Continua",
@@ -1262,7 +1271,8 @@
       "passkeysSection": {
         "menuAction__destructive": "Rimuovi chiave di accesso",
         "menuAction__rename": "Rinomina chiave di accesso",
-        "title": "Gestisci le tue chiavi di accesso"
+        "title": "Gestisci le tue chiavi di accesso",
+        "primaryButton": "Aggiungi una passkey"
       },
       "passwordSection": {
         "primaryButton__setPassword": "Imposta password",
@@ -1293,7 +1303,8 @@
         "web3SelectSolanaWalletScreen": {
           "subtitle": "Seleziona un wallet Solana da collegare al tuo account.",
           "title": "Aggiungi un wallet Solana"
-        }
+        },
+        "detailsAction__nonPrimary": "Imposta come principale"
       }
     },
     "usernamePage": {

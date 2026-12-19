@@ -5412,6 +5412,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "खाता सेटिंग",
       "addAccount": "खाता जोड़ें",
       "creditBalance_one": "{{value}} क्रेडिट",
       "creditBalance_other": "{{value}} क्रेडिट",
@@ -5762,8 +5763,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "प्रबंधित करें",
-        "sectionTitle": "खाता एवं सुरक्षा"
+        "manage": "प्रबंधित करें"
       },
       "appearance": {
         "colorTheme": {
@@ -5851,7 +5851,7 @@
         "sectionTitle": "ईमेल सदस्यताएँ",
         "title": "ईमेल अपडेट",
         "unavailable": "ईमेल उपलब्ध नहीं है",
-        "unavailableDescription": "खाता और सुरक्षा में अपना ईमेल जाँचें या डिलीवरी ब्लॉक होने पर सहायता से संपर्क करें।"
+        "unavailableDescription": "खाता सेटिंग में अपना ईमेल जाँचें या डिलीवरी ब्लॉक होने पर सहायता से संपर्क करें।"
       },
       "language": {
         "description": "{{brandName}} इंटरफ़ेस के लिए अपनी पसंदीदा भाषा चुनें",

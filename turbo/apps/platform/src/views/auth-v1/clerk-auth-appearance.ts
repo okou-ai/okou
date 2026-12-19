@@ -46,6 +46,17 @@ const CLERK_AUTH_APPEARANCE_BASE = {
   },
 } satisfies ClerkAppearance;
 
+export const clerkAccountAppearance = {
+  theme: "simple",
+  elements: {
+    // Billing lives in Okou workspace settings. Omit the duplicate Clerk link.
+    navbarButton__billing: "hidden",
+    formButtonPrimary: CLERK_AUTH_PRIMARY_ACTION_CLASS,
+    formFieldInput: CLERK_AUTH_TEXT_INPUT_CLASS,
+    otpCodeFieldInput: CLERK_AUTH_OTP_INPUT_CLASS,
+  },
+} satisfies ClerkAppearance;
+
 // An open Okou dialog already dims the page. Keep Clerk's backdrop mounted
 // for outside clicks, and leave its default color alone on standalone prompts.
 export const clerkUserVerificationAppearance = {

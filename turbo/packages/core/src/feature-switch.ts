@@ -192,6 +192,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.AccountSettingsDialog]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Open account settings in a Clerk dialog from the account menu and mobile Me page.",
+    enabled: true,
+  },
   [FeatureSwitchKey.AuditPermissions]: {
     maintainer: "tongx@okou.ai",
     description:

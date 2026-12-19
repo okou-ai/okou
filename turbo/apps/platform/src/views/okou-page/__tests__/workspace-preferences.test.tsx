@@ -76,7 +76,9 @@ test("preference-settings-007 preparing Morning Brief supports cancellation and 
 });
 test("preference-settings-002 the legacy settings link opens Preference on Home", async () => {
   await setupPage({ context, path: "/settings" });
-  await expect(screen.findByText("Account & security")).resolves.toBeVisible();
+  await expect(
+    screen.findByRole("heading", { name: "Preference" }),
+  ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/");
   expect(location.search).toBe("?settings=preference");
 });

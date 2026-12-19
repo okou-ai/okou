@@ -5471,6 +5471,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "Configurações da conta",
       "addAccount": "Adicionar conta",
       "creditBalance_one": "{{value}} crédito",
       "creditBalance_many": "{{value}} créditos",
@@ -5824,8 +5825,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Gerenciar",
-        "sectionTitle": "Conta e segurança"
+        "manage": "Gerenciar"
       },
       "appearance": {
         "colorTheme": {
@@ -5914,7 +5914,7 @@
         "sectionTitle": "Assinaturas de e-mail",
         "title": "Atualizações por e-mail",
         "unavailable": "E-mail indisponível",
-        "unavailableDescription": "Confira seu e-mail em Conta e segurança ou contate o suporte se o envio estiver bloqueado."
+        "unavailableDescription": "Confira seu e-mail em Configurações da conta ou contate o suporte se o envio estiver bloqueado."
       },
       "language": {
         "description": "Escolha seu idioma preferido para a interface do {{brandName}}",

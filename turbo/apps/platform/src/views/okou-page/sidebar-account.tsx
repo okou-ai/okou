@@ -14,6 +14,7 @@ import {
   Plus,
   ChevronRight,
   Settings,
+  UserRoundCog,
   ArrowRightLeft,
   DatabaseBackup,
   FlaskConical,
@@ -32,6 +33,10 @@ import {
   DropdownMenuSubContent,
 } from "@okouai/ui";
 import { clerk$, currentUserInfo$ } from "../../signals/auth.ts";
+import {
+  accountSettingsDialogEnabled$,
+  openClerkAccountSettings$,
+} from "../../signals/clerk-account-settings.ts";
 import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
 import {
   confirmAccountMenuCodexUsageReset$,
@@ -418,10 +423,12 @@ function UnifiedSettingsGroup({
   labEnabled,
   onAccountAction,
   onOpenSettings,
+  onOpenAccountSettings,
 }: {
   labEnabled: boolean;
   onAccountAction: (action: AccountAction) => void;
   onOpenSettings: () => void;
+  onOpenAccountSettings?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -434,6 +441,19 @@ function UnifiedSettingsGroup({
           })}
         </span>
       </DropdownMenuItem>
+      {onOpenAccountSettings && (
+        <DropdownMenuItem
+          onClick={onOpenAccountSettings}
+          className="gap-3 px-3"
+        >
+          <UserRoundCog size={18} />
+          <span>
+            {t(($) => {
+              return $.settings.accountMenu.accountSettings;
+            })}
+          </span>
+        </DropdownMenuItem>
+      )}
       {labEnabled && (
         <DropdownMenuItem
           onClick={() => {
@@ -589,6 +609,7 @@ export function useAccountProfile() {
   const user =
     userInfoLoadable.state === "hasData" ? userInfoLoadable.data : undefined;
   const features = useLastResolved(featureSwitches$);
+  const accountSettingsEnabled = useLastResolved(accountSettingsDialogEnabled$);
   const labEnabled = features?.[FeatureSwitchKey.Lab] ?? false;
   const current = accounts.find((a) => {
     return a.isActive;
@@ -615,6 +636,7 @@ export function useAccountProfile() {
     others,
     subscriptionRowsCacheKey,
     labEnabled,
+    accountSettingsEnabled,
   };
 }
 
@@ -624,6 +646,7 @@ export function useAccountActions(
 ) {
   const openSettings = useSet(openSettingsDialogAt$);
   const pageSignal = useGet(pageSignal$);
+  const openAccountSettings = useSet(openClerkAccountSettings$);
   const openClerkAddAccount = useSet(openClerkAddAccount$);
 
   const handleAccountAction = (action: AccountAction) => {
@@ -663,6 +686,14 @@ export function useAccountActions(
     detach(openSettings(section, pageSignal), Reason.DomCallback);
   };
 
+  const handleOpenAccountSettings = () => {
+    detach(
+      openAccountSettings(pageSignal),
+      Reason.DomCallback,
+      "open Clerk account settings",
+    );
+  };
+
   const handleOpenSettings = () => {
     openSettingsSection("preference");
   };
@@ -680,6 +711,7 @@ export function useAccountActions(
     handleSwitchSession,
     handleAddAccount,
     handleOpenSettings,
+    handleOpenAccountSettings,
     handleOpenCreditBalance,
     handleOpenModel,
   };
@@ -777,6 +809,7 @@ export function AccountDropdown({
     handleSwitchSession,
     handleAddAccount,
     handleOpenSettings,
+    handleOpenAccountSettings,
     handleOpenCreditBalance,
     handleOpenModel,
   } = useAccountActions(profile, onAccountAction);
@@ -856,6 +889,11 @@ export function AccountDropdown({
             labEnabled={labEnabled}
             onAccountAction={handleAccountAction}
             onOpenSettings={handleOpenSettings}
+            onOpenAccountSettings={
+              profile.accountSettingsEnabled
+                ? handleOpenAccountSettings
+                : undefined
+            }
           />
           <AccountManagementGroup
             others={others}
