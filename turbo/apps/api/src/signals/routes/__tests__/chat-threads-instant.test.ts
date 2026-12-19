@@ -84,10 +84,15 @@ test(
         model: "deepseek/deepseek-v4.1-flash-1214",
         stream: true,
         reasoning: { enabled: false },
-        messages: expect.arrayContaining([
-          { role: "user", content: "Prepare the launch plan" },
-          { role: "user", content: prompt },
-        ]),
+        messages: [
+          { role: "system", content: expect.any(String) },
+          {
+            role: "user",
+            content: expect.stringMatching(
+              /Prepare the launch plan.*What happens next\?/,
+            ),
+          },
+        ],
       },
     ]);
     const stream: unknown = result.body;
@@ -119,11 +124,13 @@ test("a first send can preview before thread creation and never reads another ch
     orgId: createUniqueStaffOrgIdFixture(),
   });
   const requests: unknown[] = [];
+  const preview =
+    "A monthly price can hide a usage limit. Comparing both plans at the same usage makes the difference easier to see.";
   server.use(
     http.post(OPENROUTER_URL, async ({ request }) => {
       requests.push(await request.json());
       return new HttpResponse(
-        'data: {"choices":[{"delta":{"content":"Comparing the plans"}}]}\n\ndata: [DONE]\n\n',
+        `data: ${JSON.stringify({ choices: [{ delta: { content: preview } }] })}\n\ndata: [DONE]\n\n`,
         { headers: { "Content-Type": "text/event-stream" } },
       );
     }),
@@ -152,12 +159,18 @@ test("a first send can preview before thread creation and never reads another ch
   if (!(stream instanceof Blob)) {
     throw new Error("Expected NDJSON bytes");
   }
-  await expect(stream.text()).resolves.toBe('"Comparing the plans"\n');
+  await expect(stream.text()).resolves.toBe(JSON.stringify(preview) + "\n");
   expect(requests).toMatchObject([
     {
+      stop: ["<skip>"],
       messages: [
-        { role: "system", content: expect.stringContaining("status line") },
-        { role: "user", content: text },
+        { role: "system", content: expect.stringContaining("90 characters") },
+        {
+          role: "user",
+          content: expect.stringContaining(
+            JSON.stringify({ history: [], request: text }),
+          ),
+        },
       ],
     },
   ]);

@@ -2,6 +2,8 @@ import { array, object, string } from "zod";
 import { openRouterChat } from "./openrouter-models";
 import { safeJsonParse } from "../utils";
 
+export const INSTANT_SKIP = "<skip>";
+
 const chunk = object({
   choices: array(
     object({
@@ -21,6 +23,7 @@ export function requestInstantPreview(
       model: "deepseek/deepseek-v4.1-flash-1214",
       messages,
       stream: true,
+      stop: [INSTANT_SKIP],
       max_tokens: 384,
       reasoning: { enabled: false },
       provider: { data_collection: "deny" },
