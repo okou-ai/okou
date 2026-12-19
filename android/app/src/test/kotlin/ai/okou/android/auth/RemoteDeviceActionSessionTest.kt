@@ -190,11 +190,24 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             runCurrent()
             val orgAResource = resources.single()
             assertEquals(1, orgAReads)
+            // Initial realtime start emits Connecting resync; it must not duplicate the startup
+            // organization fetch.
             model.readyWorkspace().chats.updates.foreground(true)
             runCurrent()
             assertEquals(2L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
-            assertEquals(2, orgAReads)
+            assertEquals(1, orgAReads)
+
+            // Intermediate Connecting-phase channel attaches also skip redundant organization
+            // reads until realtime finishes connecting.
+            orgAResource.realtime.snapshot.value =
+                RealtimeSnapshot(
+                    RealtimePhase.Connecting,
+                    revision = 1,
+                    changes = ChatChanges(resync = true),
+                )
+            runCurrent()
+            assertEquals(1, orgAReads)
 
             // computerAccessLimitChanged -> ChatChanges(organization = true) refreshes
             // computerLimit
@@ -202,11 +215,11 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             orgAResource.realtime.snapshot.value =
                 RealtimeSnapshot(
                     RealtimePhase.Connected,
-                    revision = 1,
+                    revision = 2,
                     changes = ChatChanges(remoteDevices = true, organization = true),
                 )
             runCurrent()
-            assertEquals(3, orgAReads)
+            assertEquals(2, orgAReads)
             assertEquals(10L, model.readyWorkspace().organization.computerLimit)
 
             // billing:changed -> ChatChanges(billing = true) refreshes role/plan metadata
@@ -215,26 +228,26 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             orgAResource.realtime.snapshot.value =
                 RealtimeSnapshot(
                     RealtimePhase.Connected,
-                    revision = 2,
+                    revision = 3,
                     changes = ChatChanges(billing = true),
                 )
             runCurrent()
-            assertEquals(4, orgAReads)
+            assertEquals(3, orgAReads)
             assertEquals(25L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.ADMIN, model.readyWorkspace().organization.role)
 
-            // Continuity gap / foreground resume -> ChatChanges(resync = true) refreshes
-            // organization
+            // Continuity gap / completed reconnect -> Connected ChatChanges(resync = true)
+            // refreshes organization once
             orgAComputerLimit = 40L
             orgARole = OrganizationRole.MEMBER
             orgAResource.realtime.snapshot.value =
                 RealtimeSnapshot(
                     RealtimePhase.Connected,
-                    revision = 3,
+                    revision = 4,
                     changes = ChatChanges(resync = true),
                 )
             runCurrent()
-            assertEquals(5, orgAReads)
+            assertEquals(4, orgAReads)
             assertEquals(40L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
 
@@ -244,11 +257,11 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             orgAResource.realtime.snapshot.value =
                 RealtimeSnapshot(
                     RealtimePhase.Connected,
-                    revision = 4,
+                    revision = 5,
                     changes = ChatChanges(organization = true),
                 )
             runCurrent()
-            assertEquals(6, orgAReads)
+            assertEquals(5, orgAReads)
 
             model.chooseWorkspace("org-b", model.uiState.value.generation)
             runCurrent()

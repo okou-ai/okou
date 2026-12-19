@@ -17,6 +17,7 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
+import ai.okou.android.chat.RealtimePhase
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
@@ -1813,7 +1814,9 @@ class SessionModel(
         pendingOrganizationRefresh = false
         organizationObserver = viewModelScope.launch {
             chats.chatChanges.collect { changes ->
-                if (changes.resync || changes.organization || changes.billing) {
+                val connectedResync =
+                    changes.resync && chats.updates.phase.value == RealtimePhase.Connected
+                if (connectedResync || changes.organization || changes.billing) {
                     refreshOrganization(owner, ticket, snapshot)
                 }
             }
@@ -1827,7 +1830,8 @@ class SessionModel(
     ) {
         if (!current(ticket, snapshot)) return
         val currentState = mutable.value
-        if (currentState.ready == null && currentState.opening !is OpeningWorkspace.Authorized) {
+        val opened = currentState.opening as? OpeningWorkspace.Authorized
+        if (currentState.ready == null && opened?.organization == null) {
             return
         }
         if (organizationRefreshJob?.isActive == true) {
