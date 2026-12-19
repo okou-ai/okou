@@ -14,18 +14,15 @@ implemented in `crates/runner-storage/src/session_archive/` and integrated with
   the selected canonical Session file (plus optional Antigravity SQLite
   sidecars) directly from an inactive ext4 image descriptor via pure-Rust
   read-only `ext4-view`, without `mount -o loop`.
-- **Trust boundary at Guest ext4, not private R2:** source ext4 images are
-  produced by untrusted Guests and are strictly validated on export (superblock
-  flags, `ext4-view` metadata checksums, no symlink traversal, sparse-file size
-  cap, and `SessionSource::copy_to`). Private R2 archives are uploaded by Okou
-  itself with R2 `x-amz-checksum-sha256` integrity, so import performs
-  single-pass streaming extraction without a second `SessionSource::copy_to`
-  pass.
-- **Cold-Home parity on restore:** import extracts the single canonical Session
-  file, seeds `guest_contracts::home_mount::HOME_DEFAULTS` (`.bashrc`,
-  `.profile`, `.bash_logout` at `0o644`) and an empty `workspace/` (`0o755`),
-  formats a fresh sparse `home.ext4` via `mkfs.ext4 -d` at the target Run's
-  configured disk size, and publishes atomically into `HomeImageCache`.
+- **Trust boundary at Guest ext4:** source ext4 images are produced by untrusted
+  Guests and are strictly validated on export (superblock flags, `ext4-view`
+  metadata checksums, no symlink traversal, sparse-file size cap, and
+  `SessionSource::copy_to`).
+- **Guest-side restore without Host ext4 materialization:** cold-start restore
+  downloads the `.tar.zst` directly into a fresh Guest whose pristine
+  `/home/user` (with shell defaults and `workspace/` owned by `user:user`) is
+  already mounted by `guest-home-mount`, avoiding Host `mkfs.ext4 -d` or
+  `HomeImageCache` import coupling.
 - **Single-source identity binding:** producing Run identity (`source-run-id`),
   object integrity (`x-amz-checksum-sha256`), and conditional ETag pinning
   (`If-None-Match` / `If-Match`) live in the R2 object contract rather than a
@@ -33,27 +30,25 @@ implemented in `crates/runner-storage/src/session_archive/` and integrated with
 
 ## 2. Container format (`application/zstd`)
 
-Each archive is a single zstd frame (level 3, `window_log_max <= 27` / 128 MiB
-max window) wrapping a standard POSIX ustar tar stream (emitting a PAX `path`
-extension automatically when the path exceeds ustar limits) containing
-**exactly one regular file**:
+Each archive is a single zstd frame (level 3) wrapping a standard POSIX ustar
+tar stream (emitting a PAX `path` extension automatically when the path exceeds
+ustar limits) containing **exactly one regular file**:
 
-- **Single regular file entry (`0o600`, preserved `mtime`):** path must match
-  one of the four canonical Home-relative CLI Session layouts defined in
+- **Single regular file entry (`0o600`, preserved `mtime`):** path matches one
+  of the four canonical Home-relative CLI Session layouts defined in
   `guest_contracts::session_files`:
   - Claude Code: `.claude/projects/-home-user-workspace/<session-id>.jsonl`
-  - Codex: `.codex/sessions/<YYYY>/<MM>/<DD>/rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`
+  - Codex:
+    `.codex/sessions/<YYYY>/<MM>/<DD>/rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`
   - Pi: `.pi/agent/sessions/--home-user-workspace--/<file>.jsonl`
   - Antigravity: `.gemini/antigravity-cli/conversations/<uuid>.db` (SQLite WAL
     consolidated into a standalone rollback-free database)
 
-Safety ceilings:
+Export safety ceilings:
 
-- `MAX_SESSION_ARCHIVE_COMPRESSED_BYTES`: `5 GiB - 5 MiB` (R2 single-`PutObject`
-  limit, enforced on export)
-- `DEFAULT_MAX_SESSION_BYTES`: `4 GiB` (default `max_session_bytes` on import
-  and sparse-file extraction ceiling on export)
-- `MAX_SESSION_ARCHIVE_ZSTD_WINDOW_LOG`: `27` (128 MiB max zstd decode window)
+- Compressed archive limit: `5 GiB - 5 MiB` (R2 single-`PutObject` limit)
+- Extracted single Session file limit: `min(image_len, 4 GiB)` (guards against
+  hostile sparse files inside an untrusted ext4 image)
 
 ## 3. Lock-scoped extraction and export
 
@@ -71,44 +66,19 @@ Safety ceilings:
      `ext4-view` validates magic, geometry, and metadata CRC32C checksums;
      verifies canonical ancestor directories and regular target without
      following symlinks, rejects non-empty Antigravity rollback journals and
-     files exceeding `min(image_len, DEFAULT_MAX_SESSION_BYTES)` before copying
-     to host scratch, and preserves `mtime`.
+     files exceeding `min(image_len, 4 GiB)` before copying to host scratch, and
+     preserves `mtime`.
    - Validates and consolidates the Session via `SessionSource::copy_to`, then
      streams the single file into the `.tar.zst` output while computing
      `compressed_bytes` and `compressed_sha256`.
 
-## 4. Restore and atomic cache publication
+## 4. Failure outcomes
 
-`import_session_archive_to_ext4_image` decodes the single-frame `.tar.zst`
-stream with `tar::Archive`, checks that the archive contains exactly one
-non-empty regular file matching
-`guest_contracts::session_files::parse_canonical_session_path` within
-`max_session_bytes`, streams it directly into a private staging directory while
-hashing `session_sha256` and restoring `mtime`, verifies zstd frame completion,
-resolves `SessionSource` via `ParsedSessionPath::into_source` (reading Pi's
-first nonblank JSONL header record), seeds `HOME_DEFAULTS` and empty
-`workspace/`, applies `owner_policy`, and formats + `fsync`s a clean sparse ext4
-image via `mkfs.ext4 -F -q -d <staged> -E lazy_journal_init=1,root_owner=<uid>:<gid>,no_copy_xattrs`
-(executed through `runner_host::bounded_command::run_output_bounded`).
-
-`HomeImageCache::import_session_archive` runs all decoding and `mkfs.ext4 -d`
-work outside the entry lock inside a private `0o700` staging directory under
-`target.scratch_dir` (on the same mount as `cache_dir`), then acquires the entry
-lock briefly to commit `image-{sourceRunId}.ext4` via atomic `move_noreplace`
-and `metadata.json` with empty `storageFingerprints` and UTC
-millisecond-normalized RFC 3339 `lastCompletedAt` (idempotent on matching
-committed `sourceRunId`; compares parsed RFC 3339 instants and rejects older
-imports with `NewerGenerationPresent`; retires the previous generation via
-`retire_previous_generation_image`).
-
-## 5. Failure outcomes
-
-| Error variant                              | Meaning                                                                              | Published state                   |
-| ------------------------------------------ | ------------------------------------------------------------------------------------ | --------------------------------- |
-| `SessionArchiveError::Invalid`             | Invalid request, corrupt/dirty ext4, bad/truncated `.tar.zst`, or validation failure | Temp files removed; target absent |
-| `SessionArchiveError::LimitExceeded`       | Export exceeded R2 object limit, or Session file exceeded `max_session_bytes`        | Temp files removed; target absent |
-| `SessionArchiveError::Io`                  | Host filesystem I/O error or `mkfs.ext4` failure/timeout                             | Temp files removed; target absent |
-| `HomeArchiveError::EntryBusy`              | Entry lock held by active Run, handoff, promotion, or GC                             | Existing cache entry untouched    |
-| `HomeArchiveError::NotFound`               | Cached Home metadata or backing generation image does not exist                      | Existing cache entry untouched    |
-| `HomeArchiveError::GenerationMismatch`     | Cached `imageGeneration` does not match expected `sourceRunId`                       | Existing cache entry untouched    |
-| `HomeArchiveError::NewerGenerationPresent` | Local cache already commits a newer or equal-timestamp different generation          | Existing cache entry preserved    |
+| Error variant                          | Meaning                                                                   | Published state                |
+| -------------------------------------- | ------------------------------------------------------------------------- | ------------------------------ |
+| `SessionArchiveError::Invalid`         | Corrupt/dirty ext4 image, invalid canonical path, or validation failure   | Temp files removed             |
+| `SessionArchiveError::LimitExceeded`   | Compressed archive exceeded R2 limit or ext4 file exceeded extraction cap | Temp files removed             |
+| `SessionArchiveError::Io`              | Host filesystem I/O error                                                 | Temp files removed             |
+| `HomeArchiveError::EntryBusy`          | Entry lock held by active Run, handoff, promotion, or GC                  | Existing cache entry untouched |
+| `HomeArchiveError::NotFound`           | Cached Home metadata or backing generation image does not exist           | Existing cache entry untouched |
+| `HomeArchiveError::GenerationMismatch` | Cached `imageGeneration` does not match expected `sourceRunId`            | Existing cache entry untouched |

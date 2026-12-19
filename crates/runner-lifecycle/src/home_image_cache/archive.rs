@@ -1,25 +1,22 @@
-//! Offline versionless Session archive export and atomic cold-Home import for [`HomeImageCache`].
+//! Offline versionless Session archive export for [`HomeImageCache`].
 
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use guest_contracts::session_source::SessionSource;
 use runner_host::lock::TryLock;
 use runner_storage::session_archive::{
-    HomeOwnerPolicy, ScratchDir, SessionArchiveError, SessionArchiveExport, SessionArchiveImport,
-    SessionImportRequest, create_scratch_dir, extract_ext4_session_files,
-    import_session_archive_to_ext4_image, pack_extracted_session_archive,
+    ScratchDir, SessionArchiveError, SessionArchiveExport, create_scratch_dir,
+    extract_ext4_session_files, pack_extracted_session_archive,
 };
 use runner_types::ids::RunId;
 use thiserror::Error;
 
-use super::fs::{PinnedImage, move_noreplace, sync_directory};
-use super::metadata::HomeCacheMetadata;
-use super::{CACHE_FORMAT_VERSION, HomeImageCache};
+use super::HomeImageCache;
+use super::fs::PinnedImage;
 use crate::error::LifecycleError;
-use crate::storage_fingerprints::StorageFingerprints;
 
-/// Typed failure outcomes for [`HomeImageCache`] offline Session archive operations.
+/// Typed failure outcomes for [`HomeImageCache`] offline Session archive export.
 #[derive(Debug, Error)]
 pub enum HomeArchiveError {
     /// Entry lock is held by an active Run, promotion, GC, or another archive operation.
@@ -35,16 +32,6 @@ pub enum HomeArchiveError {
         expected: RunId,
         /// Actual cached generation string.
         actual: String,
-    },
-    /// A newer (or equal-timestamp different) cached Home generation is already committed.
-    #[error(
-        "newer home image generation {existing_generation} (completed at {existing_completed_at}) already committed"
-    )]
-    NewerGenerationPresent {
-        /// Currently committed generation UUID string.
-        existing_generation: String,
-        /// `lastCompletedAt` timestamp of the committed generation.
-        existing_completed_at: String,
     },
     /// Archive format, Session validation, or offline ext4 error.
     #[error(transparent)]
@@ -71,27 +58,6 @@ pub struct HomeCacheExportTarget {
     /// Selected native CLI Session identity to extract and validate.
     pub selected_session: SessionSource,
     /// Private local scratch directory for extraction and validation staging.
-    pub scratch_dir: PathBuf,
-}
-
-/// Parameters identifying the target [`HomeImageCache`] entry for a Session archive import.
-#[derive(Clone, Debug)]
-pub struct HomeCacheImportTarget {
-    /// Runner profile name.
-    pub profile_name: String,
-    /// Thread/session reuse key.
-    pub reuse_key: String,
-    /// Verified predecessor Run UUID committed as `imageGeneration`.
-    pub source_run_id: RunId,
-    /// Required logical ext4 image size in bytes (non-zero multiple of 1 MiB).
-    pub image_size_bytes: u64,
-    /// RFC 3339 completion timestamp stored in committed cache metadata.
-    pub completed_at: String,
-    /// POSIX UID/GID applied inside the freshly formatted ext4 Home (`1000:1000` in production).
-    pub owner_policy: HomeOwnerPolicy,
-    /// Maximum single Session file byte size accepted on restore.
-    pub max_session_bytes: u64,
-    /// Private local scratch directory (on the same mount as `cache_dir`) for offline unpack and formatting.
     pub scratch_dir: PathBuf,
 }
 
@@ -193,135 +159,5 @@ impl HomeImageCache {
         })
         .await
         .map_err(|e| LifecycleError::Internal(format!("session extract task failed: {e}")))?
-    }
-
-    /// Restore a versionless single-Session `.tar.zst` archive from private R2 into a fresh
-    /// cold-equivalent ext4 Home image and publish it atomically into [`HomeImageCache`].
-    pub async fn import_session_archive<R>(
-        &self,
-        target: HomeCacheImportTarget,
-        reader: R,
-    ) -> Result<SessionArchiveImport, HomeArchiveError>
-    where
-        R: Read + Send + 'static,
-    {
-        if target.image_size_bytes == 0 || !target.image_size_bytes.is_multiple_of(1024 * 1024) {
-            return Err(SessionArchiveError::Invalid(format!(
-                "target image_size_bytes ({}) must be a non-zero multiple of 1 MiB",
-                target.image_size_bytes
-            ))
-            .into());
-        }
-        let target_completed_at = chrono::DateTime::parse_from_rfc3339(&target.completed_at)
-            .map_err(|e| {
-                SessionArchiveError::Invalid(format!("invalid RFC 3339 completed_at: {e}"))
-            })?
-            .with_timezone(&chrono::Utc);
-        let canonical_completed_at =
-            target_completed_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-
-        let staging_dir = create_scratch_dir(&target.scratch_dir, ".session-import-")?;
-        let staging_image_path = staging_dir.path().join("home.ext4");
-        let import_request = SessionImportRequest {
-            target_image_size_bytes: target.image_size_bytes,
-            owner_policy: target.owner_policy,
-            max_session_bytes: target.max_session_bytes,
-            scratch_dir: target.scratch_dir.clone(),
-        };
-        let imported =
-            import_session_archive_to_ext4_image(reader, &staging_image_path, &import_request)
-                .await?;
-
-        let cache_key = self.scoped_cache_key(
-            &target.profile_name,
-            &target.reuse_key,
-            target.image_size_bytes,
-        );
-        let paths = self.entry_paths(&cache_key);
-        let TryLock::Acquired(entry_lock) =
-            runner_host::lock::try_acquire_or_busy(self.entry_lock_path(&cache_key))
-                .await
-                .map_err(LifecycleError::from)?
-        else {
-            return Err(HomeArchiveError::EntryBusy);
-        };
-
-        let source_run_id = target.source_run_id;
-        let generation = source_run_id.to_string();
-        let candidate_path = paths
-            .image(&generation)
-            .ok_or_else(|| LifecycleError::Internal("invalid imported image generation".into()))?;
-
-        let previous = match self
-            .read_valid_metadata(
-                &paths.metadata(),
-                &target.profile_name,
-                &target.reuse_key,
-                target.image_size_bytes,
-            )
-            .await
-        {
-            Ok(prev) => prev,
-            Err(LifecycleError::Io(err)) => return Err(LifecycleError::Io(err).into()),
-            Err(_) => None,
-        };
-
-        if let Some(prev) = &previous {
-            if prev.image_generation == generation {
-                return Ok(imported);
-            }
-            let prev_completed_at = chrono::DateTime::parse_from_rfc3339(&prev.last_completed_at)
-                .map_err(|_| {
-                    LifecycleError::Internal("invalid cached lastCompletedAt timestamp".into())
-                })?
-                .with_timezone(&chrono::Utc);
-            if prev_completed_at >= target_completed_at {
-                return Err(HomeArchiveError::NewerGenerationPresent {
-                    existing_generation: prev.image_generation.clone(),
-                    existing_completed_at: prev.last_completed_at.clone(),
-                });
-            }
-        }
-
-        self.ensure_home_cache_entry_dir(&cache_key).await?;
-        sync_directory(self.home_image_cache_dir()).await?;
-
-        let _ = tokio::fs::remove_file(&candidate_path).await;
-        let _ = tokio::fs::remove_file(paths.tmp_metadata(source_run_id)).await;
-
-        move_noreplace(&staging_image_path, &candidate_path)?;
-        let pinned = PinnedImage::open(&candidate_path, target.image_size_bytes)?;
-        sync_directory(paths.entry_dir()).await?;
-
-        let metadata = HomeCacheMetadata {
-            format_version: CACHE_FORMAT_VERSION,
-            cache_scope: self.inner.cache_scope.clone(),
-            profile_name: target.profile_name,
-            reuse_key: target.reuse_key,
-            image_generation: generation,
-            last_completed_at: canonical_completed_at,
-            current_image: pinned.identity(),
-            storage_fingerprints: StorageFingerprints::default(),
-        };
-        let metadata_bytes = Self::serialize_metadata(&metadata)?;
-
-        let mut metadata_pin = None;
-        self.write_metadata_bytes_with_progress(
-            &cache_key,
-            source_run_id,
-            &metadata,
-            &metadata_bytes,
-            &mut metadata_pin,
-        )
-        .await?;
-
-        if let Some(prev) = &previous {
-            let _ = self
-                .retire_previous_generation_image(&cache_key, prev, &candidate_path)
-                .await;
-        }
-        drop(entry_lock);
-        drop(staging_dir);
-        Ok(imported)
     }
 }

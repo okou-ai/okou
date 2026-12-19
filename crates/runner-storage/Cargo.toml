@@ -35,7 +35,7 @@ sha2 = { workspace = true, features = ["alloc", "oid"] }
 tar = { workspace = true, features = ["xattr"] }
 tempfile = { workspace = true, features = ["getrandom"] }
 thiserror = { workspace = true, features = ["std"] }
-tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true, features = ["io", "io-util", "rt"] }
 tower-layer.workspace = true
 tower-service.workspace = true

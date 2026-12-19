@@ -1,5 +1,4 @@
-use super::{Dir, SessionSource, invalid, read_pi_session_id};
-use crate::cli_agent_session_id::is_valid_cli_agent_session_id;
+use super::{Dir, SessionSource, invalid};
 use crate::codex_thread_id::CodexThreadId;
 use crate::session_source::pi_session_file_name;
 use api_contracts::generated::constants::runners::paths::{
@@ -7,48 +6,14 @@ use api_contracts::generated::constants::runners::paths::{
     CANONICAL_PI_SESSION_DIR, CANONICAL_WORKING_DIR,
 };
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-pub(crate) const ANTIGRAVITY_CONVERSATIONS_REL: &str = ".gemini/antigravity-cli/conversations";
-
-/// Canonical session path classified before reading file contents.
-pub enum ParsedSessionPath {
-    /// Deterministic identity derived purely from the canonical relative path.
-    Resolved(SessionSource),
-    /// Canonical Pi session path whose SDK session ID must be read from its first JSONL record.
-    Pi {
-        /// Canonical absolute path inside `/home/user`.
-        canonical_file: PathBuf,
-    },
-}
-
-impl ParsedSessionPath {
-    /// Resolve the final [`SessionSource`], reading Pi's header record when needed.
-    pub fn into_source(self, extracted_file: &Path) -> io::Result<SessionSource> {
-        match self {
-            Self::Resolved(source) => Ok(source),
-            Self::Pi { canonical_file } => Ok(SessionSource::Pi {
-                id: read_pi_session_id(extracted_file)?,
-                file: canonical_file,
-            }),
-        }
-    }
-}
+const ANTIGRAVITY_CONVERSATIONS_REL: &str = ".gemini/antigravity-cli/conversations";
 
 fn relative(path: &str) -> io::Result<&Path> {
     Path::new(path)
         .strip_prefix(CANONICAL_GUEST_HOME_DIR)
         .map_err(|_| invalid())
-}
-
-fn claude_projects_relative_dir() -> io::Result<PathBuf> {
-    Ok(relative(CANONICAL_CLAUDE_CONFIG_DIR)?
-        .join("projects")
-        .join(CANONICAL_WORKING_DIR.replace('/', "-")))
-}
-
-fn pi_sessions_relative_dir() -> io::Result<&'static Path> {
-    relative(CANONICAL_PI_SESSION_DIR)
 }
 
 /// Canonical `/home/user`-relative Codex sessions root directory.
@@ -62,10 +27,14 @@ pub fn canonical_session_relative_path(source: &SessionSource) -> io::Result<Opt
     let id = source.id()?;
     match source {
         SessionSource::ClaudeCode(_) => Ok(Some(
-            claude_projects_relative_dir()?.join(format!("{id}.jsonl")),
+            relative(CANONICAL_CLAUDE_CONFIG_DIR)?
+                .join("projects")
+                .join(CANONICAL_WORKING_DIR.replace('/', "-"))
+                .join(format!("{id}.jsonl")),
         )),
         SessionSource::Pi { file, .. } => Ok(Some(
-            pi_sessions_relative_dir()?.join(pi_session_file_name(file).ok_or_else(invalid)?),
+            relative(CANONICAL_PI_SESSION_DIR)?
+                .join(pi_session_file_name(file).ok_or_else(invalid)?),
         )),
         SessionSource::Antigravity(_) => {
             if !uuid::Uuid::try_parse(id).is_ok_and(|parsed| parsed.to_string() == id) {
@@ -94,78 +63,6 @@ pub fn is_valid_codex_date_segment(depth: usize, name: &str) -> bool {
     valid_range && name.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Classify a normalized `/home/user`-relative archive path into a supported canonical CLI Session target.
-pub fn parse_canonical_session_path(rel: &str) -> io::Result<ParsedSessionPath> {
-    if rel.is_empty() || rel.starts_with('/') || rel.contains('\\') || rel.bytes().any(|b| b == 0) {
-        return Err(invalid());
-    }
-    let path = Path::new(rel);
-    let mut parts: Vec<&str> = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => parts.push(part.to_str().ok_or_else(invalid)?),
-            _ => return Err(invalid()),
-        }
-    }
-    if parts.join("/") != rel {
-        return Err(invalid());
-    }
-
-    if let Ok(rest) = path.strip_prefix(claude_projects_relative_dir()?)
-        && rest.components().count() == 1
-        && let Some(leaf) = rest.file_name().and_then(|n| n.to_str())
-        && let Some(id) = leaf.strip_suffix(".jsonl")
-        && is_valid_cli_agent_session_id(id)
-    {
-        return Ok(ParsedSessionPath::Resolved(SessionSource::ClaudeCode(
-            id.to_owned(),
-        )));
-    }
-
-    if let Ok(rest) = path.strip_prefix(codex_sessions_relative_dir()?) {
-        let segs: Vec<&str> = rest
-            .components()
-            .filter_map(|c| match c {
-                Component::Normal(p) => p.to_str(),
-                _ => None,
-            })
-            .collect();
-        if let [year, month, day, leaf] = segs.as_slice()
-            && is_valid_codex_date_segment(0, year)
-            && is_valid_codex_date_segment(1, month)
-            && is_valid_codex_date_segment(2, day)
-            && let Some(thread_id) = rollout_thread(leaf)
-        {
-            return Ok(ParsedSessionPath::Resolved(SessionSource::Codex(
-                thread_id.into_string(),
-            )));
-        }
-    }
-
-    if let Ok(rest) = path.strip_prefix(pi_sessions_relative_dir()?)
-        && rest.components().count() == 1
-        && let Some(leaf) = rest.file_name()
-    {
-        let canonical_file = Path::new(CANONICAL_PI_SESSION_DIR).join(leaf);
-        if pi_session_file_name(&canonical_file).is_some() {
-            return Ok(ParsedSessionPath::Pi { canonical_file });
-        }
-    }
-
-    if let Ok(rest) = path.strip_prefix(ANTIGRAVITY_CONVERSATIONS_REL)
-        && rest.components().count() == 1
-        && let Some(leaf) = rest.file_name().and_then(|n| n.to_str())
-        && let Some(id) = leaf.strip_suffix(".db")
-        && uuid::Uuid::try_parse(id).is_ok_and(|u| u.to_string() == id)
-    {
-        return Ok(ParsedSessionPath::Resolved(SessionSource::Antigravity(
-            id.to_owned(),
-        )));
-    }
-
-    Err(invalid())
-}
-
 pub(super) fn directory(root: &Dir, path: &Path) -> io::Result<Dir> {
     let mount = root.identity()?;
     let mut dir = root.try_clone()?;
@@ -191,9 +88,11 @@ pub(super) fn path(root: &Dir, source: &SessionSource) -> io::Result<PathBuf> {
     scan.found.ok_or_else(invalid)
 }
 
-// Codex discovers rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst].
+/// Parse a Codex rollout filename (`rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`)
+/// and return its canonical thread ID if it matches.
 // A revert keeps the thread ID but assigns a different rollout ID.
-pub(crate) fn rollout_thread(name: &str) -> Option<CodexThreadId> {
+#[must_use]
+pub fn codex_rollout_thread_id(name: &str) -> Option<CodexThreadId> {
     let plain = name.strip_suffix(".zst").unwrap_or(name);
     let stem = plain.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
     let (timestamp, suffix) = stem.split_at_checked(19)?;
@@ -223,7 +122,7 @@ impl RolloutScan {
             let leaf = entry?.file_name();
             let Some(name) = leaf.to_str() else { continue };
             if depth == 3 {
-                if rollout_thread(name).as_ref() == Some(&self.thread) {
+                if codex_rollout_thread_id(name).as_ref() == Some(&self.thread) {
                     if self.found.is_some() {
                         return Err(invalid());
                     }

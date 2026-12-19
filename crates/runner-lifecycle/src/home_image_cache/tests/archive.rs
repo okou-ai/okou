@@ -1,55 +1,45 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{Cursor, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::Command;
 
 use guest_contracts::session_source::SessionSource;
-use runner_storage::session_archive::{
-    DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError, SessionImportRequest,
-    extract_ext4_session_files, import_session_archive_to_ext4_image,
-    pack_extracted_session_archive,
-};
+use runner_storage::session_archive::pack_extracted_session_archive;
 use runner_types::ids::RunId;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use super::super::*;
 use super::support::{CWD, Fixture, PROFILE, ROOTFS};
 use crate::storage_fingerprints::StorageFingerprints;
 
 const EXT4_SIZE: u64 = 16 * 1024 * 1024;
-const LARGER_EXT4_SIZE: u64 = 32 * 1024 * 1024;
 const CLAUDE_ID: &str = "11111111-1111-4111-8111-111111111111";
+const ZSTD_FRAME_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 
-fn owner() -> HomeOwnerPolicy {
-    HomeOwnerPolicy::current_process()
+fn claude_rel_path() -> String {
+    format!(".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl")
+}
+
+fn claude_session_body(prompt_body: &str) -> String {
+    format!(
+        "{}\n{}\n",
+        json!({"type": "user", "sessionId": CLAUDE_ID, "cwd": "/home/user/workspace", "message": {"role": "user", "content": prompt_body}}),
+        json!({"type": "assistant", "sessionId": CLAUDE_ID, "message": {"role": "assistant", "content": [{"type": "text", "text": "ok"}]}})
+    )
 }
 
 fn build_real_home_ext4(img_path: &Path, size_bytes: u64, prompt_body: &str) {
     let stage = tempfile::tempdir().unwrap();
-    let claude = stage.path().join(format!(
-        ".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl"
-    ));
+    let claude = stage.path().join(claude_rel_path());
     fs::create_dir_all(claude.parent().unwrap()).unwrap();
-    fs::write(
-        &claude,
-        format!(
-            "{}\n{}\n",
-            json!({"type": "user", "sessionId": CLAUDE_ID, "cwd": "/home/user/workspace", "message": {"role": "user", "content": prompt_body}}),
-            json!({"type": "assistant", "sessionId": CLAUDE_ID, "message": {"role": "assistant", "content": [{"type": "text", "text": "ok"}]}})
-        ),
-    )
-    .unwrap();
+    fs::write(&claude, claude_session_body(prompt_body)).unwrap();
     fs::create_dir_all(img_path.parent().unwrap()).unwrap();
     File::create(img_path).unwrap().set_len(size_bytes).unwrap();
-    let opts = format!(
-        "lazy_journal_init=1,root_owner={}:{},no_copy_xattrs",
-        owner().uid,
-        owner().gid
-    );
     let out = Command::new("mkfs.ext4")
         .args(["-F", "-q", "-d"])
         .arg(stage.path())
-        .args(["-E", &opts, "--"])
+        .args(["-E", "lazy_journal_init=1,no_copy_xattrs", "--"])
         .arg(img_path)
         .output()
         .unwrap();
@@ -58,20 +48,6 @@ fn build_real_home_ext4(img_path: &Path, size_bytes: u64, prompt_body: &str) {
         "mkfs.ext4 failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-}
-
-fn read_claude_session(img_path: &Path, scratch: &Path) -> String {
-    let extracted = tempfile::tempdir_in(scratch).unwrap();
-    extract_ext4_session_files(
-        File::open(img_path).unwrap(),
-        &SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-        extracted.path(),
-    )
-    .unwrap();
-    fs::read_to_string(extracted.path().join(format!(
-        ".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl"
-    )))
-    .unwrap()
 }
 
 fn prepare_req(reuse: &str, image_size_bytes: u64) -> HomeImagePrepareRequest<'_> {
@@ -133,30 +109,13 @@ fn export_target(
     }
 }
 
-fn import_target(
-    reuse: &str,
-    source_run_id: RunId,
-    image_size_bytes: u64,
-    completed_at: &str,
-    scratch_dir: &Path,
-) -> HomeCacheImportTarget {
-    HomeCacheImportTarget {
-        profile_name: PROFILE.into(),
-        reuse_key: reuse.into(),
-        source_run_id,
-        image_size_bytes,
-        completed_at: completed_at.into(),
-        owner_policy: owner(),
-        max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
-        scratch_dir: scratch_dir.to_path_buf(),
-    }
-}
-
 #[tokio::test]
 async fn extracted_session_survives_concurrent_move_handoff_and_in_place_mutation() {
     let fixture = Fixture::new().await;
     let reuse = "thread-handoff";
-    let original_run = promote_real_ext4(&fixture, reuse, "point-in-time-session-turn").await;
+    let prompt = "point-in-time-session-turn";
+    let expected_body = claude_session_body(prompt);
+    let original_run = promote_real_ext4(&fixture, reuse, prompt).await;
     let scratch = fixture.dir.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
 
@@ -187,6 +146,9 @@ async fn extracted_session_survives_concurrent_move_handoff_and_in_place_mutatio
         f.sync_all().unwrap();
     }
 
+    let extracted_body = fs::read_to_string(extract_dir.path().join(claude_rel_path())).unwrap();
+    assert_eq!(extracted_body, expected_body);
+
     let mut archive = Vec::new();
     let exported = pack_extracted_session_archive(
         extract_dir.path(),
@@ -195,21 +157,18 @@ async fn extracted_session_survives_concurrent_move_handoff_and_in_place_mutatio
         &mut archive,
     )
     .unwrap();
-    let restored = fixture.dir.path().join("restored.ext4");
-    let imported = import_session_archive_to_ext4_image(
-        Cursor::new(archive),
-        &restored,
-        &SessionImportRequest {
-            target_image_size_bytes: LARGER_EXT4_SIZE,
-            owner_policy: owner(),
-            max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
-            scratch_dir: scratch.clone(),
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(imported.session_sha256, exported.session_sha256);
-    assert!(read_claude_session(&restored, &scratch).contains("point-in-time-session-turn"));
+    assert!(archive.starts_with(&ZSTD_FRAME_MAGIC));
+    assert_eq!(exported.relative_path, claude_rel_path());
+    assert_eq!(exported.stored_bytes, expected_body.len() as u64);
+    assert_eq!(
+        exported.session_sha256,
+        hex::encode(Sha256::digest(expected_body.as_bytes()))
+    );
+    assert_eq!(exported.compressed_bytes, archive.len() as u64);
+    assert_eq!(
+        exported.compressed_sha256,
+        hex::encode(Sha256::digest(&archive))
+    );
 
     let extract_path = extract_dir.path().to_path_buf();
     drop(extract_dir);
@@ -217,12 +176,35 @@ async fn extracted_session_survives_concurrent_move_handoff_and_in_place_mutatio
 }
 
 #[tokio::test]
-async fn export_enforces_entry_lock_and_generation_guards() {
+async fn export_streams_session_archive_and_enforces_guards() {
     let fixture = Fixture::new().await;
     let reuse = "thread-guard";
-    let committed_run = promote_real_ext4(&fixture, reuse, "guard-test").await;
+    let prompt = "guard-test";
+    let expected_body = claude_session_body(prompt);
+    let committed_run = promote_real_ext4(&fixture, reuse, prompt).await;
     let scratch = fixture.dir.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
+
+    let (exported, archive) = fixture
+        .cache
+        .export_session_archive(
+            &export_target(reuse, Some(committed_run), &scratch),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+    assert!(archive.starts_with(&ZSTD_FRAME_MAGIC));
+    assert_eq!(exported.relative_path, claude_rel_path());
+    assert_eq!(exported.stored_bytes, expected_body.len() as u64);
+    assert_eq!(
+        exported.session_sha256,
+        hex::encode(Sha256::digest(expected_body.as_bytes()))
+    );
+    assert_eq!(exported.compressed_bytes, archive.len() as u64);
+    assert_eq!(
+        exported.compressed_sha256,
+        hex::encode(Sha256::digest(&archive))
+    );
 
     let lease = fixture
         .cache
@@ -257,128 +239,13 @@ async fn export_enforces_entry_lock_and_generation_guards() {
             .unwrap_err(),
         HomeArchiveError::GenerationMismatch { .. }
     ));
-}
 
-#[tokio::test]
-async fn cache_session_archive_round_trip_supports_cross_size_restore_and_guards() {
-    let (source, dest) = (Fixture::new().await, Fixture::new().await);
-    let reuse = "thread-transfer";
-    let source_run = promote_real_ext4(&source, reuse, "transferred-session-turn").await;
-    let scratch = source.dir.path().join("scratch");
-    fs::create_dir_all(&scratch).unwrap();
-
-    let (exported, archive_bytes) = source
-        .cache
-        .export_session_archive(
-            &export_target(reuse, Some(source_run), &scratch),
-            Vec::new(),
-        )
-        .await
-        .unwrap();
-
-    let target_32m = |run, ts| import_target(reuse, run, LARGER_EXT4_SIZE, ts, &scratch);
-
-    // Corrupt archive leaves zero entry dir behind.
     assert!(matches!(
-        dest.cache
-            .import_session_archive(
-                target_32m(source_run, "2026-12-18T01:00:00Z"),
-                Cursor::new(b"bad-zstd".to_vec()),
-            )
+        fixture
+            .cache
+            .export_session_archive(&export_target("missing-reuse", None, &scratch), Vec::new())
             .await
             .unwrap_err(),
-        HomeArchiveError::Archive(SessionArchiveError::Invalid(_))
+        HomeArchiveError::NotFound
     ));
-    let dest_key = dest
-        .cache
-        .scoped_cache_key(PROFILE, reuse, LARGER_EXT4_SIZE);
-    assert!(!dest.cache.entry_paths(&dest_key).entry_dir().exists());
-
-    // Cross-size restore (16 MiB -> 32 MiB) commits reusable Home.
-    let imported = dest
-        .cache
-        .import_session_archive(
-            target_32m(source_run, "2026-12-18T01:00:00Z"),
-            Cursor::new(archive_bytes.clone()),
-        )
-        .await
-        .unwrap();
-    assert_eq!(imported.session_sha256, exported.session_sha256);
-    let committed_img = dest
-        .cache
-        .entry_paths(&dest_key)
-        .image(&source_run.to_string())
-        .unwrap();
-    assert!(read_claude_session(&committed_img, &scratch).contains("transferred-session-turn"));
-    assert!(
-        Command::new("e2fsck")
-            .args(["-f", "-n", "--"])
-            .arg(&committed_img)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-
-    // Same-generation reimport is idempotent.
-    dest.cache
-        .import_session_archive(
-            target_32m(source_run, "2026-12-18T01:00:00Z"),
-            Cursor::new(archive_bytes.clone()),
-        )
-        .await
-        .unwrap();
-
-    // Newer sub-second timestamp replaces older (`.500Z` > `.000Z`), then older whole-second rejects.
-    let newer_run = RunId::new_v4();
-    dest.cache
-        .import_session_archive(
-            target_32m(newer_run, "2026-12-18T01:00:00.500Z"),
-            Cursor::new(archive_bytes.clone()),
-        )
-        .await
-        .unwrap();
-    assert!(matches!(
-        dest.cache
-            .import_session_archive(
-                target_32m(RunId::new_v4(), "2026-12-18T01:00:00Z"),
-                Cursor::new(archive_bytes),
-            )
-            .await
-            .unwrap_err(),
-        HomeArchiveError::NewerGenerationPresent { ref existing_generation, .. }
-            if existing_generation == &newer_run.to_string()
-    ));
-
-    let committed = dest
-        .cache
-        .read_valid_metadata(
-            &dest.cache.entry_paths(&dest_key).metadata(),
-            PROFILE,
-            reuse,
-            LARGER_EXT4_SIZE,
-        )
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(committed.format_version, CACHE_FORMAT_VERSION);
-    assert_eq!(committed.last_completed_at, "2026-12-18T01:00:00.500Z");
-    assert_eq!(
-        committed.storage_fingerprints,
-        StorageFingerprints::default()
-    );
-
-    let hit = dest
-        .cache
-        .prepare_with_policy(
-            prepare_req(reuse, LARGER_EXT4_SIZE),
-            HomeImagePreparePolicy::TryCacheWithoutLockWait,
-            None,
-        )
-        .await;
-    assert_eq!(hit.result(), HomeCacheCheckoutResult::Hit);
-    assert_eq!(
-        hit.source_identity().unwrap().image_generation,
-        newer_run.to_string()
-    );
 }

@@ -35,29 +35,9 @@ pub struct SessionCopy {
 }
 
 pub use select::{
-    ParsedSessionPath, canonical_session_relative_path, codex_sessions_relative_dir,
-    is_valid_codex_date_segment, parse_canonical_session_path,
+    canonical_session_relative_path, codex_rollout_thread_id, codex_sessions_relative_dir,
+    is_valid_codex_date_segment,
 };
-
-/// Parse a Codex rollout filename and return its canonical thread UUID if it matches.
-#[must_use]
-pub fn codex_rollout_thread_id(file_name: &str) -> Option<String> {
-    select::rollout_thread(file_name).map(crate::codex_thread_id::CodexThreadId::into_string)
-}
-
-/// Read and validate the SDK session ID from the first nonblank record of a Pi JSONL session file.
-///
-/// Uses the same streaming blank-line and JSON object parser as [`SessionSource::copy_to`].
-fn read_pi_session_id(path: &Path) -> io::Result<String> {
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-        .open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(invalid());
-    }
-    pi::read_header_id(BufReader::new(file))
-}
 
 fn invalid() -> io::Error {
     io::Error::new(

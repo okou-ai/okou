@@ -191,8 +191,8 @@ owning surface.
   change classification, on-demand in-Guest `formatVersion` upgrade contract,
   security invariants, and two-release retirement gates.
 - [Offline Session archive format](runner/session-archive-format.md):
-  single-file `.tar.zst` Session archive contract, lock-scoped extraction,
-  cold-Home ext4 materialization, and failure outcomes.
+  single-file `.tar.zst` Session archive contract, lock-scoped offline export,
+  and failure outcomes.
 - [Guest memory policy](runner/runner-memory-policy.md): workload sharing and
   reclaim protection.
 - [Runner architectures](runner/runner-multi-architecture.md): artifact pairing,
