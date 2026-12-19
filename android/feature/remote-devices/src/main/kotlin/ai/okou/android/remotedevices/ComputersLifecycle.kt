@@ -10,8 +10,11 @@ import android.icu.util.MeasureUnit
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -48,21 +51,21 @@ fun rememberRemoteDeviceExpiryClock(
 ): Instant {
     if (expiries.isEmpty()) return now()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val current by
-        produceState(now(), expiries, lifecycle) {
-            var refreshOnResume = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                if (refreshOnResume) {
-                    value = now()
-                }
-                refreshOnResume = true
-                while (true) {
-                    val expiry = expiries.filter { it > value }.minOrNull() ?: break
-                    delay(minOf(1.minutes, expiry - value))
-                    value = now()
-                }
+    var current by remember(expiries, lifecycle) { mutableStateOf(now()) }
+    LaunchedEffect(expiries, lifecycle) {
+        var refreshOnResume = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (refreshOnResume) {
+                current = now()
+            }
+            refreshOnResume = true
+            while (true) {
+                val expiry = expiries.filter { it > current }.minOrNull() ?: break
+                delay(minOf(1.minutes, expiry - current))
+                current = now()
             }
         }
+    }
     return current
 }
 

@@ -28,8 +28,10 @@ import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.remotedevices.formatRemoteDeviceDuration
+import ai.okou.android.remotedevices.rememberRemoteDeviceExpiryClock
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -51,6 +53,7 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -702,5 +705,29 @@ class WorkspaceComputersScreenTest {
             )
             .assertIsDisplayed()
         compose.onNodeWithTag("computer-update-info-sheet").assertDoesNotExist()
+    }
+
+    @Test
+    fun expiryClockResetsSynchronouslyWhenExpiriesChangeWithoutRedundantInitialTick() {
+        var fakeNow = Instant.parse("2026-12-19T12:00:00Z")
+        var reads = 0
+        val expiries = mutableStateOf(listOf(fakeNow + 10.minutes))
+        var observed: Instant? = null
+        compose.setContent {
+            observed =
+                rememberRemoteDeviceExpiryClock(expiries.value) {
+                    reads += 1
+                    fakeNow
+                }
+        }
+        compose.waitForIdle()
+        assertEquals(Instant.parse("2026-12-19T12:00:00Z"), observed)
+        assertEquals(1, reads)
+
+        fakeNow = Instant.parse("2026-12-19T12:15:00Z")
+        compose.runOnIdle { expiries.value = listOf(fakeNow + 1.hours) }
+        compose.waitForIdle()
+        assertEquals(Instant.parse("2026-12-19T12:15:00Z"), observed)
+        assertEquals(2, reads)
     }
 }
