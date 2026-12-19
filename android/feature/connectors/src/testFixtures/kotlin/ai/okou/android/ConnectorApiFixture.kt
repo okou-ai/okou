@@ -12,8 +12,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -199,7 +197,6 @@ data class FixtureCustomConnector(
 class ConnectorApiFixture(
     includeGrantExamples: Boolean = false,
     private val requireDeviceEnvironment: Boolean = false,
-    dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : Closeable {
     private val https = FixtureHttpsServer()
     private val transport: ApiTransport
@@ -621,7 +618,6 @@ class ConnectorApiFixture(
                     if (unauthenticated) null else "connector-test"
                 },
                 version = "0.1.0",
-                dispatcher = dispatcher,
             )
         service = ConnectorService(transport) { onReverify?.invoke() }
     }
