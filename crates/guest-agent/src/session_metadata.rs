@@ -1,7 +1,8 @@
 //! Session facts kept in memory, independent of writes to the Guest Home.
 use crate::env::Framework;
 use guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id;
-pub use guest_contracts::session_source::{SessionSource, pi_session_file_name};
+pub use guest_contracts::session_source::SessionSource;
+use guest_contracts::session_source::pi_session_file_name;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 

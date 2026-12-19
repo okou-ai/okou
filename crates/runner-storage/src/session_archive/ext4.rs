@@ -23,13 +23,21 @@ const MAX_CODEX_SCAN_ENTRIES: usize = 16_384;
 /// Safety ceiling for a single extracted Session file (`4 GiB`).
 const MAX_EXTRACTED_SESSION_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
+fn map_superblock_read_error(error: io::Error) -> SessionArchiveError {
+    if error.kind() == io::ErrorKind::UnexpectedEof {
+        SessionArchiveError::Invalid(format!("truncated ext4 superblock: {error}"))
+    } else {
+        SessionArchiveError::Io(error)
+    }
+}
+
 /// Reject superblock flags `ext4-view` does not check (`EXT4_ERROR_FS` and `INCOMPAT_RECOVER`);
 /// magic, geometry, and metadata checksums are validated by `Ext4::load`.
 fn validate_ext4_superblock_clean(file: &File) -> Result<u64, SessionArchiveError> {
     let image_len = file.metadata()?.len();
     let mut state = [0u8; 2];
     file.read_exact_at(&mut state, SUPERBLOCK_OFFSET + 0x3A)
-        .map_err(|e| SessionArchiveError::Invalid(format!("read ext4 superblock: {e}")))?;
+        .map_err(map_superblock_read_error)?;
     if u16::from_le_bytes(state) & EXT4_ERROR_FS != 0 {
         return Err(SessionArchiveError::Invalid(
             "ext4 superblock has EXT4_ERROR_FS set".into(),
@@ -37,7 +45,7 @@ fn validate_ext4_superblock_clean(file: &File) -> Result<u64, SessionArchiveErro
     }
     let mut incompat = [0u8; 4];
     file.read_exact_at(&mut incompat, SUPERBLOCK_OFFSET + 0x60)
-        .map_err(|e| SessionArchiveError::Invalid(format!("read ext4 superblock: {e}")))?;
+        .map_err(map_superblock_read_error)?;
     if u32::from_le_bytes(incompat) & INCOMPAT_RECOVER != 0 {
         return Err(SessionArchiveError::Invalid(
             "ext4 superblock has INCOMPAT_RECOVER set".into(),
