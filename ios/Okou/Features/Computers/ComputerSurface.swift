@@ -192,6 +192,22 @@ struct ComputerSurface: UIViewRepresentable {
       return .allow
     }
 
+    private func isActive(_ view: WKWebView) -> Bool {
+      !closed && view === surface.input.view
+        && view.window?.windowScene?.activationState == .foregroundActive
+    }
+
+    // SwiftUI can mount a new document as the scene leaves the foreground.
+    // Only the active viewer may request or receive a ticket or pairing key.
+    private func authorize(in view: WKWebView, pair: UUID?) async throws -> Data {
+      try Task.checkCancellation()
+      guard isActive(view) else { throw CancellationError() }
+      let data = try await surface.resources.authorize(surface.session, pair: pair)
+      try Task.checkCancellation()
+      guard isActive(view) else { throw CancellationError() }
+      return data
+    }
+
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
       guard !started, !closed else { return }
       started = true
@@ -200,9 +216,7 @@ struct ComputerSurface: UIViewRepresentable {
         guard let self, let view else { return }
         do {
           let session = surface.session
-          let data = try await surface.resources.authorize(session, pair: nil)
-          try Task.checkCancellation()
-          guard !closed else { return }
+          let data = try await authorize(in: view, pair: nil)
           guard let authorization = String(data: data, encoding: .utf8) else {
             throw APIClientError.incompatibleData
           }
@@ -230,19 +244,21 @@ struct ComputerSurface: UIViewRepresentable {
     func userContentController(
       _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
     ) async -> (Any?, String?) {
-      guard !closed, started, message.frameInfo.isMainFrame, message.webView === surface.input.view,
+      guard !closed, started, message.frameInfo.isMainFrame, let view = message.webView,
+        view === surface.input.view,
         let body = message.body as? [String: Any]
       else { return (nil, "Unavailable") }
       if let id = body["pair"] as? String, let sessionID = UUID(uuidString: id), !paired {
         paired = true
-        let task = Task { [surface] in
-          try await surface.resources.authorize(surface.session, pair: sessionID)
+        let task = Task { [weak self] in
+          guard let self else { throw CancellationError() }
+          return try await self.authorize(in: view, pair: sessionID)
         }
         pairing?.cancel()
         pairing = task
         do {
           let data = try await task.value
-          guard !closed else { return (nil, "Closed") }
+          guard isActive(view) else { return (nil, "Closed") }
           guard let value = String(data: data, encoding: .utf8) else {
             throw APIClientError.incompatibleData
           }
