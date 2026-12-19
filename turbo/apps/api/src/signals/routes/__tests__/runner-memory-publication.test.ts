@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
@@ -125,6 +126,9 @@ test(
     const chat = createChatEventsFixture(context);
     await memory.run(async () => {
       await memory.initializeNative();
+      await chat.connectors.updateFeatureSwitches(memory.actor, {
+        [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+      });
       memory.installObjects();
       const [skill] = await readonlyConnectorSkills(context, memory.actor, [
         "Project review",
