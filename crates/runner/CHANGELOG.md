@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.276.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.13...runner-rs-v0.276.14) (2026-12-19)
+
+
+### Bug Fixes
+
+* deliver connector Inner Voice hints without steering the agent ([#57805](https://github.com/okou-ai/okou/issues/57805)) ([a043b27](https://github.com/okou-ai/okou/commit/a043b274fbe1247177fa5942108c29ed377f57eb))
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.276.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.12...runner-rs-v0.276.13) (2026-12-19)
 
 ### Release Dependencies
