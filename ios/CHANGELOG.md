@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.112.1](https://github.com/okou-ai/okou/compare/ios-v0.112.0...ios-v0.112.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ios:** use native sheet dismissal for image previews ([#57751](https://github.com/okou-ai/okou/issues/57751)) ([b47b50d](https://github.com/okou-ai/okou/commit/b47b50d0feb042559f300319bf00c34636b2f906))
+
+
+### Performance Improvements
+
+* **ci:** reuse desktop third-party dependencies and native compilation caches ([#57761](https://github.com/okou-ai/okou/issues/57761)) ([d056567](https://github.com/okou-ai/okou/commit/d05656708f877a88233977e0fab0ffad72b41c6d))
+
 ## [0.112.0](https://github.com/okou-ai/okou/compare/ios-v0.111.2...ios-v0.112.0) (2026-12-19)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.36.5](https://github.com/okou-ai/okou/compare/desktop-v1.36.4...desktop-v1.36.5) (2026-12-19)
+
+
+### Performance Improvements
+
+* **ci:** reuse desktop third-party dependencies and native compilation caches ([#57761](https://github.com/okou-ai/okou/issues/57761)) ([d056567](https://github.com/okou-ai/okou/commit/d05656708f877a88233977e0fab0ffad72b41c6d))
+
 ## [1.36.4](https://github.com/okou-ai/okou/compare/desktop-v1.36.3...desktop-v1.36.4) (2026-12-19)
 
 
