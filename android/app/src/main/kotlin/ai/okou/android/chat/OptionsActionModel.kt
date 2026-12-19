@@ -9,7 +9,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -60,59 +59,59 @@ internal constructor(
         val selection: ChatOptionsSelection?,
     )
 
-    private data class State(
-        val readStatuses: Map<OptionsReceiptKey, OptionsReadStatus> = emptyMap(),
-        val entries: Map<OptionsReceiptKey, FollowupState> = emptyMap(),
-        val selectedOptions: Map<OptionsReceiptKey, String> = emptyMap(),
-        val localConfirmed: Map<OptionsReceiptKey, ChatOptionsSelection> = emptyMap(),
+    private data class Entry(
+        val readStatus: OptionsReadStatus = OptionsReadStatus.Loading,
+        val followup: FollowupState = FollowupState.Idle,
+        val selectedOptionId: String? = null,
+        val localConfirmed: ChatOptionsSelection? = null,
     )
 
     private val continuation = ChatActionContinuation(composer, history)
-    private val mutable = MutableStateFlow(State())
-    private val state = mutable.asStateFlow()
-    private val reads = ConversationCardTracker<OptionsReceiptKey>(scope)
-    private val submissions = ConversationCardTracker<OptionsReceiptKey>(scope)
+    private val entries = MutableStateFlow<Map<OptionsReceiptKey, Entry>>(emptyMap())
+    private val jobs = ConversationCardTracker<OptionsReceiptKey>(scope)
     private var retired = false
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (retired || !changes.resync) return
-        for (key in reads.visibleKeys) {
-            if (!reconcileRecorded(key)) refreshStatus(key)
+        for (key in jobs.visibleKeys) {
+            if (!isSettled(key)) refreshStatus(key)
         }
     }
 
-    internal fun currentCard(request: OptionsActionRequest): OptionsCardState =
-        project(request, state.value, transcriptReceipt(request.receiptKey, history.value))
+    internal fun currentCard(request: OptionsActionRequest): OptionsCardState {
+        val key = request.receiptKey
+        return project(request, currentEntry(key), transcriptReceipt(key, history.value))
+    }
 
     internal fun observe(request: OptionsActionRequest): Flow<OptionsCardState> {
         val key = request.receiptKey
+        val local = entries.map { it[key] ?: Entry() }.distinctUntilChanged()
         val recorded = history.map { transcriptReceipt(key, it) }.distinctUntilChanged()
-        return combine(state, recorded) { current, receipt -> project(request, current, receipt) }
+        return combine(local, recorded) { entry, receipt -> project(request, entry, receipt) }
             .distinctUntilChanged()
     }
 
     internal fun activate(request: OptionsActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (reads.activate(key) && !reconcileRecorded(key)) {
-            refreshStatus(key)
-        }
+        if (jobs.activate(key) && !isSettled(key)) refreshStatus(key)
     }
 
     internal fun deactivate(request: OptionsActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (reads.deactivate(key)) prune(key)
+        if (jobs.deactivate(key)) prune(key)
     }
 
     internal fun selectOption(request: OptionsActionRequest, optionId: String) {
-        if (retired) return
-        if (request.payload.options.none { it.id == optionId }) return
+        if (retired || request.payload.options.none { it.id == optionId }) return
         val key = request.receiptKey
-        mutable.update { current ->
-            val card = project(request, current, transcriptReceipt(key, history.value))
-            if (card.controlsDisabled) current
-            else current.copy(selectedOptions = current.selectedOptions + (key to optionId))
+        updateEntry(key) { entry ->
+            if (project(request, entry, transcriptReceipt(key, history.value)).controlsDisabled) {
+                entry
+            } else {
+                entry.copy(selectedOptionId = optionId)
+            }
         }
     }
 
@@ -122,33 +121,30 @@ internal constructor(
         val card = currentCard(request)
         if (card.controlsDisabled) return
         val option = card.selectedOption
-        submissions.launchExclusive(
+        // A pending status read must not block or race with an explicit confirmation write.
+        jobs.cancel(key)
+        jobs.launchExclusive(
             key = key,
             onStarted = {
-                mutable.update { current ->
-                    val entry = effectiveEntry(key, current, transcriptReceipt(key, history.value))
-                    if (!entry.canSend) current
-                    else current.copy(entries = current.entries + (key to FollowupState.Sending))
+                updateEntry(key) { entry ->
+                    if (!effectiveFollowup(key, entry).canSend) entry
+                    else entry.copy(followup = FollowupState.Sending)
                 }
             },
             onFinally = {
                 if (!retired) {
-                    if (state.value.entries[key] == FollowupState.Sending) {
-                        mutable.update { current ->
-                            if (current.entries[key] == FollowupState.Sending) {
-                                current.copy(
-                                    entries = current.entries + (key to FollowupState.Idle),
-                                )
-                            } else {
-                                current
-                            }
+                    updateEntry(key) { entry ->
+                        if (entry.followup == FollowupState.Sending) {
+                            entry.copy(followup = FollowupState.Idle)
+                        } else {
+                            entry
                         }
                     }
                     prune(key)
                 }
             },
         ) {
-            if (reconcileRecorded(key)) return@launchExclusive
+            if (isSettled(key)) return@launchExclusive
             val prompt =
                 formatChatOptionsSelectionMessage(
                     requestId = key.requestId,
@@ -164,152 +160,103 @@ internal constructor(
                     } else {
                         null
                     }
-                mutable.update { current ->
-                    current.copy(
-                        readStatuses = current.readStatuses + (key to OptionsReadStatus.Pending),
-                        entries = current.entries + (key to delivery.toFollowupState()),
-                        localConfirmed =
-                            if (selection != null) current.localConfirmed + (key to selection)
-                            else current.localConfirmed - key,
+                updateEntry(key) { entry ->
+                    entry.copy(
+                        readStatus = OptionsReadStatus.Pending,
+                        followup = delivery.toFollowupState(),
+                        localConfirmed = selection,
                     )
                 }
                 if (delivery == FollowupDelivery.Sent) onAccepted(key.threadId)
             } catch (error: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                if (!reconcileRecorded(key)) {
-                    if (error.isWorkspaceSessionFailure()) {
-                        mutable.update { current ->
-                            if (current.entries[key] == FollowupState.Sending) {
-                                current.copy(
-                                    entries = current.entries + (key to FollowupState.Idle),
-                                )
-                            } else {
-                                current
-                            }
-                        }
-                    } else {
-                        mutable.update { current ->
-                            current.copy(entries = current.entries + (key to FollowupState.Failed))
-                        }
-                    }
-                }
-                if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                handleFailure(key, error) { entry -> entry.copy(followup = FollowupState.Failed) }
             }
         }
     }
 
     internal fun clear() {
         retired = true
-        mutable.value = State()
-        reads.clear()
-        submissions.clear()
+        entries.value = emptyMap()
+        jobs.clear()
     }
 
     private fun refreshStatus(key: OptionsReceiptKey) {
-        if (retired || submissions.hasJob(key)) return
-        val currentEntry = effectiveEntry(key, state.value, transcriptReceipt(key, history.value))
-        if (currentEntry.isReceipt || currentEntry == FollowupState.Sending) return
-        reads.launchCoalesced(
+        if (retired || isSettled(key) || currentEntry(key).followup == FollowupState.Sending) return
+        jobs.launchCoalesced(
             key = key,
-            shouldContinue = { !retired && reads.isVisible(key) && !submissions.hasJob(key) },
+            shouldContinue = {
+                !retired &&
+                    jobs.isVisible(key) &&
+                    !isSettled(key) &&
+                    currentEntry(key).followup != FollowupState.Sending
+            },
             onFinally = { if (!retired) prune(key) },
         ) {
-            if (reconcileRecorded(key) || submissions.hasJob(key)) return@launchCoalesced
+            if (isSettled(key)) return@launchCoalesced
             try {
                 val observed = composer.observeInput(key.threadId, key.requestId)
-                if (retired || reconcileRecorded(key) || submissions.hasJob(key)) {
-                    return@launchCoalesced
-                }
+                if (retired || isSettled(key)) return@launchCoalesced
                 val disposition = observed.disposition
-                mutable.update { current ->
-                    val entry = effectiveEntry(key, current, transcriptReceipt(key, history.value))
-                    if (entry.isReceipt || entry == FollowupState.Sending) {
-                        current
-                    } else if (disposition != null) {
-                        current.copy(
-                            readStatuses =
-                                current.readStatuses + (key to OptionsReadStatus.Pending),
-                            entries = current.entries + (key to disposition.toFollowupState()),
-                        )
+                updateEntry(key) { entry ->
+                    val followup = effectiveFollowup(key, entry)
+                    if (followup.isReceipt || followup == FollowupState.Sending) {
+                        entry
                     } else {
-                        current.copy(
-                            readStatuses =
-                                current.readStatuses + (key to OptionsReadStatus.Pending),
+                        entry.copy(
+                            readStatus = OptionsReadStatus.Pending,
+                            followup = disposition?.toFollowupState() ?: entry.followup,
                         )
                     }
                 }
             } catch (error: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                if (retired || reconcileRecorded(key) || submissions.hasJob(key)) {
-                    return@launchCoalesced
-                }
-                if (error.isWorkspaceSessionFailure()) {
-                    onSessionFailure(error)
-                    return@launchCoalesced
-                }
-                val nextStatus =
-                    if (error is ApiFailure.Http && error.status == 404) {
-                        OptionsReadStatus.Unavailable
+                handleFailure(key, error) { entry ->
+                    if (entry.followup == FollowupState.Sending) {
+                        entry
                     } else {
-                        OptionsReadStatus.LoadFailed
-                    }
-                mutable.update { current ->
-                    val entry = effectiveEntry(key, current, transcriptReceipt(key, history.value))
-                    if (entry.isReceipt || entry == FollowupState.Sending) {
-                        current
-                    } else {
-                        current.copy(readStatuses = current.readStatuses + (key to nextStatus))
+                        val nextStatus =
+                            if (error is ApiFailure.Http && error.status == 404) {
+                                OptionsReadStatus.Unavailable
+                            } else {
+                                OptionsReadStatus.LoadFailed
+                            }
+                        entry.copy(readStatus = nextStatus)
                     }
                 }
             }
         }
     }
 
-    private fun reconcileRecorded(key: OptionsReceiptKey): Boolean {
-        val receipt = transcriptReceipt(key, history.value)
-        val entry = effectiveEntry(key, state.value, receipt)
-        if (!entry.isReceipt) return false
-        mutable.update { current ->
-            val updatedEntries =
-                if (current.entries[key] == entry) current.entries
-                else current.entries + (key to entry)
-            val updatedStatuses =
-                if (current.readStatuses[key] == OptionsReadStatus.Pending) current.readStatuses
-                else current.readStatuses + (key to OptionsReadStatus.Pending)
-            val updatedSelections =
-                if (entry == FollowupState.Sent && receipt.selection != null) {
-                    current.localConfirmed + (key to receipt.selection)
-                } else {
-                    current.localConfirmed
-                }
-            current.copy(
-                readStatuses = updatedStatuses,
-                entries = updatedEntries,
-                localConfirmed = updatedSelections,
-            )
+    private suspend fun handleFailure(
+        key: OptionsReceiptKey,
+        error: ApiFailure,
+        onRecoverable: (Entry) -> Entry,
+    ) {
+        currentCoroutineContext().ensureActive()
+        if (retired || isSettled(key)) return
+        if (error.isWorkspaceSessionFailure()) {
+            updateEntry(key) { entry ->
+                if (entry.followup == FollowupState.Sending)
+                    entry.copy(followup = FollowupState.Idle)
+                else entry
+            }
+            onSessionFailure(error)
+            return
         }
-        return true
+        updateEntry(key) { entry ->
+            if (effectiveFollowup(key, entry).isReceipt) entry else onRecoverable(entry)
+        }
     }
 
     private fun project(
         request: OptionsActionRequest,
-        current: State,
+        entry: Entry,
         receipt: TranscriptReceipt,
     ): OptionsCardState {
-        val key = request.receiptKey
-        val followup = effectiveEntry(key, current, receipt)
-        val readStatus =
-            when {
-                followup.isReceipt -> OptionsReadStatus.Pending
-                else -> current.readStatuses[key] ?: OptionsReadStatus.Loading
-            }
+        val followup = entry.followup.reconcile(receipt.delivery)
+        val readStatus = if (followup.isReceipt) OptionsReadStatus.Pending else entry.readStatus
         val confirmedSelection =
-            if (followup == FollowupState.Sent) {
-                receipt.selection ?: current.localConfirmed[key]
-            } else {
-                null
-            }
-        val targetOptionId = confirmedSelection?.optionId ?: current.selectedOptions[key]
+            if (followup == FollowupState.Sent) receipt.selection ?: entry.localConfirmed else null
+        val targetOptionId = confirmedSelection?.optionId ?: entry.selectedOptionId
         val selectedOption =
             targetOptionId?.let { id -> request.payload.options.firstOrNull { it.id == id } }
                 ?: request.payload.options.first()
@@ -321,11 +268,21 @@ internal constructor(
         )
     }
 
-    private fun effectiveEntry(
-        key: OptionsReceiptKey,
-        current: State,
-        receipt: TranscriptReceipt,
-    ): FollowupState = (current.entries[key] ?: FollowupState.Idle).reconcile(receipt.delivery)
+    private fun currentEntry(key: OptionsReceiptKey): Entry = entries.value[key] ?: Entry()
+
+    private fun effectiveFollowup(key: OptionsReceiptKey, entry: Entry): FollowupState =
+        entry.followup.reconcile(transcriptReceipt(key, history.value).delivery)
+
+    private fun isSettled(key: OptionsReceiptKey): Boolean =
+        effectiveFollowup(key, currentEntry(key)).isReceipt
+
+    private fun updateEntry(key: OptionsReceiptKey, transform: (Entry) -> Entry) {
+        entries.update { current ->
+            val existing = current[key] ?: Entry()
+            val updated = transform(existing)
+            if (updated == existing) current else current + (key to updated)
+        }
+    }
 
     private fun transcriptReceipt(
         key: OptionsReceiptKey,
@@ -344,23 +301,9 @@ internal constructor(
     }
 
     private fun prune(key: OptionsReceiptKey) {
-        if (reads.isVisible(key) || reads.hasJob(key) || submissions.hasJob(key)) return
-        val current = state.value
-        val hasRetained =
-            key in current.readStatuses ||
-                key in current.entries ||
-                key in current.selectedOptions ||
-                key in current.localConfirmed
-        if (!hasRetained) return
-        val evicted = reads.keyToEvict(key, retain = true) ?: return
-        mutable.update { existing ->
-            existing.copy(
-                readStatuses = existing.readStatuses - evicted,
-                entries = existing.entries - evicted,
-                selectedOptions = existing.selectedOptions - evicted,
-                localConfirmed = existing.localConfirmed - evicted,
-            )
-        }
+        if (jobs.isVisible(key) || jobs.hasJob(key) || key !in entries.value) return
+        val evicted = jobs.keyToEvict(key, retain = true) ?: return
+        entries.update { it - evicted }
     }
 }
 

@@ -1,22 +1,15 @@
 package ai.okou.android.chat
 
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
 import java.util.Locale
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
-import okio.ByteString.Companion.decodeBase64
-import okio.ByteString.Companion.encodeUtf8
 
-internal const val ChatOptionsMaxUrlBytes = 8192
+internal const val ChatOptionsMaxUrlBytes = ActionPayloadMaxUrlBytes
 internal const val ChatOptionsMinOptions = 1
 internal const val ChatOptionsMaxOptions = 6
 internal const val ChatOptionsMinActions = 1
@@ -30,16 +23,9 @@ internal const val ChatOptionsMaxPreviewLength = 4000
 internal const val ChatOptionsMaxActionLabelLength = 128
 internal const val ChatOptionsMaxPrefillTextLength = 512
 
-private const val MaxJsonDepth = 16
 private const val PrefillOptionPlaceholder = "{{option}}"
 
-private val base64UrlPattern = Regex("[A-Za-z0-9_-]+")
-private val jsonNumberPattern = Regex("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 private val selectionJsonFence = Regex("```json\\n([^\\n]+)\\n```")
-private val jsWhitespaceRuns =
-    Regex(
-        "[\\u0009-\\u000D\\u0020\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+",
-    )
 
 private val allowedPayloadKeys = setOf("v", "title", "note", "options", "actions")
 private val allowedOptionKeys = setOf("id", "label", "description", "preview")
@@ -98,32 +84,15 @@ internal fun parseOptionsRequest(
     url: HttpUrl,
     threadId: String,
 ): OptionsActionRequest? {
-    val requestId = url.encodedPath.removePrefix(OptionsPath)
-    val claimedThread = url.queryParameter("threadId") ?: return null
-    val encoded = url.queryParameter("payload") ?: return null
-    if (
-        !isStrictUuid(requestId) ||
-            !isStrictUuid(claimedThread) ||
-            !isStrictUuid(threadId) ||
-            !claimedThread.equals(threadId, ignoreCase = true) ||
-            url.queryParameterNames != setOf("threadId", "payload") ||
-            url.querySize != 2 ||
-            url.fragment != null ||
-            url.username.isNotEmpty() ||
-            url.password.isNotEmpty() ||
-            raw.trimJs() != raw ||
-            raw.any { it < ' ' || it == '\u007f' } ||
-            raw.encodeUtf8().size > ChatOptionsMaxUrlBytes ||
-            url.toString().encodeUtf8().size > ChatOptionsMaxUrlBytes
-    ) {
-        return null
-    }
-    val payload = decodeChatOptionsPayload(encoded) ?: return null
+    val envelope =
+        parsePayloadActionUrl(raw, url, OptionsPath, threadId, maxUrlBytes = ChatOptionsMaxUrlBytes)
+            ?: return null
+    val payload = parseChatOptionsPayload(envelope.json) ?: return null
     return OptionsActionRequest(
-        requestId = requestId.lowercase(Locale.ROOT),
-        threadId = threadId.lowercase(Locale.ROOT),
+        requestId = envelope.requestId,
+        threadId = envelope.threadId,
         payload = payload,
-        encodedPayload = encoded,
+        encodedPayload = envelope.encodedPayload,
     )
 }
 
@@ -149,14 +118,7 @@ internal fun parseChatOptionsSelectionMessage(
     expectedRequestId: String,
 ): ChatOptionsSelection? {
     val match = selectionJsonFence.find(text) ?: return null
-    val json = match.groupValues[1]
-    if (!hasBoundedJsonDepth(json)) return null
-    val root =
-        try {
-            Json.parseToJsonElement(json) as? JsonObject
-        } catch (_: IllegalArgumentException) {
-            null
-        } ?: return null
+    val root = parseStrictJsonObject(match.groupValues[1]) ?: return null
     if (root.keys != allowedSelectionKeys) return null
     val requestId = root.exactString("requestId") ?: return null
     if (!isStrictUuid(requestId) || !requestId.equals(expectedRequestId, ignoreCase = true)) {
@@ -175,45 +137,16 @@ internal fun parseChatOptionsSelectionMessage(
 internal fun resolveChatOptionsPrefillText(template: String, optionLabel: String): String =
     template.replace(PrefillOptionPlaceholder, optionLabel)
 
-private fun decodeChatOptionsPayload(encoded: String): ChatOptionsPayload? {
-    if (!base64UrlPattern.matches(encoded) || encoded.length % 4 == 1) return null
-    val bytes = encoded.decodeBase64() ?: return null
-    if (bytes.base64Url().trimEnd('=') != encoded) return null
-    return try {
-        val json =
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(bytes.toByteArray()))
-                .toString()
-                .removePrefix("\uFEFF")
-        if (!hasBoundedJsonDepth(json)) return null
-        val root = Json.parseToJsonElement(json) as? JsonObject ?: return null
-        parseChatOptionsPayload(root)
-    } catch (_: IllegalArgumentException) {
-        null
-    } catch (_: CharacterCodingException) {
-        null
-    }
-}
-
 private fun parseChatOptionsPayload(root: JsonObject): ChatOptionsPayload? {
     if (!root.keys.all { it in allowedPayloadKeys }) return null
-    val version = root["v"] as? JsonPrimitive ?: return null
-    if (
-        version.isString ||
-            !jsonNumberPattern.matches(version.content) ||
-            version.doubleOrNull != 1.0
-    ) {
-        return null
-    }
+    if (root["v"].strictJsonNumberOrNull() != 1.0) return null
 
     val title = root.boundedNonblank("title", ChatOptionsMaxTitleLength) ?: return null
     val note =
         if ("note" in root) {
             val raw = root.exactString("note") ?: return null
             if (raw.length > ChatOptionsMaxNoteLength) return null
-            raw.trimJs().takeIf { it.isNotEmpty() }
+            raw.trimJsWhitespace().takeIf { it.isNotEmpty() }
         } else {
             null
         }
@@ -259,12 +192,14 @@ private fun parseChatOptionsOption(element: JsonElement): ChatOptionsOption? {
         if ("description" in obj) {
             val raw = obj.exactString("description") ?: return null
             if (raw.length > ChatOptionsMaxOptionDescriptionLength) return null
-            raw.trimJs().takeIf { it.isNotEmpty() }
+            raw.trimJsWhitespace().takeIf { it.isNotEmpty() }
         } else {
             null
         }
     val preview = obj.exactString("preview") ?: return null
-    if (preview.length > ChatOptionsMaxPreviewLength || preview.trimJs().isEmpty()) return null
+    if (preview.length > ChatOptionsMaxPreviewLength || preview.trimJsWhitespace().isEmpty()) {
+        return null
+    }
     return ChatOptionsOption(
         id = id,
         label = label,
@@ -285,7 +220,9 @@ private fun parseChatOptionsAction(element: JsonElement): ChatOptionsAction? {
             if (obj.keys != allowedPrefillKeys) return null
             val label = obj.boundedNonblank("label", ChatOptionsMaxActionLabelLength) ?: return null
             val text = obj.exactString("text") ?: return null
-            if (text.length > ChatOptionsMaxPrefillTextLength || text.trimJs().isEmpty()) {
+            if (
+                text.length > ChatOptionsMaxPrefillTextLength || text.trimJsWhitespace().isEmpty()
+            ) {
                 return null
             }
             ChatOptionsAction.Prefill(label, text)
@@ -300,63 +237,9 @@ private fun JsonObject.exactString(key: String): String? {
 }
 
 private fun JsonObject.boundedNonblank(key: String, maxLength: Int): String? {
-    val trimmed = exactString(key)?.trimJs() ?: return null
+    val trimmed = exactString(key)?.trimJsWhitespace() ?: return null
     return trimmed.takeIf { it.isNotEmpty() && it.length <= maxLength }
 }
 
 private fun normalizeInlineLabel(value: String): String =
-    jsWhitespaceRuns.replace(value, " ").trimJs()
-
-private fun String.trimJs(): String {
-    var start = 0
-    var end = length
-    while (start < end && isJsWhitespace(this[start])) start++
-    while (end > start && isJsWhitespace(this[end - 1])) end--
-    return if (start == 0 && end == length) this else substring(start, end)
-}
-
-private fun isJsWhitespace(ch: Char): Boolean =
-    ch in '\u0009'..'\u000D' ||
-        ch == '\u0020' ||
-        ch == '\u00A0' ||
-        ch == '\u1680' ||
-        ch in '\u2000'..'\u200A' ||
-        ch == '\u2028' ||
-        ch == '\u2029' ||
-        ch == '\u202F' ||
-        ch == '\u205F' ||
-        ch == '\u3000' ||
-        ch == '\uFEFF'
-
-private fun hasBoundedJsonDepth(json: String): Boolean {
-    var depth = 0
-    var inString = false
-    var escaped = false
-    for (ch in json) {
-        if (inString) {
-            if (ch < ' ') return false
-            if (escaped) {
-                escaped = false
-            } else if (ch == '\\') {
-                escaped = true
-            } else if (ch == '"') {
-                inString = false
-            }
-            continue
-        }
-        when (ch) {
-            '"' -> inString = true
-            '{',
-            '[' -> {
-                depth++
-                if (depth > MaxJsonDepth) return false
-            }
-            '}',
-            ']' -> {
-                depth--
-                if (depth < 0) return false
-            }
-        }
-    }
-    return true
-}
+    jsWhitespaceRuns.replace(value, " ").trimJsWhitespace()

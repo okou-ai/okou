@@ -302,6 +302,39 @@ class OptionsActionModelTest {
     }
 
     @Test
+    fun confirmCancelsInFlightStatusResyncAndSubmitsSelectedOption() = runWithModel {
+        val resyncGate = CompletableDeferred<Unit>()
+        var failFirstRead = true
+        api.observe = { thread, event ->
+            if (failFirstRead) {
+                failFirstRead = false
+                throw ApiFailure.Network(IOException("offline"))
+            }
+            resyncGate.await()
+            InputObservation(thread, event, disposition = null)
+        }
+        model.activate(request)
+        runCurrent()
+        assertEquals(OptionsReadStatus.LoadFailed, card().readStatus)
+
+        model.onChatChanges(ChatChanges(resync = true))
+        runCurrent()
+        assertEquals(2, api.observations.size)
+
+        model.selectOption(request, "warm")
+        model.confirm(request)
+        runCurrent()
+        val confirmed = card()
+        assertEquals(FollowupState.Sent, confirmed.followup)
+        assertEquals("warm", confirmed.selectedOption.id)
+        assertEquals("Warm intro", confirmed.confirmedLabel)
+        assertEquals(1, api.writes.size)
+        resyncGate.complete(Unit)
+        runCurrent()
+        assertEquals(FollowupState.Sent, card().followup)
+    }
+
+    @Test
     fun authoritativeTranscriptSelectionOverridesOptimisticLocalChoice() = runWithModel {
         model.activate(request)
         runCurrent()
