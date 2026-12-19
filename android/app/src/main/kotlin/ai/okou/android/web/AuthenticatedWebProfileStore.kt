@@ -46,7 +46,6 @@ internal class AndroidAuthenticatedWebProfileBackend(
     override fun attachProfile(webView: WebView, profileName: String): Boolean =
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                ProfileStore.getInstance().getOrCreateProfile(profileName)
                 WebViewCompat.setProfile(webView, profileName)
                 true
             } else {
@@ -56,14 +55,28 @@ internal class AndroidAuthenticatedWebProfileBackend(
             false
         } catch (_: UnsupportedOperationException) {
             false
+        } catch (_: IllegalStateException) {
+            false
         }
 
     override suspend fun clearProfileStorage(profileName: String, deleteIfUnused: Boolean) {
         withContext(mainDispatcher) {
             try {
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                    val profile =
-                        ProfileStore.getInstance().getProfile(profileName) ?: return@withContext
+                    val profileStore = ProfileStore.getInstance()
+                    if (deleteIfUnused) {
+                        val deleted =
+                            try {
+                                val _ = profileStore.deleteProfile(profileName)
+                                true
+                            } catch (_: IllegalStateException) {
+                                // Profile is already loaded in memory or attached to a live WebView
+                                // in this process; fall through to wipe its cookies and storage.
+                                false
+                            }
+                        if (deleted) return@withContext
+                    }
+                    val profile = profileStore.getProfile(profileName) ?: return@withContext
                     val cookieManager = profile.cookieManager
                     suspendCancellableCoroutine { continuation ->
                         cookieManager.removeAllCookies {
@@ -72,14 +85,6 @@ internal class AndroidAuthenticatedWebProfileBackend(
                     }
                     cookieManager.flush()
                     profile.webStorage.deleteAllData()
-                    if (deleteIfUnused) {
-                        try {
-                            ProfileStore.getInstance().deleteProfile(profileName)
-                        } catch (_: IllegalStateException) {
-                            // A WebView is still attached; its cookies and storage have already
-                            // been wiped.
-                        }
-                    }
                 }
             } catch (_: AndroidRuntimeException) {
                 // WebView provider unavailable during cleanup.

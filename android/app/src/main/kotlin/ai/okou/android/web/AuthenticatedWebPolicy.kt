@@ -28,6 +28,14 @@ internal sealed interface AuthenticatedWebNavigationDecision {
     data object BlockUnsafe : AuthenticatedWebNavigationDecision
 }
 
+internal sealed interface AuthenticatedWebPopupDecision {
+    data class OpenExternal(val url: HttpUrl) : AuthenticatedWebPopupDecision
+
+    data class OpenMailto(val uri: String) : AuthenticatedWebPopupDecision
+
+    data object Block : AuthenticatedWebPopupDecision
+}
+
 internal fun extractClerkFrontendApiHost(publishableKey: String): String? {
     val encoded =
         when {
@@ -142,7 +150,26 @@ internal data class AuthenticatedWebPolicy(
         if (isClerkFrontendApiOrigin(parsed)) {
             return AuthenticatedWebNavigationDecision.AllowInWebView
         }
-        return AuthenticatedWebNavigationDecision.OpenExternal(parsed)
+        return AuthenticatedWebNavigationDecision.OpenExternal(stripClerkQueryParams(parsed))
+    }
+
+    fun decidePopupNavigation(rawUrl: String): AuthenticatedWebPopupDecision {
+        val parsed = rawUrl.toHttpUrlOrNull()
+        if (parsed == null) {
+            val mailto = parseMailtoUri(rawUrl)
+            return if (mailto != null) {
+                AuthenticatedWebPopupDecision.OpenMailto(mailto)
+            } else {
+                AuthenticatedWebPopupDecision.Block
+            }
+        }
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) {
+            return AuthenticatedWebPopupDecision.Block
+        }
+        if (isClerkFrontendApiOrigin(parsed)) {
+            return AuthenticatedWebPopupDecision.Block
+        }
+        return AuthenticatedWebPopupDecision.OpenExternal(stripClerkQueryParams(parsed))
     }
 
     companion object {

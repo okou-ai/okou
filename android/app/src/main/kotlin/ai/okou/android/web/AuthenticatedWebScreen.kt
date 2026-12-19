@@ -12,7 +12,6 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.chat.parseMailtoUri
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.openMailLink
@@ -429,27 +428,30 @@ internal class AuthenticatedWebAttempt(
     private var transferJob: Job? = null
     private val transportWebViews = mutableSetOf<WebView>()
 
-    suspend fun startInitialLoad(webView: WebView) {
+    fun startInitialLoad(webView: WebView) {
         if (released || started) return
         started = true
         if (!profileAttached) {
             onFailed()
             return
         }
-        val mode =
-            try {
-                profileStore.prepareForOpen(sessionScope.toOwner())
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                if (!released) onFailed()
-                return
+        transferJob?.cancel()
+        transferJob = scope.launch {
+            val mode =
+                try {
+                    profileStore.prepareForOpen(sessionScope.toOwner())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (!released) onFailed()
+                    return@launch
+                }
+            if (released) return@launch
+            when (mode) {
+                AuthenticatedWebLoadMode.ReuseSession -> webView.loadUrl(destinationUrl.toString())
+                AuthenticatedWebLoadMode.TransferSso ->
+                    runSsoTransfer(webView, clearCookiesFirst = false)
             }
-        if (released) return
-        when (mode) {
-            AuthenticatedWebLoadMode.ReuseSession -> webView.loadUrl(destinationUrl.toString())
-            AuthenticatedWebLoadMode.TransferSso ->
-                runSsoTransfer(webView, clearCookiesFirst = false)
         }
     }
 
@@ -622,7 +624,7 @@ internal class AuthenticatedWebAttempt(
             ): Boolean {
                 if (released || view == null) return false
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                val popup = createPopupTransportWebView(view.context)
+                val popup = createPopupTransportWebView(view.context) ?: return false
                 transport.webView = popup
                 resultMsg.sendToTarget()
                 return true
@@ -638,8 +640,12 @@ internal class AuthenticatedWebAttempt(
             }
         }
 
-    private fun createPopupTransportWebView(context: Context): WebView {
+    private fun createPopupTransportWebView(context: Context): WebView? {
         val popup = webViewFactory(context)
+        if (!profileStore.attachProfile(popup)) {
+            popup.destroy()
+            return null
+        }
         transportWebViews.add(popup)
         popup.settings.javaScriptEnabled = false
         popup.settings.allowFileAccess = false
@@ -650,11 +656,10 @@ internal class AuthenticatedWebAttempt(
             if (consumed) return true
             if (rawUrl.equals("about:blank", ignoreCase = true)) return false
             consumed = true
-            val parsed = rawUrl.toHttpUrlOrNull()
-            if (parsed != null && parsed.username.isEmpty() && parsed.password.isEmpty()) {
-                onOpenExternal(parsed)
-            } else {
-                parseMailtoUri(rawUrl)?.let(onOpenMailto)
+            when (val decision = policy.decidePopupNavigation(rawUrl)) {
+                is AuthenticatedWebPopupDecision.OpenExternal -> onOpenExternal(decision.url)
+                is AuthenticatedWebPopupDecision.OpenMailto -> onOpenMailto(decision.uri)
+                AuthenticatedWebPopupDecision.Block -> Unit
             }
             transportWebViews.remove(popupView)
             popupView.stopLoading()

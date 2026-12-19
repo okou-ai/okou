@@ -104,7 +104,9 @@ class AuthenticatedWebPolicyTest {
             AuthenticatedWebNavigationDecision.OpenExternal(
                 "https://checkout.stripe.com/c/pay".toHttpUrl(),
             ),
-            policy.decideMainFrameNavigation("https://checkout.stripe.com/c/pay"),
+            policy.decideMainFrameNavigation(
+                "https://checkout.stripe.com/c/pay?__clerk_handshake=hs-1",
+            ),
         )
         assertEquals(
             AuthenticatedWebNavigationDecision.OpenExternal(
@@ -122,11 +124,47 @@ class AuthenticatedWebPolicyTest {
         )
         assertEquals(
             AuthenticatedWebNavigationDecision.BlockUnsafe,
+            policy.decideMainFrameNavigation("javascript:user@example.com"),
+        )
+        assertEquals(
+            AuthenticatedWebNavigationDecision.BlockUnsafe,
+            policy.decideMainFrameNavigation("tel:user@example.com"),
+        )
+        assertEquals(
+            AuthenticatedWebNavigationDecision.BlockUnsafe,
             policy.decideMainFrameNavigation("file:///data/local/tmp/x"),
         )
         assertEquals(
             AuthenticatedWebNavigationDecision.BlockUnsafe,
             policy.decideMainFrameNavigation("https://user:pass@app.okou.ai/browsers/thread-1"),
+        )
+    }
+
+    @Test
+    fun decidePopupNavigationBlocksClerkHostsUnsafeSchemesAndStripsClerkParams() {
+        assertEquals(
+            AuthenticatedWebPopupDecision.OpenExternal(
+                "https://docs.example.com/guide?tab=1".toHttpUrl(),
+            ),
+            policy.decidePopupNavigation(
+                "https://docs.example.com/guide?tab=1&__clerk_handshake=secret",
+            ),
+        )
+        assertEquals(
+            AuthenticatedWebPopupDecision.Block,
+            policy.decidePopupNavigation("https://clerk.okou.ai/v1/client/sessions/s1/transfer"),
+        )
+        assertEquals(
+            AuthenticatedWebPopupDecision.OpenMailto("mailto:support@okou.ai"),
+            policy.decidePopupNavigation("mailto:support@okou.ai"),
+        )
+        assertEquals(
+            AuthenticatedWebPopupDecision.Block,
+            policy.decidePopupNavigation("javascript:user@example.com"),
+        )
+        assertEquals(
+            AuthenticatedWebPopupDecision.Block,
+            policy.decidePopupNavigation("https://user:pass@docs.example.com/guide"),
         )
     }
 

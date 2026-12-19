@@ -273,6 +273,7 @@ internal fun OkouApp(
                 state = state,
                 host = host,
                 config = config,
+                authenticatedWebEnabled = authenticatedWebEnabled,
                 incomingShare = config.incomingShare,
                 pendingNotification = config.pendingNotification,
                 pendingAppEntry = config.pendingAppEntry,
@@ -286,6 +287,7 @@ private fun WorkspaceContentHost(
     state: WorkspaceState,
     host: OkouAppHost,
     config: OkouAppConfig,
+    authenticatedWebEnabled: Boolean,
     incomingShare: IncomingShare?,
     pendingNotification: WorkspaceNotificationTap?,
     pendingAppEntry: WorkspaceAppEntry?,
@@ -370,7 +372,12 @@ private fun WorkspaceContentHost(
                 val destination = page.visit.url.toHttpUrlOrNull()
                 val profileStore = config.authenticatedWebProfileStore
                 val sessionScope = config.authenticatedWebSessionScope
-                if (destination != null && profileStore != null && sessionScope != null) {
+                if (
+                    authenticatedWebEnabled &&
+                        destination != null &&
+                        profileStore != null &&
+                        sessionScope != null
+                ) {
                     AuthenticatedWebScreen(
                         destinationUrl = destination,
                         initialTitle = page.visit.title,

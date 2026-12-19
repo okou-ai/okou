@@ -31,7 +31,10 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,6 +45,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -449,9 +453,12 @@ class AuthenticatedWebScreenTest {
                     mainFrameRequest("https://checkout.stripe.com/session-1"),
                 ),
             )
+            val attachCountBeforePopup = backend.attachedProfiles.size
             val transport = mainView.WebViewTransport()
             val message = Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport }
             assertTrue(mainView.installedChrome!!.onCreateWindow(mainView, false, true, message))
+            assertEquals(attachCountBeforePopup + 1, backend.attachedProfiles.size)
+            assertEquals(AUTHENTICATED_WEB_PROFILE_NAME, backend.attachedProfiles.last())
             val popup = transport.webView as SpyWebView
             assertFalse(popup.settings.javaScriptEnabled)
             assertFalse(
@@ -463,10 +470,26 @@ class AuthenticatedWebScreenTest {
             assertTrue(
                 popup.installedClient!!.shouldOverrideUrlLoading(
                     popup,
-                    mainFrameRequest("https://docs.example.com/guide"),
+                    mainFrameRequest("https://docs.example.com/guide?__clerk_handshake=hs-1"),
                 ),
             )
             assertTrue(popup.destroyed)
+
+            // Clerk FAPI popup URLs are blocked rather than forwarded to an external browser.
+            val clerkTransport = mainView.WebViewTransport()
+            val clerkMessage =
+                Message.obtain(Handler(Looper.getMainLooper())).apply { obj = clerkTransport }
+            assertTrue(
+                mainView.installedChrome!!.onCreateWindow(mainView, false, true, clerkMessage),
+            )
+            val clerkPopup = clerkTransport.webView as SpyWebView
+            assertTrue(
+                clerkPopup.installedClient!!.shouldOverrideUrlLoading(
+                    clerkPopup,
+                    mainFrameRequest("https://clerk.okou.ai/v1/transfer?token=secret"),
+                ),
+            )
+            assertTrue(clerkPopup.destroyed)
 
             // Verify a popup transport whose renderer crashes is destroyed cleanly without crashing
             // the host screen.
@@ -488,6 +511,17 @@ class AuthenticatedWebScreenTest {
                 crashedPopup.installedClient!!.onRenderProcessGone(crashedPopup, crashDetail),
             )
             assertTrue(crashedPopup.destroyed)
+
+            // If isolated profile attachment fails for a popup, reject and destroy it immediately.
+            backend.attachSucceeds = false
+            val rejectedTransport = mainView.WebViewTransport()
+            val rejectedMessage =
+                Message.obtain(Handler(Looper.getMainLooper())).apply { obj = rejectedTransport }
+            assertFalse(
+                mainView.installedChrome!!.onCreateWindow(mainView, false, true, rejectedMessage),
+            )
+            assertNull(rejectedTransport.webView)
+            assertTrue(createdViews.last().destroyed)
             Snapshot.sendApplyNotifications()
         }
         assertEquals(
@@ -630,5 +664,58 @@ class AuthenticatedWebScreenTest {
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
         assertEquals(0, transferCalls.get())
         assertTrue(createdViews.all { it.loadedUrls.isEmpty() })
+    }
+
+    @Test
+    fun renderProcessCrashDuringInitialTransferCancelsInFlightTransfer() {
+        val backend = FakeProfileBackend()
+        val store = createStore(backend)
+        val createdViews = CopyOnWriteArrayList<SpyWebView>()
+        val transferStarted = CompletableDeferred<Unit>()
+        val transferCancelled = AtomicBoolean(false)
+        val transferGate = CompletableDeferred<Unit>()
+
+        compose.setContent {
+            OkouTheme(dark = false) {
+                AuthenticatedWebScreen(
+                    destinationUrl = destination,
+                    initialTitle = "Cloud Browser",
+                    sessionScope = sessionScope,
+                    policy = policy,
+                    profileStore = store,
+                    sessionTransfer = { _, webView, _ ->
+                        val _ = transferStarted.complete(Unit)
+                        try {
+                            transferGate.await()
+                            webView.loadUrl("https://clerk.okou.ai/v1/transfer?late=1")
+                            AuthenticatedWebTransferResult.Success
+                        } catch (cancelled: CancellationException) {
+                            transferCancelled.set(true)
+                            throw cancelled
+                        }
+                    },
+                    onClose = {},
+                    onCanGoBackChanged = {},
+                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { transferStarted.isCompleted && createdViews.isNotEmpty() }
+        val view = createdViews.first()
+        compose.runOnIdle {
+            @Suppress("DEPRECATION")
+            val detail =
+                object : RenderProcessGoneDetail() {
+                    override fun didCrash(): Boolean = true
+
+                    override fun rendererPriorityAtExit(): Int = 0
+                }
+            assertTrue(view.installedClient!!.onRenderProcessGone(view, detail))
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitUntil(5_000) { transferCancelled.get() }
+        compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
+        assertTrue(view.loadedUrls.isEmpty())
     }
 }
