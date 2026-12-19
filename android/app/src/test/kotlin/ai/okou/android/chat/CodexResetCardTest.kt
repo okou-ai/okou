@@ -165,7 +165,7 @@ class CodexResetCardTest {
                 val reset = compose.onNode(hasText("Reset usage") and hasClickAction())
                 reset.assertIsEnabled()
                 val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-                assertStatusColor("Weekly quota", colors.onSurface)
+                compose.assertStatusColor("Weekly quota", colors.onSurface)
                 val weeklyLabelBounds =
                     compose
                         .onNodeWithText("Weekly quota", useUnmergedTree = true)

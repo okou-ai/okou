@@ -27,6 +27,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -242,7 +243,7 @@ class ConversationHandoffCardTest {
                 if (request.path != "/api/wallet/connect/status") null
                 else {
                     when (reads.incrementAndGet()) {
-                        1 -> MockResponse().setResponseCode(400)
+                        1 -> httpStatusResponse(400)
                         2 -> {
                             refreshStarted.countDown()
                             check(releaseRefresh.await(5, TimeUnit.SECONDS))
@@ -252,24 +253,22 @@ class ConversationHandoffCardTest {
                     }
                 }
             }
-            try {
+            releaseLatches(releaseRefresh) {
                 render(fixture, "[Authorize Link Wallet]($url)")
-                waitFor("Couldn’t check authorization.")
+                compose.waitForCardText("Couldn’t check authorization.")
                 compose.onNodeWithText("Open Link").assertIsDisplayed().assertIsEnabled()
 
                 val scenario = compose.activityRule.scenario
                 scenario.moveToState(Lifecycle.State.STARTED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
                 assertTrue(refreshStarted.await(5, TimeUnit.SECONDS))
-                waitFor("Checking request…")
+                compose.waitForCardText("Checking request…")
                 compose.onNodeWithText("Open Link").assertIsDisplayed().assertIsNotEnabled()
                 compose.onNodeWithTag("conversation_handoff_skeleton").assertDoesNotExist()
 
                 releaseRefresh.countDown()
-                waitFor("Waiting for authorization")
+                compose.waitForCardText("Waiting for authorization")
                 compose.onNodeWithText("Authorize").assertIsDisplayed().assertIsEnabled()
-            } finally {
-                releaseRefresh.countDown()
             }
         }
     }

@@ -151,28 +151,21 @@ class ElicitationActionCardTest {
     }
 
     @Test
-    fun submitFocusesFirstInvalidFieldInSheet() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            val form =
-                elicitationFixtureRequest(
-                    """"name":{"type":"string","title":"Display name"},"confirm":{"type":"boolean","title":"Confirm request"}""",
-                    """"name","confirm"""",
-                )
-            render { ElicitationActionCard(form) }
-            await("Answer")
-            compose.onNodeWithText("Answer").performClick()
-            compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+    fun submitFocusesFirstInvalidFieldInSheet() = compose.withKeyboardInput {
+        val form =
+            elicitationFixtureRequest(
+                """"name":{"type":"string","title":"Display name"},"confirm":{"type":"boolean","title":"Confirm request"}""",
+                """"name","confirm"""",
+            )
+        render { ElicitationActionCard(form) }
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
 
-            val nameField = compose.onNode(hasSetTextAction())
-            compose.onNodeWithText("Submit").performClick()
-            await("This field is required.")
-            nameField.assertIsFocused()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
+        val nameField = compose.onNode(hasSetTextAction())
+        compose.onNodeWithText("Submit").performClick()
+        await("This field is required.")
+        nameField.assertIsFocused()
     }
 
     @Test
