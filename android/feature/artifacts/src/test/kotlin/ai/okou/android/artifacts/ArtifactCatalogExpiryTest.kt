@@ -159,6 +159,7 @@ class ArtifactCatalogExpiryTest {
                     // Detouring with retainSourcePreview keeps All pinned across hub exit + 10m.
                     model.previewStore.retainSourcePreview()
                     model.showArtifactVisit(null)
+                    assertNull(model.previewVisit)
                     model.setActive(false)
                     clock += 10.minutes
                     model.setActive(true, all)
@@ -171,6 +172,10 @@ class ArtifactCatalogExpiryTest {
                     assertNull(model.observeCatalog(all).value.initialReadRound)
                     releaseDetour.countDown()
                     model.observeCatalog(all).first { it.reading == null }
+                    model.previewStore.finishSourceDetour(restore = true)
+                    assertEquals(visit, model.previewVisit)
+                    model.previewStore.retainSourcePreview()
+                    model.showArtifactVisit(null)
                     model.previewStore.finishSourceDetour(restore = false)
                     model.previewStore.finishSourceDetour(restore = true)
                     assertNull(model.previewVisit)

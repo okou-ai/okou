@@ -377,10 +377,11 @@ class BankingActionModelTest {
             cont()
             assertEquals(Failed, followup())
             now = Instant.parse(checkNotNull(st().activeGrant?.expiresAt))
+            val followupRequestsBefore = api.composer.requests.size
             cont()
             assertTrue(st().grantExpired)
             assertFalse(st().matches(bankingRequest))
-            assertFalse(api.composer.inputs.containsKey(key.clientEventId))
+            assertEquals(followupRequestsBefore, api.composer.requests.size)
             assertFollowups(Idle)
 
             api.status = granted()
