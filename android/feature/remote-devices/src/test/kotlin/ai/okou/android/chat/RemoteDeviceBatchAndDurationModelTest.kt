@@ -201,6 +201,58 @@ internal class RemoteDeviceBatchAndDurationModelTest : RemoteDeviceActionFixture
         assertEquals("1h", fixture.state(card).selectedDuration)
     }
 
+    @Test
+    fun batchCapabilityIsPreservedWhenSiblingApprovalAdvancesDirectoryEpoch() =
+        runFixture { fixture ->
+            fixture.servicePolicies =
+                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+            val single = serviceRequest(RemoteDeviceService.EXEC, callbackPrompt = null)
+            val batch = batchRequest(serviceRequest(RemoteDeviceService.CONTROL))
+
+            fixture.activate(single)
+            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+
+            val approvalGate = CompletableDeferred<Unit>()
+            val batchDirectoryStarted = CompletableDeferred<Unit>()
+            val batchDirectoryGate = CompletableDeferred<Unit>()
+            val postApprovalDirectoryDone = CompletableDeferred<Unit>()
+            var directoryCalls = 0
+            val defaultDirectory = fixture.readDirectory
+            fixture.beforeServiceGrant = { approvalGate.await() }
+            fixture.readDirectory = {
+                directoryCalls++
+                if (directoryCalls == 1) {
+                    batchDirectoryStarted.complete(Unit)
+                    batchDirectoryGate.await()
+                    defaultDirectory()
+                } else {
+                    val result = defaultDirectory()
+                    postApprovalDirectoryDone.complete(Unit)
+                    result
+                }
+            }
+
+            // Start approving the single card, then mount the batch card while the write is in
+            // flight so refreshDirectory() starts at epoch N while refreshDirectoryNow() finishes
+            // at epoch N+1.
+            fixture.model.allow(single, "1h")
+            fixture.run()
+            fixture.model.activate(batch)
+            fixture.run()
+            batchDirectoryStarted.await()
+
+            approvalGate.complete(Unit)
+            fixture.run()
+            postApprovalDirectoryDone.await()
+
+            batchDirectoryGate.complete(Unit)
+            fixture.run()
+
+            assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+            assertTrue(fixture.state(batch).hasLoadedDirectory)
+            assertEquals(Status.Allowed, fixture.status(batch))
+        }
+
     private fun batchRequest(single: RemoteDeviceRequest): RemoteDeviceRequest {
         val item =
             RemoteBatchItem(

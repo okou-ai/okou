@@ -259,9 +259,7 @@ class RemoteDeviceActionModel(
                 val devices =
                     if (directory != null && current) directory.devices.associateBy { it.id }
                     else snapshot.devices
-                val nextBatchesEnabled =
-                    if (directory != null && current && batchSwitch != null) batchSwitch
-                    else snapshot.batchesEnabled
+                val nextBatchesEnabled = batchSwitch ?: snapshot.batchesEnabled
                 val nextEpoch =
                     if (directory != null && current) epoch else snapshot.lastPublishedEpoch
                 val status =
