@@ -1,7 +1,7 @@
-# Team iOS simulator jobs on sea-mini-1
+# Team iOS queue jobs on sea-mini-1
 
 [iOS CI](../../.github/workflows/ios.yml) uses GitHub's `xcode-27` unless a
-trusted main merge group can run its simulator tests on `sea-mini-1` (ID 21).
+trusted main merge group qualifies for `sea-mini-1` (ID 21).
 Use the built-in Actions token. No personal token or App key is required.
 
 ## Trust boundary
@@ -36,8 +36,9 @@ before activation. The labels alone do not enforce access control.
    lookup errors. The worker then requires the grant for its own run ID
    and verifies the parent commit. It has read access to Actions and contents.
 4. The Mac boots the reserved simulator and checks out the exact queue SHA.
-   It verifies products compiled by the parent package job before executing
-   the full App suite. A failed simulator reservation or boot before tests,
+   By default it verifies the hosted package job's products before running
+   the App suite. Full native mode builds those products locally.
+   A failed simulator reservation or boot before tests,
    or a GitHub-confirmed runner disconnect without a failing step, allows one
    hosted attempt. Xcode can also lose a booted device. That case requires
    exit 70 and a single failed-to-start action in the result bundle, with a
@@ -50,9 +51,37 @@ before activation. The labels alone do not enforce access control.
    cannot trigger a retry.
 5. Linux requires worker and test-step success before the parent imports the
    result bound to the child ID, parent ID and queue SHA. The gate and publisher
-   accept exactly one simulator result. Package tests, archives, storage
-   access, signing and releases stay on GitHub. A fresh manual rerun uses
-   GitHub-hosted capacity.
+   accept exactly one producer for each required result. Storage credentials,
+   signing and releases stay on GitHub. A fresh manual rerun uses hosted capacity.
+
+## Full native mode
+
+With `IOS_MINI_NATIVE=true`, `select-native` offers the complete build before
+the hosted producers start. Changes to package manifests and build configuration
+also stay hosted. One grant covers the entire job. No grant or a verified
+infrastructure failure selects the original GitHub jobs together, without a
+second offer. A failure in either compiler or the Swift packages takes
+precedence over a simultaneous simulator failure.
+
+The worker resolves the pinned sources once. It runs the package suites,
+App build followed by simulator tests, and unsigned device archive in parallel.
+Debug and Release have separate build roots. The runner's private cache at
+`~/Library/Caches/okou-ios-native` holds one generation of locked source
+checkouts and Xcode compiler caches. A new job claims that slot inside
+`RUNNER_TEMP` on the same volume. It must match the toolchain and lockfile
+and come from an ancestor of the queue base visible in the bounded checkout.
+Otherwise the job starts cold. SwiftPM records absolute paths to binary
+dependencies, so changing the checkout or temporary directory forces fresh
+dependency resolution. Each run recreates products and test outputs.
+Only a successful native build can replace the local slot. Nothing writes
+these caches to R2.
+
+The Linux `build-native-mini` importer checks the exact worker receipt,
+recomputes all three input fingerprints, verifies the transfer checksum and
+validates the extracted unsigned archive without any publishing credentials.
+The persistent Mac is a trusted compiler for release inputs in this mode.
+The importer cannot establish that a compromised compiler produced honest
+binaries. Keep the machine dedicated and disable routing if its trust changes.
 
 ## Stage and verify without routing
 
@@ -73,13 +102,16 @@ the repository and update both copies after membership changes. Repository
 writers can include outside collaborators. The author and actor checks
 cannot attest to every push to a shared branch. The Mac needs its existing
 GUI LaunchAgent, Python 3.12 and zstd under `~/.local/opt/okou-ios-ci/bin`,
-Xcode 27.1 and one idle iPhone 18 Pro on iOS 27.0. After reboot the account
+Xcode 27.1 and one idle iPhone 18 Pro on iOS 27.0. Match the Xcode build
+and both SDK builds to hosted evidence in the Linux importer when upgrading
+the toolchain. After reboot the account
 must sign in before the LaunchAgent and simulator can be used.
 
 Run the selector, gate and evidence tests from the repository root.
 
 ```bash
 python3 ios/scripts/select-simulator-runner.test.py
+python3 ios/scripts/ci-native.test.py
 bash ios/scripts/test-ci.sh
 python3 ios/scripts/archive-promotion.test.py
 python3 ios/scripts/build-cache.test.py
@@ -96,6 +128,10 @@ parent pin. Check the runner registration, labels and runtime before setting
 `IOS_SIMULATOR_RUNNER_ID` to `21` last. Synchronize the installed policy
 and pins whenever either workflow or the guard changes.
 
+After verifying simulator-only routing, enable `IOS_MINI_NATIVE=true` to
+route all three tasks. Check the worker URL from `select-native`, the Linux
+import, publication and the final iOS gate on the same run. Set
+`IOS_MINI_NATIVE=false` to return to simulator-only routing.
 Set the ID variable to `0` to keep future dispatches on GitHub. Allow existing
 runs to finish. For a failed worker, follow its URL in the selector log and
 inspect the failed step and result bundle before a manual rerun.
