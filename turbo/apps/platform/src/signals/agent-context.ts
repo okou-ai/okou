@@ -10,12 +10,7 @@ import { command, computed, state, type Computed, type State } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { pureBrowserIrohDialer$ } from "./node-tunnel-transport.ts";
-import {
-  createDeferredPromise,
-  type DeferredPromise,
-  resetSignal,
-  throttleCommand,
-} from "./utils.ts";
+import { detach, Reason, resetSignal, throttleCommand } from "./utils.ts";
 
 const CONNECTION_THROTTLE_MS = 1500;
 const MAX_FRAME_LENGTH = 128 * 1024;
@@ -160,19 +155,50 @@ export function createAgentStream(
   );
   const reset$ = resetSignal();
   const onSync$ = state<(() => void) | undefined>(undefined);
-  const subscribe$ = command(async ({ get, set }, owner: AbortSignal) => {
+  const current$ = state<AgentTarget | null>(null);
+  const connection$ = state<Promise<unknown> | null>(null);
+  const open$ = command(
+    async ({ get, set }, target: AgentTarget, signal: AbortSignal) => {
+      // Let a cancelled stream release its throttle slot before reopening it.
+      const previous = get(connection$);
+      if (previous) {
+        await previous;
+        signal.throwIfAborted();
+      }
+      // Both a disconnect and a failed dial end this attempt. Only a new
+      // external event can request another, even for the same run.
+      const connection = Promise.allSettled([set(scheduled$, target, signal)]);
+      set(connection$, connection);
+      await connection.finally(() => {
+        if (get(connection$) === connection) {
+          set(connection$, null);
+        }
+        if (!signal.aborted) {
+          set(current$, null);
+        }
+      });
+    },
+  );
+  const sync$ = command(({ get, set }, owner: AbortSignal) => {
     owner.throwIfAborted();
-    let current: AgentTarget | null = null;
-    let next: DeferredPromise<void> | undefined;
+    const target = get(target$);
+    if (target === get(current$)) {
+      return;
+    }
+    set(current$, target);
+    const signal = set(reset$, owner);
+    if (target) {
+      detach(set(open$, target, signal), Reason.Daemon, "Run diagnostics");
+    }
+  });
+  const subscribe$ = command(({ get, set }, owner: AbortSignal) => {
+    owner.throwIfAborted();
+    if (get(onSync$)) {
+      set(reset$);
+      set(current$, null);
+    }
     const sync = () => {
-      if (get(target$) === current) {
-        return;
-      }
-      if (current) {
-        set(reset$);
-      } else if (next && !next.settled()) {
-        next.resolve();
-      }
+      set(sync$, owner);
     };
     set(onSync$, () => {
       return sync;
@@ -180,26 +206,15 @@ export function createAgentStream(
     owner.addEventListener(
       "abort",
       () => {
-        set(onSync$, undefined);
-        set(openRun$, null);
+        if (get(onSync$) === sync) {
+          set(onSync$, undefined);
+          set(current$, null);
+          set(openRun$, null);
+        }
       },
       { once: true },
     );
-    while (!owner.aborted) {
-      current = get(target$);
-      if (current) {
-        const signal = set(reset$, owner);
-        await Promise.allSettled([set(scheduled$, current, signal)]);
-        owner.throwIfAborted();
-        if (signal.aborted) {
-          continue;
-        }
-        current = null;
-      }
-      // A closed stream waits for external demand, with no retry timer.
-      next = createDeferredPromise<void>(owner);
-      await next.promise;
-    }
+    sync();
   });
   const syncRows$ = command(({ get, set }, includesTail: boolean) => {
     if (!includesTail || get(openRun$) !== get(liveRunId$)) {
