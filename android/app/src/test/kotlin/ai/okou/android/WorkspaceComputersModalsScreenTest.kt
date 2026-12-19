@@ -523,7 +523,7 @@ class WorkspaceComputersModalsScreenTest {
                                     composer = composer,
                                     computers = computers,
                                 ),
-                            host = OkouAppHost(settingsContent = { _, _, _, _ -> }),
+                            host = OkouAppHost(settingsContent = { _, _, _, _, _, _ -> }),
                             config =
                                 OkouAppConfig(
                                     workspaceReady = true,
@@ -691,7 +691,7 @@ class WorkspaceComputersModalsScreenTest {
                                     composer = composer,
                                     computers = computers,
                                 ),
-                            host = OkouAppHost(settingsContent = { _, _, _, _ -> }),
+                            host = OkouAppHost(settingsContent = { _, _, _, _, _, _ -> }),
                             config =
                                 OkouAppConfig(
                                     workspaceReady = true,
