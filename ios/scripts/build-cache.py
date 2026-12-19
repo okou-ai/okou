@@ -1,7 +1,8 @@
-"""Transport iOS build caches between hosted macOS jobs and private R2.
+"""Transport Apple build caches between hosted macOS jobs and private R2.
 
-Run restore or publish at the repo root with Python 3.11+, GNU tar and zstd.
-setup-ios-build-cache supplies the identity, directories and RUNNER_TEMP.
+Run restore, restore-exact or publish at the repo root with Python 3.11+, GNU tar and zstd.
+Desktop restores independent entries with the same CACHE_NAME, CACHE_KEY and
+CACHE_PATH as publish. iOS restores a source and compiler pair with restore.
 Readers use short-lived curl configs. Main warmers use the AWS CLI directly.
 Restore reports usable keys to GITHUB_OUTPUT and treats bad seeds as misses.
 Publication fails unless R2 confirms the bytes before the Actions receipt changes.
@@ -206,6 +207,24 @@ def download(name, entry, destination):
         stage.rename(destination)
 
 
+def restore_exact():
+    name = os.environ["CACHE_NAME"]
+    key = os.environ["CACHE_KEY"]
+    path = Path(os.environ["CACHE_PATH"])
+    entry = read_receipt(name)
+    hit = False
+    if entry and entry["key"] == key:
+        try:
+            download(name, entry, path)
+            hit = True
+        except CACHE_ERRORS as error:
+            print(f"::warning::Skipping {name} cache ({type(error).__name__})")
+    publish = not hit or entry["uploaded"] <= time.time() - REFRESH_AFTER
+    print(f"{name} cache: {'hit' if hit else 'miss'}")
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print(f"publish={str(publish).lower()}", file=output)
+
+
 def restore():
     target = os.environ["IOS_CACHE_TARGET"]
     dependencies = os.getenv("DEPENDENCIES_KEY", "")
@@ -273,10 +292,12 @@ def restore():
 if __name__ == "__main__":
     if sys.argv[1:] == ["restore"]:
         restore()
+    elif sys.argv[1:] == ["restore-exact"]:
+        restore_exact()
     elif sys.argv[1:] == ["publish"]:
         try:
             publish()
         except CACHE_ERRORS as error:
-            sys.exit(f"Failed to publish iOS cache ({type(error).__name__})")
+            sys.exit(f"Failed to publish native cache ({type(error).__name__})")
     else:
-        sys.exit("usage: build-cache.py restore|publish")
+        sys.exit("usage: build-cache.py restore|restore-exact|publish")

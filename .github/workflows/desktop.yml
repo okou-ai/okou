@@ -8,6 +8,10 @@ on:
     paths:
       - ".github/workflows/desktop.yml"
       - ".github/actions/setup-r2-sccache/**"
+      - ".github/actions/restore-desktop-cache/**"
+      - ".github/actions/setup-ios-build-cache/publish/**"
+      - "ios/scripts/build-cache.py"
+      - "rust-toolchain.toml"
       - ".github/scripts/report-sccache-stats.sh"
       - ".github/scripts/artifacts/build-okou-desktop-artifact.sh"
       - ".github/scripts/artifacts/fetch-okou-desktop-artifact.sh"
@@ -29,6 +33,10 @@ on:
     paths:
       - ".github/workflows/desktop.yml"
       - ".github/actions/setup-r2-sccache/**"
+      - ".github/actions/restore-desktop-cache/**"
+      - ".github/actions/setup-ios-build-cache/publish/**"
+      - "ios/scripts/build-cache.py"
+      - "rust-toolchain.toml"
       - ".github/scripts/report-sccache-stats.sh"
       - ".github/scripts/artifacts/build-okou-desktop-artifact.sh"
       - ".github/scripts/artifacts/fetch-okou-desktop-artifact.sh"
@@ -121,10 +129,78 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
+      # Only issue short-lived, object-specific GETs before running checkout code.
+      - &authorize-desktop-cache
+        name: Authorize Desktop cache reads
+        if: >-
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name == 'merge_group' || github.ref == 'refs/heads/main' ||
+           (github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' &&
+            github.event.pull_request.head.repo.full_name == github.repository))
+        continue-on-error: true
+        timeout-minutes: 1
+        env: &desktop-cache-credentials
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
+          [[ "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          case "$GITHUB_JOB" in
+            test-native) caches=(swiftpm) ;;
+            package-macos) caches=(packages compilation rustup) ;;
+            deploy-desktop) caches=(swiftpm packages compilation rustup) ;;
+          esac
+          for cache in "${caches[@]}"; do
+            for slot in a b; do
+              url=$(aws s3 presign "s3://$R2_BUCKET_NAME/ios-build-cache/v1/desktop-$cache/$slot.tar.zst" \
+                --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 900)
+              echo "::add-mask::$url"
+              printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/ios-r2-desktop-$cache-$slot.curl"
+            done
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Identify third-party inputs
+        id: cache-keys
+        run: &desktop-cache-keys |
+          set -euo pipefail
+          xcode=$(xcodebuild -version)
+          sdk=$(xcrun --sdk macosx --show-sdk-build-version)
+          toolchain=$(printf '%s\n' "$xcode" "$sdk" "$(uname -m)" | shasum -a 256 | cut -d ' ' -f 1)
+          package=$(shasum -a 256 desktop/Package.swift | cut -d ' ' -f 1)
+          lock=$(shasum -a 256 desktop/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved | cut -d ' ' -f 1)
+          {
+            echo "tests=v1-$toolchain-$package"
+            echo "xcode=v1-$toolchain-$package-$lock"
+            if [[ "$GITHUB_JOB" != test-native ]]; then
+              channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+              rust_path="${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$channel-aarch64-apple-darwin"
+              if [[ "$channel" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ! -e "$rust_path" ]]; then
+                rust=$(shasum -a 256 rust-toolchain.toml | cut -d ' ' -f 1)
+                echo "rust-path=$rust_path"
+                echo "rust=v1-arm64-$rust"
+              fi
+              # Workspace version bumps leave third-party checksums unchanged.
+              crates=$(grep '^checksum = ' crates/Cargo.lock | shasum -a 256 | cut -d ' ' -f 1)
+              echo "crates=$crates"
+            fi
+          } >> "$GITHUB_OUTPUT"
+      - &restore-desktop-swiftpm
+        name: Restore Swift test dependencies
+        id: swiftpm
+        if: steps.cache-keys.outcome == 'success'
+        uses: ./.github/actions/restore-desktop-cache
+        with: &desktop-swiftpm
+          name: desktop-swiftpm
+          path: desktop/.swiftpm-cache
+          key: ${{ steps.cache-keys.outputs.tests }}
+
       - name: Test native Desktop runtime
-        run: swift test --package-path desktop -j 4 --parallel --num-workers 2
+        run: swift test --package-path desktop --cache-path "$PWD/desktop/.swiftpm-cache" -j 4 --parallel --num-workers 2
 
       - name: Test native debug symbol pipeline
         env:
@@ -136,6 +212,13 @@ jobs:
           else
             python3 desktop/scripts/debug_symbols_test.py
           fi
+
+      - name: Save Swift test dependencies
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.swiftpm.outputs.publish == 'true'
+        continue-on-error: true
+        uses: ./.github/actions/setup-ios-build-cache/publish
+        env: *desktop-cache-credentials
+        with: *desktop-swiftpm
 
   package-macos:
     name: package-macos-arm64
@@ -150,7 +233,50 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
+      - *authorize-desktop-cache
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Identify third-party inputs
+        id: cache-keys
+        run: *desktop-cache-keys
+      - &restore-desktop-packages
+        name: Restore locked Xcode packages
+        id: packages
+        if: steps.cache-keys.outcome == 'success'
+        uses: ./.github/actions/restore-desktop-cache
+        with: &desktop-packages
+          name: desktop-packages
+          path: desktop/.build-app/SourcePackages
+          key: ${{ steps.cache-keys.outputs.xcode }}
+      - &restore-desktop-compilation
+        name: Restore Xcode compilation cache
+        id: compilation
+        if: steps.cache-keys.outcome == 'success'
+        uses: ./.github/actions/restore-desktop-cache
+        with: &desktop-compilation
+          name: desktop-compilation
+          path: desktop/.build-app/CompilationCache.noindex
+          key: ${{ steps.cache-keys.outputs.xcode }}
+      - &restore-desktop-rustup
+        name: Restore pinned Rust toolchain
+        id: rustup
+        if: steps.cache-keys.outputs.rust-path != ''
+        uses: ./.github/actions/restore-desktop-cache
+        with: &desktop-rustup
+          name: desktop-rustup
+          path: ${{ steps.cache-keys.outputs.rust-path }}
+          key: ${{ steps.cache-keys.outputs.rust }}
+      - &restore-desktop-downloads
+        name: Restore Cargo downloads and verified helper archives
+        id: downloads
+        if: steps.cache-keys.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: &desktop-downloads
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            desktop/.cache/*.tar.gz
+          key: desktop-downloads-v1-arm64-${{ steps.cache-keys.outputs.crates }}-${{ hashFiles('desktop/scripts/build.py') }}
 
       - name: Install sccache
         if: >-
@@ -279,6 +405,33 @@ jobs:
         if: always() && steps.sccache.outputs.started == 'true'
         run: .github/scripts/report-sccache-stats.sh
 
+      - name: Save locked Xcode packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.packages.outputs.publish == 'true'
+        continue-on-error: true
+        uses: ./.github/actions/setup-ios-build-cache/publish
+        env: *desktop-cache-credentials
+        with: *desktop-packages
+
+      - name: Save Xcode compilation cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.compilation.outputs.publish == 'true'
+        continue-on-error: true
+        uses: ./.github/actions/setup-ios-build-cache/publish
+        env: *desktop-cache-credentials
+        with: *desktop-compilation
+
+      - name: Save pinned Rust toolchain
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.rustup.outputs.publish == 'true'
+        continue-on-error: true
+        uses: ./.github/actions/setup-ios-build-cache/publish
+        env: *desktop-cache-credentials
+        with: *desktop-rustup
+
+      - name: Save Cargo downloads and verified helper archives
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *desktop-downloads
+
   build-macos:
     name: build-macos-arm64
     needs: [detect-desktop-version, test-native, package-macos]
@@ -338,6 +491,7 @@ jobs:
     permissions:
       contents: read
     steps:
+      - *authorize-desktop-cache
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install AWS CLI
@@ -408,6 +562,16 @@ jobs:
             exit "$status"
           fi
 
+      - name: Identify third-party inputs
+        id: cache-keys
+        if: steps.existing.outputs.exists != 'true'
+        run: *desktop-cache-keys
+      - *restore-desktop-swiftpm
+      - *restore-desktop-packages
+      - *restore-desktop-compilation
+      - *restore-desktop-rustup
+      - *restore-desktop-downloads
+
       - name: Install sccache
         if: steps.existing.outputs.exists != 'true'
         uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
@@ -444,7 +608,7 @@ jobs:
             exit 1
           ' INT TERM
 
-          swift test --package-path desktop -j 4 --parallel --num-workers 2 &
+          swift test --package-path desktop --cache-path "$PWD/desktop/.swiftpm-cache" -j 4 --parallel --num-workers 2 &
           swift_pid=$!
           python3 desktop/scripts/debug_symbols_test.py &
           symbols_pid=$!
