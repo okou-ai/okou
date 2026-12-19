@@ -425,8 +425,10 @@ Group by workflow in server order. Use the workflow name as a heading and
 the [automation row](workflows.md#automations) for each rule. Include the
 last run when available. Use the
 [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
-per chat, loading only when the page opens. Apply confirmed changes from
-workflow management without extending the cache lifetime. Show newly bound
+per chat, loading only when the page opens. Chat, workflow detail and the
+directory show the same confirmed status for each rule. Saving or pausing
+one rule preserves changes to other rules, even when a refresh fails, and
+does not extend the lifetime of a cached list. Show newly bound
 rules even when the cached list was empty. Remove rules that were deleted,
 moved to another chat or are no longer accessible. Keep system
 rules when refreshing the user workflow directory. Show the full-page empty
