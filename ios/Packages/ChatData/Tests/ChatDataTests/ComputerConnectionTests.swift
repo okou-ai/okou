@@ -59,7 +59,7 @@ private let allowance = ChatHTTPResponse(
 }
 
 @Test(arguments: [true, false])
-func personalSessionsUseControlAndAuthorizeOnlyTheRequestedOperation(streamGrants: Bool) async throws {
+func personalSessionsAuthorizeOnlyTheRequestedOperation(streamGrants: Bool) async throws {
   let sessionID = UUID()
   let writes = Mutex<[String]>([])
   let fixture = ChatHTTPFixture.api { request in
@@ -75,8 +75,8 @@ func personalSessionsUseControlAndAuthorizeOnlyTheRequestedOperation(streamGrant
       #expect(json["services"] as? [String] == ["svc:meta", "svc:fs", "svc:resources"])
       writes.withLock { $0.append("control") }
     } else {
-      let path = streamGrants ? "/api/node-tunnel/v3/authorize-stream" : "/api/node-tunnel/pair-stream"
-      #expect(url.path == path)
+      let route = streamGrants ? "v3/authorize-stream" : "pair-stream"
+      #expect(url.path == "/api/node-tunnel/\(route)")
       let body = try JSONDecoder().decode([String: String].self, from: data)
       #expect(body["connectionId"] == hostID)
       #expect(body["sessionId"] == sessionID.uuidString.lowercased())
