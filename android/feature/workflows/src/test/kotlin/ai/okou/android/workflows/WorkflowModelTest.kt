@@ -503,6 +503,48 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         }
 
     @Test
+    fun confirmedCreationFillsAnEmptyChatSnapshotBeforeOfflineReentry() = workflowTest {
+        service.chatRead = { emptyList() }
+        model.showChatAutomations("one")
+        runCurrent()
+        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+        model.showChatAutomations(null)
+
+        val added = service.weeklyRule().paused().copy(chatThreadId = "one")
+        service.createRule = { _, _ -> added }
+        openWorkflow(tab = WorkflowTab.Automations)
+        editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")))
+        assertEquals(added.id, ui.savedRuleId)
+        showDirectory(false)
+
+        service.chatRead = { throw networkError() }
+        model.showChatAutomations("one")
+        assertEquals(listOf(added), model.chatAutomations.value.rules)
+        advance(6_001)
+        assertEquals(listOf(added), model.chatAutomations.value.rules)
+        assertEquals(workflowId, model.chatAutomations.value.groups?.keys?.single()?.id)
+    }
+
+    @Test
+    fun lateDirectoryResultCannotRestoreAGroupRevokedByTheFirstCatalogRead() = workflowTest {
+        val rule = service.boundRule()
+        service.chatRead = { listOf(rule) }
+        model.showChatAutomations("one")
+        runCurrent()
+        model.showChatAutomations(null)
+
+        val catalog = service.holdCatalog()
+        val directory = service.holdRules()
+        showDirectory()
+        completeAndRun(catalog, emptyList())
+        completeAndRun(directory, listOf(service.automationItem(rule.copy(workflow = null))))
+        showDirectory(false)
+
+        model.showChatAutomations("one")
+        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+    }
+
+    @Test
     fun directoryRefreshReconcilesCachedChatRulesWithoutRenewingTheirAge() = workflowTest {
         val active = service.boundRule()
         val deleted = active.copy(id = "deleted")
@@ -511,18 +553,21 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
             active.copy(id = "moved", workflow = checkNotNull(active.workflow).copy(id = other.id))
         val system = service.systemRule()
         val initial = listOf(active, deleted, moved, system)
-        service.chatRead = { initial }
+        service.chatRead = { if (it == "one") initial else emptyList() }
         model.showChatAutomations("one")
         runCurrent()
         assertEquals(initial, model.chatAutomations.value.rules)
+        model.showChatAutomations("two")
+        runCurrent()
         model.showChatAutomations(null)
         advance(300_000)
         val paused = active.paused().copy(workflow = null)
+        val deliveredToTwo = moved.copy(workflow = null, chatThreadId = "two")
         service.catalogRead = { listOf(service.summary, other) }
         service.rulesRead = {
             listOf(
                 service.automationItem(paused),
-                service.automationItem(moved.copy(workflow = null, chatThreadId = "two"), other),
+                service.automationItem(deliveredToTwo, other),
             )
         }
         showDirectory()
@@ -532,6 +577,9 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         assertEquals(listOf(paused, system), model.chatAutomations.value.rules)
         advance(6_001)
         assertEquals(listOf(paused, system), model.chatAutomations.value.rules)
+        model.showChatAutomations("two")
+        assertEquals(listOf(deliveredToTwo), model.chatAutomations.value.rules)
+        assertEquals(other.id, model.chatAutomations.value.groups?.keys?.single()?.id)
         model.showChatAutomations(null)
         advance(294_000)
         model.showChatAutomations("one")
