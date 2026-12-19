@@ -54,6 +54,7 @@ internal abstract class ConnectorModelTestFixture {
         main: CoroutineDispatcher,
         configure: (ConnectorApiFixture) -> Unit = {},
         includeGrantExamples: Boolean = false,
+        includeStravaExample: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
         isAuthorized: () -> Boolean = { true },
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
@@ -63,47 +64,49 @@ internal abstract class ConnectorModelTestFixture {
         },
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
-        ConnectorApiFixture(includeGrantExamples).use { fixture ->
-            configure(fixture)
-            Dispatchers.setMain(main)
-            try {
-                withContext(main) {
-                    val store = ViewModelStore()
-                    val model =
-                        ViewModelProvider.create(
-                                store,
-                                viewModelFactory {
-                                    initializer {
-                                        ConnectorModel(
-                                            fixture.service,
-                                            isAuthorized,
-                                            clock = clock,
-                                            snapshotClock = clock,
-                                            permissionInvalidations = permissionInvalidations,
-                                            onPermissionsSaved = onPermissionsSaved,
-                                            sessionFailure = onSessionFailure,
-                                        )
-                                    }
-                                },
-                            )[ConnectorModel::class]
-                    val modelJob = model.viewModelScope.coroutineContext.job
-                    try {
-                        exercise(fixture, model)
-                    } finally {
-                        store.clear()
-                        withContext(NonCancellable) { modelJob.join() }
+        ConnectorApiFixture(includeGrantExamples, includeStravaExample = includeStravaExample)
+            .use { fixture ->
+                configure(fixture)
+                Dispatchers.setMain(main)
+                try {
+                    withContext(main) {
+                        val store = ViewModelStore()
+                        val model =
+                            ViewModelProvider.create(
+                                    store,
+                                    viewModelFactory {
+                                        initializer {
+                                            ConnectorModel(
+                                                fixture.service,
+                                                isAuthorized,
+                                                clock = clock,
+                                                snapshotClock = clock,
+                                                permissionInvalidations = permissionInvalidations,
+                                                onPermissionsSaved = onPermissionsSaved,
+                                                sessionFailure = onSessionFailure,
+                                            )
+                                        }
+                                    },
+                                )[ConnectorModel::class]
+                        val modelJob = model.viewModelScope.coroutineContext.job
+                        try {
+                            exercise(fixture, model)
+                        } finally {
+                            store.clear()
+                            withContext(NonCancellable) { modelJob.join() }
+                        }
                     }
+                } finally {
+                    Dispatchers.resetMain()
                 }
-            } finally {
-                Dispatchers.resetMain()
             }
-        }
     }
 
     protected fun withModel(
         slug: String,
         configure: (ConnectorApiFixture) -> Unit = {},
         includeGrantExamples: Boolean = false,
+        includeStravaExample: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
         onPermissionsSaved: () -> Unit = {},
@@ -115,6 +118,7 @@ internal abstract class ConnectorModelTestFixture {
                 main = main,
                 configure = configure,
                 includeGrantExamples = includeGrantExamples,
+                includeStravaExample = includeStravaExample,
                 clock = clock,
                 permissionInvalidations = permissionInvalidations,
                 onPermissionsSaved = onPermissionsSaved,

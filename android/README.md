@@ -98,7 +98,7 @@ refresh checks other clients; automatic live Instructions updates remain later w
 
 The workspace presentation owner retains chat-list state across navigation and
 configuration changes. Switching account/workspace or signing out retires that owner.
-Authentication, Google Play Services connector OAuth client registration, and canonical
+Authentication, native connector OAuth (Google Play Services and Strava app), and canonical
 preferences/member-memory bootstrap use production by default; see
 [native authentication](AUTHENTICATION.md) for public staging overrides, provider setup and
 verification boundaries.

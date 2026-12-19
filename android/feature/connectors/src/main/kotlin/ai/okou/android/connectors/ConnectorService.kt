@@ -107,6 +107,8 @@ import ai.okou.android.api.generated.connectors.ConnectorOauthCompletionQueryVar
 import ai.okou.android.api.generated.connectors.ConnectorOauthCompletionQueryVariant2
 import ai.okou.android.api.generated.connectors.ConnectorOauthCompletionQueryVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorOauthStart
+import ai.okou.android.api.generated.connectors.ConnectorOauthStartNativeAppAuthorizationVariant1
+import ai.okou.android.api.generated.connectors.ConnectorOauthStartNativeAppAuthorizationVariant1Provider
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartNativeAppAuthorizationVariant2
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequest
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestAccountVariant1
@@ -545,13 +547,24 @@ sealed interface ConnectorAuthorization {
 
     data class Browser(val url: HttpUrl, val attemptId: String) : ConnectorAuthorization
 
+    sealed interface NativeApp : ConnectorAuthorization {
+        val methodId: String
+        val attemptId: String
+    }
+
     data class GoogleNative(
-        val methodId: String,
-        val attemptId: String,
+        override val methodId: String,
+        override val attemptId: String,
         val serverClientId: String,
         val scopes: List<String>,
         val state: String,
-    ) : ConnectorAuthorization
+    ) : NativeApp
+
+    data class StravaNative(
+        override val methodId: String,
+        val url: HttpUrl,
+        override val attemptId: String,
+    ) : NativeApp
 
     data class GoogleNativeVerification(val attemptId: String) : ConnectorAuthorization
 
@@ -1067,14 +1080,14 @@ class ConnectorService(
         target: ConnectorAccountTarget,
         method: ConnectorAuthMethod,
         values: Map<String, String>,
-        allowGoogleNative: Boolean = true,
+        allowNativeApp: Boolean = true,
     ): ConnectorAuthorization {
         reverify()
         val slug =
             target.slug ?: throw IllegalArgumentException("Built-in connector target required")
         val id = target.connectionId
         return when (method.grantKind) {
-            ConnectorAuthGrantKind.AuthCode -> startAuthCode(slug, id, method.id, allowGoogleNative)
+            ConnectorAuthGrantKind.AuthCode -> startAuthCode(slug, id, method.id, allowNativeApp)
             ConnectorAuthGrantKind.OpenIdAuth -> {
                 val account =
                     if (id == null)
@@ -1252,32 +1265,55 @@ class ConnectorService(
         slug: String,
         connectionId: String?,
         methodId: String,
-        allowGoogleNative: Boolean,
+        allowNativeApp: Boolean,
     ): ConnectorAuthorization {
-        val requestGoogleNative = allowGoogleNative && isGoogleNativeConnector(slug)
+        val requestGoogleNative = allowNativeApp && isGoogleNativeConnector(slug)
+        val requestStravaNative = allowNativeApp && isStravaNativeConnector(slug)
         val nativeApp =
-            if (requestGoogleNative) ConnectorOauthStartRequestNativeAppAuthorization.ANDROID
-            else null
-        val response = requestOauthStart(slug, connectionId, methodId, nativeApp)
-        val googleNative =
-            (response.nativeAppAuthorization as? ConnectorOauthStartNativeAppAuthorizationVariant2)
-                ?.takeIf { requestGoogleNative }
-        if (googleNative != null) {
-            if (
-                googleNative.serverClientId.isBlank() ||
-                    googleNative.state.isBlank() ||
-                    googleNative.scopes.isEmpty() ||
-                    googleNative.scopes.any(String::isBlank)
-            ) {
-                throw ApiFailure.IncompatibleResponse()
+            if (requestGoogleNative || requestStravaNative) {
+                ConnectorOauthStartRequestNativeAppAuthorization.ANDROID
+            } else {
+                null
             }
-            return ConnectorAuthorization.GoogleNative(
-                methodId = methodId,
-                attemptId = response.oauthAttemptId,
-                serverClientId = googleNative.serverClientId,
-                scopes = googleNative.scopes,
-                state = googleNative.state,
-            )
+        val response = requestOauthStart(slug, connectionId, methodId, nativeApp)
+        when (val native = response.nativeAppAuthorization) {
+            null -> Unit
+            is ConnectorOauthStartNativeAppAuthorizationVariant2 -> {
+                if (!requestGoogleNative) throw ApiFailure.IncompatibleResponse()
+                if (
+                    native.serverClientId.isBlank() ||
+                        native.state.isBlank() ||
+                        native.scopes.isEmpty() ||
+                        native.scopes.any(String::isBlank)
+                ) {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+                return ConnectorAuthorization.GoogleNative(
+                    methodId = methodId,
+                    attemptId = response.oauthAttemptId,
+                    serverClientId = native.serverClientId,
+                    scopes = native.scopes,
+                    state = native.state,
+                )
+            }
+            is ConnectorOauthStartNativeAppAuthorizationVariant1 -> {
+                if (
+                    !requestStravaNative ||
+                        native.provider !=
+                            ConnectorOauthStartNativeAppAuthorizationVariant1Provider.STRAVA
+                ) {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+                val url = authorizationUrl(response.authorizationUrl)
+                if (!isValidStravaMobileAuthorizationUrl(url)) {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+                return ConnectorAuthorization.StravaNative(
+                    methodId = methodId,
+                    url = url,
+                    attemptId = response.oauthAttemptId,
+                )
+            }
         }
         return ConnectorAuthorization.Browser(
             authorizationUrl(response.authorizationUrl),

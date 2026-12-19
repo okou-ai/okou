@@ -62,8 +62,12 @@ internal class ConnectorAuthorizationController(
                     AuthorizationSnapshot(
                         reconciling = action.reconciling,
                         browserAttempt =
-                            (action.authorization as? ConnectorAuthorization.Browser)?.let {
-                                ConnectorBrowserAttempt(it.attemptId, action.browserOpened)
+                            when (val step = action.authorization) {
+                                is ConnectorAuthorization.Browser ->
+                                    ConnectorBrowserAttempt(step.attemptId, action.browserOpened)
+                                is ConnectorAuthorization.StravaNative ->
+                                    ConnectorBrowserAttempt(step.attemptId, action.browserOpened)
+                                else -> null
                             },
                         problem = action.problem,
                         canHandleNativeReturn = isOpen(),
@@ -174,7 +178,7 @@ internal class ConnectorAuthorizationController(
         id: String?,
         methodId: String,
         values: Map<String, String>,
-        allowGoogleNative: Boolean = true,
+        allowNativeApp: Boolean = true,
     ) {
         val state = mutableState.value
         val detail = state.detail.data ?: return
@@ -210,7 +214,7 @@ internal class ConnectorAuthorizationController(
             }
             when (
                 val step = runner.fenced {
-                    service.start(target, method, values, allowGoogleNative)
+                    service.start(target, method, values, allowNativeApp)
                 }
             ) {
                 is ConnectorAuthorization.Receipt ->
@@ -269,6 +273,26 @@ internal class ConnectorAuthorizationController(
         }
     }
 
+    fun openStravaNative(attemptId: String, launch: (HttpUrl) -> Boolean) {
+        if (!runner.ensureAuthorized()) return
+        val action = mutableState.value.action ?: return
+        val step = action.authorization as? ConnectorAuthorization.StravaNative ?: return
+        if (!isOpen() || action.busy || step.attemptId != attemptId) return
+        when (runner.launchBrowser(step.url, launch)) {
+            BrowserLaunchOutcome.Expired ->
+                updateAction {
+                    it.copy(
+                        authorization = null,
+                        browserOpened = false,
+                        problem = ConnectorProblem.AuthorizationIncomplete,
+                    )
+                }
+            BrowserLaunchOutcome.Unavailable -> fallbackNativeToBrowser(attemptId)
+            BrowserLaunchOutcome.Opened ->
+                updateAction { it.copy(browserOpened = true, problem = null) }
+        }
+    }
+
     fun beginGoogleNativeAuthorization(attemptId: String): Boolean {
         if (!runner.ensureAuthorized()) return false
         val action = mutableState.value.action ?: return false
@@ -303,15 +327,16 @@ internal class ConnectorAuthorizationController(
         updateAction { it.copy(googleNativeLaunched = false) }
     }
 
-    fun fallbackGoogleNativeToBrowser(attemptId: String) {
+    fun fallbackNativeToBrowser(attemptId: String) {
         if (!runner.ensureAuthorized()) return
         val action = mutableState.value.action ?: return
-        val step = action.authorization as? ConnectorAuthorization.GoogleNative ?: return
+        val step = action.authorization as? ConnectorAuthorization.NativeApp ?: return
         if (!isOpen() || action.busy || step.attemptId != attemptId) return
         if (runner.isExpired()) {
             updateAction {
                 it.copy(
                     authorization = null,
+                    browserOpened = false,
                     googleNativeLaunched = false,
                     problem = ConnectorProblem.AuthorizationIncomplete,
                 )
@@ -319,7 +344,12 @@ internal class ConnectorAuthorizationController(
             return
         }
         runAuthorization(
-            action = action.copy(authorization = null, googleNativeLaunched = false),
+            action =
+                action.copy(
+                    authorization = null,
+                    browserOpened = false,
+                    googleNativeLaunched = false,
+                ),
             classifyFailure = { error -> error.directStartFailure(mayAuthorize = false) },
         ) {
             val browser = runner.fenced {
@@ -352,7 +382,7 @@ internal class ConnectorAuthorizationController(
         val slug = action.target.slug ?: return
         val trimmed = serverAuthCode.trim()
         if (trimmed.isEmpty()) {
-            fallbackGoogleNativeToBrowser(attemptId)
+            fallbackNativeToBrowser(attemptId)
             return
         }
         if (runner.isExpired()) {
@@ -571,25 +601,8 @@ internal class ConnectorAuthorizationController(
                     }
                 }
             }
-            is ConnectorAuthorization.Browser -> {
-                if (!action.browserOpened) return
-                val slug = action.target.slug ?: return
-                runner.checkBrowserCompletion(
-                    onStart = { startBusyAction(action) },
-                    readCompletion = { service.oauthCompletion(slug, step.attemptId) },
-                    onReceipt = { receipt -> finishAuthorization(action.target, receipt) },
-                    onIncomplete = { expired ->
-                        updateAction {
-                            it.copy(
-                                authorization = it.authorization.takeUnless { expired },
-                                browserOpened = it.browserOpened && !expired,
-                                problem = ConnectorProblem.AuthorizationIncomplete,
-                            )
-                        }
-                    },
-                    onFailure = { outcome -> applyAuthorizationFailure(action.target, outcome) },
-                )
-            }
+            is ConnectorAuthorization.Browser -> checkBrowserAttempt(action, step.attemptId)
+            is ConnectorAuthorization.StravaNative -> checkBrowserAttempt(action, step.attemptId)
             is ConnectorAuthorization.GoogleNativeVerification -> {
                 val slug = action.target.slug ?: return
                 runner.runExclusive(
@@ -601,6 +614,26 @@ internal class ConnectorAuthorizationController(
             }
             else -> Unit
         }
+    }
+
+    private fun checkBrowserAttempt(action: ConnectorAction, attemptId: String) {
+        if (!action.browserOpened) return
+        val slug = action.target.slug ?: return
+        runner.checkBrowserCompletion(
+            onStart = { startBusyAction(action) },
+            readCompletion = { service.oauthCompletion(slug, attemptId) },
+            onReceipt = { receipt -> finishAuthorization(action.target, receipt) },
+            onIncomplete = { expired ->
+                updateAction {
+                    it.copy(
+                        authorization = it.authorization.takeUnless { expired },
+                        browserOpened = it.browserOpened && !expired,
+                        problem = ConnectorProblem.AuthorizationIncomplete,
+                    )
+                }
+            },
+            onFailure = { outcome -> applyAuthorizationFailure(action.target, outcome) },
+        )
     }
 
     private suspend fun checkGoogleNativeReceipt(
@@ -630,7 +663,8 @@ internal class ConnectorAuthorizationController(
                 updateAction {
                     val authorization =
                         when (val previous = it.authorization) {
-                            is ConnectorAuthorization.Browser ->
+                            is ConnectorAuthorization.Browser,
+                            is ConnectorAuthorization.StravaNative ->
                                 ConnectorAuthorization.Receipt(receipt, fromBrowser = true)
                             is ConnectorAuthorization.Device ->
                                 ConnectorAuthorization.Receipt(receipt, deviceCode = previous.code)

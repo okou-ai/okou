@@ -1484,7 +1484,7 @@ internal fun ConnectorActionFeedback(action: ConnectorAction?) {
             if (
                 action.reconciling ||
                     action.authorization is ConnectorAuthorization.Browser ||
-                    action.authorization is ConnectorAuthorization.GoogleNative ||
+                    action.authorization is ConnectorAuthorization.NativeApp ||
                     action.authorization is ConnectorAuthorization.GoogleNativeVerification ||
                     action.authorization is ConnectorAuthorization.DeviceVerification
             )

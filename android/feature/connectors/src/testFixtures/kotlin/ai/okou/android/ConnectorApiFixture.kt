@@ -44,6 +44,9 @@ const val CONNECTOR_DEVICE_EXAMPLE = "device-example"
 const val CONNECTOR_MANUAL_EXAMPLE = "manual-example"
 const val CONNECTOR_EXTERNAL_EXAMPLE = "external-example"
 const val CONNECTOR_EXTERNAL_ACCOUNT = "10000000-0000-4000-8000-000000000007"
+const val CONNECTOR_STRAVA_ACCOUNT = "10000000-0000-4000-8000-000000000008"
+const val CONNECTOR_STRAVA_MOBILE_URL =
+    "https://www.strava.com/oauth/mobile/authorize?client_id=strava-client&redirect_uri=https%3A%2F%2Fapp.okou.ai%2Fconnectors%2Fstrava%2Fcallback&response_type=code&scope=read%2Cactivity%3Aread_all%2Cprofile%3Aread_all&state=android-https-v1%3Afixture-strava-state"
 const val CONNECTOR_EXAMPLE_EXTERNAL_CODE = "fixture-authorization-code"
 const val CONNECTOR_EXAMPLE_DEVICE_CODE = "ABCD-1234"
 private const val DEVICE_POLL_PATH =
@@ -202,6 +205,7 @@ data class FixtureCustomConnector(
 class ConnectorApiFixture(
     includeGrantExamples: Boolean = false,
     private val requireDeviceEnvironment: Boolean = false,
+    includeStravaExample: Boolean = false,
 ) : Closeable {
     private val https = FixtureHttpsServer()
     private val transport: ApiTransport
@@ -315,6 +319,9 @@ class ConnectorApiFixture(
     val oauthStartRequests = AtomicInteger()
     val oauthCompletionRequests = AtomicInteger()
     @Volatile var enableAndroidGoogleNative = false
+    @Volatile var enableAndroidStravaNative = false
+    @Volatile var stravaNativeAuthorizationUrlOverride: String? = null
+    @Volatile var stravaNativeProviderOverride: String? = null
     @Volatile var googleNativeCallbackErrorMessage: String? = null
     @Volatile var loseFirstGoogleNativeCallbackReply = false
     @Volatile var googleNativeCallbackStarted: CountDownLatch? = null
@@ -385,6 +392,17 @@ class ConnectorApiFixture(
         }
         add(CatalogEntry("gmail", "Gmail", "查找邮件、整理往来记录和起草回复。", "email", 1))
         add(CatalogEntry("slack", "Slack", "查找团队消息、读取频道并起草更新。", "communication-collaboration", 2))
+        if (includeStravaExample) {
+            add(
+                CatalogEntry(
+                    "strava",
+                    "Strava",
+                    "Sync workouts and athlete profile data.",
+                    "health-fitness",
+                    null,
+                ),
+            )
+        }
         add(
             CatalogEntry(
                 "google-drive",
@@ -651,6 +669,26 @@ class ConnectorApiFixture(
             accounts[CONNECTOR_GMAIL_ACCOUNT] =
                 FixtureAccount("gmail", displayName, "gmail@example.com")
             oauthCompletion = CONNECTOR_GMAIL_ACCOUNT
+        }
+    }
+
+    fun seedStravaReconnectAccount() {
+        synchronized(accounts) {
+            accounts[CONNECTOR_STRAVA_ACCOUNT] =
+                FixtureAccount("strava", "Ada Runner", "ada@strava.example", expired = true)
+        }
+    }
+
+    fun authorizeStrava(displayName: String? = null) {
+        synchronized(accounts) {
+            val existing = accounts[CONNECTOR_STRAVA_ACCOUNT]
+            accounts[CONNECTOR_STRAVA_ACCOUNT] =
+                if (existing != null) {
+                    existing.copy(expired = false, scopeMismatch = false)
+                } else {
+                    FixtureAccount("strava", displayName, "ada@strava.example")
+                }
+            oauthCompletion = CONNECTOR_STRAVA_ACCOUNT
         }
     }
 
@@ -1473,12 +1511,22 @@ class ConnectorApiFixture(
             request.method == "POST" &&
                 (path == "/api/connectors/gmail/oauth/start" ||
                     path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start" ||
-                    path == "/api/connectors/slack/oauth/start") -> {
+                    path == "/api/connectors/slack/oauth/start" ||
+                    path == "/api/connectors/strava/oauth/start") -> {
                 oauthStartRequests.incrementAndGet()
                 val slug = parts[2]
                 val requestBody = body(request)
                 val account = requestBody["account"]?.jsonObject ?: return rejected(400)
-                val reconnect = path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start"
+                val reconnectAccountId =
+                    when (slug) {
+                        CONNECTOR_CALENDAR -> CONNECTOR_CALENDAR_SECONDARY
+                        "strava" ->
+                            synchronized(accounts) {
+                                accounts[CONNECTOR_STRAVA_ACCOUNT]?.let { CONNECTOR_STRAVA_ACCOUNT }
+                            }
+                        else -> null
+                    }
+                val reconnect = reconnectAccountId != null
                 val intent = if (reconnect) "reconnect" else "add"
                 val nativeAppAuthorization =
                     requestBody["nativeAppAuthorization"]?.jsonPrimitive?.contentOrNull
@@ -1491,7 +1539,7 @@ class ConnectorApiFixture(
                         account["intent"]?.jsonPrimitive?.contentOrNull != intent ||
                         reconnect &&
                             account["connectionId"]?.jsonPrimitive?.contentOrNull !=
-                                CONNECTOR_CALENDAR_SECONDARY
+                                reconnectAccountId
                 )
                     return rejected(400)
                 val scopes =
@@ -1511,8 +1559,15 @@ class ConnectorApiFixture(
                 val isGoogleSlug = slug == "gmail" || slug == CONNECTOR_CALENDAR
                 val useGoogleNative =
                     enableAndroidGoogleNative && isGoogleSlug && nativeAppAuthorization == "android"
+                val useStravaNative =
+                    enableAndroidStravaNative &&
+                        slug == "strava" &&
+                        nativeAppAuthorization == "android"
+                val isFallbackAttempt =
+                    (enableAndroidGoogleNative && isGoogleSlug && !useGoogleNative) ||
+                        (enableAndroidStravaNative && slug == "strava" && !useStravaNative)
                 val attemptId =
-                    if (enableAndroidGoogleNative && isGoogleSlug && !useGoogleNative) {
+                    if (isFallbackAttempt) {
                         CONNECTOR_FALLBACK_OAUTH_ATTEMPT
                     } else {
                         CONNECTOR_OAUTH_ATTEMPT
@@ -1520,7 +1575,14 @@ class ConnectorApiFixture(
                 latestOauthAttemptId = attemptId
                 json(
                     buildJsonObject {
-                        put("authorizationUrl", CONNECTOR_AUTHORIZATION_URL)
+                        put(
+                            "authorizationUrl",
+                            if (useStravaNative) {
+                                stravaNativeAuthorizationUrlOverride ?: CONNECTOR_STRAVA_MOBILE_URL
+                            } else {
+                                CONNECTOR_AUTHORIZATION_URL
+                            },
+                        )
                         put("oauthAttemptId", attemptId)
                         if (useGoogleNative) {
                             put(
@@ -1533,6 +1595,13 @@ class ConnectorApiFixture(
                                     )
                                     put("scopes", JsonArray(scopes.map(::JsonPrimitive)))
                                     put("state", CONNECTOR_GOOGLE_NATIVE_STATE)
+                                },
+                            )
+                        } else if (useStravaNative) {
+                            put(
+                                "nativeAppAuthorization",
+                                buildJsonObject {
+                                    put("provider", stravaNativeProviderOverride ?: "strava")
                                 },
                             )
                         }

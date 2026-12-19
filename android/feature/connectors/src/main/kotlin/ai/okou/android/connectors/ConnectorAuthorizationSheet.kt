@@ -318,6 +318,10 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
     val browserOpened = action?.browserOpened == true
     val canContinue = idle && action?.reconciling != true
     val googleNativeAuthorizer = LocalGoogleNativeAuthorizer.current
+    val stravaNativeAuthorizer = LocalStravaNativeAuthorizer.current
+    val openStrava = { attemptId: String ->
+        model.openStravaNative(attemptId) { stravaNativeAuthorizer.launch(context, it) }
+    }
     val currentGoogleStep by
         rememberUpdatedState(action?.authorization as? ConnectorAuthorization.GoogleNative)
     val googleNativeLauncher =
@@ -341,12 +345,19 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     model.cancelGoogleNativeAuthorization(activeStep.attemptId)
                 GoogleNativeAuthOutcome.FallbackToBrowser,
                 is GoogleNativeAuthOutcome.NeedsResolution ->
-                    model.fallbackGoogleNativeToBrowser(activeStep.attemptId)
+                    model.fallbackNativeToBrowser(activeStep.attemptId)
             }
         }
     if (step is ConnectorAuthorization.Browser) {
         LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
             if (canContinue && !browserOpened && action?.problem == null) continueInBrowser()
+        }
+    }
+    if (step is ConnectorAuthorization.StravaNative) {
+        LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
+            if (canContinue && !browserOpened && action?.problem == null) {
+                openStrava(step.attemptId)
+            }
         }
     }
     if (step is ConnectorAuthorization.GoogleNative) {
@@ -375,17 +386,17 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                                 IntentSenderRequest.Builder(outcome.intentSender).build(),
                             )
                         } catch (_: IntentSender.SendIntentException) {
-                            model.fallbackGoogleNativeToBrowser(step.attemptId)
+                            model.fallbackNativeToBrowser(step.attemptId)
                         } catch (_: ActivityNotFoundException) {
-                            model.fallbackGoogleNativeToBrowser(step.attemptId)
+                            model.fallbackNativeToBrowser(step.attemptId)
                         } catch (_: SecurityException) {
-                            model.fallbackGoogleNativeToBrowser(step.attemptId)
+                            model.fallbackNativeToBrowser(step.attemptId)
                         }
                     }
                     GoogleNativeAuthOutcome.Cancelled ->
                         model.cancelGoogleNativeAuthorization(step.attemptId)
                     GoogleNativeAuthOutcome.FallbackToBrowser ->
-                        model.fallbackGoogleNativeToBrowser(step.attemptId)
+                        model.fallbackNativeToBrowser(step.attemptId)
                 }
             }
         }
@@ -406,7 +417,9 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                 method.manualFields.any {
                     it.inputType == ConnectorManualFieldInputType.Password
                 })
-    val browserVerification = step is ConnectorAuthorization.Browser && browserOpened
+    val browserVerification =
+        (step is ConnectorAuthorization.Browser || step is ConnectorAuthorization.StravaNative) &&
+            browserOpened
     val browserReceipt = step is ConnectorAuthorization.Receipt && step.fromBrowser
     val deviceCode =
         when (step) {
@@ -429,7 +442,8 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
     val awaitingExternalReceipt = action?.awaitingExternalReceipt == true
     val submitLabel =
         when (step) {
-            is ConnectorAuthorization.Browser ->
+            is ConnectorAuthorization.Browser,
+            is ConnectorAuthorization.StravaNative ->
                 when {
                     checkingAuthorization -> R.string.connector_checking_code
                     startingAuthorization -> R.string.connector_submitting
@@ -522,6 +536,9 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                             is ConnectorAuthorization.Browser ->
                                 if (browserOpened) model.checkAuthorization()
                                 else continueInBrowser()
+                            is ConnectorAuthorization.StravaNative ->
+                                if (browserOpened) model.checkAuthorization()
+                                else openStrava(step.attemptId)
                             is ConnectorAuthorization.GoogleNative -> Unit
                             is ConnectorAuthorization.Device -> continueInBrowser()
                             is ConnectorAuthorization.External ->
@@ -537,14 +554,20 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                                     val builtinSlug =
                                         (detail.data?.entry?.target as? ConnectorTarget.Builtin)
                                             ?.slug
+                                    val allowNativeApp =
+                                        when {
+                                            builtinSlug == null -> false
+                                            isGoogleNativeConnector(builtinSlug) ->
+                                                googleNativeAuthorizer.isAvailable(context)
+                                            isStravaNativeConnector(builtinSlug) ->
+                                                stravaNativeAuthorizer.isAvailable(context)
+                                            else -> false
+                                        }
                                     model.startAuthorization(
                                         account?.id,
                                         method.id,
                                         values.filterValues { it.isNotBlank() },
-                                        allowGoogleNative =
-                                            builtinSlug != null &&
-                                                isGoogleNativeConnector(builtinSlug) &&
-                                                googleNativeAuthorizer.isAvailable(context),
+                                        allowNativeApp = allowNativeApp,
                                     )
                                 }
                         }
@@ -578,7 +601,8 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                                     stringResource(R.string.connector_checking_code),
                                     stringResource(R.string.connector_verify_authorization),
                                 )
-                            step is ConnectorAuthorization.Browser && !browserOpened ->
+                            (step is ConnectorAuthorization.Browser ||
+                                step is ConnectorAuthorization.StravaNative) && !browserOpened ->
                                 listOf(
                                     stringResource(R.string.connector_open_provider),
                                     stringResource(R.string.connector_submitting),
@@ -605,7 +629,10 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                         if (browserVerification || browserReceipt)
                             OkouActionButton(
                                 stringResource(R.string.connector_open_provider),
-                                continueInBrowser,
+                                onClick =
+                                    if (step is ConnectorAuthorization.StravaNative) {
+                                        { openStrava(step.attemptId) }
+                                    } else continueInBrowser,
                                 treatment = OkouActionTreatment.Outline,
                                 enabled = canContinue,
                             )
@@ -615,7 +642,11 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
         },
     ) {
         ConnectorAuthorizationAccount(accountLabel)
-        if (step is ConnectorAuthorization.Browser || browserReceipt)
+        if (
+            step is ConnectorAuthorization.Browser ||
+                step is ConnectorAuthorization.StravaNative ||
+                browserReceipt
+        )
             Text(stringResource(R.string.connector_return_browser), style = connectorBodyType())
         if (deviceCode != null) {
             Text(stringResource(R.string.connector_device_code), style = connectorBodyType())
@@ -683,6 +714,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     )
                 }
             is ConnectorAuthorization.Browser,
+            is ConnectorAuthorization.StravaNative,
             is ConnectorAuthorization.GoogleNative,
             is ConnectorAuthorization.GoogleNativeVerification,
             is ConnectorAuthorization.Device,
