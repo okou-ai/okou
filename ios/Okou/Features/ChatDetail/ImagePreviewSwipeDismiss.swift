@@ -17,13 +17,19 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
       let insets = geometry.safeAreaInsets
       let height = geometry.size.height + insets.top + insets.bottom
       let progress = reduceMotion ? 0 : min(1, abs(dragOffset) / max(1, height * 0.25))
+      let bottomRadius = OkouRadius.sheet * progress
       content()
         .environment(\.imagePreviewPan, { handle($0, height: height) })
-        .background(OkouColor.background)
-        .mask {
-          RoundedRectangle(cornerRadius: OkouRadius.sheet * progress)
-            .ignoresSafeArea()
-        }
+        // Keep the same top edge at rest and in flight. A background that extends into
+        // the status bar only while touching it would jump on the first frame of a drag.
+        .padding(.top, OkouSpace.xs)
+        .padding(.bottom, insets.bottom)
+        .background(OkouColor.background, ignoresSafeAreaEdges: [])
+        .clipShape(
+          UnevenRoundedRectangle(
+            topLeadingRadius: OkouRadius.sheet, bottomLeadingRadius: bottomRadius,
+            bottomTrailingRadius: bottomRadius, topTrailingRadius: OkouRadius.sheet)
+        )
         .scaleEffect(1 - 0.06 * progress)
         .offset(y: reduceMotion ? 0 : dragOffset)
         .opacity(reduceMotion && isLeaving ? 0 : 1)
@@ -37,6 +43,7 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
           ImagePreviewPan { pan in handle(pan, height: height) }
         )
         .allowsHitTesting(!isLeaving)
+        .ignoresSafeArea(.container, edges: .bottom)
     }
     .presentationBackground(.clear)
     .accessibilityAction(.escape, dismiss)

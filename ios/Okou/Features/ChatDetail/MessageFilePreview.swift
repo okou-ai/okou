@@ -13,7 +13,8 @@ extension View {
     func presented(_ active: Bool) -> Binding<Bool> {
       Binding(get: { active }, set: { if !$0 { dismiss() } })
     }
-    return self
+    return
+      self
       .sheet(isPresented: presented(kind != nil && kind != .image), content: preview)
       .fullScreenCover(isPresented: presented(kind == .image)) {
         ImagePreviewSwipeDismiss(dismiss: dismiss, content: preview)
