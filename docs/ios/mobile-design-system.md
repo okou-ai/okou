@@ -818,10 +818,11 @@ feature; the catalog shows each one.
   so the sheet survives the keyboard going down and the keyboard comes back after it. The
   composer's only leading control is `+`, which opens **Add to
   chat** (`ComposerAddSheet`, after Manus and Claude): a sideways strip of 88 pt tiles —
-  `OkouActionTile` Camera, then the latest photos as `OkouMediaThumbnail`s once the reader
-  lets Okou see the library — where photos are picked with `OkouSelectionMark` (an open
-  white ring, then the web checkbox's amber fill with an ink check) and added with one
-  "Add N" primary button; then rows: All photos (the system picker), Scan Document (where
+  `OkouActionTile` Camera, then the latest 24 photos and videos as `OkouMediaThumbnail`s once
+  the reader lets Okou see the library. Videos show a still frame with the duration in
+  the bottom trailing corner. Pick items with `OkouSelectionMark` (an open
+  white ring, then the web checkbox's amber fill with an ink check) and add them with the
+  "Add N" primary button. The rows below are All photos (the system picker), Scan Document (where
   the device can scan), Choose Files, Connectors (with "Confirm settings" while they are
   uncertain) and Clear draft. A connector uncertainty badge stays on `+`; opening the
   sheet never enables service access. The camera, pickers and connectors open once the

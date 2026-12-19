@@ -11,7 +11,7 @@
 "NSMicrophoneUsageDescription" = "Okou menggunakan mikrofon saat Anda mendiktekan pesan.";
 
 /* Privacy - Photo Library Usage Description */
-"NSPhotoLibraryUsageDescription" = "Okou menampilkan foto terbaru Anda agar Anda dapat melampirkannya ke pesan.";
+"NSPhotoLibraryUsageDescription" = "Okou menampilkan foto dan video terbaru Anda agar Anda dapat melampirkannya ke pesan.";
 
 /* Home Screen quick action */
 "New chat" = "Chat baru";
