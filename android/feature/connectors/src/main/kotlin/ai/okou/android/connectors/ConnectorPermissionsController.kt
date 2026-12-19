@@ -19,6 +19,7 @@ internal class ConnectorPermissionsController(
     private val reads: ConnectorReadRunner,
     private val mutableState: MutableStateFlow<ConnectorUiState>,
     private val snapshotClock: TimeSource,
+    private val wallClock: Clock,
     private val authorized: () -> Boolean,
     private val canLoad: () -> Boolean,
     private val onPermissionsSaved: () -> Unit,
@@ -130,7 +131,7 @@ internal class ConnectorPermissionsController(
                                 current.permissionDraft.prune(
                                     catalog,
                                     current.confirmedPermissionGrants,
-                                    Clock.System.now(),
+                                    wallClock.now(),
                                 ),
                     )
                 }
@@ -193,7 +194,7 @@ internal class ConnectorPermissionsController(
                                         latest.permissionDraft.prune(
                                             catalog,
                                             confirmed,
-                                            Clock.System.now(),
+                                            wallClock.now(),
                                         ),
                                 )
                             } else latest
@@ -276,7 +277,7 @@ internal class ConnectorPermissionsController(
             return
         val draft =
             update(state.permissionDraft)
-                .prune(catalog, state.confirmedPermissionGrants, Clock.System.now())
+                .prune(catalog, state.confirmedPermissionGrants, wallClock.now())
         mutableState.value =
             state.copy(permissionDraft = draft, permissionSave = ConnectorPermissionSave.Idle)
     }
@@ -286,7 +287,7 @@ internal class ConnectorPermissionsController(
         val slug = state.slug ?: return
         if (!permissionsRequested || !canLoad() || permissionWriteJobs[slug]?.isActive == true)
             return
-        val plan = state.permissionSavePlan(Clock.System.now()) ?: return
+        val plan = state.permissionSavePlan(wallClock.now()) ?: return
         permissionGrantJob?.cancel()
         permissionGrantJob = null
         permissionGrantsInvalidated = false
@@ -343,7 +344,7 @@ internal class ConnectorPermissionsController(
                                     current.permissionDraft.prune(
                                         catalog,
                                         grants,
-                                        Clock.System.now(),
+                                        wallClock.now(),
                                     )
                                 } else current.permissionDraft
                             current.copy(permissionGrants = confirmed, permissionDraft = draft)

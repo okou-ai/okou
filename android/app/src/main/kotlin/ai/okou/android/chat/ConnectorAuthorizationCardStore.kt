@@ -59,7 +59,13 @@ internal class ConnectorAuthorizationCardStore(
         get() = overlayAuthorization.connector
 
     internal val customAuthorization =
-        CustomConnectorAuthorization(service, scope, book::report, monotonicClock)
+        CustomConnectorAuthorization(
+            service,
+            scope,
+            book::report,
+            monotonicClock,
+            authorized = { authorization.isSessionAuthorized },
+        )
 
     sealed interface Review {
         data class Builtin(

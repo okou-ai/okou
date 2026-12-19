@@ -3,6 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.markContentReadStart
 import kotlin.time.TimeSource
@@ -219,8 +220,10 @@ class ModelUsageSettings(
                     }
                     onSessionFailure(error)
                     if (!authorized()) return@launch
+                    val denied = error.isAccessDeniedFailure()
+                    if (denied) snapshots.clear()
                     mutable.update { state ->
-                        val cached = state.data.value
+                        val cached = state.data.value.takeUnless { denied }
                         state.copy(
                             data =
                                 SettingsRead(

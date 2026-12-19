@@ -1,7 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.isFreshMemorySnapshot
@@ -139,12 +139,10 @@ class FeatureSwitchSettings(
                     if (!authorized() || revision != token) return@launch
                     onSessionFailure(error)
                     if (!authorized()) return@launch
-                    if (error is ApiFailure.Http && error.status == 403) confirmedAt = null
+                    val denied = error.isAccessDeniedFailure()
+                    if (denied) confirmedAt = null
                     mutable.update {
-                        val retained =
-                            it.catalog.value.takeUnless {
-                                error is ApiFailure.Http && error.status == 403
-                            }
+                        val retained = it.catalog.value.takeUnless { denied }
                         it.copy(
                             catalog =
                                 it.catalog.copy(

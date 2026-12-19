@@ -130,7 +130,7 @@ class ArtifactCatalogModel(
     catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
     private val unavailableThreads: Flow<Set<String>> = emptyFlow(),
     private val wallMillis: () -> Long = System::currentTimeMillis,
-    private val snapshotClock: TimeSource = MemorySnapshotClock,
+    internal val snapshotClock: TimeSource = MemorySnapshotClock,
     private val onCatalogDenied: (() -> Unit)? = null,
     private val onCatalogRefreshed: (ArtifactQuery) -> Unit = {},
     sharedInlineImages: InlineArtifactImages? = null,
@@ -651,7 +651,7 @@ class ArtifactCatalogModel(
                     checking = true,
                     syncingStale =
                         confirmedAt != null && contentReadCacheIsStale(confirmedAt, startedAt),
-                    readStart = markContentReadStart(MemorySnapshotClock),
+                    readStart = markContentReadStart(snapshotClock),
                     refreshFailure = previous.refreshFailure,
                 )
             updateCatalog { it.copy(relatedChats = state) }
@@ -769,7 +769,7 @@ class ArtifactCatalogModel(
                 checking = true,
                 syncingStale =
                     baseline != null && contentReadCacheIsStale(baseline.confirmedAt, startedAt),
-                readStart = markContentReadStart(MemorySnapshotClock),
+                readStart = markContentReadStart(snapshotClock),
                 confirmedIds = previous.confirmedIds.takeIf { it == ids },
                 refreshFailure = previous.refreshFailure,
             )

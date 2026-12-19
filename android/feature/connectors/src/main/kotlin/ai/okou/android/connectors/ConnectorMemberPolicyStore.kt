@@ -205,9 +205,6 @@ class ConnectorMemberPolicyStore(
                         mutable.first { it.pendingPolicies[key]?.version != attempted.version }
                     },
                     onError = { reportFailure(it, callerJob) },
-                    isDefinitivelyRejected = {
-                        !it.hasUncertainResponse() || it.connectionFailed()
-                    },
                 ) {
                     service.setAccountPolicy(key.target, key.connectionId, attempted.choice)
                 }
@@ -347,7 +344,7 @@ class ConnectorMemberPolicyStore(
             onPolicyAccountMissing(target, connectionId)
             return
         }
-        val mayHaveSaved = error.hasUncertainResponse() && !error.connectionFailed()
+        val mayHaveSaved = error.hasUncertainResponse()
         if (status != 403 && !mayHaveSaved) return
         onPolicyInvalidated(target, connectionId, mayHaveSaved)
     }

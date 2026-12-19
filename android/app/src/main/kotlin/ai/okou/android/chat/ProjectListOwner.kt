@@ -376,8 +376,7 @@ internal class ProjectListOwner(
 
     private suspend fun persistProjects(candidate: ConfirmedProjects): ConfirmedProjects =
         try {
-            val savedEpoch =
-                cache.saveProjectsWithEpoch(candidate.checkpoint, System.currentTimeMillis())
+            val savedEpoch = cache.saveProjectsWithEpoch(candidate.checkpoint, wallMillis())
             if (savedEpoch != null) {
                 requireCurrent()
                 persistedCacheEpoch = savedEpoch
