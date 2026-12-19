@@ -605,6 +605,63 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun rejectedRunsKeepReadableRulesAndFailuresTakePriorityOverQueueReceipts() =
+        check { service, model ->
+            val first = service.boundRule()
+            val second = first.copy(id = "second")
+            val third = first.copy(id = "third")
+            val rules = listOf(first, second, third)
+            service.chatRead = { rules }
+            service.manualRun = {
+                when (it) {
+                    first.id -> throw httpError(403)
+                    second.id -> WorkflowRunResponse("one", null)
+                    else -> throw httpError(409)
+                }
+            }
+            model.showChatAutomations("one")
+            runCurrent()
+            val state = model.chatAutomations
+            service.chatRead = { throw networkError() }
+            rules.forEach { model.runChatAutomation("one", it.id) }
+            runCurrent()
+            assertTrue(state.value.pending.isEmpty())
+            assertEquals(rules, state.value.rules)
+            val denied = checkNotNull(state.value.outcome)
+            assertEquals(ChatRunOutcome.Rejected, denied.value)
+            model.clearChatRunOutcome(denied)
+            val conflict = checkNotNull(state.value.outcome)
+            assertEquals(ChatRunOutcome.Rejected, conflict.value)
+            model.clearChatRunOutcome(conflict)
+            assertEquals(ChatRunOutcome.Queued, state.value.outcome?.value)
+            advance(6_001)
+            assertTrue(state.value.failure is WorkflowReadFailure.Failed)
+            assertEquals(rules, state.value.rules)
+            model.showChatAutomations(null)
+            model.showChatAutomations("one")
+            assertNull(state.value.outcome)
+            assertEquals(rules, state.value.rules)
+        }
+
+    @Test
+    fun missingRunTargetRemovesOnlyThatRuleFromThePageAndCache() = check { service, model ->
+        val missing = service.boundRule()
+        val remaining = missing.copy(id = "remaining")
+        service.chatRead = { listOf(missing, remaining) }
+        service.manualRun = { throw httpError(404) }
+        model.showChatAutomations("one")
+        runCurrent()
+        service.chatRead = { throw networkError() }
+        model.runChatAutomation("one", missing.id)
+        advance(6_001)
+        val state = model.chatAutomations
+        assertEquals(listOf(remaining), state.value.rules)
+        model.showChatAutomations(null)
+        model.showChatAutomations("one")
+        assertEquals(listOf(remaining), state.value.rules)
+    }
+
+    @Test
     fun lostRunResponseIsNeverResubmittedAndConflictsAreRejected() = check { service, model ->
         val rule = service.boundRule()
         var attempts = 0
@@ -623,6 +680,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         model.runChatAutomation("one", rule.id)
         runCurrent()
         assertEquals(2, attempts)
+        assertEquals(first, model.chatAutomations.value.outcome)
         model.clearChatRunOutcome(first)
         assertEquals(ChatRunOutcome.Rejected, model.chatAutomations.value.outcome?.value)
     }

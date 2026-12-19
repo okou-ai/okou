@@ -244,9 +244,11 @@ internal data class ChatAutomationState(
     val startedAt: TimeMark? = null,
     val failure: WorkflowReadFailure? = null,
     val pending: Set<String> = emptySet(),
-    val outcome: FeedbackReceipt<ChatRunOutcome>? = null,
+    val outcomes: List<FeedbackReceipt<ChatRunOutcome>> = emptyList(),
 ) {
     val rules = groups?.values?.flatten()
+    val outcome
+        get() = outcomes.firstOrNull { it.value != ChatRunOutcome.Queued } ?: outcomes.firstOrNull()
 }
 
 internal enum class ChatRunOutcome {
@@ -468,7 +470,7 @@ class WorkflowModel(
         )
             return
         if (current.rules?.any { it.id == ruleId && it.official == null } != true) return
-        chat.value = current.copy(pending = current.pending + ruleId, outcome = null)
+        chat.value = current.copy(pending = current.pending + ruleId)
         viewModelScope.launch {
             // This command has no idempotency key. A lost response cannot be replayed.
             val outcome =
@@ -486,11 +488,9 @@ class WorkflowModel(
                     if (!authorized()) return@launch
                     reportSessionFailure(error)
                     if (error is ApiFailure.Http && error.status in setOf(403, 404, 409)) {
-                        chatRules.remove(threadId)
-                        if (chat.value.threadId == threadId) {
-                            chat.value = chat.value.copy(groups = null)
-                            invalidateChatAutomations(threadId)
-                        }
+                        // Losing write access to one rule does not revoke access to the list.
+                        if (error.status == 404) forgetChatRule(threadId, ruleId)
+                        invalidateChatAutomations(threadId)
                     }
                     if (
                         error.writeDidNotExecute() ||
@@ -502,15 +502,30 @@ class WorkflowModel(
             chat.value =
                 chat.value.copy(
                     pending = chat.value.pending - ruleId,
-                    outcome =
-                        if (chat.value.threadId == threadId) FeedbackReceipt(outcome)
-                        else chat.value.outcome,
+                    outcomes =
+                        if (chat.value.threadId == threadId)
+                            chat.value.outcomes + FeedbackReceipt(outcome)
+                        else chat.value.outcomes,
                 )
         }
     }
 
     internal fun clearChatRunOutcome(receipt: FeedbackReceipt<ChatRunOutcome>) {
-        if (chat.value.outcome === receipt) chat.value = chat.value.copy(outcome = null)
+        chat.value = chat.value.copy(outcomes = chat.value.outcomes - receipt)
+    }
+
+    private fun forgetChatRule(threadId: String, ruleId: String) {
+        fun Map<ChatWorkflow, List<WorkflowAutomation>>.withoutRule() = mapValues { (_, rules) ->
+            rules.filterNot { it.id == ruleId }
+        }
+            .filterValues { it.isNotEmpty() }
+
+        chatRules.updateValues { id, groups ->
+            if (id == threadId) groups.withoutRule() else groups
+        }
+        if (chat.value.threadId == threadId) {
+            chat.value = chat.value.copy(groups = chat.value.groups?.withoutRule())
+        }
     }
 
     private fun stopReads(keepCatalog: Boolean = false) {
