@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.45.1](https://github.com/okou-ai/okou/compare/cli-v11.45.0...cli-v11.45.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **chat:** show instant status only after optimistic send ([#57695](https://github.com/okou-ai/okou/issues/57695)) ([4b5ca8d](https://github.com/okou-ai/okou/commit/4b5ca8d71b2219cee5d518c1d9b584bc12c51296))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.76.1
+    * @okouai/core bumped to 8.1002.0
+    * @okouai/pi-agent-runtime bumped to 1.59.1
+
 ## [11.45.0](https://github.com/okou-ai/okou/compare/cli-v11.44.1...cli-v11.45.0) (2026-12-18)
 
 

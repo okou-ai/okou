@@ -11,6 +11,26 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.82.1](https://github.com/okou-ai/okou/compare/api-v3.82.0...api-v3.82.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **api:** advance the draft epoch on send despite racing autosaves ([#57696](https://github.com/okou-ai/okou/issues/57696)) ([dd6ce26](https://github.com/okou-ai/okou/commit/dd6ce26ba05cb84240e73957ab2b10da5b77c3e3))
+* **api:** gate cn2 relay candidates and scopes by org entitlement alone ([#57675](https://github.com/okou-ai/okou/issues/57675)) ([7940bdd](https://github.com/okou-ai/okou/commit/7940bdda87adf1a01d35788dc9b6405be3071957))
+* **chat:** show instant status only after optimistic send ([#57695](https://github.com/okou-ai/okou/issues/57695)) ([4b5ca8d](https://github.com/okou-ai/okou/commit/4b5ca8d71b2219cee5d518c1d9b584bc12c51296))
+* use ably only to notify clients of draft changes ([#57686](https://github.com/okou-ai/okou/issues/57686)) ([fffa65d](https://github.com/okou-ai/okou/commit/fffa65df4afd026322d0d0e99be9526d79b2bdb5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.76.1
+    * @okouai/core bumped to 8.1002.0
+    * @okouai/db bumped to 3.41.1
+    * @okouai/pi-agent-runtime bumped to 1.59.1
+
 ## [3.82.0](https://github.com/okou-ai/okou/compare/api-v3.81.0...api-v3.82.0) (2026-12-18)
 
 

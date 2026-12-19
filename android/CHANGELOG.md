@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.170.1](https://github.com/okou-ai/okou/compare/android-v0.170.0...android-v0.170.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **android:** align chat action cards and review sheets with design specs ([#57679](https://github.com/okou-ai/okou/issues/57679)) ([5cd3fc6](https://github.com/okou-ai/okou/commit/5cd3fc67fca62775f03572d6bcad023ca3a13e52))
+
 ## [0.170.0](https://github.com/okou-ai/okou/compare/android-v0.169.0...android-v0.170.0) (2026-12-18)
 
 

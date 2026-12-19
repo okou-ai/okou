@@ -17,6 +17,25 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1002.0](https://github.com/okou-ai/okou/compare/core-v8.1001.0...core-v8.1002.0) (2026-12-19)
+
+
+### Features
+
+* promote realtime drafts to beta ([#57692](https://github.com/okou-ai/okou/issues/57692)) ([fa963c5](https://github.com/okou-ai/okou/commit/fa963c5fa5f8404ed4cb48943e3207703741bf90))
+
+
+### Bug Fixes
+
+* **chat:** show instant status only after optimistic send ([#57695](https://github.com/okou-ai/okou/issues/57695)) ([4b5ca8d](https://github.com/okou-ai/okou/commit/4b5ca8d71b2219cee5d518c1d9b584bc12c51296))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.76.1
+
 ## [8.1001.0](https://github.com/okou-ai/okou/compare/core-v8.1000.0...core-v8.1001.0) (2026-12-18)
 
 
