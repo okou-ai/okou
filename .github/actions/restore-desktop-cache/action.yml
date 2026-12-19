@@ -1,0 +1,37 @@
+name: Restore Desktop build cache
+description: Restore one exact, main-published macOS cache using the native R2 transport
+
+inputs:
+  name:
+    description: Desktop cache partition
+    required: true
+  key:
+    description: Compatible toolchain and dependency identity
+    required: true
+  path:
+    description: Directory consumed by the native tool
+    required: true
+
+outputs:
+  publish:
+    description: A trusted main build can fill or refresh this entry
+    value: ${{ steps.restore.outputs.publish }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore the main receipt
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ios-r2-${{ inputs.name }}.json
+        key: ios-r2-v1-${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: ios-r2-v1-${{ inputs.name }}-
+    - name: Verify and restore the archive
+      id: restore
+      shell: bash
+      env:
+        CACHE_NAME: ${{ inputs.name }}
+        CACHE_KEY: ${{ inputs.key }}
+        CACHE_PATH: ${{ inputs.path }}
+      run: python3 -I ios/scripts/build-cache.py restore-exact
