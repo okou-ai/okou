@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -1193,6 +1194,28 @@ class HubArtifactNavigationTest {
             assertFalse(navigation.finishWorkflowDraft(currentId = null, restore = true))
             assertNull(navigation.active.page.selectedId)
         }
+    }
+
+    @Test
+    fun localFileSaveTargetRoundTripsBoundedKeyAndDropsOversizedKeyOnSave() {
+        val restoration = StateRestorationTester(compose)
+        lateinit var target: MutableState<String?>
+        restoration.setContent {
+            val state = rememberLocalFileSaveTarget()
+            SideEffect { target = state }
+        }
+        idle {
+            target.value = "0:docs/report.pdf"
+            verifySavedState(compose.activity)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        idle {
+            assertEquals("0:docs/report.pdf", target.value)
+            target.value = "0:${"a".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS)}"
+            verifySavedState(compose.activity)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        idle { assertNull(target.value) }
     }
 }
 

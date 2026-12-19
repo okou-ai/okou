@@ -123,7 +123,11 @@ fun rememberArtifactPageState(
                                 ArtifactCatalogOpening(
                                     ArtifactQuery(
                                         it,
-                                        (fields["openingKeyword"] as? String).orEmpty(),
+                                        (fields["openingKeyword"] as? String)
+                                            ?.takeIf { keyword ->
+                                                keyword.length <= MAX_SAVED_SEARCH_QUERY_CHARS
+                                            }
+                                            .orEmpty(),
                                     ),
                                     restoreArtifactPreviewMode(
                                         raw = fields["openingMode"],

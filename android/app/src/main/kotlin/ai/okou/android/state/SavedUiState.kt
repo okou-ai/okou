@@ -358,9 +358,20 @@ internal fun rememberDraftAttachmentPreview(): MutableState<String?> = rememberS
 }
 
 @Composable
-internal fun rememberLocalFileSaveTarget(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
-}
+internal fun rememberLocalFileSaveTarget(): MutableState<String?> =
+    rememberSaveable(
+        stateSaver =
+            Saver<String?, String>(
+                save = { target ->
+                    target?.takeIf { it.isNotEmpty() && !it.isInMemoryOnlyArtifactLink() }
+                },
+                restore = { saved ->
+                    saved.takeIf { it.isNotEmpty() && !it.isInMemoryOnlyArtifactLink() }
+                },
+            ),
+    ) {
+        mutableStateOf(null)
+    }
 
 @Composable
 internal fun rememberDraftAttachmentsOpen(): MutableState<Boolean> = rememberSaveable {
