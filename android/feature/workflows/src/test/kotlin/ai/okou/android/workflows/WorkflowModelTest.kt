@@ -545,6 +545,91 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun catalogRenameReachesCachedChatsAndOverridesOlderDirectoryNames() = workflowTest {
+        val rule = service.boundRule()
+        service.chatRead = { listOf(rule) }
+        model.showChatAutomations("one")
+        runCurrent()
+        model.showChatAutomations(null)
+
+        val catalog = service.holdCatalog()
+        val directory = service.holdRules()
+        showDirectory()
+        val renamed = service.summary.copy(displayName = "Weekly release")
+        completeAndRun(catalog, listOf(renamed))
+        completeAndRun(directory, listOf(service.automationItem(rule.copy(workflow = null))))
+        showDirectory(false)
+
+        service.chatRead = { throw networkError() }
+        model.showChatAutomations("one")
+        advance(6_001)
+        val groups = checkNotNull(model.chatAutomations.value.groups)
+        assertEquals(renamed.displayName, groups.keys.single().displayName)
+        assertEquals(rule.id, groups.values.single().single().id)
+    }
+
+    @Test
+    fun lateDirectoryCannotAddAnInvisibleWorkflowToAPreviouslyEmptyChat() = workflowTest {
+        service.chatRead = { emptyList() }
+        model.showChatAutomations("one")
+        runCurrent()
+        model.showChatAutomations(null)
+
+        val catalog = service.holdCatalog()
+        val directory = service.holdRules()
+        showDirectory()
+        completeAndRun(catalog, emptyList())
+        val hidden = service.weeklyRule().copy(chatThreadId = "one")
+        completeAndRun(directory, listOf(service.automationItem(hidden)))
+        showDirectory(false)
+
+        model.showChatAutomations("one")
+        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+    }
+
+    @Test
+    fun laterCatalogUpdatesChatHeadingsAndDropsRevokedDirectoryRules() = workflowTest {
+        service.chatRead = { emptyList() }
+        model.showChatAutomations("one")
+        runCurrent()
+        model.showChatAutomations(null)
+
+        val catalog = service.holdCatalog()
+        val rule = service.weeklyRule().copy(chatThreadId = "one")
+        val removed = service.summary.copy(id = "removed")
+        service.rulesRead = {
+            listOf(
+                service.automationItem(rule),
+                service.automationItem(rule.copy(id = "old"), removed),
+            )
+        }
+        showDirectory()
+        val renamed = service.summary.copy(displayName = "Renamed on another device")
+        completeAndRun(catalog, listOf(renamed))
+        assertEquals(mapOf(workflowId to listOf(rule)), ui.rules)
+        showDirectory(false)
+
+        model.showChatAutomations("one")
+        val groups = checkNotNull(model.chatAutomations.value.groups)
+        assertEquals(renamed.displayName, groups.keys.single().displayName)
+        assertEquals(listOf(rule), groups.values.single())
+    }
+
+    @Test
+    fun catalogDuringFirstChatReadFiltersHiddenOwnersAndKeepsSystemRules() = workflowTest {
+        val stale = CompletableDeferred<List<WorkflowAutomation>>()
+        service.chatRead = { stale.await() }
+        model.showChatAutomations("one")
+        runCurrent()
+        service.catalogRead = { emptyList() }
+        openSearch()
+
+        val system = service.systemRule()
+        completeAndRun(stale, listOf(service.boundRule(), system))
+        assertEquals(listOf(system), model.chatAutomations.value.rules)
+    }
+
+    @Test
     fun directoryRefreshReconcilesCachedChatRulesWithoutRenewingTheirAge() = workflowTest {
         val active = service.boundRule()
         val deleted = active.copy(id = "deleted")

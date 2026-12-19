@@ -438,7 +438,7 @@ class WorkflowModel(
                         failure = chat.value.failure.whileReading(chat.value.rules != null),
                     )
                 retryReads({ chat.value = chat.value.copy(failure = it, startedAt = null) }) {
-                    val result = read { operations.chatAutomations(threadId) }
+                    val result = read { readRules { operations.chatAutomations(threadId) } }
                     if (!authorized() || chat.value.threadId != threadId) return@retryReads null
                     val error = result.exceptionOrNull()
                     when {
@@ -448,12 +448,14 @@ class WorkflowModel(
                         }
                         error != null -> return@retryReads error
                         else -> {
-                            val rules = result.getOrThrow()
-                            val groups = rules.groupBy { checkNotNull(it.workflow) }
+                            val (rules, catalog) = result.getOrThrow()
+                            val groups =
+                                rules.groupBy { checkNotNull(it.workflow) }.withCatalog(catalog)
                             chatRules.put(threadId, groups)
                             chat.value =
                                 chat.value.copy(groups = groups, failure = null, startedAt = null)
-                            if (rules.any { it.source.connector != null }) loadConnections()
+                            if (chat.value.rules.orEmpty().any { it.source.connector != null })
+                                loadConnections()
                         }
                     }
                     null
@@ -687,11 +689,25 @@ class WorkflowModel(
         )
     }
 
+    // A catalog confirmed during a rule read also covers owners that have never been cached.
+    private suspend fun <T> readRules(
+        fetch: suspend () -> T,
+    ): Pair<T, Map<String, WorkflowCatalogItem>?> {
+        val before = catalogRead.receipt
+        val rules = fetch()
+        val catalog =
+            if (catalogRead.receipt === before) null
+            else mutable.value.catalog?.associateBy(WorkflowCatalogItem::id)
+        return rules to catalog
+    }
+
     private fun loadDirectoryRules() {
         refreshRange(
             rulesRead,
-            fetch = operations::workflowAutomations,
-            receive = ::publishDirectoryRules,
+            fetch = { readRules(operations::workflowAutomations) },
+            receive = { (directory, catalog), updates ->
+                publishDirectoryRules(directory, catalog, updates)
+            },
             denied = {
                 mutable.value =
                     mutable.value.copy(rules = null, rulesFailure = WorkflowReadFailure.Unavailable)
@@ -780,22 +796,11 @@ class WorkflowModel(
         val summaries = rows.associateBy(WorkflowCatalogItem::id)
         val current = mutable.value
         val previouslyKnown = current.catalog.orEmpty().mapTo(mutableSetOf()) { it.id }
+        previouslyKnown.addAll(current.rules.orEmpty().keys)
         previouslyKnown.addAll(details.keys)
         selected?.let(previouslyKnown::add)
-        // A workflow may have been seen only in a chat. The catalog excludes system workflows.
-        val openChat = chat.value
-        updateChatGroups { _, groups ->
-            groups.filter { (workflow, rules) ->
-                if (rules.any { it.official != null }) return@filter true
-                previouslyKnown.add(workflow.id)
-                workflow.id in summaries || updates[workflow.id] != null
-            }
-        }
+        updateChatGroups { _, groups -> groups.withCatalog(summaries, updates) }
         val removed = previouslyKnown.filter { it !in summaries && updates[it] == null }
-        if (openChat.groups != chat.value.groups && chatRead?.isActive == true) {
-            // A search can revoke access while an older chat refresh is still in flight.
-            openChat.threadId?.let(::invalidateChatAutomations)
-        }
         for (id in removed) {
             details.remove(id)
             rulesRead.pending?.updates?.set(id, null)
@@ -831,9 +836,12 @@ class WorkflowModel(
     }
 
     private fun publishDirectoryRules(
-        directory: WorkspaceWorkflowAutomations,
+        response: WorkspaceWorkflowAutomations,
+        catalog: Map<String, WorkflowCatalogItem>?,
         updates: Map<String, WorkflowDirectoryUpdate?>,
     ) {
+        val directory =
+            if (catalog == null) response else response.filter { it.workflow.id in catalog }
         val confirmed =
             directory.groupBy({ it.workflow.id }, { it.automation }).withDirectoryUpdates(updates)
         // A previously empty chat can receive its first rule. Newer detail confirmations
@@ -847,14 +855,8 @@ class WorkflowModel(
         updateChatGroups { threadId, groups ->
             val owners = groups.keys.associateByTo(linkedMapOf(), ChatWorkflow::id)
             for ((workflow, _) in deliveries[threadId].orEmpty()) {
-                if (workflow.id in owners) continue
                 owners[workflow.id] =
-                    ChatWorkflow(
-                        workflow.id,
-                        workflow.name,
-                        workflow.displayName,
-                        workflow.description,
-                    )
+                    (catalog?.get(workflow.id) ?: workflow.toCatalogItem()).chatOwner()
             }
             owners.values
                 .associateWith { workflow ->
@@ -1478,6 +1480,24 @@ private class WorkflowDirectoryUpdate(detail: WorkflowDetail) {
             visibility = visibility,
             shadowedBy = shadowedBy,
         )
+}
+
+private fun WorkflowCatalogItem.chatOwner() = ChatWorkflow(id, name, displayName, description)
+
+private fun ChatRuleGroups.withCatalog(
+    catalog: Map<String, WorkflowCatalogItem>?,
+    updates: Map<String, WorkflowDirectoryUpdate?> = emptyMap(),
+): ChatRuleGroups {
+    if (catalog == null) return this
+    return buildMap {
+        for ((owner, rules) in this@withCatalog) {
+            // System workflows are absent from the user catalog.
+            val visible =
+                if (rules.any { it.official != null } || updates[owner.id] != null) owner
+                else catalog[owner.id]?.chatOwner() ?: continue
+            this[visible] = rules
+        }
+    }
 }
 
 private fun WorkflowDetail.withSummary(summary: WorkflowCatalogItem): WorkflowDetail =
