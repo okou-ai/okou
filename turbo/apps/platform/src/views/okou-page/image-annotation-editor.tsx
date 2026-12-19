@@ -507,6 +507,7 @@ function InlineMarkEditor({
   // the rest of the session.
   const dismiss = () => {
     deselect(null);
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     focusPanel();
   };
 
@@ -626,6 +627,7 @@ function InlineMarkEditor({
           ) {
             event.preventDefault();
             removeMark(mark.id);
+            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
             focusPanel();
           }
         }}
@@ -806,6 +808,7 @@ function useStrokeHandlers(signals: ImageAnnotationSignals): StrokeHandlers {
       // through both commands only read as if it did.
       selectMark(null);
       event.currentTarget.setPointerCapture(event.pointerId);
+      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       setStroke({ tool, from: point, to: point, points: [point] });
     },
     onPointerMove: (event, applyDrag) => {
@@ -842,6 +845,7 @@ function useStrokeHandlers(signals: ImageAnnotationSignals): StrokeHandlers {
         // so several boxes in a row do not need it re-picked.
         addMark(mark);
       }
+      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       setStroke(null);
     },
   };

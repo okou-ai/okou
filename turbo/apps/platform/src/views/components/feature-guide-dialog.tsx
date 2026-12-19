@@ -358,6 +358,7 @@ export function FeatureGuideDialog() {
           detach(persistSeen(snapshot, signal), Reason.DomCallback);
         }
         if (!next && snapshot) {
+          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
           closeGuide(snapshot);
         }
       }}

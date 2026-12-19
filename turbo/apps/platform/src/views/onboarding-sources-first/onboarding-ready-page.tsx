@@ -264,6 +264,7 @@ export function OnboardingReadyPage() {
         // Starting it completes onboarding first: an owner completes the
         // workspace's onboarding; a member completes only their own.
         detach(
+          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
           runRequest(
             request,
             null,
@@ -298,6 +299,7 @@ export function OnboardingReadyPage() {
           busy={runLoadable.state === "loading"}
           onChange={(value) => {
             editPrompt(value, promptKey);
+            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
             capturePromptEdited(value.length);
           }}
         />

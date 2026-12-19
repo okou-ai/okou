@@ -285,6 +285,7 @@ function AccessChoices({
           : { mode: "for", hours: duration[1] };
     await save(device.id, body, page);
     page.throwIfAborted();
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     show("actions");
   }
   return (

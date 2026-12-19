@@ -437,6 +437,7 @@ function ArtifactLinkHoverCardBody({
 
   const handleOpenPreview = () => {
     closeHoverCard(hoverCardKey);
+    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
     detach(openArtifact(card, pageSignal), Reason.DomCallback);
   };
 
@@ -453,6 +454,7 @@ function ArtifactLinkHoverCardBody({
       }),
     });
     detach(
+      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       downloadAttachment({ filename, url: signals.url }, pageSignal),
       Reason.DomCallback,
       "artifact hover card download",

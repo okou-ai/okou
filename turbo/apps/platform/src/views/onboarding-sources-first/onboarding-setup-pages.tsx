@@ -96,6 +96,7 @@ export function OnboardingIndustryPage() {
             recommendationJobId: null,
             recommendationStartedAt: null,
           });
+          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
           captureIndustrySelected(industry);
         }}
         className="grid grid-cols-2 gap-2 sm:gap-3"
@@ -391,6 +392,7 @@ export function OnboardingExperiencePage() {
                           : ("claudeCode" as const),
                     };
               updateDraft(answer);
+              // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
               captureExperienceAnswered(answer.experienced, answer.provider);
             }}
             className="grid gap-3 sm:grid-cols-3 sm:gap-4"

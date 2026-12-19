@@ -15,6 +15,7 @@
  * - no-store-in-params: Prevent Store type in function params
  * - no-create-store: Restrict Store creation to configured entry points
  * - no-side-effect-in-render: Prevent side-effect calls (set, detach) directly in render
+ * - no-multi-command-in-handler: Disallow orchestrating multiple sequential ccstate commands in one view handler
  * - command-async-signal: Async commands must accept AbortSignal as last param
  * - no-command-in-command: Prevent runtime command creation inside commands
  * - no-on-rejection: Require review for onRejection error callbacks
@@ -54,6 +55,7 @@ import noStoreInParams from "./rules/no-store-in-params.ts";
 import noCreateStore from "./rules/no-create-store.ts";
 import setupPageRender from "./rules/setup-page-render.ts";
 import noSideEffectInRender from "./rules/no-side-effect-in-render.ts";
+import noMultiCommandInHandler from "./rules/no-multi-command-in-handler.ts";
 import commandAsyncSignal from "./rules/command-async-signal.ts";
 import noCommandInCommand from "./rules/no-command-in-command.ts";
 import noOnRejection from "./rules/no-on-rejection.ts";
@@ -107,6 +109,7 @@ const plugin = {
     "no-create-store": noCreateStore,
     "setup-page-render": setupPageRender,
     "no-side-effect-in-render": noSideEffectInRender,
+    "no-multi-command-in-handler": noMultiCommandInHandler,
     "command-async-signal": commandAsyncSignal,
     "no-command-in-command": noCommandInCommand,
     "no-on-rejection": noOnRejection,

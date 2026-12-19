@@ -237,6 +237,7 @@ function TelegramButton({ connected }: { readonly connected: boolean }) {
         onClick={() => {
           captureChannelClicked("telegram", true);
           detach(
+            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
             connect(OFFICIAL_TELEGRAM_BOT_ID, "onboarding", pageSignal),
             Reason.DomCallback,
           );
@@ -274,6 +275,7 @@ function DiscordButton({ data }: { readonly data: DiscordOrgStatus | null }) {
         }
         onClick={() => {
           captureChannelClicked("discord", true);
+          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
           detach(connect({}, pageSignal), Reason.DomCallback);
         }}
       >
