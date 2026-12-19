@@ -149,8 +149,57 @@ internal class RemoteDeviceBatchAndDurationModelTest : RemoteDeviceActionFixture
             fixture.model.allow(card, "7d")
             fixture.run()
             assertEquals(Status.Allowed, fixture.status(card))
+            assertFalse(fixture.state(card).canContinue)
             assertEquals("1h", fixture.state(card).selectedDuration)
         }
+
+    @Test
+    fun permanentlyUnavailableBatchDoesNotBlockNextBatchCapabilityCheck() = runFixture { fixture ->
+        fixture.servicePolicies =
+            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+        val single = serviceRequest(RemoteDeviceService.CONTROL)
+        // Same key as single makes this batch permanently unavailable on activate().
+        val conflictingBatch = batchRequest(single).copy(actionId = single.actionId)
+        val validBatch = batchRequest(single).copy(actionId = "valid-batch-action")
+
+        fixture.activate(single)
+        assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+
+        fixture.activate(conflictingBatch)
+        assertEquals(Status.Unavailable, fixture.status(conflictingBatch))
+
+        fixture.activate(validBatch)
+        assertTrue(fixture.state(validBatch).hasLoadedDirectory)
+        assertTrue(fixture.state(validBatch).canAllow)
+    }
+
+    @Test
+    fun continueAccessResetsChosenDurationAfterExternalGrant() = runFixture { fixture ->
+        fixture.servicePolicies =
+            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+        val card = serviceRequest(RemoteDeviceService.EXEC)
+
+        fixture.activate(card)
+        fixture.model.selectDuration(card, "24h")
+        assertEquals("24h", fixture.state(card).selectedDuration)
+
+        // Grant externally, fail follow-up, then revoke -> duration resets to default 1h.
+        fixture.servicePolicies =
+            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW))
+        fixture.emitDirectoryChange()
+        assertEquals(Status.Allowed, fixture.status(card))
+        assertTrue(fixture.state(card).canContinue)
+
+        fixture.beforeSend = { throw networkError() }
+        fixture.continueAccess(card)
+        assertEquals("1h", fixture.state(card).selectedDuration)
+
+        fixture.servicePolicies =
+            listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+        fixture.emitDirectoryChange()
+        assertEquals(Status.Ready, fixture.status(card))
+        assertEquals("1h", fixture.state(card).selectedDuration)
+    }
 
     private fun batchRequest(single: RemoteDeviceRequest): RemoteDeviceRequest {
         val item =

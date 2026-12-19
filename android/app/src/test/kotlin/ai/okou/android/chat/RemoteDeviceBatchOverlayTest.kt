@@ -331,6 +331,36 @@ class RemoteDeviceBatchOverlayTest {
         }
     }
 
+    @Test
+    fun keyboardApprovalOfFollowupFreeBatchClosesOverlayWithoutUnattachedFocusCrash() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        var execAction = RemoteDevicePolicyAction.ASK
+        try {
+            compose.activityRule.scenario.recreate()
+            val request = batchRequest(followup = null)
+            val service =
+                remoteDeviceService(
+                    directory = { RemoteDeviceDirectorySnapshot(listOf(batchHost(execAction))) },
+                    approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
+                )
+            setHostedContent(service = service) { RemoteDeviceConversationCard(request) }
+
+            val review = compose.onNodeWithText("Review").assertIsDisplayed()
+            review.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            review.assertIsFocused().performClick()
+            compose.onNodeWithTag("remote_device_batch_sheet").assertIsDisplayed()
+
+            compose.onNode(hasText("Allow") and inSheet).assertIsEnabled().performClick()
+            compose.onNodeWithTag("remote_device_batch_sheet").assertDoesNotExist()
+            compose.onNodeWithText("Access allowed").assertIsDisplayed()
+            compose.onNodeWithText("Review").assertDoesNotExist()
+            compose.onNodeWithText("Continue").assertDoesNotExist()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
     private fun batchRequest(followup: String? = null): RemoteDeviceRequest {
         val item =
             RemoteBatchItem(

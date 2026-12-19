@@ -88,6 +88,7 @@ class RemoteDeviceActionModel(
         val granted: Set<RemoteBatchItem> = emptySet(),
         val followup: FollowupState = FollowupState.Idle,
         val batchCapabilityLoaded: Boolean = true,
+        val hasCallbackPrompt: Boolean = false,
     ) {
         val hasLoadedDirectory: Boolean
             get() =
@@ -113,7 +114,8 @@ class RemoteDeviceActionModel(
 
         val canContinue: Boolean
             get() =
-                status == Status.Allowed &&
+                hasCallbackPrompt &&
+                    status == Status.Allowed &&
                     followup.canSend &&
                     directoryStatus == DirectoryStatus.Ready &&
                     batchCapabilityLoaded
@@ -183,7 +185,7 @@ class RemoteDeviceActionModel(
 
     fun activate(request: RemoteDeviceRequest) {
         val firstVisibleCard = !hasVisibleRequest()
-        val firstBatch = request.batch != null && visible.keys.none { it.batch != null }
+        val firstBatch = request.batch != null && !hasVisibleBatchRequest()
         if (!visible.enter(request)) return
         retained.markActive(request.key)
         advanceClock()
@@ -215,6 +217,9 @@ class RemoteDeviceActionModel(
     private fun hasVisibleRequest(): Boolean =
         visible.keys.any { !mutable.value.isPermanentlyUnavailable(it) }
 
+    private fun hasVisibleBatchRequest(): Boolean =
+        visible.keys.any { it.batch != null && !mutable.value.isPermanentlyUnavailable(it) }
+
     private fun invalidateDirectory() {
         refreshDirectory()
     }
@@ -230,7 +235,7 @@ class RemoteDeviceActionModel(
             val (batchSwitch, directory) =
                 try {
                     val enabled =
-                        if (visible.keys.any { it.batch != null }) {
+                        if (hasVisibleBatchRequest()) {
                             readWithBoundedRetry({ scope.isActive && hasVisibleRequest() }) {
                                 batchEnabled()
                             }
@@ -473,7 +478,11 @@ class RemoteDeviceActionModel(
             key = request.key,
             onStarted = {
                 updateEntry(request) {
-                    it.copy(approval = ApprovalState.Idle, followup = FollowupState.Sending)
+                    it.copy(
+                        approval = ApprovalState.Idle,
+                        followup = FollowupState.Sending,
+                        chosenDuration = "1h",
+                    )
                 }
             },
             onFinally = { pruneInactive(request.key) },
@@ -628,6 +637,7 @@ class RemoteDeviceActionModel(
                     .toMap(),
             followup = effectiveFollowup,
             batchCapabilityLoaded = batchCapabilityLoaded,
+            hasCallbackPrompt = request.callbackPrompt != null,
         )
     }
 }
