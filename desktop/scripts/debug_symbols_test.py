@@ -2,6 +2,7 @@
 """Exercise the symbol command with real Mach-O files, dSYMs and packages."""
 
 import base64
+import io
 import json
 import os
 import plistlib
@@ -395,6 +396,44 @@ class DebugSymbolsTests(DebugSymbolsTestCase):
                     "--upload", success=False, SENTRY_TEST_FAILURE=stage
                 )
                 self.assertIn("non-zero exit status 23", result.stderr)
+
+
+class DMGVerificationTests(unittest.TestCase):
+    command = ("hdiutil", "verify", "Okou.dmg")
+    unavailable = subprocess.CompletedProcess(
+        command, 1, stderr="hdiutil: verify failed - Resource temporarily unavailable\n"
+    )
+
+    def setUp(self):
+        self.stderr = self.enterContext(patch("sys.stderr", new_callable=io.StringIO))
+        self.enterContext(patch("time.sleep"))
+
+    def test_transient_failure_requires_success_on_the_same_image(self):
+        success = subprocess.CompletedProcess(self.command, 0, stderr="")
+        with patch("subprocess.run", side_effect=[self.unavailable, success]) as verify:
+            build.verify_dmg(Path("Okou.dmg"))
+        self.assertIn(self.unavailable.stderr, self.stderr.getvalue())
+        self.assertEqual(
+            [call.args[0] for call in verify.call_args_list], [self.command] * 2
+        )
+
+    def test_persistent_unavailability_blocks_publication(self):
+        with (
+            patch("subprocess.run", side_effect=[self.unavailable] * 3),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            build.verify_dmg(Path("Okou.dmg"))
+
+    def test_corrupt_image_fails_immediately(self):
+        corrupt = subprocess.CompletedProcess(
+            self.command, 1, stderr="hdiutil: verify failed - checksum mismatch\n"
+        )
+        with (
+            patch("subprocess.run", side_effect=[corrupt]),
+            self.assertRaises(subprocess.CalledProcessError) as error,
+        ):
+            build.verify_dmg(Path("Okou.dmg"))
+        self.assertEqual(error.exception.stderr, corrupt.stderr)
 
 
 class DebugSymbolsDMGTests(DebugSymbolsTestCase):
