@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.47.2](https://github.com/okou-ai/okou/compare/cli-v11.47.1...cli-v11.47.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* deliver connector Inner Voice hints without steering the agent ([#57805](https://github.com/okou-ai/okou/issues/57805)) ([a043b27](https://github.com/okou-ai/okou/commit/a043b274fbe1247177fa5942108c29ed377f57eb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.79.1
+    * @okouai/core bumped to 8.1004.2
+    * @okouai/pi-agent-runtime bumped to 1.59.5
+
 ## [11.47.1](https://github.com/okou-ai/okou/compare/cli-v11.47.0...cli-v11.47.1) (2026-12-19)
 
 
