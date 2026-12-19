@@ -266,6 +266,7 @@ internal fun WorkspaceListPaneHost(
                 onCreateCustomConnectorFocusRestored = { chrome.restoreCreateCustomFocus = false },
                 onSelectComputersScope = actions::selectComputersScope,
                 onSelectComputerItem = actions::selectComputerItem,
+                onOpenCloudActiveChat = actions::openCloudActiveChat,
                 onManageCloudLimit = actions::manageCloudComputersLimit,
             )
         } else {

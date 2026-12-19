@@ -28,6 +28,8 @@
     <string name="computers_loading">Memuat komputer</string>
     <string name="computers_refresh_failed">Tidak dapat memuat ulang. Menampilkan komputer yang terakhir dimuat.</string>
     <string name="computers_load_failed">Tidak dapat memuat komputer</string>
+    <string name="computers_load_failed_notice">Tidak dapat memuat komputer.</string>
+    <string name="computers_unavailable">Komputer ini tidak tersedia.</string>
     <string name="computers_empty_mine">Belum ada komputer tertaut</string>
     <string name="computers_empty_shared">Tidak ada komputer bersama</string>
     <string name="computers_show_all">Tampilkan semua komputer</string>
@@ -58,6 +60,7 @@
     <string name="computers_product_node">Okou Node</string>
     <string name="computers_update_action">Perbarui</string>
     <string name="computers_update_dialog_title">Perbarui %1$s?</string>
+    <string name="computers_update_info_title">Perbarui %1$s</string>
     <string name="computers_update_dialog_body">Sesi aktif di komputer ini mungkin terhenti sebentar saat dimulai ulang.</string>
     <string name="computers_update_offline_body">Komputer ini harus online untuk diperbarui dari jarak jauh.</string>
     <string name="computers_update_manual_desktop">Perbarui Okou Desktop langsung dari aplikasi di komputer ini.</string>
@@ -97,8 +100,7 @@
     <string name="computers_feedback_access_limit">Pilih durasi akses yang lebih singkat.</string>
     <string name="computers_feedback_revocation_pending">Masih menutup akses sebelumnya. Coba lagi sebentar lagi.</string>
     <string name="computers_feedback_policy_failed">Tidak dapat menyimpan perubahan kebijakan akses.</string>
-    <string name="computers_feedback_sharing_failed">Tidak dapat memperbarui berbagi.</string>
-    <string name="computers_feedback_rename_failed">Tidak dapat mengubah nama komputer ini.</string>
+    <string name="computers_feedback_sharing_failed">Tidak dapat menyimpan perubahan berbagi. Perubahan Anda masih tersimpan di formulir.</string>
     <string name="computers_feedback_delete_failed">Tidak dapat menghapus komputer ini.</string>
     <string name="computers_feedback_update_offline">Komputer sedang offline atau sudah diperbarui.</string>
     <string name="computers_feedback_update_unconfirmed">Tidak dapat mengonfirmasi permintaan pembaruan.</string>

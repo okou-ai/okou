@@ -86,6 +86,10 @@ class RealtimeTopicsTest {
         assertEquals(ChatChanges(forYou = true), chatChanges("agentSuggestionsChanged"))
         assertEquals(ChatChanges(remoteDevices = true), chatChanges("remoteDevicesChanged"))
         assertEquals(
+            ChatChanges(remoteDevices = true, organization = true),
+            chatChanges("computerAccessLimitChanged"),
+        )
+        assertEquals(
             ChatChanges(connectorAccountAccess = true),
             chatChanges("connectorAccountAccessChanged"),
         )

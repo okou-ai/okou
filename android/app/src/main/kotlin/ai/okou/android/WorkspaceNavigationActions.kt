@@ -37,6 +37,7 @@ import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.CustomConnectorEditorState
 import ai.okou.android.connectors.toConnectorEntry
 import ai.okou.android.remotedevices.RemoteDeviceItem
+import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactsDestination
@@ -711,7 +712,24 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun returnToList() {
         clearConversationLinks()
         closeResources()
+        val returningThreadId = (state.navigation.target as? WorkspaceTarget.Chat)?.id
         val search = returnSearchRoute(state.navigation.search, state.listWidth != null)
+        if (
+            returningThreadId != null &&
+                state.navigation.search == SearchRoute.ReturnOnBack &&
+                search.isOpen &&
+                state.activeHubSearch.type == WorkspaceSearchType.Computers &&
+                state.computersDirectory.deviceId == null
+        ) {
+            chrome.computersReturnFocus.returningFrom(
+                activeCloudChatRowKey(returningThreadId),
+                platform.returnInputMode.inputMode,
+                keyboardOnly = false,
+                previousIndex = chrome.computersOpeningRow?.index,
+                rowOffset = chrome.computersOpeningRow?.offset,
+            )
+            chrome.computersOpeningRow = null
+        }
         resetSearchOnExit(search)
         state.navigation =
             state.navigation.copy(
@@ -1470,6 +1488,19 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun openHubChat(chat: ConfirmedChat) {
         val leftWorkflowChat = leaveWorkflowChat()
         openChat(chat, fromSearch = true, leftWorkflowChat = leftWorkflowChat)
+    }
+
+    fun openCloudActiveChat(chat: ConfirmedChat) {
+        val rowKey = activeCloudChatRowKey(chat.id)
+        val row =
+            chrome.computersPosition.layoutInfo.visibleItemsInfo.firstOrNull {
+                it.key == rowKey
+            }
+        val openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
+        openHubChat(chat)
+        if (models.listOwner != null) {
+            chrome.computersOpeningRow = openingRow
+        }
     }
 
     fun selectHubSearchType(next: WorkspaceSearchType): Boolean {

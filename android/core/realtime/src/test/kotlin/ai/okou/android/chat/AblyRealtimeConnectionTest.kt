@@ -207,7 +207,10 @@ class AblyRealtimeConnectionTest {
             assertEquals(ChatChanges(runQueue = true), sdk.takeObservation().changes)
             remote.message(orgChannel, "computerAccessLimitChanged")
             val limitChange = sdk.state.first { it.revision > queueChange.revision }
-            assertEquals(ChatChanges(remoteDevices = true), sdk.takeObservation().changes)
+            assertEquals(
+                ChatChanges(remoteDevices = true, organization = true),
+                sdk.takeObservation().changes,
+            )
             remote.attach(userOrgChannel) // ATTACHED without resumed means a continuity gap.
             val gap = sdk.state.first { it.revision > limitChange.revision }
             assertEquals(RealtimePhase.Connected, gap.phase)

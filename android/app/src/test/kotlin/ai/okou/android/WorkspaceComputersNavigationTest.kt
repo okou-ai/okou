@@ -221,7 +221,10 @@ internal class WorkspaceComputersNavigationTest {
     @Test
     fun realtimeTopicsForComputersAndRunQueueMapToChatChanges() {
         assertEquals(ChatChanges(remoteDevices = true), chatChanges("computerUseHostsChanged"))
-        assertEquals(ChatChanges(remoteDevices = true), chatChanges("computerAccessLimitChanged"))
+        assertEquals(
+            ChatChanges(remoteDevices = true, organization = true),
+            chatChanges("computerAccessLimitChanged"),
+        )
         val queue = chatChanges("runQueueChanged")
         assertEquals(ChatChanges(runQueue = true), queue)
         assertTrue((ChatChanges() + queue!!).runQueue)

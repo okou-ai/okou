@@ -27,13 +27,12 @@ internal open class RemoteDeviceDirectoryFixture {
         var cloudUsageHandler: suspend () -> CloudComputersUsage = {
             CloudComputersUsage(limit = 4, active = 1, available = 3)
         }
+        var reverifyHandler: suspend () -> Unit = {}
         var setServiceAccessHandler:
             suspend (String, RemoteDeviceAccessTarget, RemoteDevicePolicyChoice) -> Unit =
             { _, _, _ ->
             }
-        var setSharingHandler: suspend (String, RemoteDeviceSharingAudience, Boolean) -> Unit =
-            { _, _, _ ->
-            }
+        var setSharingHandler: suspend (String, RemoteDeviceSharingAudience) -> Unit = { _, _ -> }
         var renameHandler: suspend (String, String) -> String = { _, name -> name }
         var deleteHandler: suspend (String) -> Unit = {}
         var updateHandler: suspend (String, String) -> Unit = { _, _ -> }
@@ -43,9 +42,10 @@ internal open class RemoteDeviceDirectoryFixture {
         val hostCalls = mutableListOf<String>()
         var orgMemberCalls = 0
         var cloudUsageCalls = 0
+        var reverifyCalls = 0
         val policyCalls =
             mutableListOf<Triple<String, RemoteDeviceAccessTarget, RemoteDevicePolicyChoice>>()
-        val sharingCalls = mutableListOf<Triple<String, RemoteDeviceSharingAudience, Boolean>>()
+        val sharingCalls = mutableListOf<Pair<String, RemoteDeviceSharingAudience>>()
         val renameCalls = mutableListOf<Pair<String, String>>()
         val deleteCalls = mutableListOf<String>()
         val updateCalls = mutableListOf<Pair<String, String>>()
@@ -75,6 +75,11 @@ internal open class RemoteDeviceDirectoryFixture {
             return cloudUsageHandler()
         }
 
+        override suspend fun reverify() {
+            reverifyCalls++
+            reverifyHandler()
+        }
+
         override suspend fun setServiceAccess(
             deviceId: String,
             target: RemoteDeviceAccessTarget,
@@ -87,10 +92,9 @@ internal open class RemoteDeviceDirectoryFixture {
         override suspend fun setSharing(
             deviceId: String,
             audience: RemoteDeviceSharingAudience,
-            requireReverification: Boolean,
         ) {
-            sharingCalls += Triple(deviceId, audience, requireReverification)
-            setSharingHandler(deviceId, audience, requireReverification)
+            sharingCalls += deviceId to audience
+            setSharingHandler(deviceId, audience)
         }
 
         override suspend fun renameDevice(deviceId: String, displayName: String): String {

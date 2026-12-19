@@ -6,6 +6,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
@@ -46,6 +47,14 @@ data class RemoteDeviceDetailFeedback(
     val kind: RemoteDeviceFeedbackKind,
 )
 
+sealed interface RemoteDeviceMutationResult {
+    data object Succeeded : RemoteDeviceMutationResult
+
+    data object Cancelled : RemoteDeviceMutationResult
+
+    data class Failed(val kind: RemoteDeviceFeedbackKind) : RemoteDeviceMutationResult
+}
+
 data class RemoteDeviceRealtimeInvalidation(
     val remoteDevices: Boolean = false,
     val cloudUsage: Boolean = false,
@@ -69,6 +78,7 @@ data class RemoteDeviceDirectoryUiState(
     val pendingDeleteDeviceIds: Set<String> = emptySet(),
     val orgMembers: List<WorkspaceMemberSummary>? = null,
     val orgMembersLoading: Boolean = false,
+    val orgMembersStartedAt: TimeMark? = null,
     val orgMembersFailed: Boolean = false,
     val cloudUsage: CloudComputersUsage? = null,
     val cloudConfirmedAt: TimeMark? = null,
@@ -187,7 +197,14 @@ class RemoteDeviceDirectoryModel(
         ReadSlot(
             canRead = authorized,
             onStart = {
-                mutableState.update { it.copy(orgMembersLoading = true, orgMembersFailed = false) }
+                val startedAt = markContentReadStart(snapshotClock)
+                mutableState.update {
+                    it.copy(
+                        orgMembersLoading = true,
+                        orgMembersStartedAt = it.orgMembersStartedAt ?: startedAt,
+                        orgMembersFailed = false,
+                    )
+                }
             },
             read = { service.orgMembers() },
             onSuccess = { members ->
@@ -195,6 +212,7 @@ class RemoteDeviceDirectoryModel(
                     it.copy(
                         orgMembers = members,
                         orgMembersLoading = false,
+                        orgMembersStartedAt = null,
                         orgMembersFailed = false,
                     )
                 }
@@ -319,21 +337,31 @@ class RemoteDeviceDirectoryModel(
             },
             onFailure = { error ->
                 val http = error as? ApiFailure.Http
-                when {
-                    http?.status == 403 && http.code == "COMPUTER_ACCESS_LIMIT" -> {
-                        refreshDirectoryAfterMutation()
-                        emitFeedback(deviceId, RemoteDeviceFeedbackKind.AccessLimit)
+                val kind =
+                    when {
+                        http?.status == 403 && http.code == "COMPUTER_ACCESS_LIMIT" -> {
+                            refreshDirectoryAfterMutation()
+                            RemoteDeviceFeedbackKind.AccessLimit
+                        }
+                        http?.status == 503 && http.code == "REVOCATION_PENDING" -> {
+                            RemoteDeviceFeedbackKind.RevocationPending
+                        }
+                        http?.status == 404 -> {
+                            refreshDirectoryAfterMutation()
+                            RemoteDeviceFeedbackKind.PolicySaveFailed
+                        }
+                        else -> RemoteDeviceFeedbackKind.PolicySaveFailed
                     }
-                    http?.status == 503 && http.code == "REVOCATION_PENDING" -> {
-                        emitFeedback(deviceId, RemoteDeviceFeedbackKind.RevocationPending)
-                    }
-                    else -> {
-                        emitFeedback(deviceId, RemoteDeviceFeedbackKind.PolicySaveFailed)
-                    }
-                }
+                emitFeedback(deviceId, kind)
+                kind
             },
         ) {
-            service.setServiceAccess(deviceId, device.primaryAccessTarget, choice)
+            if (choice is RemoteDevicePolicyChoice.Allow) {
+                service.reverify()
+            }
+            retryUnexecutedWrite(canWrite = authorized) {
+                service.setServiceAccess(deviceId, device.primaryAccessTarget, choice)
+            }
             onDirectoryMutated()
             refreshDirectoryAfterMutation()
         }
@@ -342,7 +370,7 @@ class RemoteDeviceDirectoryModel(
     fun saveSharing(
         deviceId: String,
         audience: RemoteDeviceSharingAudience,
-        onResult: (Boolean) -> Unit = {},
+        onResult: (RemoteDeviceMutationResult) -> Unit = {},
     ) {
         val state = mutableState.value
         val device = state.deviceById(deviceId)
@@ -359,7 +387,7 @@ class RemoteDeviceDirectoryModel(
                 currentSharing == null ||
                 invalidMembers
         ) {
-            onResult(false)
+            onResult(RemoteDeviceMutationResult.Cancelled)
             return
         }
         val requireReverification = isSharingAudienceExpanded(currentSharing, audience)
@@ -370,14 +398,23 @@ class RemoteDeviceDirectoryModel(
             onResult = onResult,
             onFailure = { error ->
                 val http = error as? ApiFailure.Http
-                if (http?.status == 503 && http.code == "REVOCATION_PENDING") {
-                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.RevocationPending)
-                } else {
-                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.SharingSaveFailed)
+                when {
+                    http?.status == 503 && http.code == "REVOCATION_PENDING" ->
+                        RemoteDeviceFeedbackKind.RevocationPending
+                    http?.status == 404 -> {
+                        refreshDirectoryAfterMutation()
+                        RemoteDeviceFeedbackKind.SharingSaveFailed
+                    }
+                    else -> RemoteDeviceFeedbackKind.SharingSaveFailed
                 }
             },
         ) {
-            service.setSharing(deviceId, audience, requireReverification)
+            if (requireReverification) {
+                service.reverify()
+            }
+            retryUnexecutedWrite(canWrite = authorized) {
+                service.setSharing(deviceId, audience)
+            }
             updateConfirmedDevice(deviceId) { it.copy(sharing = audience) }
             onDirectoryMutated()
             refreshDirectoryAfterMutation(invalidateIfClosed = false)
@@ -387,7 +424,7 @@ class RemoteDeviceDirectoryModel(
     fun renameDevice(
         deviceId: String,
         rawName: String,
-        onResult: (Boolean) -> Unit = {},
+        onResult: (RemoteDeviceMutationResult) -> Unit = {},
     ) {
         val trimmed = normalizedRenameName(rawName)
         val state = mutableState.value
@@ -400,7 +437,7 @@ class RemoteDeviceDirectoryModel(
                 device == null ||
                 !device.canManage
         ) {
-            onResult(false)
+            onResult(RemoteDeviceMutationResult.Cancelled)
             return
         }
         launchDeviceMutation(
@@ -408,16 +445,25 @@ class RemoteDeviceDirectoryModel(
                 copy(pendingRenameDeviceIds = pendingRenameDeviceIds.withPending(deviceId, it))
             },
             onResult = onResult,
-            onFailure = { emitFeedback(deviceId, RemoteDeviceFeedbackKind.RenameFailed) },
+            onFailure = { error ->
+                val http = error as? ApiFailure.Http
+                if (http?.status == 404) {
+                    refreshDirectoryAfterMutation()
+                }
+                RemoteDeviceFeedbackKind.RenameFailed
+            },
         ) {
-            val confirmedName = service.renameDevice(deviceId, trimmed)
+            val confirmedName =
+                retryUnexecutedWrite(canWrite = authorized) {
+                    service.renameDevice(deviceId, trimmed)
+                }
             updateConfirmedDevice(deviceId) { it.copy(displayName = confirmedName) }
             onDirectoryMutated()
             refreshDirectoryAfterMutation(invalidateIfClosed = false)
         }
     }
 
-    fun deleteDevice(deviceId: String, onResult: (Boolean) -> Unit = {}) {
+    fun deleteDevice(deviceId: String, onResult: (RemoteDeviceMutationResult) -> Unit = {}) {
         val state = mutableState.value
         val device = state.deviceById(deviceId)
         if (
@@ -426,7 +472,7 @@ class RemoteDeviceDirectoryModel(
                 device == null ||
                 !device.canManage
         ) {
-            onResult(false)
+            onResult(RemoteDeviceMutationResult.Cancelled)
             return
         }
         val removedHostIds = device.connections.mapTo(mutableSetOf()) { it.id }
@@ -437,14 +483,18 @@ class RemoteDeviceDirectoryModel(
             onResult = onResult,
             onFailure = { error ->
                 val http = error as? ApiFailure.Http
-                if (http?.status == 409 && http.code == "REVOCATION_PENDING") {
-                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.RevocationPending)
-                } else {
-                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.DeleteFailed)
+                when {
+                    http?.status == 409 && http.code == "REVOCATION_PENDING" ->
+                        RemoteDeviceFeedbackKind.RevocationPending
+                    http?.status == 404 -> {
+                        refreshDirectoryAfterMutation()
+                        RemoteDeviceFeedbackKind.DeleteFailed
+                    }
+                    else -> RemoteDeviceFeedbackKind.DeleteFailed
                 }
             },
         ) {
-            service.deleteDevice(deviceId)
+            retryUnexecutedWrite(canWrite = authorized) { service.deleteDevice(deviceId) }
             directoryRead.cancel()
             removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
             probedHostsThisVisit -= removedHostIds
@@ -486,15 +536,26 @@ class RemoteDeviceDirectoryModel(
             },
             onFailure = { error ->
                 val http = error as? ApiFailure.Http
-                if (http?.status == 409) {
-                    refreshDirectoryAfterMutation()
-                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.UpdateOffline)
-                } else {
-                    emitFeedback(deviceId, RemoteDeviceFeedbackKind.UpdateUnconfirmed)
-                }
+                val kind =
+                    when (http?.status) {
+                        409 -> {
+                            refreshDirectoryAfterMutation()
+                            RemoteDeviceFeedbackKind.UpdateOffline
+                        }
+                        404,
+                        503 -> {
+                            refreshDirectoryAfterMutation()
+                            RemoteDeviceFeedbackKind.UpdateUnconfirmed
+                        }
+                        else -> RemoteDeviceFeedbackKind.UpdateUnconfirmed
+                    }
+                emitFeedback(deviceId, kind)
+                kind
             },
         ) {
-            service.updateDevice(deviceId, software.version)
+            retryUnexecutedWrite(canWrite = authorized) {
+                service.updateDevice(deviceId, software.version)
+            }
             mutableState.update { current ->
                 current.copy(
                     updatingDeviceVersions =
@@ -528,6 +589,7 @@ class RemoteDeviceDirectoryModel(
                 presenceByHostId = if (keepDirectory) current.presenceByHostId else emptyMap(),
                 releases = if (keepDirectory) current.releases else null,
                 orgMembers = if (keepDirectory) current.orgMembers else null,
+                orgMembersStartedAt = if (keepDirectory) current.orgMembersStartedAt else null,
                 orgMembersFailed = if (keepDirectory) current.orgMembersFailed else false,
                 cloudUsage = if (keepCloud) current.cloudUsage else null,
                 cloudConfirmedAt = if (keepCloud) current.cloudConfirmedAt else null,
@@ -554,7 +616,7 @@ class RemoteDeviceDirectoryModel(
 
     private fun cancelOrgMembersRead() {
         orgMembersRead.cancel()
-        mutableState.update { it.copy(orgMembersLoading = false) }
+        mutableState.update { it.copy(orgMembersLoading = false, orgMembersStartedAt = null) }
     }
 
     private fun cancelCloudRead() {
@@ -657,6 +719,7 @@ class RemoteDeviceDirectoryModel(
                 releases = if (clearData) null else current.releases,
                 orgMembers = if (clearData) null else current.orgMembers,
                 orgMembersLoading = if (clearData) false else current.orgMembersLoading,
+                orgMembersStartedAt = if (clearData) null else current.orgMembersStartedAt,
                 orgMembersFailed = if (clearData) false else current.orgMembersFailed,
                 updatingDeviceVersions =
                     if (clearData) emptyMap() else current.updatingDeviceVersions,
@@ -827,6 +890,7 @@ class RemoteDeviceDirectoryModel(
             it.copy(
                 orgMembers = if (clearData) null else it.orgMembers,
                 orgMembersLoading = false,
+                orgMembersStartedAt = null,
                 orgMembersFailed = true,
             )
         }
@@ -834,24 +898,24 @@ class RemoteDeviceDirectoryModel(
 
     private fun launchDeviceMutation(
         updatePending: RemoteDeviceDirectoryUiState.(Boolean) -> RemoteDeviceDirectoryUiState,
-        onResult: (Boolean) -> Unit = {},
-        onFailure: (Exception) -> Unit,
+        onResult: (RemoteDeviceMutationResult) -> Unit = {},
+        onFailure: (Exception) -> RemoteDeviceFeedbackKind,
         action: suspend () -> Unit,
     ) {
         mutableState.update { it.updatePending(true) }
         viewModelScope.launch {
-            var succeeded = false
+            var result: RemoteDeviceMutationResult = RemoteDeviceMutationResult.Cancelled
             try {
                 action()
-                succeeded = true
+                result = RemoteDeviceMutationResult.Succeeded
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 reportIfSessionFailure(error)
-                onFailure(error)
+                result = RemoteDeviceMutationResult.Failed(onFailure(error))
             } finally {
                 mutableState.update { it.updatePending(false) }
-                onResult(succeeded)
+                onResult(result)
             }
         }
     }

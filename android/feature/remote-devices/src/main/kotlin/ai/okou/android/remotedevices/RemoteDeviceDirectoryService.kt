@@ -60,6 +60,8 @@ interface RemoteDeviceDirectoryService {
 
     suspend fun cloudComputersUsage(): CloudComputersUsage
 
+    suspend fun reverify() = Unit
+
     suspend fun setServiceAccess(
         deviceId: String,
         target: RemoteDeviceAccessTarget,
@@ -69,7 +71,6 @@ interface RemoteDeviceDirectoryService {
     suspend fun setSharing(
         deviceId: String,
         audience: RemoteDeviceSharingAudience,
-        requireReverification: Boolean,
     )
 
     suspend fun renameDevice(deviceId: String, displayName: String): String
@@ -106,6 +107,10 @@ class CanonicalRemoteDeviceDirectoryService(
     override suspend fun cloudComputersUsage(): CloudComputersUsage =
         workspaceResources.cloudComputersUsage()
 
+    override suspend fun reverify() {
+        reverify.invoke()
+    }
+
     override suspend fun setServiceAccess(
         deviceId: String,
         target: RemoteDeviceAccessTarget,
@@ -113,7 +118,6 @@ class CanonicalRemoteDeviceDirectoryService(
     ) {
         when (choice) {
             is RemoteDevicePolicyChoice.Allow -> {
-                reverify()
                 transport.writeNoContent(service) {
                     setRemoteDeviceServiceAccess(
                         it,
@@ -168,11 +172,7 @@ class CanonicalRemoteDeviceDirectoryService(
     override suspend fun setSharing(
         deviceId: String,
         audience: RemoteDeviceSharingAudience,
-        requireReverification: Boolean,
     ) {
-        if (requireReverification) {
-            reverify()
-        }
         val body: SetRemoteDeviceSharingRequest =
             when (audience) {
                 RemoteDeviceSharingAudience.Private ->

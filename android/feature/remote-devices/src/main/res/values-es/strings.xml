@@ -32,6 +32,8 @@
     <string name="computers_loading">Cargando equipos</string>
     <string name="computers_refresh_failed">No se pudo actualizar. Se muestran los últimos equipos cargados.</string>
     <string name="computers_load_failed">No se pudieron cargar los equipos</string>
+    <string name="computers_load_failed_notice">No se pudieron cargar los equipos.</string>
+    <string name="computers_unavailable">Este equipo no está disponible.</string>
     <string name="computers_empty_mine">Aún no hay equipos vinculados</string>
     <string name="computers_empty_shared">No hay equipos compartidos</string>
     <string name="computers_show_all">Mostrar todos los equipos</string>
@@ -62,6 +64,7 @@
     <string name="computers_product_node">Okou Node</string>
     <string name="computers_update_action">Actualizar</string>
     <string name="computers_update_dialog_title">¿Actualizar %1$s?</string>
+    <string name="computers_update_info_title">Actualizar %1$s</string>
     <string name="computers_update_dialog_body">Las sesiones activas en este equipo pueden interrumpirse brevemente mientras se reinicia.</string>
     <string name="computers_update_offline_body">Este equipo debe estar en línea para actualizarse de forma remota.</string>
     <string name="computers_update_manual_desktop">Actualiza Okou Desktop directamente desde la aplicación en este equipo.</string>
@@ -101,8 +104,7 @@
     <string name="computers_feedback_access_limit">Elige una duración de acceso más corta.</string>
     <string name="computers_feedback_revocation_pending">Todavía se está cerrando el acceso anterior. Inténtalo de nuevo en breve.</string>
     <string name="computers_feedback_policy_failed">No se pudo guardar el cambio de política de acceso.</string>
-    <string name="computers_feedback_sharing_failed">No se pudo actualizar el uso compartido.</string>
-    <string name="computers_feedback_rename_failed">No se pudo cambiar el nombre de este equipo.</string>
+    <string name="computers_feedback_sharing_failed">No se pudieron guardar los cambios de uso compartido. Tus cambios se conservaron.</string>
     <string name="computers_feedback_delete_failed">No se pudo eliminar este equipo.</string>
     <string name="computers_feedback_update_offline">El equipo está sin conexión o ya se actualizó.</string>
     <string name="computers_feedback_update_unconfirmed">No se pudo confirmar la solicitud de actualización.</string>

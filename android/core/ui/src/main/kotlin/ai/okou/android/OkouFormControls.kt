@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -28,13 +29,17 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldLabelPosition
@@ -659,6 +664,108 @@ fun OkouFormFooter(
                 }
             }
             actions?.invoke()
+        }
+    }
+}
+
+@Composable
+fun OkouFieldCheckbox(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    supportingText: String? = null,
+    onChange: (Boolean) -> Unit,
+) {
+    OkouFieldChoiceRow(
+        label = label,
+        selected = checked,
+        enabled = enabled,
+        modifier = modifier,
+        supportingText = supportingText,
+        onChange = onChange,
+    )
+}
+
+@Composable
+fun OkouFieldRadio(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    supportingText: String? = null,
+    select: () -> Unit,
+) {
+    OkouFieldChoiceRow(
+        label = label,
+        selected = selected,
+        enabled = enabled,
+        modifier = modifier,
+        supportingText = supportingText,
+        onChange = null,
+        select = select,
+    )
+}
+
+@Composable
+private fun OkouFieldChoiceRow(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    supportingText: String? = null,
+    onChange: ((Boolean) -> Unit)?,
+    select: () -> Unit = {},
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val shapes =
+        ListItemDefaults.shapes(
+            shape = shape,
+            selectedShape = shape,
+            focusedShape = shape,
+            pressedShape = shape,
+            hoveredShape = shape,
+            draggedShape = shape,
+        )
+    val colors = MaterialTheme.colorScheme
+    val disabledColor = colors.onSurface.copy(alpha = 0.38f)
+    val rowColors =
+        ListItemDefaults.colors(
+            containerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+            selectedContainerColor = Color.Transparent,
+            selectedContentColor = colors.onSurface,
+            selectedSupportingContentColor = colors.onSurfaceVariant,
+            disabledContentColor = disabledColor,
+            disabledSupportingContentColor = disabledColor,
+        )
+    val rowModifier =
+        modifier.fillMaxWidth().updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
+    if (onChange != null) {
+        ListItem(
+            checked = selected,
+            onCheckedChange = onChange,
+            modifier = rowModifier,
+            enabled = enabled,
+            shapes = shapes,
+            colors = rowColors,
+            leadingContent = { Checkbox(selected, onCheckedChange = null, enabled = enabled) },
+            supportingContent = supportingText?.let { { Text(it) } },
+        ) {
+            Text(label)
+        }
+    } else {
+        ListItem(
+            selected = selected,
+            onClick = select,
+            modifier = rowModifier,
+            enabled = enabled,
+            shapes = shapes,
+            colors = rowColors,
+            leadingContent = { RadioButton(selected, onClick = null, enabled = enabled) },
+            supportingContent = supportingText?.let { { Text(it) } },
+        ) {
+            Text(label)
         }
     }
 }

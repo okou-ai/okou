@@ -89,11 +89,12 @@ abstract class SessionModelTestFixture {
         val identity: WorkspaceIdentity,
         val tokens: WorkspaceTokenProvider,
         composerService: ChatComposerService,
+        val realtime: ai.okou.android.TestRealtimeService = ai.okou.android.TestRealtimeService(),
     ) :
         WorkspaceSession,
         ai.okou.android.chat.AssistantRecoveryService by ai.okou.android
             .TestAssistantRecoveryService(),
-        ai.okou.android.chat.RealtimeService by ai.okou.android.TestRealtimeService(),
+        ai.okou.android.chat.RealtimeService by realtime,
         ChatListService by TestChatService(),
         ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService,
         ChatComposerService by composerService {

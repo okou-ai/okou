@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -100,7 +101,8 @@ class WorkspaceComputersScreenTest {
             ),
         private val updateHandler: (suspend (String, String) -> Unit)? = null,
     ) : RemoteDeviceDirectoryService {
-        val sharingCalls = mutableListOf<Triple<String, RemoteDeviceSharingAudience, Boolean>>()
+        var reverifyCalls = 0
+        val sharingCalls = mutableListOf<Pair<String, RemoteDeviceSharingAudience>>()
 
         override suspend fun listDevices(): List<RemoteDeviceItem> =
             listHandler?.invoke() ?: devices
@@ -119,6 +121,10 @@ class WorkspaceComputersScreenTest {
         override suspend fun cloudComputersUsage(): CloudComputersUsage =
             usageHandler?.invoke() ?: usage
 
+        override suspend fun reverify() {
+            reverifyCalls++
+        }
+
         override suspend fun setServiceAccess(
             deviceId: String,
             target: RemoteDeviceAccessTarget,
@@ -128,9 +134,8 @@ class WorkspaceComputersScreenTest {
         override suspend fun setSharing(
             deviceId: String,
             audience: RemoteDeviceSharingAudience,
-            requireReverification: Boolean,
         ) {
-            sharingCalls += Triple(deviceId, audience, requireReverification)
+            sharingCalls += deviceId to audience
         }
 
         override suspend fun renameDevice(deviceId: String, displayName: String): String =
@@ -540,14 +545,9 @@ class WorkspaceComputersScreenTest {
         compose.onNodeWithText("Save").assertIsEnabled().performClick()
         compose.waitForIdle()
 
+        assertEquals(1, service.reverifyCalls)
         assertEquals(
-            listOf(
-                Triple(
-                    "dev-owned",
-                    RemoteDeviceSharingAudience.Members(listOf("user-3")),
-                    true,
-                ),
-            ),
+            listOf("dev-owned" to RemoteDeviceSharingAudience.Members(listOf("user-3"))),
             service.sharingCalls,
         )
     }
@@ -588,7 +588,7 @@ class WorkspaceComputersScreenTest {
     }
 
     @Test
-    fun cloudPartialFailureHidesOrphanActiveChatsAndConnectionsKeepSegmentedGap() {
+    fun cloudPartialFailureKeepsActiveChatsVisibleAndConnectionsKeepSegmentedGap() {
         val multiConnDevice =
             ownedDevice()
                 .copy(
@@ -606,6 +606,28 @@ class WorkspaceComputersScreenTest {
                             ),
                         ),
                 )
+        val activeChat =
+            ConfirmedChat(
+                id = "chat-partial",
+                title = "Running deploy",
+                sortAt = "2026-12-18T12:00:00Z",
+                createdAt = "2026-12-18T11:00:00Z",
+                updatedAt = "2026-12-18T12:00:00Z",
+                pinnedAt = null,
+                archived = false,
+                renamedAt = null,
+            )
+        val chatsState =
+            ChatListUiState(
+                confirmedAt = 1,
+                threads = listOf(activeChat),
+                threadsByRecency = listOf(activeChat),
+                indicators =
+                    Indicators(
+                        threads = mapOf("chat-partial" to IndicatorsThreadsValue.ACTIVE),
+                        unreadAt = emptyMap(),
+                    ),
+            )
         val model =
             buildModel(
                 StubDirectoryService(
@@ -617,6 +639,7 @@ class WorkspaceComputersScreenTest {
             OkouTheme(false) {
                 WorkspaceHubStandalone(
                     initialType = WorkspaceSearchType.Computers,
+                    chatsState = chatsState,
                     computers = model,
                     currentUserId = "user-1",
                     isWorkspaceAdmin = true,
@@ -626,8 +649,15 @@ class WorkspaceComputersScreenTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("cloud-load-failed").assertIsDisplayed()
-        compose.onNodeWithText("My active chats").assertDoesNotExist()
+        compose.onNodeWithText("My active chats").assertIsDisplayed()
+        compose
+            .onNodeWithTag("cloud-active-chat-chat-partial")
+            .assertIsDisplayed()
+            .assertTextContains("Running deploy")
         compose.onNodeWithText("\uFFFD", substring = true).assertDoesNotExist()
+        compose
+            .onNodeWithTag("computers-directory")
+            .performScrollToNode(hasTestTag(computerRowKey("dev-owned")))
         compose.onNodeWithTag(computerRowKey("dev-owned")).assertIsDisplayed().performClick()
         compose.waitForIdle()
         compose.onNodeWithText("\uFFFD", substring = true).assertDoesNotExist()
@@ -673,53 +703,107 @@ class WorkspaceComputersScreenTest {
     }
 
     @Test
-    fun updateActionDisablesWhilePresenceCheckingAndAllowsConfirmOnUnavailableProbe() {
-        val presenceGate = CompletableDeferred<RemoteDeviceHostPresence>()
-        val actionsEnabled = mutableStateOf(true)
-        val model =
-            buildModel(
-                StubDirectoryService(
-                    devices = listOf(ownedDevice()),
-                    hostPresenceHandler = { presenceGate.await() },
-                ),
-            )
+    fun updateActionRequiresConfirmedOnlineAndUsesSharedDialogForUnavailableProbe() =
+        compose.withKeyboardInput {
+            val presenceGate = CompletableDeferred<RemoteDeviceHostPresence>()
+            val model =
+                buildModel(
+                    StubDirectoryService(
+                        devices = listOf(ownedDevice()),
+                        hostPresenceHandler = { presenceGate.await() },
+                    ),
+                )
+            compose.setContent {
+                OkouTheme(false) {
+                    WorkspaceHubStandalone(
+                        initialType = WorkspaceSearchType.Computers,
+                        computers = model,
+                        initialComputerId = "dev-owned",
+                        currentUserId = "user-1",
+                    )
+                }
+            }
+            compose.waitForIdle()
+
+            // While host presence is Checking, remote Update stays disabled to avoid a false
+            // offline notice.
+            compose.onNodeWithTag("computer-update-button").assertIsDisplayed().assertIsNotEnabled()
+
+            // Unconfirmed presence (503) uses the single-action informational dialog with
+            // non-question title instead of claiming the computer is online for remote update.
+            presenceGate.completeExceptionally(ApiFailure.Http(503, null, "Unavailable", null))
+            compose.waitForIdle()
+            compose.onNodeWithTag("computer-update-button").assertIsEnabled().performClick()
+            compose.waitForIdle()
+
+            compose.onNodeWithText("Update Mac Studio").assertIsDisplayed()
+            compose.onNodeWithText("Update Mac Studio?").assertDoesNotExist()
+            compose.onNodeWithTag("computer-update-info-dialog").assertIsDisplayed()
+            compose
+                .onNodeWithText("This computer must be online to update remotely.")
+                .assertIsDisplayed()
+            compose.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).assertDoesNotExist()
+            compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("computer-update-button").assertIsFocused()
+        }
+
+    @Test
+    fun onlineUpdateUsesConfirmationDialogDisablesOnActionLossAndRestoresFocusOnCancel() =
+        compose.withKeyboardInput {
+            val actionsEnabled = mutableStateOf(true)
+            val model = buildModel(StubDirectoryService(devices = listOf(ownedDevice())))
+            compose.setContent {
+                OkouTheme(false) {
+                    WorkspaceHubStandalone(
+                        initialType = WorkspaceSearchType.Computers,
+                        computers = model,
+                        initialComputerId = "dev-owned",
+                        currentUserId = "user-1",
+                        actionsEnabled = actionsEnabled.value,
+                    )
+                }
+            }
+            compose.waitForIdle()
+
+            compose.onNodeWithTag("computer-update-button").assertIsEnabled().performClick()
+            compose.waitForIdle()
+
+            compose.onNodeWithText("Update Mac Studio?").assertIsDisplayed()
+            compose
+                .onNodeWithText(
+                    "Active sessions on this computer may briefly interrupt while it restarts.",
+                )
+                .assertIsDisplayed()
+            compose.onNode(hasText("Update") and hasAnyAncestor(isDialog())).assertIsEnabled()
+
+            compose.runOnIdle { actionsEnabled.value = false }
+            compose.waitForIdle()
+            compose.onNode(hasText("Update") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
+
+            compose.runOnIdle { actionsEnabled.value = true }
+            compose.waitForIdle()
+            compose.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("computer-update-button").assertIsFocused()
+        }
+
+    @Test
+    fun missingComputerDetailShowsDedicatedUnavailableNotice() {
+        val model = buildModel(StubDirectoryService(devices = listOf(ownedDevice())))
         compose.setContent {
             OkouTheme(false) {
                 WorkspaceHubStandalone(
                     initialType = WorkspaceSearchType.Computers,
                     computers = model,
-                    initialComputerId = "dev-owned",
+                    initialComputerId = "dev-missing",
                     currentUserId = "user-1",
-                    actionsEnabled = actionsEnabled.value,
                 )
             }
         }
         compose.waitForIdle()
 
-        // While host presence is Checking, remote Update stays disabled to avoid a false offline
-        // sheet.
-        compose.onNodeWithTag("computer-update-button").assertIsDisplayed().assertIsNotEnabled()
-
-        // Isolated probe failure (Unavailable) still enables Update confirmation so the server can
-        // perform the authoritative availability check.
-        presenceGate.completeExceptionally(ApiFailure.Http(503, null, "Unavailable", null))
-        compose.waitForIdle()
-        compose.onNodeWithTag("computer-update-button").assertIsEnabled().performClick()
-        compose.waitForIdle()
-
-        compose.onNodeWithText("Update Mac Studio?").assertIsDisplayed()
-        compose
-            .onNodeWithText(
-                "Active sessions on this computer may briefly interrupt while it restarts.",
-            )
-            .assertIsDisplayed()
-        compose.onNodeWithTag("computer-update-info-sheet").assertDoesNotExist()
-        compose.onNode(hasText("Update") and hasAnyAncestor(isDialog())).assertIsEnabled()
-
-        // Losing workspace action readiness disables the open Update confirm button.
-        compose.runOnIdle { actionsEnabled.value = false }
-        compose.waitForIdle()
-        compose.onNode(hasText("Update") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
+        compose.onNodeWithText("This computer is unavailable.").assertIsDisplayed()
     }
 
     @Test

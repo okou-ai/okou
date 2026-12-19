@@ -28,6 +28,8 @@
     <string name="computers_loading">正在載入電腦</string>
     <string name="computers_refresh_failed">無法重新整理，目前顯示上次載入的電腦清單。</string>
     <string name="computers_load_failed">無法載入電腦</string>
+    <string name="computers_load_failed_notice">無法載入電腦。</string>
+    <string name="computers_unavailable">此電腦無法使用。</string>
     <string name="computers_empty_mine">尚未連結任何電腦</string>
     <string name="computers_empty_shared">尚無共享電腦</string>
     <string name="computers_show_all">顯示全部電腦</string>
@@ -58,6 +60,7 @@
     <string name="computers_product_node">Okou Node</string>
     <string name="computers_update_action">更新</string>
     <string name="computers_update_dialog_title">更新 %1$s？</string>
+    <string name="computers_update_info_title">更新 %1$s</string>
     <string name="computers_update_dialog_body">電腦重新啟動時，目前的活躍工作階段可能會短暫中斷。</string>
     <string name="computers_update_offline_body">此電腦必須在線上才能遠端更新。</string>
     <string name="computers_update_manual_desktop">請直接在此電腦上的 Okou Desktop 應用程式中更新。</string>
@@ -97,8 +100,7 @@
     <string name="computers_feedback_access_limit">請選擇較短的存取時長。</string>
     <string name="computers_feedback_revocation_pending">正在關閉先前的存取權限，請稍後再試。</string>
     <string name="computers_feedback_policy_failed">無法儲存存取原則變更。</string>
-    <string name="computers_feedback_sharing_failed">無法更新共享設定。</string>
-    <string name="computers_feedback_rename_failed">無法重新命名此電腦。</string>
+    <string name="computers_feedback_sharing_failed">未能儲存共享設定，修改已保留。</string>
     <string name="computers_feedback_delete_failed">無法刪除此電腦。</string>
     <string name="computers_feedback_update_offline">電腦已離線或已完成更新。</string>
     <string name="computers_feedback_update_unconfirmed">無法確認更新要求。</string>

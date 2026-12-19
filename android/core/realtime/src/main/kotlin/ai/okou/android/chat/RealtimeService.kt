@@ -51,6 +51,7 @@ data class ChatChanges(
     val connectorSlugs: Set<String> = emptySet(),
     val connectorPermissions: Boolean = false,
     val billing: Boolean = false,
+    val organization: Boolean = false,
     val draftTargets: Set<String> = emptySet(),
 ) : ArtifactCatalogChanges {
     operator fun plus(other: ChatChanges) =
@@ -77,6 +78,7 @@ data class ChatChanges(
             connectorSlugs + other.connectorSlugs,
             connectorPermissions || other.connectorPermissions,
             billing || other.billing,
+            organization || other.organization,
             draftTargets + other.draftTargets,
         )
 }
@@ -97,8 +99,9 @@ fun chatChanges(topic: String?): ChatChanges? {
         "chatThreadReadCursorUpdated" -> return ChatChanges(readCursor = true)
         "agentSuggestionsChanged" -> return ChatChanges(forYou = true)
         "remoteDevicesChanged",
-        "computerAccessLimitChanged",
         "computerUseHostsChanged" -> return ChatChanges(remoteDevices = true)
+        "computerAccessLimitChanged" ->
+            return ChatChanges(remoteDevices = true, organization = true)
         "runQueueChanged" -> return ChatChanges(runQueue = true)
         "connectorAccountAccessChanged" -> return ChatChanges(connectorAccountAccess = true)
         "connectorPermissionUpdated" -> return ChatChanges(connectorPermissions = true)

@@ -5,6 +5,7 @@ import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.Organization
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryContinuousForegroundRead
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.AssistantRecoveryModel
@@ -63,6 +64,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -333,6 +335,8 @@ class SessionModel(
     private val pendingPreferences = mutableMapOf<Pair<String, String>, PreferenceChange>()
     private var observed: AuthenticationState? = null
     private var operation: Job? = null
+    private var organizationObserver: Job? = null
+    private var organizationRefreshRequests: Channel<Unit>? = null
     private var membershipLoad: Job? = null
     private var membershipLoadIncludesInvitations = false
     private var membershipsComplete = false
@@ -426,6 +430,10 @@ class SessionModel(
         workspaceSwitchJob = null
         operation?.cancel()
         operation = null
+        organizationObserver?.cancel()
+        organizationObserver = null
+        organizationRefreshRequests?.close()
+        organizationRefreshRequests = null
         cancelMembershipLoad()
         membershipsComplete = false
         val retiredWorkspace = workspace
@@ -1791,6 +1799,50 @@ class SessionModel(
         )
     }
 
+    private fun observeOrganizationChanges(
+        owner: WorkspaceSession,
+        chats: ChatListModel,
+        ticket: Long,
+        snapshot: AuthenticationState,
+    ) {
+        organizationObserver?.cancel()
+        organizationRefreshRequests?.close()
+        val requests = Channel<Unit>(Channel.CONFLATED)
+        organizationRefreshRequests = requests
+        organizationObserver = viewModelScope.launch {
+            val collector = launch {
+                chats.chatChanges.collect { changes ->
+                    if (changes.organization || changes.billing) {
+                        requests.trySend(Unit)
+                    }
+                }
+            }
+            try {
+                for (ignored in requests) {
+                    if (!current(ticket, snapshot)) break
+                    try {
+                        val updated =
+                            readWithBoundedRetry({ current(ticket, snapshot) }) {
+                                owner.organization()
+                            }
+                        if (!current(ticket, snapshot)) break
+                        val state = mutable.value
+                        val ready = state.ready ?: continue
+                        if (ready.organization != updated) {
+                            setUiState(state.copy(ready = ready.copy(organization = updated)))
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (workspaceFailure(ticket, snapshot, error)) break
+                    }
+                }
+            } finally {
+                collector.cancel()
+            }
+        }
+    }
+
     private suspend fun finishPreparation(
         ticket: Long,
         snapshot: AuthenticationState,
@@ -1859,6 +1911,7 @@ class SessionModel(
                 opening = null,
             ),
         )
+        observeOrganizationChanges(owner, opened.chats, ticket, snapshot)
         preferences.uiState
             .map { it.localSnapshot }
             .distinctUntilChanged()
@@ -1954,7 +2007,10 @@ class SessionModel(
             }
         (state.ready?.chats ?: openingChats)?.activityForegroundChanged(active)
         if (!active) return
-        if (state.ready != null) observed?.let { refreshMemberships(state.generation, it) }
+        if (state.ready != null) {
+            observed?.let { refreshMemberships(state.generation, it) }
+            if (returning) organizationRefreshRequests?.trySend(Unit)
+        }
     }
 
     private fun workspaceFailure(
