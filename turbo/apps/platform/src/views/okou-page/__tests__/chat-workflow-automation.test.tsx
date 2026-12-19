@@ -164,6 +164,51 @@ test("chat-capability-automations-004 a thread change brings its release webhook
   expect(cards.getByText("Active release schedule")).toBeVisible();
 });
 
+test("Reopening the automations sidebar reloads updated thread automations", async () => {
+  const initial = releaseSchedule();
+  const records: ChatThreadWorkflowAutomation[] = [initial];
+  createChatRunFixtures(context).installRunChat();
+  context.mocks.api(
+    workflowAutomationsContract.listForChatThread,
+    ({ params, respond }) => {
+      return respond(200, params.threadId === RUN_THREAD_ID ? records : []);
+    },
+  );
+  const firstPanel = await openAutomations();
+  await within(firstPanel).findByText("Active release schedule");
+
+  click(queryButton("Close automations", firstPanel)!);
+  await waitFor(() => {
+    expect(firstPanel).not.toBeInTheDocument();
+  });
+
+  records.push({
+    ...initial,
+    id: crypto.randomUUID(),
+    workflow: {
+      ...initial.workflow,
+      id: crypto.randomUUID(),
+      name: "nightly-summary",
+      displayName: "Nightly summary schedule",
+    },
+  });
+
+  click(await findButton("More actions"));
+  const menu = await screen.findByRole("menu");
+  click(
+    queryAllByRoleFast("menuitemradio", menu).find((el) => {
+      return el.textContent?.trim() === "Automations";
+    })!,
+  );
+  const reopenedPanel = await screen.findByTestId("automation-sidebar");
+  await expect(
+    within(reopenedPanel).findByText("Nightly summary schedule"),
+  ).resolves.toBeInTheDocument();
+  expect(
+    within(reopenedPanel).getByText("Active release schedule"),
+  ).toBeInTheDocument();
+});
+
 test("chat-capability-automations-005 finishing the five-hour save preserves a newer thirty-minute edit", async () => {
   const initial = releaseSchedule(),
     paused = {
