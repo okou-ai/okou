@@ -1700,7 +1700,11 @@ class ConnectorApiFixture(
             }
             parts.getOrNull(1) == "connector-accounts" && parts.size >= 3 -> {
                 val id = parts[2]
-                val account = accounts[id] ?: return rejected(404)
+                val account = accounts[id]
+                if (account == null) {
+                    if (request.method == "PATCH") renameRequests.incrementAndGet()
+                    return rejected(404)
+                }
                 when (request.method) {
                     "GET" -> {
                         val matchesTarget =

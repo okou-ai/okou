@@ -753,8 +753,8 @@ class ConnectorModel(
                                 confirmedAt = read.confirmedAt,
                             )
                         else null
+                    if (unavailable) invalidateRename(target)
                     if (deniedPermissions != null) {
-                        invalidateRename(target)
                         permissions.cancelCatalog()
                         permissions.forgetGrants(target)
                         updateRecentService(target) { cached ->
