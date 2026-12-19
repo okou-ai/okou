@@ -380,7 +380,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun verifyChatResourcesOffsetAfterRefresh(closeDuringRefresh: Boolean) {
         val releaseRefresh = CountDownLatch(1)
-        withLatch(releaseRefresh) {
+        releaseLatches(releaseRefresh) {
             val fixture = installGallery(extraFiles = 24)
             val opening = fixture.allItems.single { it.title == "Launch reference 16" }
             fixture.removedCatalogIds =
@@ -477,7 +477,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun verifyChatResourcesFocusAfterRefresh(moveFocus: Boolean) {
         val releaseRefresh = CountDownLatch(1)
-        withLatch(releaseRefresh) {
+        releaseLatches(releaseRefresh) {
             val fixture = installGallery()
             val opening = fixture.galleryImages.first()
             openChatResources(fixture, opening.title, awaitImg = true)
@@ -541,7 +541,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 response?.setBody("~~~kotlin\nval next = true\n~~~")
             else response
         }
-        withLatch(releaseSummary) {
+        releaseLatches(releaseSummary) {
             openHubItem(fixture.checklist.title)
             val current = hasContentDescription(fixture.checklist.title)
             waitExists(current)
@@ -602,7 +602,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
             respond(request)
         }
-        withLatch(releaseChecklist, releaseFirstSummary) {
+        releaseLatches(releaseChecklist, releaseFirstSummary) {
             openHubItem(fixture.checklist.title)
             waitIdle { checklistReads.get() >= 1 && summaryReads.get() >= 1 }
             resumeArtifactRoute()
@@ -658,14 +658,6 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     private fun waitExists(matcher: SemanticsMatcher, timeoutMillis: Long = 8_000) =
         compose.waitUntilExactlyOneExists(matcher, timeoutMillis)
 
-    private fun withLatch(vararg latches: CountDownLatch, block: () -> Unit) {
-        try {
-            block()
-        } finally {
-            latches.forEach(CountDownLatch::countDown)
-        }
-    }
-
     private fun interceptCommands(
         handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
     ) {
@@ -674,8 +666,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun failPath(path: String, code: Int) = interceptCommands { request, respond ->
-        if (request.requestUrl?.encodedPath == path) MockResponse().setResponseCode(code)
-        else respond(request)
+        if (request.requestUrl?.encodedPath == path) httpStatusResponse(code) else respond(request)
     }
 
     private fun installImageFixture(

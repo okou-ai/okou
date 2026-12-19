@@ -15,6 +15,7 @@ import android.text.format.DateFormat
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -39,10 +40,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -73,6 +71,41 @@ internal fun hasFindMatchCount(count: Int): SemanticsMatcher =
 class SearchInputTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private fun tag(value: String) = compose.onNodeWithTag(value)
+
+    private fun text(value: String) = compose.onNodeWithText(value)
+
+    private fun desc(value: String) = compose.onNodeWithContentDescription(value)
+
+    private fun waitNode(matcher: SemanticsMatcher) =
+        compose.waitUntilExactlyOneExists(matcher, 5_000)
+
+    private fun waitText(value: String) = waitNode(hasText(value))
+
+    private fun setSearchContent(ime: SearchTestIme? = null, content: @Composable () -> Unit) =
+        compose.setContent {
+            OkouTheme(false) {
+                if (ime != null) InterceptPlatformTextInput(ime.interceptor, content) else content()
+            }
+        }
+
+    private fun findVisit(rows: List<HistoryEvent>): ConversationFindVisit {
+        val latest = rows.last()
+        return ConversationFindVisit(
+            projectHistory(
+                HistoryCheckpoint(latest.threadId, rows, HistoryCursor(latest.id, latest.seqId)),
+            ),
+            rows,
+            artifactCards = false,
+            restoreActionsFocus = false,
+        )
+    }
+
+    private fun SearchTestIme.runConnection(action: InputConnection.() -> Boolean) =
+        compose.runOnIdle {
+            assertTrue(checkNotNull(connection).action())
+        }
+
     @Test
     fun findBrowsesAttachmentOnlyTurnsAndOpensOneResultPerMatchingMessage() {
         val first = "77777777-7777-4777-8777-777777777771"
@@ -90,8 +123,8 @@ class SearchInputTest {
             val clock =
                 DateFormat.getTimeFormat(compose.activity)
                     .format(Date.from(older.atTime(12, 0).atZone(zone).toInstant()))
-            compose.onNodeWithText(heading(older)).assertIsDisplayed()
-            compose.onNodeWithText(heading(previousYear)).assertIsDisplayed()
+            text(heading(older)).assertIsDisplayed()
+            text(heading(previousYear)).assertIsDisplayed()
             compose
                 .onNode(hasText("Launch planning") and hasClickAction())
                 .assertIsDisplayed()
@@ -128,57 +161,43 @@ class SearchInputTest {
                 prompt(first, 36, "$file,$otherFile", today.minusDays(1)),
                 prompt(second, 37, """{"type":"text","text":"Review the draft"},$file""", today),
             )
-        val latest = rows.last()
-        val visit =
-            ConversationFindVisit(
-                projectHistory(
-                    HistoryCheckpoint(
-                        latest.threadId,
-                        rows,
-                        HistoryCursor(latest.id, latest.seqId),
-                    ),
-                ),
-                rows,
-                artifactCards = false,
-                restoreActionsFocus = false,
-            )
+        val visit = findVisit(rows)
         var closed = false
-        compose.setContent { OkouTheme(false) { ConversationFind(visit) { closed = true } } }
-        compose.waitUntilExactlyOneExists(hasText("Today"), 5_000)
-        compose.onNodeWithText("Only searches loaded messages").assertDoesNotExist()
-        compose.onNodeWithText("Attachment").assertIsDisplayed()
-        val barBounds = compose.onNodeWithTag("conversation_find_bar").getUnclippedBoundsInRoot()
+        setSearchContent { ConversationFind(visit) { closed = true } }
+        waitText("Today")
+        text("Only searches loaded messages").assertDoesNotExist()
+        text("Attachment").assertIsDisplayed()
+        val barBounds = tag("conversation_find_bar").getUnclippedBoundsInRoot()
         assertEquals(16.dp, barBounds.left)
         assertEquals(400.dp - 16.dp, barBounds.right)
         assertEquals(56.dp, barBounds.bottom - barBounds.top)
-        val query = compose.onNodeWithTag("conversation_find_query")
+        val query = tag("conversation_find_query")
         val queryBounds = query.getUnclippedBoundsInRoot()
         assertEquals(56.dp, queryBounds.bottom - queryBounds.top)
-        val backBounds = compose.onNodeWithContentDescription("Back").getUnclippedBoundsInRoot()
+        val backBounds = desc("Back").getUnclippedBoundsInRoot()
         assertTrue(backBounds.left >= barBounds.left && backBounds.right <= queryBounds.left)
         val turnRow =
             compose.onNode(hasText("Review the draft") and hasClickAction()).assertIsDisplayed()
         val turn =
             compose.onNodeWithText("Review the draft", useUnmergedTree = true).assertIsDisplayed()
-        val heading = compose.onNodeWithText("Today").getUnclippedBoundsInRoot()
+        val heading = text("Today").getUnclippedBoundsInRoot()
         assertEquals(16.dp, heading.left)
         assertEquals(heading.left, turnRow.getUnclippedBoundsInRoot().left)
         assertEquals(heading.left + 16.dp, turn.getUnclippedBoundsInRoot().left)
         assertOlderRows()
 
         query.performTextReplacement("draft Launch")
-        compose.waitUntilExactlyOneExists(hasText("No matching messages"), 5_000)
-        compose.onNodeWithText("Only searches loaded messages").assertDoesNotExist()
+        waitText("No matching messages")
+        text("Only searches loaded messages").assertDoesNotExist()
         compose.runOnIdle { assertFalse(visit.position.canScrollForward) }
         query.performTextReplacement("  LAUNCH  ")
-        compose.waitUntilExactlyOneExists(hasFindMatchCount(4), 5_000)
-        compose.onNodeWithText("Today").assertIsDisplayed()
-        compose.onNodeWithText("Yesterday").assertIsDisplayed()
+        waitNode(hasFindMatchCount(4))
+        text("Today").assertIsDisplayed()
+        text("Yesterday").assertIsDisplayed()
         assertOlderRows()
-        val matches = compose.onAllNodes(hasText("Launch Checklist.txt"))
-        matches[1].performClick()
+        compose.onAllNodes(hasText("Launch Checklist.txt"))[1].performClick()
         compose.runOnIdle { assertEquals(first, visit.target?.id) }
-        compose.onNodeWithContentDescription("Back").performClick()
+        desc("Back").performClick()
         assertTrue(closed)
     }
 
@@ -194,46 +213,27 @@ class SearchInputTest {
                         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
                 ),
             )
-        val reply = HistoryEvent.decode(historyEventWire())
-        val rows = listOf(prompt, reply)
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(reply.threadId, rows, HistoryCursor(reply.id, reply.seqId)),
-            )
-        val visit =
-            ConversationFindVisit(
-                transcript,
-                rows,
-                artifactCards = false,
-                restoreActionsFocus = false,
-            )
+        val visit = findVisit(listOf(prompt, HistoryEvent.decode(historyEventWire())))
         val ime = SearchTestIme()
-        compose.setContent {
-            OkouTheme(false) {
-                InterceptPlatformTextInput(ime.interceptor) { ConversationFind(visit) {} }
-            }
-        }
-        val query = compose.onNodeWithTag("conversation_find_query").assertIsFocused()
-        fun awaitTurns() = compose.waitUntilExactlyOneExists(hasText("Hello"), 5_000)
-        awaitTurns()
+        setSearchContent(ime) { ConversationFind(visit) {} }
+        val query = tag("conversation_find_query").assertIsFocused()
+        waitText("Hello")
         compose.waitUntil(5_000) { ime.connection != null }
-        val connection = checkNotNull(ime.connection)
-        compose.runOnIdle { assertTrue(connection.setComposingText("Native", 1)) }
+        ime.runConnection { setComposingText("Native", 1) }
         query.assertTextContains("Native").assertIsFocused()
-        compose.onNodeWithText("Hello").assertIsDisplayed()
+        text("Hello").assertIsDisplayed()
 
-        compose.runOnIdle { assertTrue(connection.commitText("Native history", 1)) }
-        compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 5_000)
-        compose.onNodeWithText("Native history reply").assertIsDisplayed()
-        compose
-            .onNodeWithContentDescription("Clear search")
+        ime.runConnection { commitText("Native history", 1) }
+        waitNode(hasFindMatchCount(1))
+        text("Native history reply").assertIsDisplayed()
+        desc("Clear search")
             .assertWidthIsEqualTo(40.dp)
             .assertHeightIsEqualTo(40.dp)
             .assertTouchWidthIsEqualTo(48.dp)
             .assertTouchHeightIsEqualTo(48.dp)
             .performClick()
         query.assertIsFocused()
-        awaitTurns()
+        waitText("Hello")
     }
 
     @Test
@@ -253,42 +253,28 @@ class SearchInputTest {
             val store = ViewModelStore()
             try {
                 val model = compose.runOnUiThread {
-                    ViewModelProvider.create(
-                            store,
-                            viewModelFactory {
-                                initializer {
-                                    ArtifactCatalogModel(api.service.artifacts) {
-                                        throw AssertionError(it)
-                                    }
-                                }
-                            },
-                        )[ArtifactCatalogModel::class]
+                    ArtifactCatalogModel(api.service.artifacts) { throw AssertionError(it) }
+                        .also { store.put("artifacts", it) }
                 }
                 val ime = SearchTestIme()
-                compose.setContent {
-                    OkouTheme(false) {
-                        InterceptPlatformTextInput(ime.interceptor) {
-                            WorkspaceHubStandalone(
-                                initialType = WorkspaceSearchType.Artifacts,
-                                artifacts = model,
-                                listWidth = null,
-                                onClose = {},
-                            )
-                        }
-                    }
+                setSearchContent(ime) {
+                    WorkspaceHubStandalone(
+                        initialType = WorkspaceSearchType.Artifacts,
+                        artifacts = model,
+                        listWidth = null,
+                        onClose = {},
+                    )
                 }
 
-                compose.onNodeWithTag("artifact_type_filter").performClick()
-                compose.onNodeWithText("Files").performClick()
-                compose.waitUntilExactlyOneExists(hasText(fixture.checklist.title), 5_000)
-                val query = compose.onNodeWithTag("chat_search_query")
+                tag("artifact_type_filter").performClick()
+                text("Files").performClick()
+                waitText(fixture.checklist.title)
+                val query = tag("chat_search_query")
                 query.performTouchInput { click() }.assertIsFocused()
                 compose.waitUntil(5_000) { ime.connection != null }
-                compose.runOnIdle {
-                    assertTrue(checkNotNull(ime.connection).setComposingText("Product", 1))
-                }
+                ime.runConnection { setComposingText("Product", 1) }
                 query.assertTextContains("Product").assertIsFocused()
-                compose.onNodeWithText(fixture.checklist.title).assertIsDisplayed()
+                text(fixture.checklist.title).assertIsDisplayed()
                 assertNull(
                     model
                         .observeCatalog(ArtifactQuery(ArtifactFilter.Files, "Product"))
@@ -296,33 +282,32 @@ class SearchInputTest {
                         .reading,
                 )
 
-                compose.runOnIdle {
-                    assertTrue(checkNotNull(ime.connection).setComposingText(committed, 1))
-                }
+                ime.runConnection { setComposingText(committed, 1) }
                 query.assertTextContains(committed).assertIsFocused()
-                compose.runOnIdle { assertTrue(checkNotNull(ime.connection).finishComposingText()) }
+                ime.runConnection { finishComposingText() }
                 val search = model.observeCatalog(ArtifactQuery(ArtifactFilter.Files, committed))
                 compose.waitUntil(5_000) { search.value.reading != null }
                 compose.waitForIdle()
                 shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
                 compose.waitUntil(5_000) { searchStarted.count == 0L }
-                compose.runOnIdle {
-                    assertTrue(checkNotNull(ime.connection).setComposingRegion(0, committed.length))
-                }
+                ime.runConnection { setComposingRegion(0, committed.length) }
                 finishSearch.countDown()
-                compose.waitUntilExactlyOneExists(hasText(fixture.summary.title), 5_000)
-                compose.onNodeWithText(fixture.checklist.title).assertDoesNotExist()
+                waitText(fixture.summary.title)
+                text(fixture.checklist.title).assertDoesNotExist()
                 assertTrue(fixture.catalogQueries.contains("file" to committed))
                 assertTrue(fixture.catalogQueries.none { it.second == "Product" })
 
-                compose.onNodeWithContentDescription("Clear search").performClick()
-                compose.waitUntilExactlyOneExists(hasText(fixture.checklist.title), 5_000)
+                desc("Clear search").performClick()
+                waitText(fixture.checklist.title)
                 query.assertIsFocused()
-                compose.onNodeWithTag("artifact_type_filter").performClick()
-                compose.onNodeWithText("Files").assertIsSelected()
+                tag("artifact_type_filter").performClick()
+                text("Files").assertIsSelected()
             } finally {
-                finishSearch.countDown()
-                compose.runOnIdle { store.clear() }
+                try {
+                    finishSearch.countDown()
+                } finally {
+                    compose.runOnUiThread { store.clear() }
+                }
             }
         }
     }

@@ -24,18 +24,10 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
     fun automaticBrowserReceiptCheckHonorsThrottlingAcrossForegroundReturn() {
         val clock = TestTimeSource()
         withModel("gmail", clock = clock) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.Browser
-            }
-            model.openBrowser { true }
+            model.startBrowserAuth(open = true)
             fixture.nextOauthCompletionRetryAfter.set(30)
             model.resume()
-            model.await {
-                it.action?.busy == false &&
-                    it.action.problem == ConnectorProblem.VerificationPending
-            }
+            model.awaitProblem(ConnectorProblem.VerificationPending)
             fixture.authorizeGmail()
 
             model.pause()
@@ -47,7 +39,7 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             fixture.nextOauthCompletionRetryAfter.set(0)
             clock += 10.seconds
             model.resume()
-            val confirmed = model.await { it.action?.result == ConnectorResult.Authorized }
+            val confirmed = model.awaitAuthorized()
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, confirmed.action?.target?.connectionId)
         }
     }
@@ -60,9 +52,7 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             model.checkAuthorization()
             model.setOpen(false)
 
-            val settled = model.await {
-                it.action?.problem == ConnectorProblem.Failed && !it.action.busy
-            }
+            val settled = model.awaitProblem(ConnectorProblem.Failed)
             assertNull(settled.selectedAccountContent)
             assertNull(settled.connected.data?.get(ConnectorTarget.Builtin(CONNECTOR_CALENDAR)))
             assertNotNull(settled.connected.data?.get(ConnectorTarget.Builtin("slack")))
@@ -76,18 +66,12 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             id,
             ConnectorAccountPolicyChoice.Deny,
         )
-        model.await {
-            it.selectedAccountContent?.single { account -> account.id == id }?.policy?.enabled ==
-                false
-        }
+        model.await { it.selectedPolicy(id)?.enabled == false }
         release()
 
         val settled = model.await { it.action?.busy == false }
         assertEquals(ConnectorResult.Authorized, settled.action?.result)
-        assertEquals(
-            false,
-            settled.selectedAccountContent?.single { it.id == id }?.policy?.enabled,
-        )
+        assertEquals(false, settled.selectedPolicy(id)?.enabled)
         assertEquals(listOf(id to "deny"), fixture.policyWriteChoices)
     }
 
@@ -119,6 +103,7 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
                 fixture.losePolicyReply = false
                 assertTrue(model.uiState.value.action?.busy == true)
             } finally {
+                fixture.accountsReplyGate = null
                 release()
                 releaseReplacement.countDown()
             }
@@ -126,10 +111,7 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             val settled = model.await { it.action?.busy == false }
             assertEquals(ConnectorResult.Authorized, settled.action?.result)
             assertEquals(CONNECTOR_CALENDAR_SECONDARY, settled.action?.target?.connectionId)
-            assertEquals(
-                false,
-                settled.selectedAccountContent?.single { it.id == id }?.policy?.enabled,
-            )
+            assertEquals(false, settled.selectedPolicy(id)?.enabled)
         }
 
     @Test
@@ -139,23 +121,14 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             assertNotNull(model.uiState.value.accounts.confirmedAt)
 
             fixture.rejectPolicyWrite = 403
-            model.setMemberPolicy(
-                CONNECTOR_CALENDAR_PRIMARY,
-                ConnectorAccountPolicyChoice.Deny,
-            )
-            withTimeout(10.seconds) {
-                policies.state.first { it.policyFailures.size == 1 && it.pendingPolicies.isEmpty() }
-            }
+            model.setMemberPolicy(CONNECTOR_CALENDAR_PRIMARY, ConnectorAccountPolicyChoice.Deny)
+            policies.awaitPolicyFailure()
             assertNull(
-                model.uiState.value
-                    .accountsFor(CONNECTOR_CALENDAR)
-                    .single { it.id == CONNECTOR_CALENDAR_PRIMARY }
-                    .policy,
+                model.uiState.value.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY).policy,
             )
             assertNotNull(
                 model.uiState.value
-                    .accountsFor(CONNECTOR_CALENDAR)
-                    .single { it.id == CONNECTOR_CALENDAR_SECONDARY }
+                    .account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_SECONDARY)
                     .policy,
             )
             assertNull(model.uiState.value.accounts.confirmedAt)
@@ -183,11 +156,7 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
                     CONNECTOR_SLACK_ACCOUNT,
                     ConnectorAccountPolicyChoice.AllowHour,
                 )
-                withTimeout(10.seconds) {
-                    policies.state.first {
-                        it.policyFailures.size == 1 && it.pendingPolicies.isEmpty()
-                    }
-                }
+                policies.awaitPolicyFailure()
             } finally {
                 fixture.detailReplyGate = null
                 fixture.onAccountListReply = null
@@ -202,13 +171,12 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             assertNull(loaded.accounts.data?.single { it.id == CONNECTOR_SLACK_ACCOUNT }?.policy)
         }
 
+    private fun ConnectorUiState.selectedPolicy(id: String) =
+        selectedAccountContent?.single { it.id == id }?.policy
+
     private suspend fun ConnectorModel.prepareCalendarRepair(fixture: ConnectorApiFixture) {
         await { it.connected.data?.get(ConnectorTarget.Builtin("slack")) != null }
-        startAuthorization(CONNECTOR_CALENDAR_SECONDARY, "oauth", emptyMap())
-        await {
-            it.action?.busy == false && it.action.authorization is ConnectorAuthorization.Browser
-        }
-        openBrowser { true }
+        startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY, open = true)
         fixture.reauthorizeCalendar()
     }
 

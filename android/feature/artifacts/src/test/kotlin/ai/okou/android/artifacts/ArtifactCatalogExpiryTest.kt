@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -34,77 +35,37 @@ class ArtifactCatalogExpiryTest {
             withCatalogModel { api, model, clock ->
                 val all = ArtifactQuery(ArtifactFilter.All)
                 val files = ArtifactQuery(ArtifactFilter.Files)
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                        val kind = request.requestUrl?.queryParameter("kind")
-                        artifactJsonResponse(
-                            singleArtifactCatalog(if (kind == "file") "file-1" else "all-1"),
-                        )
-                    } else null
-                }
+                api.setCatalogByKind { if (it == "file") "file-1" else "all-1" }
 
                 model.setActive(true, all)
-                val confirmedAll =
-                    model.observeCatalog(all).first { it.page != null && it.reading == null }
+                val confirmedAll = model.awaitReadyCatalog(all)
                 assertEquals(listOf("all-1"), confirmedAll.page?.items?.map { it.id })
 
                 model.setActive(false)
                 clock += 9.minutes
 
-                val started = Channel<String>(2)
-                val release = CountDownLatch(1)
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                        check(
-                            started
-                                .trySend(request.requestUrl?.queryParameter("kind") ?: "ALL")
-                                .isSuccess,
-                        )
-                        check(release.await(8, TimeUnit.SECONDS))
-                        artifactJsonResponse(singleArtifactCatalog("all-2"))
-                    } else null
-                }
-                try {
-                    model.setActive(true, all)
-                    assertEquals("ALL", started.receive())
-                    // Forwarding the same query must leave the original refresh in flight.
-                    model.query(all.copy(), debounce = false)
-                    runCurrent()
-                    val held = model.observeCatalog(all).value
-                    assertEquals(listOf("all-1"), held.page?.items?.map { it.id })
-                    assertNull(held.initialReadRound)
-                    assertEquals(ArtifactCatalogRead.Refreshing, held.reading)
-                } finally {
-                    release.countDown()
-                    api.commandResponse = { null }
-                    started.close()
-                }
+                val started =
+                    withCatalogGate(api, "all-2", capacity = 2) { gateStarted ->
+                        model.setActive(true, all)
+                        assertEquals("ALL", gateStarted.receive())
+                        // Forwarding the same query must leave the original refresh in flight.
+                        model.query(all.copy(), debounce = false)
+                        runCurrent()
+                        val held = model.observeCatalog(all).value
+                        assertEquals(listOf("all-1"), held.page?.items?.map { it.id })
+                        assertNull(held.initialReadRound)
+                        assertEquals(ArtifactCatalogRead.Refreshing, held.reading)
+                    }
                 val refreshed = model.observeCatalog(all).first { it.reading == null }
                 assertNull(started.tryReceive().getOrNull())
                 assertEquals(listOf("all-2"), refreshed.page?.items?.map { it.id })
 
                 // Load Files, then return to All within 10 minutes: All is still reused.
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                        val kind = request.requestUrl?.queryParameter("kind")
-                        artifactJsonResponse(
-                            singleArtifactCatalog(if (kind == "file") "file-1" else "all-3"),
-                        )
-                    } else null
-                }
+                api.setCatalogByKind { if (it == "file") "file-1" else "all-3" }
                 model.query(files, debounce = false)
-                model.observeCatalog(files).first { it.page != null && it.reading == null }
+                model.awaitReadyCatalog(files)
 
-                val backStarted = Channel<Unit>(1)
-                val backRelease = CountDownLatch(1)
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                        check(backStarted.trySend(Unit).isSuccess)
-                        check(backRelease.await(8, TimeUnit.SECONDS))
-                        artifactJsonResponse(singleArtifactCatalog("all-3"))
-                    } else null
-                }
-                try {
+                withCatalogGate(api, "all-3") { backStarted ->
                     model.query(all, debounce = false)
                     backStarted.receive()
                     runCurrent()
@@ -113,9 +74,6 @@ class ArtifactCatalogExpiryTest {
                         model.observeCatalog(all).value.page?.items?.map { it.id },
                     )
                     assertNull(model.observeCatalog(all).value.initialReadRound)
-                } finally {
-                    backRelease.countDown()
-                    backStarted.close()
                 }
             }
         }
@@ -125,27 +83,14 @@ class ArtifactCatalogExpiryTest {
         runTest(timeout = 15.seconds) {
             withCatalogModel { api, model, clock ->
                 val all = ArtifactQuery(ArtifactFilter.All)
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                        artifactJsonResponse(singleArtifactCatalog("all-1"))
-                    } else null
-                }
+                api.setCatalogByKind { "all-1" }
                 model.setActive(true, all)
-                model.observeCatalog(all).first { it.page != null && it.reading == null }
+                model.awaitReadyCatalog(all)
 
                 model.setActive(false)
                 clock += 10.minutes
 
-                val started = Channel<Unit>(1)
-                val release = CountDownLatch(1)
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                        check(started.trySend(Unit).isSuccess)
-                        check(release.await(8, TimeUnit.SECONDS))
-                        artifactJsonResponse(singleArtifactCatalog("all-fresh"))
-                    } else null
-                }
-                try {
+                withCatalogGate(api, "all-fresh") { started ->
                     model.setActive(true, all)
                     started.receive()
                     runCurrent()
@@ -153,12 +98,8 @@ class ArtifactCatalogExpiryTest {
                     assertNull(reentered.catalog)
                     assertNotNull(reentered.initialReadRound)
                     assertEquals(ArtifactCatalogRead.Refreshing, reentered.reading)
-                } finally {
-                    release.countDown()
-                    started.close()
                 }
-                val reloaded =
-                    model.observeCatalog(all).first { it.page != null && it.reading == null }
+                val reloaded = model.awaitReadyCatalog(all)
                 assertEquals(listOf("all-fresh"), reloaded.page?.items?.map { it.id })
                 assertNull(reloaded.initialReadRound)
             }
@@ -170,19 +111,11 @@ class ArtifactCatalogExpiryTest {
             withCatalogModel { api, model, clock ->
                 val all = ArtifactQuery(ArtifactFilter.All)
                 val files = ArtifactQuery(ArtifactFilter.Files)
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                        val kind = request.requestUrl?.queryParameter("kind")
-                        artifactJsonResponse(
-                            singleArtifactCatalog(if (kind == "file") "file-1" else "all-1"),
-                        )
-                    } else null
-                }
+                api.setCatalogByKind { if (it == "file") "file-1" else "all-1" }
                 model.setActive(true, all)
-                val loadedAll =
-                    model.observeCatalog(all).first { it.page != null && it.reading == null }
+                val loadedAll = model.awaitReadyCatalog(all)
                 model.query(files, debounce = false)
-                model.observeCatalog(files).first { it.page != null && it.reading == null }
+                model.awaitReadyCatalog(files)
 
                 // Pin All via an active preview visit while both entries age past 10 minutes.
                 val visit = loadedAll.page!!.items.artifactVisit("all-1", all, null)
@@ -239,6 +172,8 @@ class ArtifactCatalogExpiryTest {
                     releaseDetour.countDown()
                     model.observeCatalog(all).first { it.reading == null }
                     model.previewStore.finishSourceDetour(restore = false)
+                    model.previewStore.finishSourceDetour(restore = true)
+                    assertNull(model.previewVisit)
 
                     // Switching back to unpinned expired Files evicts it and starts a first read.
                     model.query(files, debounce = false)
@@ -250,6 +185,7 @@ class ArtifactCatalogExpiryTest {
                     releaseAll.countDown()
                     releaseFiles.countDown()
                     releaseDetour.countDown()
+                    api.commandResponse = { null }
                     started.close()
                 }
             }
@@ -260,27 +196,14 @@ class ArtifactCatalogExpiryTest {
         runTest(timeout = 15.seconds) {
             withCatalogModel { api, model, clock ->
                 val all = ArtifactQuery(ArtifactFilter.All)
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                        artifactJsonResponse(singleArtifactCatalog("all-1"))
-                    } else null
-                }
+                api.setCatalogByKind { "all-1" }
                 model.setActive(true, all)
-                model.observeCatalog(all).first { it.page != null && it.reading == null }
+                model.awaitReadyCatalog(all)
 
                 model.pause()
                 clock += 12.minutes
 
-                val started = Channel<Unit>(1)
-                val release = CountDownLatch(1)
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                        check(started.trySend(Unit).isSuccess)
-                        check(release.await(8, TimeUnit.SECONDS))
-                        artifactJsonResponse(singleArtifactCatalog("all-resumed"))
-                    } else null
-                }
-                try {
+                withCatalogGate(api, "all-resumed") { started ->
                     model.resume()
                     started.receive()
                     runCurrent()
@@ -288,9 +211,6 @@ class ArtifactCatalogExpiryTest {
                     assertEquals(listOf("all-1"), resumed.page?.items?.map { it.id })
                     assertNull(resumed.initialReadRound)
                     assertEquals(ArtifactCatalogRead.Refreshing, resumed.reading)
-                } finally {
-                    release.countDown()
-                    started.close()
                 }
                 val confirmed = model.observeCatalog(all).first { it.reading == null }
                 assertEquals(listOf("all-resumed"), confirmed.page?.items?.map { it.id })
@@ -303,39 +223,15 @@ class ArtifactCatalogExpiryTest {
             var now = 1_000_000L
             withCatalogModel(wallMillis = { now }) { api, model, clock ->
                 val chatQuery = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
-                api.commandResponse = { request ->
-                    when (request.requestUrl?.encodedPath) {
-                        "/api/artifacts/catalog" ->
-                            artifactJsonResponse(singleArtifactCatalog("chat-art-1"))
-                        "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/children",
-                        "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/communications" ->
-                            artifactJsonResponse("""{"items":[]}""")
-                        else -> null
-                    }
-                }
+                api.setCatalogByKind { "chat-art-1" }
                 model.setActive(true, chatQuery)
-                model.observeCatalog(chatQuery).first { it.page != null && it.reading == null }
+                model.awaitReadyCatalog(chatQuery)
 
                 model.setActive(false)
                 clock += 15.minutes
                 now += 15 * 60 * 1_000L
 
-                val started = Channel<Unit>(1)
-                val release = CountDownLatch(1)
-                api.commandResponse = { request ->
-                    when (request.requestUrl?.encodedPath) {
-                        "/api/artifacts/catalog" -> {
-                            check(started.trySend(Unit).isSuccess)
-                            check(release.await(8, TimeUnit.SECONDS))
-                            artifactJsonResponse(singleArtifactCatalog("chat-art-2"))
-                        }
-                        "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/children",
-                        "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/communications" ->
-                            artifactJsonResponse("""{"items":[]}""")
-                        else -> null
-                    }
-                }
-                try {
+                withCatalogGate(api, "chat-art-2") { started ->
                     model.setActive(true, chatQuery)
                     started.receive()
                     runCurrent()
@@ -343,9 +239,6 @@ class ArtifactCatalogExpiryTest {
                     assertEquals(listOf("chat-art-1"), held.page?.items?.map { it.id })
                     assertNull(held.initialReadRound)
                     assertEquals(ArtifactCatalogRead.SyncingStale, held.reading)
-                } finally {
-                    release.countDown()
-                    started.close()
                 }
             }
         }
@@ -369,8 +262,6 @@ class ArtifactCatalogExpiryTest {
                             check(releaseRelations.await(8, TimeUnit.SECONDS))
                             artifactJsonResponse("""{"items":[]}""")
                         }
-                        "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/communications" ->
-                            artifactJsonResponse("""{"items":[]}""")
                         "/api/artifacts/catalog/$previewId" -> {
                             previewStarted.trySend(Unit)
                             check(releasePreview.await(8, TimeUnit.SECONDS))
@@ -402,13 +293,54 @@ class ArtifactCatalogExpiryTest {
                 } finally {
                     releaseRelations.countDown()
                     releasePreview.countDown()
+                    api.commandResponse = { null }
                     relationsStarted.close()
                     previewStarted.close()
                 }
             }
         }
 
-    private suspend fun kotlinx.coroutines.test.TestScope.withCatalogModel(
+    private fun ArtifactsTestApi.setCatalogByKind(idForKind: (String?) -> String) {
+        commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
+                artifactJsonResponse(
+                    singleArtifactCatalog(idForKind(request.requestUrl?.queryParameter("kind"))),
+                )
+            } else null
+        }
+    }
+
+    private suspend fun withCatalogGate(
+        api: ArtifactsTestApi,
+        artifactId: String,
+        capacity: Int = 1,
+        block: suspend (Channel<String>) -> Unit,
+    ): Channel<String> {
+        val started = Channel<String>(capacity)
+        val release = CountDownLatch(1)
+        api.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
+                check(
+                    started.trySend(request.requestUrl?.queryParameter("kind") ?: "ALL").isSuccess,
+                )
+                check(release.await(8, TimeUnit.SECONDS))
+                artifactJsonResponse(singleArtifactCatalog(artifactId))
+            } else null
+        }
+        try {
+            block(started)
+        } finally {
+            release.countDown()
+            api.commandResponse = { null }
+            started.close()
+        }
+        return started
+    }
+
+    private suspend fun ArtifactCatalogModel.awaitReadyCatalog(query: ArtifactQuery) =
+        observeCatalog(query).first { it.page != null && it.reading == null }
+
+    private suspend fun TestScope.withCatalogModel(
         wallMillis: () -> Long = { 1_000_000L },
         block: suspend (ArtifactsTestApi, ArtifactCatalogModel, TestTimeSource) -> Unit,
     ) {

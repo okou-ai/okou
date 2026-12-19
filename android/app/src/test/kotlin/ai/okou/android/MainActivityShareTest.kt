@@ -148,11 +148,28 @@ class MainActivityShareTest {
         try {
             block(scenario)
         } finally {
-            app.sendGate.countDown()
-            onFinally()
-            scenario.close()
+            try {
+                app.sendGate.countDown()
+                onFinally()
+            } finally {
+                scenario.close()
+            }
         }
     }
+
+    private fun submitShare(text: String, uris: List<Uri> = emptyList()): IncomingShare =
+        IncomingShare(text = text, uris = uris).also(app.incomingShares::submit)
+
+    private fun forwardShare(
+        share: IncomingShare,
+        onFinally: () -> Unit = {},
+        block: (ActivityScenario<MainActivity>) -> Unit,
+    ) =
+        withActivity(
+            intent = buildMainShareForwardIntent(app, share),
+            onFinally = onFinally,
+            block = block,
+        )
 
     private fun registerSharedUri(uriString: String, bytes: ByteArray): Uri {
         val uri = Uri.parse(uriString)
@@ -224,13 +241,9 @@ class MainActivityShareTest {
                 )
         auth.refreshAction = { refreshGate.await() }
 
-        val share = IncomingShare(text = "Explain this screenshot", uris = listOf(uri))
-        app.incomingShares.submit(share)
+        val share = submitShare("Explain this screenshot", listOf(uri))
 
-        withActivity(
-            intent = buildMainShareForwardIntent(app, share),
-            onFinally = { refreshGate.complete(Unit) },
-        ) { scenario ->
+        forwardShare(share, onFinally = { refreshGate.complete(Unit) }) { scenario ->
             compose.onNode(hasSetTextAction()).assertIsDisplayed()
             compose.onNodeWithText("Workflows").assertDoesNotExist()
             waitNode(hasSetTextAction() and hasText("Explain this screenshot"))
@@ -262,7 +275,7 @@ class MainActivityShareTest {
             compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithText("Display mode").assertExists()
 
-            app.incomingShares.submit(IncomingShare(text = "Shared while in Settings"))
+            submitShare("Shared while in Settings")
             waitNode(hasSetTextAction() and hasText("Shared while in Settings"))
             compose.onNodeWithText("Display mode").assertDoesNotExist()
             assertSame(initialSession, scenario.sessionModel())
@@ -285,8 +298,7 @@ class MainActivityShareTest {
                     app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
             }
 
-            val share = IncomingShare(text = "Second shared question")
-            app.incomingShares.submit(share)
+            val share = submitShare("Second shared question")
             compose.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(share.id, app.incomingShares.pending.value?.id)
@@ -302,10 +314,9 @@ class MainActivityShareTest {
     @Test
     fun shareReceivedDuringChooseWorkspaceAppliesAfterSelection() {
         configureChooseWorkspace()
-        val share = IncomingShare(text = "Deferred until workspace selected")
-        app.incomingShares.submit(share)
+        val share = submitShare("Deferred until workspace selected")
 
-        withActivity(intent = buildMainShareForwardIntent(app, share)) {
+        forwardShare(share) {
             waitNode(hasText("Workspace B"))
             assertEquals(share.id, app.incomingShares.pending.value?.id)
 
@@ -318,17 +329,14 @@ class MainActivityShareTest {
     @Test
     fun signOutFromChooseWorkspaceClearsPendingShareWithoutConsumingIt() {
         configureChooseWorkspace()
-        val share = IncomingShare(text = "Must be cleared on sign out")
-        app.incomingShares.submit(share)
+        val share = submitShare("Must be cleared on sign out")
 
-        withActivity(intent = buildMainShareForwardIntent(app, share)) { scenario ->
+        forwardShare(share) { scenario ->
             waitNode(hasText("Workspace B"))
             assertEquals(share.id, app.incomingShares.pending.value?.id)
 
-            scenario.onActivity { activity ->
-                val sessionModel = ViewModelProvider(activity)[SessionModel::class.java]
-                sessionModel.signOut(sessionModel.uiState.value.generation)
-            }
+            val sessionModel = scenario.sessionModel()
+            scenario.onActivity { sessionModel.signOut(sessionModel.uiState.value.generation) }
             waitUntilIdle { app.incomingShares.pending.value == null }
         }
     }
@@ -338,10 +346,9 @@ class MainActivityShareTest {
         val largeText = "Shared paragraph content. ".repeat(3_000)
         assertTrue(largeText.toByteArray().size > SavedStatePolicy.ACTIVITY_BYTES)
 
-        val share = IncomingShare(text = largeText)
-        app.incomingShares.submit(share)
+        val share = submitShare(largeText)
 
-        withActivity(intent = buildMainShareForwardIntent(app, share)) { scenario ->
+        forwardShare(share) { scenario ->
             waitUntilIdle {
                 scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget())?.text == largeText
             }
@@ -364,21 +371,14 @@ class MainActivityShareTest {
 
         withActivity { scenario ->
             waitNode(hasContentDescription("Switch workspace", substring = true))
-            app.incomingShares.submit(IncomingShare(text = "First", uris = listOf(uri)))
+            submitShare("First", listOf(uri))
             scenario.awaitReadyAttachment()
             compose
                 .onNodeWithContentDescription("Switch workspace", substring = true)
                 .performClick()
             compose.onNodeWithText("Switch workspace").assertIsDisplayed()
-            scenario.onActivity { activity ->
-                val composer =
-                    checkNotNull(
-                        ViewModelProvider(activity)[SessionModel::class.java]
-                            .uiState
-                            .value
-                            .ready
-                            ?.composer,
-                    )
+            val composer = checkNotNull(scenario.readyComposer())
+            scenario.onActivity {
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key
                 composer.showDraftPreview(
                     ChatDraftPreviewVisit(
@@ -390,7 +390,7 @@ class MainActivityShareTest {
                 )
             }
 
-            app.incomingShares.submit(IncomingShare(text = "Second wide share"))
+            submitShare("Second wide share")
             waitNode(hasSetTextAction() and hasText("Second wide share", substring = true))
             compose.onNodeWithText("Switch workspace").assertDoesNotExist()
             assertComposerSelectionEnd("First\n\nSecond wide share".length)
@@ -404,18 +404,11 @@ class MainActivityShareTest {
         enableAttachmentFixture(CopyOnWriteArrayList())
         val uri = registerSharedUri("content://com.external.docs/note.txt", "note".toByteArray())
 
-        app.incomingShares.submit(IncomingShare(text = "Compact share", uris = listOf(uri)))
+        submitShare("Compact share", listOf(uri))
         withActivity { scenario ->
             scenario.awaitReadyAttachment()
-            scenario.onActivity { activity ->
-                val composer =
-                    checkNotNull(
-                        ViewModelProvider(activity)[SessionModel::class.java]
-                            .uiState
-                            .value
-                            .ready
-                            ?.composer,
-                    )
+            val composer = checkNotNull(scenario.readyComposer())
+            scenario.onActivity {
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key
                 assertTrue(composer.attachmentFile(key).delete())
             }

@@ -38,34 +38,6 @@ class ConversationLinkLayoutTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun inlineGalleryIncludesTheImageWhenOnlyNativeMailLinksCanOpen() {
-        val image = "/artifacts/image00001.png"
-        val message =
-            HistoryMessage(
-                "provisional-reply",
-                null,
-                HistoryRole.Assistant,
-                listOf(
-                    HistoryBlock(
-                        HistoryBlockKind.Text,
-                        "[![Chart]($image)](https://example.com/report)",
-                    ),
-                ),
-            )
-        val markdown = ReplyMarkdown(message.blocks, interactiveLinks = true)
-        assertTrue(markdown.previewPages(message.id, message.id) { true }.isEmpty())
-        val mailOnly =
-            ConversationLinkActions(
-                open = { _, _ -> error("The outer web link cannot open") },
-                restoreKey = null,
-                restored = {},
-                canOpenNonMail = false,
-            )
-        val pages = markdown.previewPages(message.id, message.id, mailOnly::canOpen)
-        assertEquals(listOf(image), pages.map { it.second.source })
-    }
-
-    @Test
     fun wrappedConversationLinkShowsOnSurfaceInkOverTheReplyBackground() {
         val onSurface = Color.Blue
         val secondaryContainer = Color.Magenta

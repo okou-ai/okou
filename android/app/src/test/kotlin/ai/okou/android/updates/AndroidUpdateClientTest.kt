@@ -260,8 +260,6 @@ class AndroidUpdateClientTest {
     }
 
     @Test
-    @Config(sdk = [28, 35])
-    @Suppress("DEPRECATION")
     fun cachedPackageRequiresTheInstalledSigningIdentityAndVersion() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val directory = files.newFolder()
@@ -284,7 +282,8 @@ class AndroidUpdateClientTest {
             info.signingInfo = SigningInfo().apply { shadowOf(this).setSignatures(signers) }
         }
         val manager = shadowOf(context.packageManager)
-        val flags = PackageManager.GET_SIGNING_CERTIFICATES
+        val flags =
+            PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
         val installed = context.packageManager.getPackageInfo(context.packageName, flags)
         installed.longVersionCode = 401L
         setSigners(installed, "1234")

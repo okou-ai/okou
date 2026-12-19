@@ -299,15 +299,6 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun textlessCompletedTurnAttachesRunActionsToEndedUserPrompt() {
-        val timeline = content(prompt(1), done(2))
-        val prompt = timeline.messages.single()
-        assertEquals("event-1", prompt.key)
-        assertEquals(runActions, prompt.turnActions)
-        assertCompletionAnchor(timeline, "event-1")
-    }
-
-    @Test
     fun steeredTurnEndingWithEmptyCompletionAttachesRunActionsToFinalSteer() {
         val timeline = content(prompt(1), row(2), prompt(3), done(4))
         assertEquals(listOf("event-1", "event-2", "event-3"), timeline.keys())

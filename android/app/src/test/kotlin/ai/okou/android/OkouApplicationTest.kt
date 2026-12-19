@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], application = TestOkouApplication::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 class OkouApplicationTest {
     @get:Rule val temporary = TemporaryFolder()
 

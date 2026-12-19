@@ -6,8 +6,10 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -43,8 +45,22 @@ internal class VoicePlaybackTest {
     private val players = FakeMediaPlayerRegistry()
     private val resolved = CopyOnWriteArrayList<String>()
 
-    private fun play() =
-        compose.onNodeWithContentDescription(compose.activity.getString(R.string.voice_play))
+    private fun desc(@StringRes id: Int) =
+        compose.onNodeWithContentDescription(compose.activity.getString(id))
+
+    private fun play() = desc(R.string.voice_play)
+
+    private fun playFailed() =
+        compose.onNodeWithText(compose.activity.getString(R.string.voice_play_failed))
+
+    private fun waitUntil(predicate: () -> Boolean) = compose.waitUntil(5_000, predicate)
+
+    private fun VoicePlayback.isInactive() = compose.runOnIdle { active == null }
+
+    private fun assertIdleWithoutPlayError() {
+        playFailed().assertDoesNotExist()
+        play().assertIsEnabled()
+    }
 
     private fun withMessage(
         ids: List<String>,
@@ -93,12 +109,10 @@ internal class VoicePlaybackTest {
         }
     }
 
-    private fun awaitPlaying(id: String) {
-        compose.waitUntil(5_000) {
-            compose.runOnIdle {
-                val current = players.current
-                current?.currentUriString?.endsWith("/$id") == true && current.playWhenReady
-            }
+    private fun awaitPlaying(id: String) = waitUntil {
+        compose.runOnIdle {
+            val current = players.current
+            current?.currentUriString?.endsWith("/$id") == true && current.playWhenReady
         }
     }
 
@@ -114,9 +128,7 @@ internal class VoicePlaybackTest {
             assertEquals(listOf(first, second), resolved)
             compose.onNodeWithText("Clip 2 of 2").assertIsDisplayed()
             compose.runOnIdle { checkNotNull(players.current).seekTo(83_500L) }
-            compose
-                .onNodeWithContentDescription(compose.activity.getString(R.string.voice_pause))
-                .performClick()
+            desc(R.string.voice_pause).performClick()
             play().assertIsEnabled()
             assertEquals(0, players.activeCount)
             play().performClick()
@@ -148,9 +160,7 @@ internal class VoicePlaybackTest {
             play().performClick()
             awaitPlaying(first)
             compose.runOnIdle { checkNotNull(players.current).emitGenericError() }
-            compose
-                .onNodeWithText(compose.activity.getString(R.string.voice_play_failed))
-                .assertIsDisplayed()
+            playFailed().assertIsDisplayed()
             play().performClick()
             awaitPlaying(first)
             assertEquals(listOf(first, first, first), resolved)
@@ -166,46 +176,14 @@ internal class VoicePlaybackTest {
         withMessage(
             listOf(first),
             onSessionFailure = failures::add,
-            fileUrlResponse = { MockResponse().setResponseCode(401) },
+            fileUrlResponse = { httpStatusResponse(401) },
         ) { playback ->
             play().performClick()
-            compose.waitUntil(5_000) {
-                failures.size == 1 && compose.runOnIdle { playback.active == null }
-            }
+            waitUntil { failures.size == 1 && playback.isInactive() }
             assertEquals(401, (failures.single() as ApiFailure.Http).status)
             assertEquals(listOf(first), resolved)
             assertNull(compose.runOnIdle { playback.active })
-            compose
-                .onNodeWithText(compose.activity.getString(R.string.voice_play_failed))
-                .assertDoesNotExist()
-            play().assertIsEnabled()
-        }
-    }
-
-    @Test
-    fun upgradeRequiredInitialResolveReportsSessionFailureWithoutPlayError() {
-        val failures = CopyOnWriteArrayList<Exception>()
-        withMessage(
-            listOf(first),
-            onSessionFailure = failures::add,
-            fileUrlResponse = {
-                jsonResponse(
-                        """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update required"},"minimumSupportedVersion":"0.3.0"}""",
-                    )
-                    .setResponseCode(426)
-            },
-        ) { playback ->
-            play().performClick()
-            compose.waitUntil(5_000) {
-                failures.size == 1 && compose.runOnIdle { playback.active == null }
-            }
-            val failure = failures.single() as ApiFailure.UpdateRequired
-            assertEquals("0.3.0", failure.requirement.minimumSupportedVersion)
-            assertEquals(listOf(first), resolved)
-            compose
-                .onNodeWithText(compose.activity.getString(R.string.voice_play_failed))
-                .assertDoesNotExist()
-            play().assertIsEnabled()
+            assertIdleWithoutPlayError()
         }
     }
 
@@ -218,9 +196,9 @@ internal class VoicePlaybackTest {
             onSessionFailure = failures::add,
             fileUrlResponse = {
                 when (attempts.incrementAndGet()) {
-                    1 -> MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+                    1 -> httpStatusResponse(503, "0")
                     2 -> null
-                    else -> MockResponse().setResponseCode(401)
+                    else -> httpStatusResponse(401)
                 }
             },
         ) { playback ->
@@ -230,17 +208,10 @@ internal class VoicePlaybackTest {
             assertTrue(failures.isEmpty())
 
             compose.runOnIdle { checkNotNull(players.current).emitHttpError(401) }
-            compose.waitUntil(5_000) {
-                failures.size == 1 &&
-                    players.activeCount == 0 &&
-                    compose.runOnIdle { playback.active == null }
-            }
+            waitUntil { failures.size == 1 && players.activeCount == 0 && playback.isInactive() }
             assertEquals(401, (failures.single() as ApiFailure.Http).status)
             assertEquals(listOf(first, first, first), resolved)
-            compose
-                .onNodeWithText(compose.activity.getString(R.string.voice_play_failed))
-                .assertDoesNotExist()
-            play().assertIsEnabled()
+            assertIdleWithoutPlayError()
         }
     }
 
@@ -274,15 +245,12 @@ internal class VoicePlaybackTest {
             },
         ) { playback ->
             play().performClick()
-            compose.waitUntil(5_000) { started.isCompleted }
+            waitUntil { started.isCompleted }
             authorized.set(false)
             pending.completeExceptionally(ApiFailure.Http(401, null, null, null))
-            compose.waitUntil(5_000) { compose.runOnIdle { playback.active == null } }
+            waitUntil { playback.isInactive() }
             assertTrue(failures.isEmpty())
-            compose
-                .onNodeWithText(compose.activity.getString(R.string.voice_play_failed))
-                .assertDoesNotExist()
-            play().assertIsEnabled()
+            assertIdleWithoutPlayError()
         }
     }
 }

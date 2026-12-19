@@ -11,6 +11,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceChatFeedback
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.textLayoutResult
 import android.os.Build
 import android.os.TransactionTooLargeException
 import androidx.activity.ComponentActivity
@@ -24,7 +25,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -38,14 +38,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -238,11 +233,10 @@ class ConversationFeedbackOverlayTest {
             "Could not complete the operation right now because the workspace service was unavailable."
         showFeedback(model, feedback, message)
         val snackbarMessage = compose.onNodeWithText(message).assertIsDisplayed()
-        val layouts = mutableListOf<TextLayoutResult>()
-        snackbarMessage.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
-        }
-        assertTrue("Expected wrapped Snackbar message", layouts.single().lineCount > 1)
+        assertTrue(
+            "Expected wrapped Snackbar message",
+            snackbarMessage.textLayoutResult().lineCount > 1,
+        )
         assertEquals(replyBefore, reply.getUnclippedBoundsInRoot())
         assertEquals(finishBefore, finishMark.getUnclippedBoundsInRoot())
         assertNoReadingFade()
@@ -317,22 +311,18 @@ class ConversationFeedbackOverlayTest {
         fixture.setHistoryEvents(CHAT_PERSONAL, events)
         val model = createListModel()
         val controlsModel = compose.runOnUiThread {
-            ViewModelProvider(
-                    owners,
-                    viewModelFactory {
-                        initializer {
-                            RunControlsModel(
-                                fixture.service,
-                                RunControlOwners(),
-                                fixture.identity,
-                                model.history,
-                                { true },
-                                {},
-                            )
-                        }
-                    },
-                )[RunControlsModel::class.java]
-                .also { controlsJob = it.viewModelScope.coroutineContext[Job] }
+            RunControlsModel(
+                    fixture.service,
+                    RunControlOwners(),
+                    fixture.identity,
+                    model.history,
+                    { true },
+                    {},
+                )
+                .also {
+                    owners.put("controls", it)
+                    controlsJob = it.viewModelScope.coroutineContext[Job]
+                }
         }
         compose.setContent {
             val list = model.uiState.collectAsStateWithLifecycle()
@@ -499,18 +489,11 @@ class ConversationFeedbackOverlayTest {
     private fun createListModel(): ChatListModel = compose.runOnUiThread {
         val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
         cache = storage
-        ViewModelProvider(
-                owners,
-                viewModelFactory {
-                    initializer {
-                        ChatListModel(fixture.service, storage, fixture.identity, { true }, {})
-                    }
-                },
-            )[ChatListModel::class.java]
-            .also {
-                ownerJob = it.viewModelScope.coroutineContext[Job]
-                it.refresh()
-            }
+        ChatListModel(fixture.service, storage, fixture.identity, { true }, {}).also {
+            owners.put("list", it)
+            ownerJob = it.viewModelScope.coroutineContext[Job]
+            it.refresh()
+        }
     }
 
     private fun eventId(sequence: Int) =

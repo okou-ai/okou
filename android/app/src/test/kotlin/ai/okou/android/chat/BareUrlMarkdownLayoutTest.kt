@@ -5,6 +5,8 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.textLayoutResult
+import ai.okou.android.withKeyboardInput
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
@@ -15,15 +17,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.*
 import okhttp3.mockwebserver.MockResponse
@@ -233,13 +232,7 @@ class BareUrlMarkdownLayoutTest {
         // check click action absent for j0cekeay38.png card
         assertNoCard("j0cekeay38.png")
         for (label in listOf("Retired: $badAction", "Connect from the other chat")) {
-            val layouts = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText(label).performSemanticsAction(
-                SemanticsActions.GetTextLayoutResult,
-            ) {
-                assertTrue("Failed to read layout for $label", it(layouts))
-            }
-            val text = layouts.single().layoutInput.text
+            val text = compose.onNodeWithText(label).textLayoutResult().layoutInput.text
             assertTrue(
                 "Expected no link annotations for $label",
                 text.getLinkAnnotations(0, text.length).isEmpty(),
@@ -817,10 +810,7 @@ class BareUrlMarkdownLayoutTest {
         verifyMissingInlineLinkFocus("msg_focus_keyboard", keyboardMode = true)
 
     private fun verifyMissingInlineLinkFocus(messageId: String, keyboardMode: Boolean) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        if (keyboardMode) instrumentation.setInTouchMode(false)
-        try {
-            if (keyboardMode) compose.activityRule.scenario.recreate()
+        val run: () -> Unit = {
             var replyText by
                 mutableStateOf("/artifacts/artifacts2.md\n\n[Open again](/artifacts/artifacts2.md)")
             var linkRestoreKey by mutableStateOf<String?>(null)
@@ -862,9 +852,8 @@ class BareUrlMarkdownLayoutTest {
                     )
                     .assertIsFocused()
             }
-        } finally {
-            if (keyboardMode) instrumentation.resetInTouchMode()
         }
+        if (keyboardMode) compose.withKeyboardInput(block = run) else run()
     }
 
     @Test

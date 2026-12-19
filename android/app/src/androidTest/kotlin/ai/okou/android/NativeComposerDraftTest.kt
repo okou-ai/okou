@@ -9,15 +9,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.takeScreenshot
-import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiSelector
-import androidx.test.uiautomator.Until
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Job
@@ -27,63 +19,61 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 
 @RunWith(AndroidJUnit4::class)
 class NativeComposerDraftTest {
     @Test
-    fun heldWebDraftKeepsNativeEditingAndForegroundRefreshSaveClearAndRecreation() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val app = instrumentation.targetContext.applicationContext as TestOkouApplication
-        val auth = app.authentication as TestAuthentication
-        val oldAuth = auth.state.value
-        val oldChats = app.chatService
-        val oldComposer = app.composerService
-        val oldJournal = app.journalStore
-        val preferences = app.snapshotApiPreferences()
-        val cache = ChatCacheSnapshot(app.noBackupFilesDir.resolve("chat-list"), app.chatCache)
-        val directory =
-            Files.createTempDirectory(app.cacheDir.toPath(), "composer-drafts-").toFile()
-        val journal = ComposerJournalStore(app, directory)
-        val fixture = ComposerApiFixture()
-        val held = CountDownLatch(1)
-        val requested = CountDownLatch(1)
-        val path = "/api/chat-drafts/composer"
-        fixture.drafts[path] = plainDraftDocument("Saved on Web")
-        fixture.beforeDraftRead = {
-            requested.countDown()
-            held.await()
-        }
-        app.chatService = fixture.service
-        app.composerService = fixture.service
-        app.journalStore = journal
-        auth.state.value = testAuthenticationState()
-        val device = UiDevice.getInstance(instrumentation)
-        var scenario: ActivityScenario<MainActivity>? = null
-        var composerJob: Job? = null
-        var listJob: Job? = null
-        val failures = mutableListOf<Throwable>()
-        try {
+    fun heldWebDraftKeepsNativeEditingAndForegroundRefreshSaveClearAndRecreation() =
+        runNativeCase("native-composer-draft-failure.png") {
+            val directory =
+                Files.createTempDirectory(app.cacheDir.toPath(), "composer-drafts-").toFile()
+            onCleanup { check(directory.deleteRecursively()) }
+            val auth = preserveAuth()
+            val oldChats = app.chatService
+            val oldComposer = app.composerService
+            val oldJournal = app.journalStore
+            onCleanup {
+                app.chatService = oldChats
+                app.composerService = oldComposer
+                app.journalStore = oldJournal
+            }
+            preserveAppState()
+            val fixture = ComposerApiFixture()
+            onCleanup { fixture.close() }
+            val journal = ComposerJournalStore(app, directory)
+            onCleanup { runBlocking { journal.close() } }
+            val held = CountDownLatch(1)
+            val requested = CountDownLatch(1)
+            val path = "/api/chat-drafts/composer"
+            fixture.drafts[path] = plainDraftDocument("Saved on Web")
+            fixture.beforeDraftRead = {
+                requested.countDown()
+                held.await()
+            }
+            app.chatService = fixture.service
+            app.composerService = fixture.service
+            app.journalStore = journal
+            auth.state.value = testAuthenticationState()
+            var scenario: ActivityScenario<MainActivity>? = null
+            var composerJob: Job? = null
+            var listJob: Job? = null
+            onCleanup {
+                runBlocking {
+                    withTimeout(10_000) {
+                        composerJob?.join()
+                        listJob?.join()
+                    }
+                }
+            }
+            onCleanup { scenario?.close() }
+            onCleanup { held.countDown() }
+
             scenario = ActivityScenario.launch(MainActivity::class.java)
-            fun await(condition: () -> Boolean) =
-                assertTrue(
-                    device.wait(
-                        object : Condition<UiDevice, Boolean> {
-                            override fun apply(device: UiDevice) = condition()
-                        },
-                        10_000,
-                    ),
-                )
-            val editText = By.pkg(app.packageName).clazz("android.widget.EditText").enabled(true)
-            fun editor() = checkNotNull(device.wait(Until.findObject(editText), 10_000))
-            checkNotNull(device.wait(Until.findObject(chatListRegion(app)), 10_000))
-            device
-                .findObject(
-                    UiSelector()
-                        .packageName(app.packageName)
-                        .text(app.getString(UiR.string.composer_new)),
-                )
-                .click()
+            fun await(condition: () -> Boolean) = assertTrue(device.waitCondition { condition() })
+            val editText = app.pkgSelector().clazz("android.widget.EditText").enabled(true)
+            fun editor() = checkNotNull(device.waitObject(editText))
+            checkNotNull(device.waitObject(chatListRegion(app)))
+            checkNotNull(device.waitObject(app.pkgText(UiR.string.composer_new))).click()
             await { requested.count == 0L }
             scenario.onActivity {
                 val ready =
@@ -112,7 +102,7 @@ class NativeComposerDraftTest {
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             await {
-                device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))?.text ==
+                device.findObject(app.pkgSelector().clazz("android.widget.EditText"))?.text ==
                     "Updated on Web"
             }
             editor().text = ""
@@ -120,43 +110,5 @@ class NativeComposerDraftTest {
             assertTrue(
                 fixture.requests.any { it.method == "PATCH" && it.requestUrl?.encodedPath == path },
             )
-        } catch (error: Throwable) {
-            failures += error
-            try {
-                takeScreenshot().writeToTestStorage("native-composer-draft-failure.png")
-            } catch (diagnostic: Throwable) {
-                error.addSuppressed(diagnostic)
-            }
-        } finally {
-            held.countDown()
-            for (cleanup in
-                listOf<() -> Unit>(
-                    { scenario?.close() },
-                    {
-                        runBlocking {
-                            withTimeout(10_000) {
-                                composerJob?.join()
-                                listJob?.join()
-                            }
-                        }
-                    },
-                    { runBlocking { journal.close() } },
-                    { fixture.close() },
-                    { cache.restore() },
-                    { app.restoreApiPreferences(preferences) },
-                    {
-                        app.chatService = oldChats
-                        app.composerService = oldComposer
-                        app.journalStore = oldJournal
-                        auth.state.value = oldAuth
-                    },
-                    { check(directory.deleteRecursively()) },
-                )) try {
-                cleanup()
-            } catch (error: Throwable) {
-                failures += error
-            }
         }
-        MultipleFailureException.assertEmpty(failures)
-    }
 }

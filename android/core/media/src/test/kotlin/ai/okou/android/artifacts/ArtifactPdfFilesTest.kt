@@ -395,6 +395,23 @@ class ArtifactPdfFilesTest {
         }
     }
 
+    @Test
+    fun artifactZipFilesDelegatesToZipDiskCache() = runBlocking {
+        withPdfServer { server, transfers ->
+            server.enqueue(MockResponse().setBody("PK-v1"))
+            val url = server.url("/bundle.zip")
+            val version = imageVersion("zip-1", url)
+            ArtifactZipFiles(::mediaTestContext, transfers).use { files ->
+                assertEquals("PK-v1", files.withFile(url, version) { it.file.readText() })
+                assertEquals(
+                    "PK-v1",
+                    files.withFile(url, version, cachedOnly = true) { it.file.readText() },
+                )
+            }
+            assertEquals(1, server.requestCount)
+        }
+    }
+
     private suspend fun withPdfServer(
         block: suspend (MockWebServer, SignedTransferClient) -> Unit,
     ) {

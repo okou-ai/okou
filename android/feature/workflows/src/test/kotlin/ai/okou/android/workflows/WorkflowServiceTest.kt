@@ -9,12 +9,11 @@ import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVa
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type
 import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
-import ai.okou.android.api.generated.workflows.WorkflowDetail
-import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import kotlin.time.TimeSource
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,165 +28,117 @@ class WorkflowServiceTest {
     private val ruleId = "b1111111-1111-4111-8111-111111111111"
 
     @Test
-    fun enableAutomationIfDisabledEnablesPausedRuleAndSkipsAlreadyEnabledRule() = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(jsonResponse(scheduleJson(ruleId, enabled = false)))
-            server.enqueue(jsonResponse(scheduleJson(ruleId, enabled = true)))
-            server.enqueue(jsonResponse(scheduleJson(ruleId, enabled = true)))
-            withService(server) { service ->
-                service.enableAutomationIfDisabled(ruleId)
-                service.enableAutomationIfDisabled(ruleId)
-            }
-            val firstRead = server.requireRequest()
-            assertEquals("GET", firstRead.method)
-            assertEquals("/api/workflow-automations/$ruleId", firstRead.requestUrl?.encodedPath)
-            val enableWrite = server.requireRequest()
-            assertEquals("POST", enableWrite.method)
-            assertEquals(
-                "/api/workflow-automations/$ruleId/enable",
-                enableWrite.requestUrl?.encodedPath,
-            )
-            val secondRead = server.requireRequest()
-            assertEquals("GET", secondRead.method)
-            assertEquals("/api/workflow-automations/$ruleId", secondRead.requestUrl?.encodedPath)
+    fun enableAutomationIfDisabledEnablesPausedRuleAndSkipsAlreadyEnabledRule() =
+        withService(
+            jsonResponse(scheduleJson(ruleId, enabled = false)),
+            jsonResponse(scheduleJson(ruleId, enabled = true)),
+            jsonResponse(scheduleJson(ruleId, enabled = true)),
+        ) { server, service ->
+            service.enableAutomationIfDisabled(ruleId)
+            service.enableAutomationIfDisabled(ruleId)
+            server.assertRequest("GET", "/api/workflow-automations/$ruleId")
+            server.assertRequest("POST", "/api/workflow-automations/$ruleId/enable")
+            server.assertRequest("GET", "/api/workflow-automations/$ruleId")
             assertEquals(3, server.requestCount)
         }
-    }
 
     @Test
-    fun relatedWorkflowsFiltersRequestedIdsAndExcludesOfficialWorkflows() = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(
-                jsonResponse(
-                    "[${summaryJson(workflowId, "release-review", "Release checklist")}," +
-                        "${summaryJson(officialId, "official-flow", "Official", official = """{"definitionName":"official-flow","installationState":"installed","definitionLifecycle":"active","readOnly":true}""")}]",
-                ),
-            )
-            val related =
-                withService(server) { service ->
-                    service.relatedWorkflows(setOf(workflowId, officialId))
-                }
-            val request = server.requireRequest()
-            assertEquals("GET", request.method)
-            assertEquals("/api/workflows", request.requestUrl?.encodedPath)
+    fun relatedWorkflowsFiltersRequestedIdsAndExcludesOfficialWorkflows() =
+        withService(
+            jsonResponse(
+                "[${summaryJson(workflowId, "release-review", "Release checklist")}," +
+                    "${summaryJson(officialId, "official-flow", "Official", official = """{"definitionName":"official-flow","installationState":"installed","definitionLifecycle":"active","readOnly":true}""")}]",
+            ),
+        ) { server, service ->
+            val related = service.relatedWorkflows(setOf(workflowId, officialId))
+            server.assertRequest("GET", "/api/workflows")
             assertEquals(1, related.size)
             assertEquals(workflowId, related.single().id)
             assertEquals("Release checklist", related.single().displayName)
             assertEquals(WorkflowVisibility.Private, related.single().visibility)
             assertTrue(related.single().canUse)
         }
-    }
 
     @Test
-    fun operationsMapConnectionsUpdatesAndCreate201Responses() = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(
-                jsonResponse(
-                    """{"builtinConnectors":[{"slug":"gmail","label":"Gmail","icon":{"url":"/gmail.svg","invertInDarkMode":false},"hasPermissions":true}],"customConnectors":[]}""",
-                ),
-            )
-            server.enqueue(jsonResponse(detailJson(workflowId, "Updated title")))
-            server.enqueue(jsonResponse(scheduleJson(ruleId, enabled = false)).setResponseCode(201))
-            withService(server) { service ->
-                val ops = service.operations
-                assertEquals(setOf("gmail"), ops.workflowConnections())
-                val updated =
-                    ops.updateWorkflow(
-                        workflowId,
-                        UpdateWorkflowRequest(
-                            displayName = CanonicalOptional.Present("Updated title"),
-                        ),
-                    )
-                assertEquals("Updated title", updated.displayName)
-                val created =
-                    ops.createAutomation(
-                        workflowId,
-                        CreateWorkflowAutomationRequestVariant1(
-                            schedule =
-                                CreateWorkflowAutomationRequestVariant1ScheduleVariant1(
-                                    type =
-                                        CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type
-                                            .CRON,
-                                    cronExpression = "0 9 * * 1-5",
-                                    timezone = "UTC",
-                                ),
-                            enabled = false,
-                        ),
-                    )
-                assertEquals(ruleId, created.id)
-                assertFalse(created.enabled)
-            }
-            assertEquals(
-                "/api/connectors/connected",
-                server.requireRequest().requestUrl?.encodedPath,
-            )
-            val patch = server.requireRequest()
-            assertEquals("PATCH", patch.method)
-            assertEquals("/api/workflows/$workflowId", patch.requestUrl?.encodedPath)
-            val create = server.requireRequest()
-            assertEquals("POST", create.method)
-            assertEquals("/api/workflows/$workflowId/automations", create.requestUrl?.encodedPath)
+    fun operationsMapConnectionsUpdatesAndCreate201Responses() =
+        withService(
+            jsonResponse(
+                """{"builtinConnectors":[{"slug":"gmail","label":"Gmail","icon":{"url":"/gmail.svg","invertInDarkMode":false},"hasPermissions":true}],"customConnectors":[]}""",
+            ),
+            jsonResponse(detailJson(workflowId, "Updated title")),
+            jsonResponse(scheduleJson(ruleId, enabled = false)).setResponseCode(201),
+        ) { server, service ->
+            val ops = service.operations
+            assertEquals(setOf("gmail"), ops.workflowConnections())
+            val updated =
+                ops.updateWorkflow(
+                    workflowId,
+                    UpdateWorkflowRequest(
+                        displayName = CanonicalOptional.Present("Updated title"),
+                    ),
+                )
+            assertEquals("Updated title", updated.displayName)
+            val created =
+                ops.createAutomation(
+                    workflowId,
+                    CreateWorkflowAutomationRequestVariant1(
+                        schedule =
+                            CreateWorkflowAutomationRequestVariant1ScheduleVariant1(
+                                type =
+                                    CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type
+                                        .CRON,
+                                cronExpression = "0 9 * * 1-5",
+                                timezone = "UTC",
+                            ),
+                        enabled = false,
+                    ),
+                )
+            assertEquals(ruleId, created.id)
+            assertFalse(created.enabled)
+            server.assertRequest("GET", "/api/connectors/connected")
+            server.assertRequest("PATCH", "/api/workflows/$workflowId")
+            server.assertRequest("POST", "/api/workflows/$workflowId/automations")
         }
-    }
 
     @Test
-    fun operationsReadDetailAutomationsUpdateAndDisableRules() = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(jsonResponse(detailJson(workflowId, "Release checklist")))
-            server.enqueue(
-                jsonResponse(
-                    """[{"workflow":${summaryJson(workflowId, "release-review", "Release checklist")},"automation":${scheduleJson(ruleId, enabled = true)}}]""",
-                ),
-            )
-            server.enqueue(jsonResponse(scheduleJson(ruleId, enabled = true)))
-            server.enqueue(jsonResponse(scheduleJson(ruleId, enabled = false)))
-            withService(server) { service ->
-                val ops = service.operations
-                val detail = ops.workflow(workflowId)
-                assertEquals(workflowId, detail.id)
-                assertEquals("Release checklist", detail.displayName)
-                val workspaceRules = ops.workflowAutomations()
-                assertEquals(1, workspaceRules.size)
-                assertEquals(ruleId, workspaceRules.single().automation.id)
-                val updated =
-                    ops.updateAutomation(
-                        ruleId,
-                        UpdateWorkflowAutomationRequestVariant1(
-                            schedule =
-                                UpdateWorkflowAutomationRequestVariant1ScheduleVariant1(
-                                    type =
-                                        UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type
-                                            .CRON,
-                                    cronExpression = "30 10 * * 1-5",
-                                    timezone = "UTC",
-                                ),
-                        ),
-                    )
-                assertEquals(ruleId, updated.id)
-                val disabled = ops.setAutomationEnabled(ruleId, enabled = false)
-                assertFalse(disabled.enabled)
-            }
-            val detailRead = server.requireRequest()
-            assertEquals("GET", detailRead.method)
-            assertEquals("/api/workflows/$workflowId", detailRead.requestUrl?.encodedPath)
-            val rulesRead = server.requireRequest()
-            assertEquals("GET", rulesRead.method)
-            assertEquals("/api/workflow-automations", rulesRead.requestUrl?.encodedPath)
-            val rulePatch = server.requireRequest()
-            assertEquals("PATCH", rulePatch.method)
-            assertEquals("/api/workflow-automations/$ruleId", rulePatch.requestUrl?.encodedPath)
-            val disablePost = server.requireRequest()
-            assertEquals("POST", disablePost.method)
-            assertEquals(
-                "/api/workflow-automations/$ruleId/disable",
-                disablePost.requestUrl?.encodedPath,
-            )
+    fun operationsReadDetailAutomationsUpdateAndDisableRules() =
+        withService(
+            jsonResponse(detailJson(workflowId, "Release checklist")),
+            jsonResponse(
+                """[{"workflow":${summaryJson(workflowId, "release-review", "Release checklist")},"automation":${scheduleJson(ruleId, enabled = true)}}]""",
+            ),
+            jsonResponse(scheduleJson(ruleId, enabled = true)),
+            jsonResponse(scheduleJson(ruleId, enabled = false)),
+        ) { server, service ->
+            val ops = service.operations
+            val detail = ops.workflow(workflowId)
+            assertEquals(workflowId, detail.id)
+            assertEquals("Release checklist", detail.displayName)
+            val workspaceRules = ops.workflowAutomations()
+            assertEquals(1, workspaceRules.size)
+            assertEquals(ruleId, workspaceRules.single().automation.id)
+            val updated =
+                ops.updateAutomation(
+                    ruleId,
+                    UpdateWorkflowAutomationRequestVariant1(
+                        schedule =
+                            UpdateWorkflowAutomationRequestVariant1ScheduleVariant1(
+                                type =
+                                    UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type
+                                        .CRON,
+                                cronExpression = "30 10 * * 1-5",
+                                timezone = "UTC",
+                            ),
+                    ),
+                )
+            assertEquals(ruleId, updated.id)
+            val disabled = ops.setAutomationEnabled(ruleId, enabled = false)
+            assertFalse(disabled.enabled)
+            server.assertRequest("GET", "/api/workflows/$workflowId")
+            server.assertRequest("GET", "/api/workflow-automations")
+            server.assertRequest("PATCH", "/api/workflow-automations/$ruleId")
+            server.assertRequest("POST", "/api/workflow-automations/$ruleId/disable")
         }
-    }
 
     @Test
     fun workflowStateEqualityHashCodeAndCopyCoverAllFields() {
@@ -211,26 +162,15 @@ class WorkflowServiceTest {
         assertFalse(base.hasUnsavedEdits)
 
         val detail =
-            WorkflowDetail(
+            testWorkflowDetail(
                 id = workflowId,
                 name = "release-review",
                 displayName = "Release checklist",
                 description = "Check launch",
-                visibility = WorkflowDetailVisibility.PRIVATE,
                 ownerUserId = "user-a",
                 createdAt = date,
-                canManage = true,
                 canPublish = true,
-                official = null,
-                importSource = null,
-                createdByUserId = "user-a",
-                updatedByUserId = "user-a",
-                updatedAt = date,
                 instruction = "Check notes.",
-                files = null,
-                recap = null,
-                fileContents = null,
-                automations = emptyList(),
             )
         val variants =
             listOf(
@@ -266,18 +206,27 @@ class WorkflowServiceTest {
         assertFalse(editingState.hasUnsavedEdits)
     }
 
-    private suspend fun <T> withService(
-        server: MockWebServer,
-        block: suspend (WorkflowService) -> T,
-    ): T {
-        val transport =
+    private fun withService(
+        vararg responses: MockResponse,
+        block: suspend (MockWebServer, WorkflowService) -> Unit,
+    ) = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            responses.forEach(server::enqueue)
             ApiTransport(
-                server.url("/"),
-                { "workspace-token" },
-                version = "1.0.0",
-                allowLoopbackCleartext = true,
-            )
-        return transport.use { block(WorkflowService(it)) }
+                    server.url("/"),
+                    { "workspace-token" },
+                    version = "1.0.0",
+                    allowLoopbackCleartext = true,
+                )
+                .use { block(server, WorkflowService(it)) }
+        }
+    }
+
+    private fun MockWebServer.assertRequest(method: String, path: String) {
+        val request = requireRequest()
+        assertEquals(method, request.method)
+        assertEquals(path, request.requestUrl?.encodedPath)
     }
 
     private fun summaryJson(

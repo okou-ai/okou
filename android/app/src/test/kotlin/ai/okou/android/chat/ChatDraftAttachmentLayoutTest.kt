@@ -1,11 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposerApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.runWithManualClock
 import ai.okou.android.state.JournalEditor
+import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
@@ -20,14 +21,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelStore
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -84,24 +82,13 @@ internal class ChatDraftAttachmentLayoutTest {
         compose.waitUntilExactlyOneExists(matcher, 5_000)
     }
 
-    private fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
     private fun withLocalFile(
         model: ChatComposerModel,
         key: String,
         bytes: ByteArray,
         block: (File) -> Unit,
     ) {
-        val local = model.attachmentFile(key)
-        val _ = checkNotNull(local.parentFile).mkdirs()
-        local.writeBytes(bytes)
+        val local = model.writeStagedBytes(key, bytes)
         try {
             block(local)
         } finally {
@@ -113,48 +100,31 @@ internal class ChatDraftAttachmentLayoutTest {
         draft: EditableComposerDraft = EditableComposerDraft(),
         transcript: CompletableDeferred<String>? = null,
         test: (ChatComposerModel) -> Unit,
-    ) {
-        ComposerApiFixture().use { fixture ->
-            val journal = ComposerJournalStore(compose.activity, temporary.root)
-            val viewModels = ViewModelStore()
-            try {
-                // Seed the tested attachment into the journal so ChatComposerOwner.restoreJournal()
-                // retains its cache file when pruning unreferenced attachment files.
-                val saved =
-                    ComposerJournal(
-                        CURRENT_COMPOSER_JOURNAL_FORMAT,
-                        drafts = mapOf(ServerDraftTarget().key to draft),
-                    )
-                assertEquals(
-                    ComposerCommit.Committed,
-                    runBlocking { journal.persist(fixture.identity, saved).await() },
-                )
-                val service =
-                    if (transcript == null) fixture.service
-                    else
-                        object : ChatComposerService by fixture.service {
-                            override val voiceService: VoiceService =
-                                object : VoiceService by fixture.service.voiceService {
-                                    override suspend fun readClip(file: File?, fileId: String?) =
-                                        encodeVoiceWav(ShortArray(3200), 3200)
+    ) =
+        withDraftComposer(
+            context = compose.activity,
+            root = temporary.root,
+            draft = draft,
+            wrapService = { service ->
+                if (transcript == null) service
+                else
+                    object : ChatComposerService by service {
+                        override val voiceService: VoiceService =
+                            object : VoiceService by service.voiceService {
+                                override suspend fun readClip(file: File?, fileId: String?) =
+                                    encodeVoiceWav(ShortArray(3200), 3200)
 
-                                    override suspend fun dictate(
-                                        wav: ByteArray,
-                                        text: String,
-                                        start: Int,
-                                        end: Int,
-                                    ) = transcript.await()
-                                }
-                        }
-                val model = ChatComposerModel(service, journal, fixture.identity, { true }, {}, {})
-                viewModels.put("composer", model)
-                test(model)
-            } finally {
-                viewModels.clear()
-                runBlocking { journal.close() }
-            }
-        }
-    }
+                                override suspend fun dictate(
+                                    wav: ByteArray,
+                                    text: String,
+                                    start: Int,
+                                    end: Int,
+                                ) = transcript.await()
+                            }
+                    }
+            },
+            block = test,
+        )
 
     private fun openField(
         model: ChatComposerModel,
@@ -178,17 +148,10 @@ internal class ChatDraftAttachmentLayoutTest {
                         LocalDensity provides Density(LocalDensity.current.density, fontScale),
                         LocalDestinationInteractive provides interactive.value,
                     ) {
-                        ChatDraftAttachments(
-                            model,
-                            listOf(attachment),
-                            emptyMap(),
-                            reselect = {},
+                        DraftAttachmentPreviewHost(
+                            model = model,
+                            attachments = listOf(attachment),
                             openUploaded = { opened += it },
-                            remoteImages = null,
-                            threadId = "",
-                            openLocalPreview = { error("Unexpected full-screen preview") },
-                            restoreImage = null,
-                            onImageFocusRestored = {},
                         )
                     }
                 }
@@ -225,7 +188,7 @@ internal class ChatDraftAttachmentLayoutTest {
             fun height() = editor.fetchSemanticsNode().boundsInRoot.height
             val before = height()
             val lines = "First line\nSecond line\nThird line\nFourth line"
-            withManualClock {
+            compose.runWithManualClock {
                 compose.runOnIdle {
                     val _ = result.complete(lines)
                 }
@@ -277,7 +240,7 @@ internal class ChatDraftAttachmentLayoutTest {
             val delete = desc("Delete voice draft")
             val full = bounds()
             delete.assertIsDisplayed()
-            withManualClock {
+            compose.runWithManualClock {
                 fun show(visible: Boolean) {
                     compose.runOnIdle { clips.value = if (visible) listOf(clip) else emptyList() }
                     advanceVoiceFrames()
@@ -585,11 +548,7 @@ internal class ChatDraftAttachmentLayoutTest {
         withAttachment(oversized, fontScale = 2f) {
             val filename = compose.onNodeWithText("cover.png", useUnmergedTree = true)
             val status = compose.onNodeWithText("File exceeds 512 MiB", useUnmergedTree = true)
-            val layouts = mutableListOf<TextLayoutResult>()
-            status.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
-            assertFalse(layouts.single().hasVisualOverflow)
+            assertFalse(status.textLayoutResult().hasVisualOverflow)
             assertTrue(
                 filename.getUnclippedBoundsInRoot().bottom <= status.getUnclippedBoundsInRoot().top,
             )

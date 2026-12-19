@@ -41,6 +41,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -58,8 +59,17 @@ import org.junit.Test
 private const val WORKFLOW_TEST_DATE = "2026-04-01T12:00:00.000Z"
 
 internal abstract class WorkflowModelTestFixture {
-    protected fun check(action: suspend TestScope.(Service, WorkflowModel) -> Unit) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    protected fun check(
+        authorized: () -> Boolean = { true },
+        onSessionFailure: (Exception) -> Unit = { throw it },
+        immediate: Boolean = false,
+        afterClear: (Service) -> Unit = {},
+        action: suspend TestScope.(Service, WorkflowModel) -> Unit,
+    ) = runTest {
+        Dispatchers.setMain(
+            if (immediate) UnconfinedTestDispatcher(testScheduler)
+            else StandardTestDispatcher(testScheduler),
+        )
         val service = Service()
         val store = ViewModelStore()
         val model =
@@ -69,8 +79,8 @@ internal abstract class WorkflowModelTestFixture {
                     initializer {
                         WorkflowModel(
                             WorkflowService(service),
-                            { true },
-                            { throw it },
+                            authorized,
+                            onSessionFailure,
                         ) {
                             testScheduler.currentTime
                         }
@@ -82,7 +92,8 @@ internal abstract class WorkflowModelTestFixture {
             action(service, model)
         } finally {
             store.clear()
-            runCurrent()
+            afterClear(service)
+            if (!immediate) runCurrent()
             Dispatchers.resetMain()
         }
     }

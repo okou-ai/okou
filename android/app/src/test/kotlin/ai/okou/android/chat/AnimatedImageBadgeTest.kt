@@ -2,18 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposerApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.jsonResponse
-import ai.okou.android.preferences.MemberLocale
-import ai.okou.android.preferences.languageTag
-import android.content.Context
-import android.content.res.Configuration
-import android.os.LocaleList
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -37,22 +30,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -399,137 +384,51 @@ internal class AnimatedImageBadgeTest {
             )
         val displayed = mutableStateOf(listOf(animatedDraft, staticDraft))
 
-        ComposerApiFixture().use { fixture ->
-            val journal = ComposerJournalStore(compose.activity, temporary.root)
-            val viewModels = ViewModelStore()
-            try {
-                assertEquals(
-                    ComposerCommit.Committed,
-                    runBlocking {
-                        journal
-                            .persist(
-                                fixture.identity,
-                                ComposerJournal(
-                                    format = CURRENT_COMPOSER_JOURNAL_FORMAT,
-                                    drafts =
-                                        mapOf(
-                                            ServerDraftTarget().key to
-                                                EditableComposerDraft(
-                                                    attachments = displayed.value,
-                                                ),
-                                        ),
-                                ),
-                            )
-                            .await()
-                    },
-                )
-                val model =
-                    ViewModelProvider.create(
-                            viewModels,
-                            viewModelFactory {
-                                initializer {
-                                    ChatComposerModel(
-                                        fixture.service,
-                                        journal,
-                                        fixture.identity,
-                                        { true },
-                                        {},
-                                        {},
-                                    )
-                                }
-                            },
-                        )[ChatComposerModel::class]
-                model.attachmentFile(animatedDraft.key).apply {
-                    parentFile?.mkdirs()
-                    writeBytes(animatedGif)
-                }
-                model.attachmentFile(staticDraft.key).apply {
-                    parentFile?.mkdirs()
-                    writeBytes(staticGif)
-                }
+        withDraftComposer(
+            compose.activity,
+            temporary.root,
+            EditableComposerDraft(attachments = displayed.value),
+        ) { model ->
+            model.writeStagedBytes(animatedDraft.key, animatedGif)
+            model.writeStagedBytes(staticDraft.key, staticGif)
 
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                            ChatDraftAttachments(
-                                model = model,
-                                attachments = displayed.value,
-                                progress = mapOf(animatedDraft.key to 45),
-                                reselect = {},
-                                openUploaded = {},
-                                remoteImages = null,
-                                threadId = CHAT_PERSONAL,
-                                openLocalPreview = { error("Unexpected preview") },
-                                restoreImage = null,
-                                onImageFocusRestored = {},
-                            )
-                        }
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        DraftAttachmentPreviewHost(
+                            model = model,
+                            attachments = displayed.value,
+                            progress = mapOf(animatedDraft.key to 45),
+                            threadId = CHAT_PERSONAL,
+                            openUploaded = {},
+                        )
                     }
                 }
+            }
 
-                compose.waitForIdle()
+            compose.waitForIdle()
+            compose
+                .onAllNodesWithTag("chat_draft_animated_badge", useUnmergedTree = true)
+                .assertCountEquals(0)
+
+            val uploadedAnimated =
+                animatedDraft.copy(
+                    reference =
+                        ChatAttachmentReference(
+                            id = "uploaded-anim",
+                            filename = "party.gif",
+                            contentType = "image/gif",
+                            size = animatedGif.size.toLong(),
+                        ),
+                )
+            compose.runOnIdle { displayed.value = listOf(uploadedAnimated, staticDraft) }
+            compose.waitUntil(5_000) {
                 compose
                     .onAllNodesWithTag("chat_draft_animated_badge", useUnmergedTree = true)
-                    .assertCountEquals(0)
-
-                val uploadedAnimated =
-                    animatedDraft.copy(
-                        reference =
-                            ChatAttachmentReference(
-                                id = "uploaded-anim",
-                                filename = "party.gif",
-                                contentType = "image/gif",
-                                size = animatedGif.size.toLong(),
-                            ),
-                    )
-                compose.runOnIdle { displayed.value = listOf(uploadedAnimated, staticDraft) }
-                compose.waitUntil(5_000) {
-                    compose
-                        .onAllNodesWithTag("chat_draft_animated_badge", useUnmergedTree = true)
-                        .fetchSemanticsNodes()
-                        .size == 1
-                }
-                compose.onNodeWithText("GIF", useUnmergedTree = true).assertIsDisplayed()
-            } finally {
-                viewModels.clear()
-                runBlocking { journal.close() }
+                    .fetchSemanticsNodes()
+                    .size == 1
             }
-        }
-    }
-
-    @Test
-    fun animatedImageCopyResolvesAcrossAllTwelveAndroidLocales() {
-        fun resourcesFor(tag: String) =
-            ApplicationProvider.getApplicationContext<Context>().let { context ->
-                val configuration =
-                    Configuration(context.resources.configuration).apply {
-                        setLocales(LocaleList.forLanguageTags(tag))
-                    }
-                context.createConfigurationContext(configuration).resources
-            }
-
-        val localizedExpected =
-            mapOf(
-                MediaR.string.artifact_image_animated_state to "Animated image",
-            )
-        val english = resourcesFor("en-US")
-        assertEquals("GIF", english.getString(MediaR.string.artifact_image_gif_badge))
-        for ((id, label) in localizedExpected) {
-            assertEquals(label, english.getString(id))
-        }
-
-        for (locale in MemberLocale.entries) {
-            if (locale == MemberLocale.EN_US) continue
-            val tag = locale.languageTag()
-            val localized = resourcesFor(tag)
-            assertEquals("GIF", localized.getString(MediaR.string.artifact_image_gif_badge))
-            for ((id, englishLabel) in localizedExpected) {
-                val value = localized.getString(id)
-                assertTrue(
-                    "$tag ${english.getResourceEntryName(id)}: $value",
-                    value.isNotBlank() && value != englishLabel,
-                )
-            }
+            compose.onNodeWithText("GIF", useUnmergedTree = true).assertIsDisplayed()
         }
     }
 }

@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.withKeyboardInput
 import android.graphics.Bitmap
 import android.util.Base64
 import androidx.activity.ComponentActivity
@@ -26,7 +27,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,120 +57,43 @@ class ChatMessageAttachmentsTest {
         )
 
     @Test
-    fun keyboardFocusDrawsInsetOutlineOnImageAndFileAttachments() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            val imageFile = File(temporary.root, "photo.png").apply { writeBytes(testPng) }
-            val imageAttachment =
-                ChatAttachmentReference(
-                    id = "img-1",
-                    filename = "photo.png",
-                    contentType = "image/png",
-                    size = testPng.size.toLong(),
-                )
-            val docAttachment =
-                ChatAttachmentReference(
-                    id = "doc-1",
-                    filename = "notes.txt",
-                    contentType = "text/plain",
-                    size = 128,
-                )
-            val actions =
-                ChatArtifactActions(
-                    open = { _, _ -> },
-                    restoreKey = null,
-                    restored = {},
-                    threadId = CHAT_PERSONAL,
-                )
+    fun keyboardFocusDrawsInsetOutlineOnImageAndFileAttachments() = withNonTouchAttachments {
+        val imageNode = compose.onNodeWithContentDescription("photo.png")
+        val unfocusedImage = imageNode.captureToImage().asAndroidBitmap()
+        imageNode.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        imageNode.assertIsFocused()
+        val focusedImage = imageNode.captureToImage().asAndroidBitmap()
+        assertTrue(
+            "Expected keyboard focus outline pixels on sent image attachment",
+            hasBorderPixelDelta(unfocusedImage, focusedImage),
+        )
 
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                        Box(Modifier.width(320.dp).padding(16.dp)) {
-                            ChatMessageAttachments(
-                                messageId = "msg-1",
-                                attachments = listOf(imageAttachment, docAttachment),
-                                actions = actions,
-                                localFiles = mapOf(imageAttachment.id to imageFile),
-                            )
-                        }
-                    }
-                }
-            }
-
-            val imageNode = compose.onNodeWithContentDescription("photo.png")
-            val unfocusedImage = imageNode.captureToImage().asAndroidBitmap()
-            imageNode.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            imageNode.assertIsFocused()
-            val focusedImage = imageNode.captureToImage().asAndroidBitmap()
-            assertTrue(
-                "Expected keyboard focus outline pixels on sent image attachment",
-                hasBorderPixelDelta(unfocusedImage, focusedImage),
-            )
-
-            val fileNode = compose.onNodeWithText("notes.txt")
-            val unfocusedFile = fileNode.captureToImage().asAndroidBitmap()
-            fileNode.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            fileNode.assertIsFocused()
-            val focusedFile = fileNode.captureToImage().asAndroidBitmap()
-            assertTrue(
-                "Expected keyboard focus outline pixels on sent file attachment row",
-                hasBorderPixelDelta(unfocusedFile, focusedFile),
-            )
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
+        val fileNode = compose.onNodeWithText("notes.txt")
+        val unfocusedFile = fileNode.captureToImage().asAndroidBitmap()
+        fileNode.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        fileNode.assertIsFocused()
+        val focusedFile = fileNode.captureToImage().asAndroidBitmap()
+        assertTrue(
+            "Expected keyboard focus outline pixels on sent file attachment row",
+            hasBorderPixelDelta(unfocusedFile, focusedFile),
+        )
     }
 
     @Test
     fun nonInteractiveDestinationSuppressesAttachmentFocusRestorationAndClicks() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            val imageFile = File(temporary.root, "photo.png").apply { writeBytes(testPng) }
-            val imageAttachment =
-                ChatAttachmentReference(
-                    id = "img-1",
-                    filename = "photo.png",
-                    contentType = "image/png",
-                    size = testPng.size.toLong(),
-                )
-            val docAttachment =
-                ChatAttachmentReference(
-                    id = "doc-1",
-                    filename = "notes.txt",
-                    contentType = "text/plain",
-                    size = 128,
-                )
-            val opened = mutableListOf<String>()
-            var restored = 0
-            var interactive by mutableStateOf(false)
-            val actions =
+        val opened = mutableListOf<String>()
+        var restored = 0
+        var interactive by mutableStateOf(false)
+        withNonTouchAttachments(
+            interactive = { interactive },
+            actions =
                 ChatArtifactActions(
                     open = { id, _ -> opened += id },
                     restoreKey = "chat-attachment/msg-1/0",
                     restored = { restored++ },
                     threadId = CHAT_PERSONAL,
-                )
-
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                        Box(Modifier.width(320.dp).padding(16.dp)) {
-                            ChatMessageAttachments(
-                                messageId = "msg-1",
-                                attachments = listOf(imageAttachment, docAttachment),
-                                actions = actions,
-                                localFiles = mapOf(imageAttachment.id to imageFile),
-                            )
-                        }
-                    }
-                }
-            }
-
+                ),
+        ) {
             val imageNode = compose.onNodeWithContentDescription("photo.png")
             val fileNode = compose.onNodeWithText("notes.txt")
             imageNode.performSemanticsAction(SemanticsActions.RequestFocus) { assertFalse(it()) }
@@ -187,9 +110,50 @@ class ChatMessageAttachmentsTest {
             assertEquals(1, restored)
             compose.onNodeWithText("notes.txt").performClick()
             assertEquals(1, opened.size)
-        } finally {
-            instrumentation.resetInTouchMode()
         }
+    }
+
+    private fun withNonTouchAttachments(
+        interactive: () -> Boolean = { true },
+        actions: ChatArtifactActions =
+            ChatArtifactActions(
+                open = { _, _ -> },
+                restoreKey = null,
+                restored = {},
+                threadId = CHAT_PERSONAL,
+            ),
+        block: () -> Unit,
+    ) = compose.withKeyboardInput {
+        val imageFile = File(temporary.root, "photo.png").apply { writeBytes(testPng) }
+        val imageAttachment =
+            ChatAttachmentReference(
+                id = "img-1",
+                filename = "photo.png",
+                contentType = "image/png",
+                size = testPng.size.toLong(),
+            )
+        val docAttachment =
+            ChatAttachmentReference(
+                id = "doc-1",
+                filename = "notes.txt",
+                contentType = "text/plain",
+                size = 128,
+            )
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive()) {
+                    Box(Modifier.width(320.dp).padding(16.dp)) {
+                        ChatMessageAttachments(
+                            messageId = "msg-1",
+                            attachments = listOf(imageAttachment, docAttachment),
+                            actions = actions,
+                            localFiles = mapOf(imageAttachment.id to imageFile),
+                        )
+                    }
+                }
+            }
+        }
+        block()
     }
 
     private fun hasBorderPixelDelta(before: Bitmap, after: Bitmap): Boolean {

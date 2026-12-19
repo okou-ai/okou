@@ -111,6 +111,93 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
         }
     }
 
+    private suspend fun TestScope.withMockServer(
+        dispatch: (String) -> MockResponse,
+        block: suspend (MockWebServer) -> Unit,
+    ) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            MockWebServer().use { server ->
+                server.dispatcher =
+                    object : Dispatcher() {
+                        override fun dispatch(request: RecordedRequest): MockResponse =
+                            dispatch(checkNotNull(request.requestUrl).encodedPath)
+                    }
+                server.start()
+                block(server)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private suspend fun TestScope.withTransportAuthorization(
+        server: MockWebServer,
+        onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) },
+        authorized: () -> Boolean = { true },
+        block: suspend (ConnectorService, CustomConnectorAuthorization) -> Unit,
+    ) {
+        ApiTransport(
+                server.url("/"),
+                { "fixture-token" },
+                version = "1.0.0",
+                allowLoopbackCleartext = true,
+            )
+            .use { transport ->
+                val service = ConnectorService(transport) {}
+                val auth =
+                    CustomConnectorAuthorization(
+                        service,
+                        backgroundScope,
+                        onSessionFailure = onSessionFailure,
+                        clock = testTimeSource,
+                        authorized = authorized,
+                    )
+                block(service, auth)
+            }
+    }
+
+    private suspend fun TestScope.withTransportAuthorization(
+        dispatch: (String) -> MockResponse,
+        onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) },
+        authorized: () -> Boolean = { true },
+        block: suspend (ConnectorService, CustomConnectorAuthorization) -> Unit,
+    ) =
+        withMockServer(dispatch) { server ->
+            withTransportAuthorization(server, onSessionFailure, authorized, block)
+        }
+
+    private suspend inline fun <reified T : ConnectorAuthorization> ConnectorModel
+        .startAndOpenBrowser(method: String): T {
+        startAuthorization(null, method, emptyMap())
+        val state = uiState.first { it.action?.busy == false && it.action.authorization is T }
+        openBrowser { true }
+        return state.action?.authorization as T
+    }
+
+    private suspend fun CustomConnectorAuthorization.startOAuthAndOpenBrowser() {
+        open(customConnector(CustomConnectorAuthMode.OAuth), null, null)
+        startOAuth()
+        state.first {
+            it?.busy == false && it.step is CustomConnectorAuthorizationStep.Browser
+        }
+        openBrowser { true }
+    }
+
+    private suspend fun <T> TestScope.awaitRetryAfterDelay(
+        waitMillis: Long,
+        attempts: AtomicInteger,
+        expectedAttempt: Int,
+        awaitSettled: suspend () -> T,
+    ): T {
+        advanceTimeBy(waitMillis - 1)
+        runCurrent()
+        assertEquals(expectedAttempt - 1, attempts.get())
+        advanceTimeBy(1)
+        runCurrent()
+        return awaitSettled().also { runCurrent() }
+    }
+
     @Test
     fun builtInVerificationUsesContinuousRetryDelaysAndHonorsRetryAfterWithoutAdvancingIndex() =
         runTest(timeout = 15.seconds) {
@@ -128,12 +215,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                         }
                     }
                 }
-                model.startAuthorization(null, "oauth", emptyMap())
-                model.uiState.first {
-                    it.action?.busy == false &&
-                        it.action.authorization is ConnectorAuthorization.Browser
-                }
-                model.openBrowser { true }
+                model.startAndOpenBrowser<ConnectorAuthorization.Browser>("oauth")
                 model.checkAuthorization()
                 model.uiState.first {
                     attempts.get() == 1 &&
@@ -142,35 +224,19 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                 }
                 runCurrent()
 
-                // Retry-After: 10s must govern the first retry without advancing the backoff index.
-                advanceTimeBy(9_999)
-                runCurrent()
-                assertEquals(1, attempts.get())
-                advanceTimeBy(1)
-                runCurrent()
-                model.uiState.first { attempts.get() == 2 && it.action?.busy == false }
-                runCurrent()
-
-                // Subsequent retries without Retry-After follow continuousRetryDelays (3s, 3s, 6s).
-                for ((expectedAttempt, waitMillis) in listOf(3 to 3_000L, 4 to 3_000L)) {
-                    advanceTimeBy(waitMillis - 1)
-                    runCurrent()
-                    assertEquals(expectedAttempt - 1, attempts.get())
-                    advanceTimeBy(1)
-                    runCurrent()
-                    model.uiState.first {
-                        attempts.get() == expectedAttempt && it.action?.busy == false
+                // Retry-After: 10s governs the first retry without advancing the backoff index;
+                // subsequent retries without Retry-After follow continuousRetryDelays (3s, 3s, 6s).
+                for ((expected, waitMillis) in listOf(2 to 10_000L, 3 to 3_000L, 4 to 3_000L)) {
+                    awaitRetryAfterDelay(waitMillis, attempts, expected) {
+                        model.uiState.first {
+                            attempts.get() == expected && it.action?.busy == false
+                        }
                     }
-                    runCurrent()
                 }
-
-                advanceTimeBy(5_999)
-                runCurrent()
-                assertEquals(4, attempts.get())
-                advanceTimeBy(1)
-                runCurrent()
                 val authorized =
-                    model.uiState.first { it.action?.result == ConnectorResult.Authorized }
+                    awaitRetryAfterDelay(6_000L, attempts, 5) {
+                        model.uiState.first { it.action?.result == ConnectorResult.Authorized }
+                    }
                 assertEquals(CONNECTOR_GMAIL_ACCOUNT, authorized.action?.target?.connectionId)
                 assertEquals(5, attempts.get())
             }
@@ -217,12 +283,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                             else -> null
                         }
                     }
-                    model.startAuthorization(null, "device-auth", emptyMap())
-                    model.uiState.first {
-                        it.action?.busy == false &&
-                            it.action.authorization is ConnectorAuthorization.Device
-                    }
-                    model.openBrowser { true }
+                    model.startAndOpenBrowser<ConnectorAuthorization.Device>("device-auth")
                     runCurrent()
 
                     suspend fun expectPollAfter(waitMillis: Long, expectedTime: Long) {
@@ -260,12 +321,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
     fun builtInReceiptReadbackIncompatibleResponseClearsReconcilingWithoutLooping() =
         runTest(timeout = 15.seconds) {
             withVirtualModel("gmail") { fixture, model ->
-                model.startAuthorization(null, "oauth", emptyMap())
-                model.uiState.first {
-                    it.action?.busy == false &&
-                        it.action.authorization is ConnectorAuthorization.Browser
-                }
-                model.openBrowser { true }
+                model.startAndOpenBrowser<ConnectorAuthorization.Browser>("oauth")
                 fixture.authorizeGmail()
                 val accountReads = AtomicInteger()
                 fixture.accountListHandler = {
@@ -295,255 +351,149 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
     @Test
     fun customAuthorizationUsesContinuousRetryDelaysAndHonorsRetryAfter() =
         runTest(timeout = 15.seconds) {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            try {
-                val completionAttempts = AtomicInteger()
-                MockWebServer().use { server ->
-                    server.dispatcher =
-                        object : Dispatcher() {
-                            override fun dispatch(request: RecordedRequest): MockResponse {
-                                val path = checkNotNull(request.requestUrl).encodedPath
-                                return when {
-                                    path == "/api/custom-connectors/$customId/oauth2/start" ->
-                                        jsonResponse(
-                                            """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}""",
-                                        )
-                                    path == "/api/connector-accounts/oauth-completions/attempt-1" ->
-                                        when (completionAttempts.incrementAndGet()) {
-                                            1 ->
-                                                MockResponse()
-                                                    .setResponseCode(429)
-                                                    .setHeader("Retry-After", 10)
-                                            2,
-                                            3,
-                                            4 -> MockResponse().setResponseCode(503)
-                                            else ->
-                                                jsonResponse(
-                                                    """{"connectionId":"$customConnectionId"}""",
-                                                )
-                                        }
-                                    path == "/api/connector-accounts/$customConnectionId" ->
-                                        jsonResponse(customAccountJson())
-                                    else -> MockResponse().setResponseCode(404)
-                                }
+            val completionAttempts = AtomicInteger()
+            withTransportAuthorization(
+                dispatch = { path ->
+                    when (path) {
+                        "/api/custom-connectors/$customId/oauth2/start" ->
+                            jsonResponse(
+                                """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}""",
+                            )
+                        "/api/connector-accounts/oauth-completions/attempt-1" ->
+                            when (completionAttempts.incrementAndGet()) {
+                                1 ->
+                                    MockResponse().setResponseCode(429).setHeader("Retry-After", 10)
+                                2,
+                                3,
+                                4 -> MockResponse().setResponseCode(503)
+                                else -> jsonResponse("""{"connectionId":"$customConnectionId"}""")
                             }
-                        }
-                    server.start()
-                    ApiTransport(
-                            server.url("/"),
-                            { "fixture-token" },
-                            version = "1.0.0",
-                            allowLoopbackCleartext = true,
-                        )
-                        .use { transport ->
-                            val auth =
-                                CustomConnectorAuthorization(
-                                    ConnectorService(transport) {},
-                                    backgroundScope,
-                                    onSessionFailure = { throw AssertionError(it) },
-                                    clock = testTimeSource,
-                                )
-                            auth.open(customConnector(CustomConnectorAuthMode.OAuth), null, null)
-                            auth.startOAuth()
-                            auth.state.first {
-                                it?.busy == false &&
-                                    it.step is CustomConnectorAuthorizationStep.Browser
-                            }
-                            auth.openBrowser { true }
-                            auth.checkAuthorization()
-                            auth.state.first {
-                                completionAttempts.get() == 1 &&
-                                    it?.busy == false &&
-                                    it.problem == ConnectorProblem.VerificationPending
-                            }
-                            runCurrent()
-
-                            advanceTimeBy(9_999)
-                            runCurrent()
-                            assertEquals(1, completionAttempts.get())
-                            advanceTimeBy(1)
-                            runCurrent()
-                            auth.state.first {
-                                completionAttempts.get() == 2 && it?.busy == false
-                            }
-                            runCurrent()
-
-                            for ((expected, waitMillis) in listOf(3 to 3_000L, 4 to 3_000L)) {
-                                advanceTimeBy(waitMillis - 1)
-                                runCurrent()
-                                assertEquals(expected - 1, completionAttempts.get())
-                                advanceTimeBy(1)
-                                runCurrent()
-                                auth.state.first {
-                                    completionAttempts.get() == expected && it?.busy == false
-                                }
-                                runCurrent()
-                            }
-
-                            advanceTimeBy(5_999)
-                            runCurrent()
-                            assertEquals(4, completionAttempts.get())
-                            advanceTimeBy(1)
-                            runCurrent()
-                            val confirmed = auth.state.first { it?.authorizedConnectionId != null }
-                            assertEquals(customConnectionId, confirmed?.authorizedConnectionId)
-                            assertEquals(5, completionAttempts.get())
-                        }
+                        "/api/connector-accounts/$customConnectionId" ->
+                            jsonResponse(customAccountJson())
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                },
+            ) { _, auth ->
+                auth.startOAuthAndOpenBrowser()
+                auth.checkAuthorization()
+                auth.state.first {
+                    completionAttempts.get() == 1 &&
+                        it?.busy == false &&
+                        it.problem == ConnectorProblem.VerificationPending
                 }
-            } finally {
-                Dispatchers.resetMain()
+                runCurrent()
+
+                for ((expected, waitMillis) in listOf(2 to 10_000L, 3 to 3_000L, 4 to 3_000L)) {
+                    awaitRetryAfterDelay(waitMillis, completionAttempts, expected) {
+                        auth.state.first {
+                            completionAttempts.get() == expected && it?.busy == false
+                        }
+                    }
+                }
+                val confirmed =
+                    awaitRetryAfterDelay(6_000L, completionAttempts, 5) {
+                        auth.state.first { it?.authorizedConnectionId != null }
+                    }
+                assertEquals(customConnectionId, confirmed?.authorizedConnectionId)
+                assertEquals(5, completionAttempts.get())
             }
         }
 
     @Test
     fun customAuthorizationFencesUnauthorizedAndWorkspaceSessionFailures() =
         runTest(timeout = 15.seconds) {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            try {
-                val readbackStatus = AtomicInteger(401)
-                val readbackCount = AtomicInteger()
-                val fencedCompletionCount = AtomicInteger()
-                MockWebServer().use { server ->
-                    server.dispatcher =
-                        object : Dispatcher() {
-                            override fun dispatch(request: RecordedRequest): MockResponse {
-                                val path = checkNotNull(request.requestUrl).encodedPath
-                                return when (path) {
-                                    "/api/custom-connectors/$customId/oauth2/start" ->
-                                        jsonResponse(
-                                            """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-fenced"}""",
+            val readbackStatus = AtomicInteger(401)
+            val readbackCount = AtomicInteger()
+            val fencedCompletionCount = AtomicInteger()
+            withMockServer(
+                dispatch = { path ->
+                    when (path) {
+                        "/api/custom-connectors/$customId/oauth2/start" ->
+                            jsonResponse(
+                                """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-fenced"}""",
+                            )
+                        "/api/connector-accounts/oauth-completions/attempt-fenced" -> {
+                            fencedCompletionCount.incrementAndGet()
+                            MockResponse().setResponseCode(404)
+                        }
+                        "/api/custom-connectors/$customId/values" ->
+                            jsonResponse(customValuesJson())
+                        "/api/connector-accounts/$customConnectionId" -> {
+                            readbackCount.incrementAndGet()
+                            when (val code = readbackStatus.get()) {
+                                426 ->
+                                    MockResponse()
+                                        .setResponseCode(426)
+                                        .setHeader("Content-Type", "application/json")
+                                        .setBody(
+                                            """{"error":{"code":"upgrade_required","minimumSupportedVersion":"9.9.9"}}""",
                                         )
-                                    "/api/connector-accounts/oauth-completions/attempt-fenced" -> {
-                                        fencedCompletionCount.incrementAndGet()
-                                        MockResponse().setResponseCode(404)
-                                    }
-                                    "/api/custom-connectors/$customId/values" ->
-                                        jsonResponse(customValuesJson())
-                                    "/api/connector-accounts/$customConnectionId" -> {
-                                        readbackCount.incrementAndGet()
-                                        when (val code = readbackStatus.get()) {
-                                            426 ->
-                                                MockResponse()
-                                                    .setResponseCode(426)
-                                                    .setHeader("Content-Type", "application/json")
-                                                    .setBody(
-                                                        """{"error":{"code":"upgrade_required","minimumSupportedVersion":"9.9.9"}}""",
-                                                    )
-                                            else -> MockResponse().setResponseCode(code)
-                                        }
-                                    }
-                                    else -> MockResponse().setResponseCode(404)
-                                }
+                                else -> MockResponse().setResponseCode(code)
                             }
                         }
-                    server.start()
-                    val manual = customConnector(CustomConnectorAuthMode.Manual)
-                    val values = mapOf("api_token" to "secret-value")
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                },
+            ) { server ->
+                val manual = customConnector(CustomConnectorAuthMode.Manual)
+                val values = mapOf("api_token" to "secret-value")
 
-                    // 1. Unauthorized session prevents opening and clears on 401 session failure.
-                    ApiTransport(
-                            server.url("/"),
-                            { "fixture-token" },
-                            version = "1.0.0",
-                            allowLoopbackCleartext = true,
-                        )
-                        .use { transport ->
-                            var authorized = false
-                            val sessionFailures = mutableListOf<ApiFailure>()
-                            val auth =
-                                CustomConnectorAuthorization(
-                                    ConnectorService(transport) {},
-                                    backgroundScope,
-                                    onSessionFailure = {
-                                        sessionFailures += it
-                                        authorized = false
-                                    },
-                                    clock = testTimeSource,
-                                    authorized = { authorized },
-                                )
-                            auth.open(manual, null, null)
-                            assertNull(auth.state.value)
+                // 1. Unauthorized session prevents opening and clears on 401 session failure.
+                var authorized = false
+                val sessionFailures = mutableListOf<ApiFailure>()
+                withTransportAuthorization(
+                    server,
+                    onSessionFailure = {
+                        sessionFailures += it
+                        authorized = false
+                    },
+                    authorized = { authorized },
+                ) { _, auth ->
+                    auth.open(manual, null, null)
+                    assertNull(auth.state.value)
 
-                            authorized = true
-                            auth.open(manual, null, null)
-                            auth.submitValues(values)
-                            auth.state.first { it == null }
-                            assertEquals(1, sessionFailures.size)
-                            advanceTimeBy(60_000)
-                            runCurrent()
-                            assertEquals(1, readbackCount.get())
-                        }
-
-                    // 2. UpdateRequired (426) is definitive even if onSessionFailure does not
-                    // cancel scope or revoke authorized().
-                    readbackStatus.set(426)
-                    readbackCount.set(0)
-                    ApiTransport(
-                            server.url("/"),
-                            { "fixture-token" },
-                            version = "1.0.0",
-                            allowLoopbackCleartext = true,
-                        )
-                        .use { transport ->
-                            val sessionFailures = mutableListOf<ApiFailure>()
-                            val auth =
-                                CustomConnectorAuthorization(
-                                    ConnectorService(transport) {},
-                                    backgroundScope,
-                                    onSessionFailure = { sessionFailures += it },
-                                    clock = testTimeSource,
-                                    authorized = { true },
-                                )
-                            auth.open(manual, null, null)
-                            auth.submitValues(values)
-                            val settled =
-                                auth.state.first {
-                                    it != null && !it.busy && it.problem != null
-                                }
-                            assertTrue(sessionFailures.single() is ApiFailure.UpdateRequired)
-                            assertNull(settled?.step)
-                            assertFalse(settled?.reconciling == true)
-                            assertEquals(ConnectorProblem.Failed, settled?.problem)
-
-                            advanceTimeBy(60_000)
-                            runCurrent()
-                            assertEquals(1, readbackCount.get())
-                        }
-
-                    // 3. Native OAuth return clears state and skips completion when unauthorized.
-                    ApiTransport(
-                            server.url("/"),
-                            { "fixture-token" },
-                            version = "1.0.0",
-                            allowLoopbackCleartext = true,
-                        )
-                        .use { transport ->
-                            var authorized = true
-                            val auth =
-                                CustomConnectorAuthorization(
-                                    ConnectorService(transport) {},
-                                    backgroundScope,
-                                    onSessionFailure = { throw AssertionError(it) },
-                                    clock = testTimeSource,
-                                    authorized = { authorized },
-                                )
-                            auth.open(customConnector(CustomConnectorAuthMode.OAuth), null, null)
-                            auth.startOAuth()
-                            auth.state.first {
-                                it?.busy == false &&
-                                    it.step is CustomConnectorAuthorizationStep.Browser
-                            }
-                            auth.openBrowser { true }
-
-                            authorized = false
-                            assertFalse(auth.onNativeAuthorizationReturn("attempt-fenced"))
-                            assertNull(auth.state.value)
-                            runCurrent()
-                            assertEquals(0, fencedCompletionCount.get())
-                        }
+                    authorized = true
+                    auth.open(manual, null, null)
+                    auth.submitValues(values)
+                    auth.state.first { it == null }
+                    assertEquals(1, sessionFailures.size)
+                    advanceTimeBy(60_000)
+                    runCurrent()
+                    assertEquals(1, readbackCount.get())
                 }
-            } finally {
-                Dispatchers.resetMain()
+
+                // 2. UpdateRequired (426) is definitive even if onSessionFailure does not
+                // cancel scope or revoke authorized().
+                readbackStatus.set(426)
+                readbackCount.set(0)
+                val updateFailures = mutableListOf<ApiFailure>()
+                withTransportAuthorization(
+                    server,
+                    onSessionFailure = { updateFailures += it },
+                ) { _, auth ->
+                    auth.open(manual, null, null)
+                    auth.submitValues(values)
+                    val settled = auth.state.first { it != null && !it.busy && it.problem != null }
+                    assertTrue(updateFailures.single() is ApiFailure.UpdateRequired)
+                    assertNull(settled?.step)
+                    assertFalse(settled?.reconciling == true)
+                    assertEquals(ConnectorProblem.Failed, settled?.problem)
+
+                    advanceTimeBy(60_000)
+                    runCurrent()
+                    assertEquals(1, readbackCount.get())
+                }
+
+                // 3. Native OAuth return clears state and skips completion when unauthorized.
+                var oauthAuthorized = true
+                withTransportAuthorization(server, authorized = { oauthAuthorized }) { _, auth ->
+                    auth.startOAuthAndOpenBrowser()
+                    oauthAuthorized = false
+                    assertFalse(auth.onNativeAuthorizationReturn("attempt-fenced"))
+                    assertNull(auth.state.value)
+                    runCurrent()
+                    assertEquals(0, fencedCompletionCount.get())
+                }
             }
         }
 
@@ -587,14 +537,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
         runTest(timeout = 15.seconds) {
             var authorized = true
             withVirtualModel("gmail", authorized = { authorized }) { fixture, model ->
-                model.startAuthorization(null, "oauth", emptyMap())
-                val pending =
-                    model.uiState.first {
-                        it.action?.busy == false &&
-                            it.action.authorization is ConnectorAuthorization.Browser
-                    }
-                val browser = pending.action?.authorization as ConnectorAuthorization.Browser
-                model.openBrowser { true }
+                val browser = model.startAndOpenBrowser<ConnectorAuthorization.Browser>("oauth")
 
                 assertTrue(model.isSessionAuthorized)
                 authorized = false
@@ -641,83 +584,61 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                 assertNull(model.uiState.value.action)
             }
 
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
             val valuesStarted = CountDownLatch(1)
             val valuesGate = CountDownLatch(1)
             val customReadbackCount = AtomicInteger()
+            var customAuthorized = true
             try {
-                MockWebServer().use { server ->
-                    server.dispatcher =
-                        object : Dispatcher() {
-                            override fun dispatch(request: RecordedRequest): MockResponse {
-                                val path = checkNotNull(request.requestUrl).encodedPath
-                                return when (path) {
-                                    "/api/custom-connectors/$customId/values" -> {
-                                        valuesStarted.countDown()
-                                        valuesGate.await()
-                                        jsonResponse(customValuesJson())
-                                    }
-                                    "/api/connector-accounts/$customConnectionId" -> {
-                                        customReadbackCount.incrementAndGet()
-                                        jsonResponse(customAccountJson())
-                                    }
-                                    else -> MockResponse().setResponseCode(404)
-                                }
+                withTransportAuthorization(
+                    dispatch = { path ->
+                        when (path) {
+                            "/api/custom-connectors/$customId/values" -> {
+                                valuesStarted.countDown()
+                                valuesGate.await()
+                                jsonResponse(customValuesJson())
                             }
+                            "/api/connector-accounts/$customConnectionId" -> {
+                                customReadbackCount.incrementAndGet()
+                                jsonResponse(customAccountJson())
+                            }
+                            else -> MockResponse().setResponseCode(404)
                         }
-                    server.start()
-                    ApiTransport(
-                            server.url("/"),
-                            { "fixture-token" },
-                            version = "1.0.0",
-                            allowLoopbackCleartext = true,
-                        )
-                        .use { transport ->
-                            val service = ConnectorService(transport) {}
-                            var customAuthorized = true
-                            val auth =
-                                CustomConnectorAuthorization(
-                                    service,
-                                    backgroundScope,
-                                    onSessionFailure = { throw AssertionError(it) },
-                                    clock = testTimeSource,
-                                    authorized = { customAuthorized },
-                                )
-                            auth.open(customConnector(CustomConnectorAuthMode.Manual), null, null)
-                            try {
-                                auth.submitValues(mapOf("api_token" to "secret-value"))
-                                runCurrent()
-                                withContext(Dispatchers.IO) {
-                                    assertTrue(valuesStarted.await(10, TimeUnit.SECONDS))
-                                }
-                                customAuthorized = false
-                            } finally {
-                                valuesGate.countDown()
-                            }
-                            auth.state.first { it == null }
-                            advanceTimeBy(60_000)
-                            runCurrent()
-                            assertEquals(0, customReadbackCount.get())
-                            assertNull(auth.state.value)
-                            assertEquals(
-                                customConnectionId,
-                                service.setCustomValues(
-                                    customId,
-                                    null,
-                                    listOf(
-                                        CustomConnectorFieldValue(
-                                            "api_token",
-                                            CustomConnectorFieldKind.Secret,
-                                            "secret-value",
-                                        ),
-                                    ),
+                    },
+                    authorized = { customAuthorized },
+                ) { service, auth ->
+                    auth.open(customConnector(CustomConnectorAuthMode.Manual), null, null)
+                    try {
+                        auth.submitValues(mapOf("api_token" to "secret-value"))
+                        runCurrent()
+                        withContext(Dispatchers.IO) {
+                            assertTrue(valuesStarted.await(10, TimeUnit.SECONDS))
+                        }
+                        customAuthorized = false
+                    } finally {
+                        valuesGate.countDown()
+                    }
+                    auth.state.first { it == null }
+                    advanceTimeBy(60_000)
+                    runCurrent()
+                    assertEquals(0, customReadbackCount.get())
+                    assertNull(auth.state.value)
+                    assertEquals(
+                        customConnectionId,
+                        service.setCustomValues(
+                            customId,
+                            null,
+                            listOf(
+                                CustomConnectorFieldValue(
+                                    "api_token",
+                                    CustomConnectorFieldKind.Secret,
+                                    "secret-value",
                                 ),
-                            )
-                        }
+                            ),
+                        ),
+                    )
                 }
             } finally {
                 valuesGate.countDown()
-                Dispatchers.resetMain()
             }
         }
 
@@ -744,12 +665,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                         else -> null
                     }
                 }
-                model.startAuthorization(null, "device-auth", emptyMap())
-                model.uiState.first {
-                    it.action?.busy == false &&
-                        it.action.authorization is ConnectorAuthorization.Device
-                }
-                model.openBrowser { true }
+                model.startAndOpenBrowser<ConnectorAuthorization.Device>("device-auth")
                 runCurrent()
 
                 advanceTimeBy(2_000)

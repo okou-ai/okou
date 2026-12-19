@@ -51,7 +51,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -96,15 +95,12 @@ class ColdStartArtifactPreviewTest {
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         compose.onNodeWithTag("artifact_preview_loading").assertIsDisplayed()
         compose.onNodeWithTag("artifact_catalog").assertDoesNotExist()
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             compose.runOnIdle { Snapshot.withMutableSnapshot { selected = "replacement-artifact" } }
             compose.mainClock.advanceTimeByFrame()
             compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
             compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
             compose.onNodeWithTag("artifact_preview_loading").assertIsDisplayed()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         compose.runOnIdle { recovering = true }
         compose.onNodeWithText("Retry workspace").assertIsDisplayed()
@@ -201,66 +197,63 @@ class ColdStartArtifactPreviewTest {
             val grantResponse = CountDownLatch(1)
             fixture.beforeSitePreview = { check(grantResponse.await(10, TimeUnit.SECONDS)) }
             var model by mutableStateOf<ArtifactCatalogModel?>(null)
-            withKeyboardMode(
-                onFinally = {
-                    grantResponse.countDown()
-                    compose.mainClock.autoAdvance = true
-                },
-            ) {
-                compose.setContent {
-                    OkouTheme(false) {
-                        SearchArtifactPreviewHost(
-                            model = model,
-                            searchArtifactId = fixture.slides.id,
-                            openingMode = ArtifactPreviewMode.Presentation,
-                        )
+            compose.withKeyboardInput {
+                releaseLatches(grantResponse) {
+                    compose.setContent {
+                        OkouTheme(false) {
+                            SearchArtifactPreviewHost(
+                                model = model,
+                                searchArtifactId = fixture.slides.id,
+                                openingMode = ArtifactPreviewMode.Presentation,
+                            )
+                        }
                     }
-                }
-                val loading = compose.onNodeWithTag("artifact_preview_loading")
-                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-                loading.assertIsDisplayed()
-                val back = compose.onNodeWithContentDescription("Close artifact preview")
-                back.requestAndAssertFocus()
+                    val loading = compose.onNodeWithTag("artifact_preview_loading")
+                    compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                    loading.assertIsDisplayed()
+                    val back = compose.onNodeWithContentDescription("Close artifact preview")
+                    back.requestAndAssertFocus()
 
-                compose.mainClock.autoAdvance = false
-                compose.runOnIdle {
-                    model = owner
-                    Snapshot.sendApplyNotifications()
-                }
-                val mountedPreview = compose.onAllNodesWithTag("artifact_preview")
-                // Mount the scoped body before a replacement loading deadline could elapse.
-                compose.mainClock.advanceTimeUntil(128) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    mountedPreview.fetchSemanticsNodes().isNotEmpty()
-                }
-                loading.assertIsDisplayed()
-                back.assertIsFocused()
+                    compose.runWithManualClock {
+                        compose.runOnIdle {
+                            model = owner
+                            Snapshot.sendApplyNotifications()
+                        }
+                        val mountedPreview = compose.onAllNodesWithTag("artifact_preview")
+                        // Mount the scoped body before a replacement loading deadline could elapse.
+                        compose.mainClock.advanceTimeUntil(128) {
+                            shadowOf(Looper.getMainLooper()).idle()
+                            mountedPreview.fetchSemanticsNodes().isNotEmpty()
+                        }
+                        loading.assertIsDisplayed()
+                        back.assertIsFocused()
 
-                compose.waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    fixture.requestedSiteGrants.isNotEmpty()
-                }
-                grantResponse.countDown()
-                compose.waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    owner.observePreview(fixture.slides.id).value?.content is
-                        ArtifactContent.HostedPresentation
-                }
-                compose.mainClock.advanceTimeBy(32)
-                loading.assertIsDisplayed()
+                        compose.waitUntil(10_000) {
+                            shadowOf(Looper.getMainLooper()).idle()
+                            fixture.requestedSiteGrants.isNotEmpty()
+                        }
+                        grantResponse.countDown()
+                        compose.waitUntil(10_000) {
+                            shadowOf(Looper.getMainLooper()).idle()
+                            owner.observePreview(fixture.slides.id).value?.content is
+                                ArtifactContent.HostedPresentation
+                        }
+                        compose.mainClock.advanceTimeBy(32)
+                        loading.assertIsDisplayed()
 
-                compose.runOnIdle {
-                    val view =
-                        compose.activity.window.decorView.allViews
-                            .filterIsInstance<WebView>()
-                            .single()
-                    view.webViewClient.onPageCommitVisible(
-                        view,
-                        checkNotNull(shadowOf(view).lastLoadedUrl),
-                    )
+                        compose.runOnIdle {
+                            val view =
+                                compose.activity.window.decorView.allViews
+                                    .filterIsInstance<WebView>()
+                                    .single()
+                            view.webViewClient.onPageCommitVisible(
+                                view,
+                                checkNotNull(shadowOf(view).lastLoadedUrl),
+                            )
+                        }
+                    }
+                    loading.assertDoesNotExist()
                 }
-                compose.mainClock.autoAdvance = true
-                loading.assertDoesNotExist()
             }
         }
     }
@@ -277,7 +270,7 @@ class ColdStartArtifactPreviewTest {
     ) {
         ChatListApiFixture().use { api ->
             val fixture = createFixture(api).apply { install() }
-            withKeyboardMode {
+            compose.withKeyboardInput {
                 val warm = artifactOwner(api, "warm$ownerSuffix")
                 val scoped = artifactOwner(api, "scoped$ownerSuffix")
                 var model by mutableStateOf<ArtifactCatalogModel?>(warm)
@@ -364,34 +357,36 @@ class ColdStartArtifactPreviewTest {
             val fixture = createFixture(api).apply { install() }
             val gate = CountDownLatch(1)
             installGate(api, fixture, gate)
-            withKeyboardMode(onFinally = { gate.countDown() }) {
-                val owner = artifactOwner(api)
-                var model by mutableStateOf<ArtifactCatalogModel?>(null)
-                compose.setContent {
-                    OkouTheme(false) {
-                        SearchArtifactPreviewHost(
-                            model = model,
-                            searchArtifactId = artifactId(fixture),
-                            openingMode = openingMode,
-                        )
+            compose.withKeyboardInput {
+                releaseLatches(gate) {
+                    val owner = artifactOwner(api)
+                    var model by mutableStateOf<ArtifactCatalogModel?>(null)
+                    compose.setContent {
+                        OkouTheme(false) {
+                            SearchArtifactPreviewHost(
+                                model = model,
+                                searchArtifactId = artifactId(fixture),
+                                openingMode = openingMode,
+                            )
+                        }
                     }
+                    compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                    val loading = compose.onNodeWithTag(skeletonTag)
+                    loading.assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(skeletonHeight)
+                    val startupBounds = loading.getUnclippedBoundsInRoot()
+                    compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
+                    compose.runOnIdle { model = owner }
+                    compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview"), 10_000)
+                    compose.waitUntilExactlyOneExists(hasTestTag(skeletonTag), 10_000)
+                    assertEquals(startupBounds, loading.getUnclippedBoundsInRoot())
+
+                    val back = compose.onNodeWithContentDescription("Close artifact preview")
+                    back.requestAndAssertFocus()
+                    gate.countDown()
+
+                    awaitReady()
+                    back.assertIsFocused()
                 }
-                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-                val loading = compose.onNodeWithTag(skeletonTag)
-                loading.assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(skeletonHeight)
-                val startupBounds = loading.getUnclippedBoundsInRoot()
-                compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
-                compose.runOnIdle { model = owner }
-                compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview"), 10_000)
-                compose.waitUntilExactlyOneExists(hasTestTag(skeletonTag), 10_000)
-                assertEquals(startupBounds, loading.getUnclippedBoundsInRoot())
-
-                val back = compose.onNodeWithContentDescription("Close artifact preview")
-                back.requestAndAssertFocus()
-                gate.countDown()
-
-                awaitReady()
-                back.assertIsFocused()
             }
         }
     }
@@ -401,18 +396,6 @@ class ColdStartArtifactPreviewTest {
         compose
             .onNodeWithTag("artifact_video_play_overlay", useUnmergedTree = true)
             .assertIsDisplayed()
-    }
-
-    private fun withKeyboardMode(onFinally: () -> Unit = {}, block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            onFinally()
-            instrumentation.resetInTouchMode()
-        }
     }
 
     private fun SemanticsNodeInteraction.requestAndAssertFocus() {

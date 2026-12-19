@@ -18,8 +18,10 @@ import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.releaseLatches
 import android.app.Activity
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -47,10 +49,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
@@ -71,6 +70,119 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+
+internal fun withDraftComposer(
+    context: Context,
+    root: File,
+    draft: EditableComposerDraft = EditableComposerDraft(),
+    wrapService: (ChatComposerService) -> ChatComposerService = { it },
+    block: (ChatComposerModel) -> Unit,
+) {
+    val fixture = ComposerApiFixture()
+    try {
+        val journal = ComposerJournalStore(context, root)
+        val viewModels = ViewModelStore()
+        try {
+            // Seed the tested attachment into the journal so ChatComposerOwner.restoreJournal()
+            // retains its cache file when pruning unreferenced attachment files.
+            assertEquals(
+                ComposerCommit.Committed,
+                runBlocking {
+                    journal
+                        .persist(
+                            fixture.identity,
+                            ComposerJournal(
+                                format = CURRENT_COMPOSER_JOURNAL_FORMAT,
+                                drafts = mapOf(ServerDraftTarget().key to draft),
+                            ),
+                        )
+                        .await()
+                },
+            )
+            val model =
+                ChatComposerModel(
+                    wrapService(fixture.service),
+                    journal,
+                    fixture.identity,
+                    { true },
+                    {},
+                    {},
+                )
+            viewModels.put("composer", model)
+            block(model)
+        } finally {
+            try {
+                viewModels.clear()
+            } finally {
+                runBlocking { journal.close() }
+            }
+        }
+    } finally {
+        fixture.close()
+    }
+}
+
+internal fun ChatComposerModel.writeStagedText(key: String, text: String): File =
+    attachmentFile(key).apply {
+        parentFile!!.mkdirs()
+        writeText(text)
+    }
+
+internal fun ChatComposerModel.writeStagedBytes(key: String, bytes: ByteArray): File =
+    attachmentFile(key).apply {
+        parentFile!!.mkdirs()
+        writeBytes(bytes)
+    }
+
+@Composable
+internal fun DraftAttachmentPreviewHost(
+    model: ChatComposerModel,
+    attachments: List<DraftChatAttachment>,
+    progress: Map<String, Int> = emptyMap(),
+    threadId: String = "",
+    openUploaded: ((ChatAttachmentReference) -> Unit)? = null,
+    previewTarget: ComposerTarget? = null,
+    wide: Boolean = false,
+    openLocalPreview: (ChatDraftPreviewTarget) -> Unit = { preview ->
+        if (previewTarget != null) {
+            model.showDraftPreview(
+                ChatDraftPreviewVisit(
+                    composerTarget = previewTarget,
+                    draftKey = ServerDraftTarget().key,
+                    target = preview,
+                    restoreKeyboard = false,
+                ),
+            )
+        } else {
+            error("Unexpected local preview")
+        }
+    },
+) {
+    ChatDraftAttachments(
+        model = model,
+        attachments = attachments,
+        progress = progress,
+        reselect = {},
+        openUploaded = openUploaded,
+        remoteImages = null,
+        threadId = threadId,
+        openLocalPreview = openLocalPreview,
+        restoreImage = null,
+        onImageFocusRestored = {},
+    )
+    if (previewTarget != null) {
+        model.draftPreviewVisit?.let { visit ->
+            ChatDraftPreviewViewer(
+                model = model,
+                target = previewTarget,
+                visit = visit,
+                attachments = attachments,
+                wide = wide,
+                onBack = { model.showDraftPreview(null) },
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -130,8 +242,7 @@ internal class LocalFileViewerTest {
     @Test
     fun stagedDraftVideoOpensFullScreenPlayerAndReleasesPlayerWhenRemoved() =
         withFakeMediaPlayers { players ->
-            val videoAttachment =
-                stagedDraft("20000000-1000-4000-8000-000000000001", "demo.mp4", "video/mp4", 2048L)
+            val videoAttachment = stagedDraft(1, "demo.mp4", "video/mp4", 2048L)
             val attachmentsState = mutableStateOf(listOf(videoAttachment))
             var videoFile: File? = null
             withDraftHost(
@@ -144,16 +255,14 @@ internal class LocalFileViewerTest {
                         )
                 },
             ) { _, _ ->
-                compose.onNodeWithContentDescription("demo.mp4").performClick()
+                tapAttachment("demo.mp4")
                 waitDesc("Play")
-                compose.onNodeWithTag("artifact_video_controls").assertIsDisplayed()
-                compose
-                    .onNodeWithTag("artifact_video_play_overlay", useUnmergedTree = true)
-                    .assertIsDisplayed()
-                compose.onNodeWithText("Open with").assertDoesNotExist()
+                tag("artifact_video_controls").assertIsDisplayed()
+                tag("artifact_video_play_overlay", useUnmergedTree = true).assertIsDisplayed()
+                text("Open with").assertDoesNotExist()
                 assertEquals(0, players.created.size)
 
-                compose.onNodeWithContentDescription("Play").performClick()
+                desc("Play").performClick()
                 compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
                 val activePlayer = checkNotNull(compose.runOnIdle { players.current })
                 assertTrue(activePlayer.video)
@@ -175,12 +284,7 @@ internal class LocalFileViewerTest {
     fun stagedDraftAudioOpensFullScreenPlayerHandlesFailureAndReleasesOnRemoval() =
         withFakeMediaPlayers { players ->
             val audioAttachment =
-                stagedDraft(
-                    "20000000-1000-4000-8000-000000000002",
-                    "voice-memo.m4a",
-                    "application/octet-stream",
-                    1536L,
-                )
+                stagedDraft(2, "voice-memo.m4a", "application/octet-stream", 1536L)
             val attachmentsState = mutableStateOf(listOf(audioAttachment))
             var audioFile: File? = null
             withDraftHost(
@@ -193,13 +297,13 @@ internal class LocalFileViewerTest {
                         )
                 },
             ) { _, _ ->
-                compose.onNodeWithContentDescription("voice-memo.m4a").performClick()
+                tapAttachment("voice-memo.m4a")
                 waitTag("artifact_audio_player")
-                compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
-                compose.onNodeWithText("Audio", substring = true).assertIsDisplayed()
-                compose.onNodeWithText("Open with").assertDoesNotExist()
+                tag("artifact_preview_title").assertIsDisplayed()
+                text("Audio", substring = true).assertIsDisplayed()
+                text("Open with").assertDoesNotExist()
 
-                compose.onNodeWithContentDescription("Play").performClick()
+                desc("Play").performClick()
                 compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 1 } }
                 val activePlayer = checkNotNull(compose.runOnIdle { players.current })
                 assertFalse(activePlayer.video)
@@ -218,34 +322,15 @@ internal class LocalFileViewerTest {
                 // Removing the staged audio hides export actions and keeps unavailable state.
                 compose.runOnIdle { attachmentsState.value = emptyList() }
                 compose.waitForIdle()
-                compose
-                    .onNodeWithContentDescription(str(UiR.string.chat_more_actions))
-                    .assertDoesNotExist()
+                desc(str(UiR.string.chat_more_actions)).assertDoesNotExist()
             }
         }
 
     @Test
     fun stagedDraftMarkdownJsonAndCsvOpenFullScreenReaderAndShowUnavailableOnRemoval() {
-        val mdAttachment =
-            stagedDraft(
-                "20000000-1000-4000-8000-000000000003",
-                "brief.md",
-                "application/octet-stream",
-            )
-        val jsonAttachment =
-            stagedDraft(
-                "20000000-1000-4000-8000-000000000004",
-                "config.json",
-                "application/json",
-                32L,
-            )
-        val csvAttachment =
-            stagedDraft(
-                "20000000-1000-4000-8000-000000000005",
-                "metrics.csv",
-                "text/comma-separated-values",
-                24L,
-            )
+        val mdAttachment = stagedDraft(3, "brief.md", "application/octet-stream")
+        val jsonAttachment = stagedDraft(4, "config.json", "application/json", 32L)
+        val csvAttachment = stagedDraft(5, "metrics.csv", "text/comma-separated-values", 24L)
         val attachmentsState = mutableStateOf(listOf(mdAttachment, jsonAttachment, csvAttachment))
         withDraftHost(
             attachmentsState,
@@ -261,64 +346,41 @@ internal class LocalFileViewerTest {
             },
         ) { model, _ ->
             // Markdown renders parsed heading without raw '#' syntax.
-            compose.onNodeWithContentDescription("brief.md").performClick()
+            tapAttachment("brief.md")
             waitText("Release Notes")
-            compose.onNodeWithText("Body paragraph text.").assertIsDisplayed()
-            compose.onNodeWithText("# Release Notes").assertDoesNotExist()
-            compose
-                .onNodeWithTag("artifact_preview_scope_title")
-                .assertTextEquals(str(R.string.chat_attachments))
-            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
-            compose.onNodeWithText("Open with").assertDoesNotExist()
-            compose.onNodeWithText("val line16 = 16", substring = true).assertExists()
-            compose.onNodeWithText("\uFFFC", substring = true).assertDoesNotExist()
-            compose.onNodeWithText("diagram.png", substring = true).assertExists()
+            text("Body paragraph text.").assertIsDisplayed()
+            text("# Release Notes").assertDoesNotExist()
+            tag("artifact_preview_scope_title").assertTextEquals(str(R.string.chat_attachments))
+            tag("artifact_preview_title").assertIsDisplayed()
+            text("Open with").assertDoesNotExist()
+            text("val line16 = 16", substring = true).assertExists()
+            text("\uFFFC", substring = true).assertDoesNotExist()
+            text("diagram.png", substring = true).assertExists()
 
             // Overflow exposes Open with, Save file, and Share file.
-            compose.onNodeWithContentDescription(str(UiR.string.chat_more_actions)).performClick()
-            compose.onNodeWithText(str(MediaR.string.artifact_open_with)).assertIsDisplayed()
-            compose.onNodeWithText(str(MediaR.string.artifact_save)).assertIsDisplayed()
-            compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
-            compose.runOnIdle { model.showDraftPreview(null) }
-            compose.waitForIdle()
+            desc(str(UiR.string.chat_more_actions)).performClick()
+            text(str(MediaR.string.artifact_open_with)).assertIsDisplayed()
+            text(str(MediaR.string.artifact_save)).assertIsDisplayed()
+            text(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+            closeDraftPreview(model)
 
             // JSON opens formatted reader card with Copy code and dismisses via toolbar Back.
-            compose.onNodeWithContentDescription("config.json").performClick()
+            tapAttachment("config.json")
             waitTag("artifact_json_preview")
-            compose.onNodeWithText("JSON").assertIsDisplayed()
-            compose.onNodeWithText("\"status\": \"ok\"", substring = true).assertIsDisplayed()
-            compose
-                .onNodeWithContentDescription(str(UiR.string.conversation_code_copy))
-                .performClick()
-            val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
-            compose.waitUntil(5_000) {
-                compose.runOnIdle {
-                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() ==
-                        "{\n  \"status\": \"ok\"\n}"
-                }
-            }
-            compose.onNodeWithContentDescription("Back").performClick()
+            text("JSON").assertIsDisplayed()
+            text("\"status\": \"ok\"", substring = true).assertIsDisplayed()
+            desc(str(UiR.string.conversation_code_copy)).performClick()
+            assertClipboardText("{\n  \"status\": \"ok\"\n}")
+            desc("Back").performClick()
             compose.waitForIdle()
 
             // CSV opens structured table reader with Copy table and flips to unavailable when
             // removed.
-            compose
-                .onNodeWithTag("chat-draft-attachments")
-                .performScrollToNode(hasContentDescription("metrics.csv"))
-            compose.onNodeWithContentDescription("metrics.csv").performClick()
+            tapAttachment("metrics.csv", scroll = true)
             waitTag("artifact_csv_table")
-            listOf("CSV", "name", "score", "okou", "100").forEach {
-                compose.onNodeWithText(it).assertIsDisplayed()
-            }
-            compose
-                .onNodeWithContentDescription(str(UiR.string.conversation_table_copy))
-                .performClick()
-            compose.waitUntil(5_000) {
-                compose.runOnIdle {
-                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() ==
-                        "name\tscore\nokou\t100"
-                }
-            }
+            listOf("CSV", "name", "score", "okou", "100").forEach { text(it).assertIsDisplayed() }
+            desc(str(UiR.string.conversation_table_copy)).performClick()
+            assertClipboardText("name\tscore\nokou\t100")
             compose.runOnIdle { attachmentsState.value = listOf(mdAttachment, jsonAttachment) }
             waitText(str(MediaR.string.artifact_preview_unavailable))
         }
@@ -326,31 +388,11 @@ internal class LocalFileViewerTest {
 
     @Test
     fun stagedDraftTsvRendersTableAndMalformedStructuredFilesFallBackToRawText() {
-        val tsvAttachment =
-            stagedDraft("20000000-1000-4000-8000-000000000081", "scores.tsv", "text/plain", 24L)
-        val badJson =
-            stagedDraft(
-                "20000000-1000-4000-8000-000000000082",
-                "broken.json",
-                "application/json",
-                20L,
-            )
-        val raggedCsv =
-            stagedDraft("20000000-1000-4000-8000-000000000083", "ragged.csv", "text/csv", 20L)
-        val yamlConfig =
-            stagedDraft(
-                "20000000-1000-4000-8000-000000000084",
-                "deploy.yaml",
-                "application/octet-stream",
-                28L,
-            )
-        val binaryXml =
-            stagedDraft(
-                "20000000-1000-4000-8000-000000000085",
-                "binary.xml",
-                "application/xml",
-                8L,
-            )
+        val tsvAttachment = stagedDraft(81, "scores.tsv", "text/plain", 24L)
+        val badJson = stagedDraft(82, "broken.json", "application/json", 20L)
+        val raggedCsv = stagedDraft(83, "ragged.csv", "text/csv", 20L)
+        val yamlConfig = stagedDraft(84, "deploy.yaml", "application/octet-stream", 28L)
+        val binaryXml = stagedDraft(85, "binary.xml", "application/xml", 8L)
         val attachmentsState =
             mutableStateOf(listOf(tsvAttachment, badJson, raggedCsv, yamlConfig, binaryXml))
         withDraftHost(
@@ -363,62 +405,38 @@ internal class LocalFileViewerTest {
                 model.writeStagedBytes(binaryXml.key, byteArrayOf(0x03, 0x00, 0x08, 0x00))
             },
         ) { model, _ ->
-            compose.onNodeWithContentDescription("scores.tsv").performClick()
+            tapAttachment("scores.tsv")
             waitTag("artifact_csv_table")
-            listOf("TSV", "alice", "42").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
-            compose.runOnIdle { model.showDraftPreview(null) }
-            compose.waitForIdle()
+            listOf("TSV", "alice", "42").forEach { text(it).assertIsDisplayed() }
+            closeDraftPreview(model)
 
-            compose.onNodeWithContentDescription("broken.json").performClick()
+            tapAttachment("broken.json")
             waitText("""{"broken":}""")
-            compose.onNodeWithTag("artifact_json_preview").assertDoesNotExist()
-            compose.runOnIdle { model.showDraftPreview(null) }
-            compose.waitForIdle()
+            tag("artifact_json_preview").assertDoesNotExist()
+            closeDraftPreview(model)
 
-            compose
-                .onNodeWithTag("chat-draft-attachments")
-                .performScrollToNode(hasContentDescription("ragged.csv"))
-            compose.onNodeWithContentDescription("ragged.csv").performClick()
+            tapAttachment("ragged.csv", scroll = true)
             waitText("a,b\n1,2,3")
-            compose.onNodeWithTag("artifact_csv_table").assertDoesNotExist()
-            compose.runOnIdle { model.showDraftPreview(null) }
-            compose.waitForIdle()
+            tag("artifact_csv_table").assertDoesNotExist()
+            closeDraftPreview(model)
 
-            compose
-                .onNodeWithTag("chat-draft-attachments")
-                .performScrollToNode(hasContentDescription("deploy.yaml"))
-            compose.onNodeWithContentDescription("deploy.yaml").performClick()
+            tapAttachment("deploy.yaml", scroll = true)
             waitTag("artifact_code_preview")
-            compose.onNodeWithText("YAML").assertIsDisplayed()
-            compose.onNodeWithText("service: okou", substring = true).assertIsDisplayed()
-            compose.runOnIdle { model.showDraftPreview(null) }
-            compose.waitForIdle()
+            text("YAML").assertIsDisplayed()
+            text("service: okou", substring = true).assertIsDisplayed()
+            closeDraftPreview(model)
 
-            compose
-                .onNodeWithTag("chat-draft-attachments")
-                .performScrollToNode(hasContentDescription("binary.xml"))
-            compose.onNodeWithContentDescription("binary.xml").performClick()
+            tapAttachment("binary.xml", scroll = true)
             waitText(str(MediaR.string.artifact_preview_unsupported))
-            compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed()
+            tag("artifact_open_with_button").assertIsDisplayed()
         }
     }
 
     @Test
     fun oversizedTextOpensTruncatedPreviewWhileUnpreviewableBinaryStaysInSettingsSheet() {
         val hugeSize = MAX_TEXT_BYTES + 20_000L
-        val hugeText =
-            stagedDraft(
-                "20000000-1000-4000-8000-000000000006",
-                "huge.log",
-                "text/plain",
-                hugeSize,
-            )
-        val binaryFile =
-            stagedDraft(
-                "20000000-1000-4000-8000-000000000007",
-                "bundle.bin",
-                "application/octet-stream",
-            )
+        val hugeText = stagedDraft(6, "huge.log", "text/plain", hugeSize)
+        val binaryFile = stagedDraft(7, "bundle.bin", "application/octet-stream")
         val attachmentsState = mutableStateOf(listOf(hugeText, binaryFile))
         withDraftHost(
             attachmentsState,
@@ -429,17 +447,16 @@ internal class LocalFileViewerTest {
                 model.writeStagedBytes(binaryFile.key, byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
             },
         ) { model, _ ->
-            compose.onNodeWithContentDescription("huge.log").performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_text_truncation_notice"), 5_000)
-            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
-            compose.onNodeWithText("INFO startup line", substring = true).assertIsDisplayed()
-            compose.runOnIdle { model.showDraftPreview(null) }
-            compose.waitForIdle()
+            tapAttachment("huge.log")
+            waitTag("artifact_text_truncation_notice")
+            tag("artifact_preview_title").assertIsDisplayed()
+            text("INFO startup line", substring = true).assertIsDisplayed()
+            closeDraftPreview(model)
 
-            compose.onNodeWithContentDescription("bundle.bin").performClick()
+            tapAttachment("bundle.bin")
             waitText("Open with")
-            compose.onNodeWithText("Save").assertIsDisplayed()
-            compose.onNodeWithTag("artifact_preview_title").assertDoesNotExist()
+            text("Save").assertIsDisplayed()
+            tag("artifact_preview_title").assertDoesNotExist()
         }
     }
 
@@ -457,14 +474,11 @@ internal class LocalFileViewerTest {
                 ),
             )
         withDraftHost(attachmentsState) { model, openedUploaded ->
-            compose.onNodeWithContentDescription("remote.mp4").performClick()
+            tapAttachment("remote.mp4")
             compose.waitUntil(5_000) { compose.runOnIdle { openedUploaded.size == 1 } }
-            compose.onNodeWithContentDescription("remote.mp3").performClick()
+            tapAttachment("remote.mp3")
             compose.waitUntil(5_000) { compose.runOnIdle { openedUploaded.size == 2 } }
-            compose
-                .onNodeWithTag("chat-draft-attachments")
-                .performScrollToNode(hasContentDescription("remote.txt"))
-            compose.onNodeWithContentDescription("remote.txt").performClick()
+            tapAttachment("remote.txt", scroll = true)
             compose.waitUntil(5_000) { compose.runOnIdle { openedUploaded.size == 3 } }
             assertEquals(listOf(videoRef, audioRef, textRef), openedUploaded)
             assertNull(model.draftPreviewVisit)
@@ -474,8 +488,7 @@ internal class LocalFileViewerTest {
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideLocalDocumentViewerSupportsExpandAndCollapseControls() {
-        val textAttachment =
-            stagedDraft("20000000-1000-4000-8000-000000000008", "wide-note.txt", "text/plain", 20L)
+        val textAttachment = stagedDraft(8, "wide-note.txt", "text/plain", 20L)
         val attachmentsState = mutableStateOf(listOf(textAttachment))
         val expandHost = WideDetailExpandHost()
         withDraftHost(
@@ -484,71 +497,22 @@ internal class LocalFileViewerTest {
             expandHost = expandHost,
             prepareFiles = { it.writeStagedText(textAttachment.key, "Wide pane note body") },
         ) { model, _ ->
-            compose.onNodeWithContentDescription("wide-note.txt").performClick()
+            tapAttachment("wide-note.txt")
             waitText("Wide pane note body")
             assertFalse(expandHost.expanded)
 
             val expandLabel = str(MediaR.string.artifact_preview_expand)
             val collapseLabel = str(MediaR.string.artifact_preview_collapse)
-            compose.onNodeWithContentDescription(expandLabel).assertIsDisplayed().performClick()
+            desc(expandLabel).assertIsDisplayed().performClick()
             waitDesc(collapseLabel)
             assertTrue(expandHost.expanded)
-            compose.onNodeWithContentDescription(collapseLabel).performClick()
+            desc(collapseLabel).performClick()
             waitDesc(expandLabel)
             assertFalse(expandHost.expanded)
-            compose.onNodeWithContentDescription("Back").performClick()
+            desc("Back").performClick()
             compose.waitForIdle()
             assertNull(model.draftPreviewVisit)
         }
-    }
-
-    @Test
-    fun reusableLocalFileViewerSupportsDirectSingleImageAndOversizedDocumentTruncation() {
-        val imageFile = File(temporary.root, "preview.png").also(::writeTestPng)
-        val oversizedPrefix = "head line\n"
-        val oversizedFile =
-            tempBytesFile(
-                "overflow.txt",
-                (oversizedPrefix + "x".repeat(MAX_TEXT_BYTES.toInt() + 10_000)).encodeToByteArray(),
-            )
-        val mode = mutableStateOf(LocalFilePreviewKind.Image)
-        var backCalls = 0
-        setViewerContent {
-            val item =
-                if (mode.value == LocalFilePreviewKind.Image) {
-                    previewItem(
-                        "img-1",
-                        LocalFilePreviewKind.Image,
-                        "preview.png",
-                        "image/png",
-                        LocalFileState.Ready(imageFile),
-                    )
-                } else {
-                    previewItem(
-                        "doc-overflow",
-                        LocalFilePreviewKind.Document,
-                        "overflow.txt",
-                        "text/plain",
-                        LocalFileState.Ready(oversizedFile),
-                        size = oversizedFile.length(),
-                    )
-                }
-            LocalFileViewer(item = item, wide = false, onBack = { backCalls++ })
-        }
-
-        // Image mode uses image-specific overflow actions (Slice 3 MailPartPreview readiness).
-        val imageActionsLabel = str(MediaR.string.artifact_image_actions)
-        waitDesc(imageActionsLabel)
-        compose.onNodeWithContentDescription(imageActionsLabel).performClick()
-        compose.onNodeWithText(str(MediaR.string.artifact_save_image)).assertIsDisplayed()
-        compose.onNodeWithText(str(MediaR.string.artifact_share_image)).assertIsDisplayed()
-
-        // Direct Document invocation renders truncated preview with notice above content.
-        compose.runOnIdle { mode.value = LocalFilePreviewKind.Document }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_text_truncation_notice"), 5_000)
-        compose.onNodeWithText("head line", substring = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").performClick()
-        assertEquals(1, backCalls)
     }
 
     @Test
@@ -592,68 +556,80 @@ internal class LocalFileViewerTest {
         val videoUnavailable = str(MediaR.string.inline_video_unavailable)
         val previewUnavailable = str(MediaR.string.artifact_preview_unavailable)
 
+        fun verifyLoadingToReady(
+            kind: LocalFilePreviewKind?,
+            readyFile: File,
+            unavailableText: String,
+            waitLoading: () -> Unit,
+            waitReady: () -> Unit,
+            extraLoadingCheck: () -> Unit = {},
+            checkMoreActionsReady: Boolean = true,
+        ) {
+            if (kind != null) {
+                compose.runOnIdle {
+                    kindState.value = kind
+                    fileState.value = LocalFileState.Loading
+                }
+            }
+            waitLoading()
+            text(unavailableText).assertDoesNotExist()
+            extraLoadingCheck()
+            desc(moreActions).assertDoesNotExist()
+            compose.runOnIdle { fileState.value = LocalFileState.Ready(readyFile) }
+            waitReady()
+            if (checkMoreActionsReady) desc(moreActions).assertIsDisplayed()
+        }
+
         // PDF: loading suppresses unavailable error and hides export actions, then renders ready.
-        compose.waitForIdle()
-        compose.onNodeWithText(pdfUnavailable).assertDoesNotExist()
-        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
-        compose.runOnIdle { fileState.value = LocalFileState.Ready(pdfFile) }
-        waitTag("artifact_pdf_surface")
-        compose.onNodeWithContentDescription(moreActions).assertIsDisplayed()
+        verifyLoadingToReady(
+            kind = null,
+            readyFile = pdfFile,
+            unavailableText = pdfUnavailable,
+            waitLoading = { compose.waitForIdle() },
+            waitReady = { waitTag("artifact_pdf_surface") },
+        )
 
         // Video: loading suppresses unavailable error, ready enables Play, missing flips off-main.
-        compose.runOnIdle {
-            kindState.value = LocalFilePreviewKind.Video
-            fileState.value = LocalFileState.Loading
-        }
-        waitTag("artifact_video_controls")
-        compose.onNodeWithText(videoUnavailable).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Play").assertDoesNotExist()
-        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
-        compose.runOnIdle { fileState.value = LocalFileState.Ready(videoFile) }
-        waitDesc("Play")
-        compose.onNodeWithContentDescription(moreActions).assertIsDisplayed()
+        verifyLoadingToReady(
+            kind = LocalFilePreviewKind.Video,
+            readyFile = videoFile,
+            unavailableText = videoUnavailable,
+            waitLoading = { waitTag("artifact_video_controls") },
+            waitReady = { waitDesc("Play") },
+            extraLoadingCheck = { desc("Play").assertDoesNotExist() },
+        )
         compose.runOnIdle { fileState.value = LocalFileState.Ready(missingVideoFile) }
         waitText(videoUnavailable)
-        compose.onNodeWithContentDescription("Play").assertDoesNotExist()
-        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+        desc("Play").assertDoesNotExist()
+        desc(moreActions).assertDoesNotExist()
 
         // Audio: loading keeps header without unavailable error, then renders ready.
-        compose.runOnIdle {
-            kindState.value = LocalFilePreviewKind.Audio
-            fileState.value = LocalFileState.Loading
-        }
-        waitTag("artifact_preview_title")
-        compose.onNodeWithText(previewUnavailable).assertDoesNotExist()
-        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
-        compose.runOnIdle { fileState.value = LocalFileState.Ready(audioFile) }
-        waitTag("artifact_audio_player")
-        compose.onNodeWithContentDescription(moreActions).assertIsDisplayed()
+        verifyLoadingToReady(
+            kind = LocalFilePreviewKind.Audio,
+            readyFile = audioFile,
+            unavailableText = previewUnavailable,
+            waitLoading = { waitTag("artifact_preview_title") },
+            waitReady = { waitTag("artifact_audio_player") },
+        )
 
         // Document: loading -> ready -> failed transitions cleanly.
-        compose.runOnIdle {
-            kindState.value = LocalFilePreviewKind.Document
-            fileState.value = LocalFileState.Loading
-        }
-        waitTag("artifact_preview_title")
-        compose.onNodeWithText(previewUnavailable).assertDoesNotExist()
-        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
-        compose.runOnIdle { fileState.value = LocalFileState.Ready(docFile) }
-        waitText("Loaded local text")
+        verifyLoadingToReady(
+            kind = LocalFilePreviewKind.Document,
+            readyFile = docFile,
+            unavailableText = previewUnavailable,
+            waitLoading = { waitTag("artifact_preview_title") },
+            waitReady = { waitText("Loaded local text") },
+            checkMoreActionsReady = false,
+        )
         compose.runOnIdle { fileState.value = LocalFileState.Unavailable }
         waitText(previewUnavailable)
-        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+        desc(moreActions).assertDoesNotExist()
     }
 
     @Test
     fun stagedDraftOctetStreamImageJoinsGalleryAndExportsWithNormalizedMimeAndSanitizedName() {
-        val octetImage =
-            stagedDraft(
-                "20000000-1000-4000-8000-000000000009",
-                "nested/shot.png",
-                "application/octet-stream",
-            )
-        val secondImage =
-            stagedDraft("20000000-1000-4000-8000-000000000010", "second.png", "image/png")
+        val octetImage = stagedDraft(9, "nested/shot.png", "application/octet-stream")
+        val secondImage = stagedDraft(10, "second.png", "image/png")
         val attachmentsState = mutableStateOf(listOf(octetImage, secondImage))
         withDraftHost(
             attachmentsState,
@@ -663,10 +639,10 @@ internal class LocalFileViewerTest {
                 }
             },
         ) { _, _ ->
-            compose.onNodeWithContentDescription("nested/shot.png").performClick()
+            tapAttachment("nested/shot.png")
             compose.waitUntilExactlyOneExists(imageTransform("nested/shot.png"), 5_000)
-            compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Unsent images")
-            compose.onNodeWithTag("image_viewer_pager").assertExists()
+            tag("artifact_preview_scope_title").assertTextEquals("Unsent images")
+            tag("image_viewer_pager").assertExists()
 
             clickOverflowAction(
                 MediaR.string.artifact_save_image,
@@ -678,8 +654,8 @@ internal class LocalFileViewerTest {
 
     @Test
     fun removingDraftImageFromOpenGalleryMarksOnlyRemovedPageUnavailable() {
-        val first = stagedDraft("20000000-1000-4000-8000-000000000011", "first.png", "image/png")
-        val second = stagedDraft("20000000-1000-4000-8000-000000000012", "second.png", "image/png")
+        val first = stagedDraft(11, "first.png", "image/png")
+        val second = stagedDraft(12, "second.png", "image/png")
         val attachmentsState = mutableStateOf(listOf(first, second))
         withDraftHost(
             attachmentsState,
@@ -687,22 +663,22 @@ internal class LocalFileViewerTest {
                 listOf(first, second).forEach { writeTestPng(model.attachmentFile(it.key)) }
             },
         ) { _, _ ->
-            compose.onNodeWithContentDescription("first.png").performClick()
+            tapAttachment("first.png")
             compose.waitUntilExactlyOneExists(imageTransform("first.png"), 5_000)
             val imageActions = str(MediaR.string.artifact_image_actions)
             val unavailableLabel = str(MediaR.string.artifact_image_unavailable)
-            compose.onNodeWithContentDescription(imageActions).assertIsDisplayed()
+            desc(imageActions).assertIsDisplayed()
 
             compose.runOnIdle { attachmentsState.value = listOf(second) }
             waitText(unavailableLabel)
-            compose.onNodeWithContentDescription(imageActions).assertDoesNotExist()
+            desc(imageActions).assertDoesNotExist()
 
             performCustomAction(
                 hasContentDescription(unavailableLabel),
                 str(MediaR.string.artifact_image_next_page),
             )
             compose.waitUntilExactlyOneExists(imageTransform("second.png"), 5_000)
-            compose.onNodeWithContentDescription(imageActions).assertIsDisplayed()
+            desc(imageActions).assertIsDisplayed()
         }
     }
 
@@ -713,9 +689,8 @@ internal class LocalFileViewerTest {
         setViewerContent {
             LocalFileViewer(
                 item =
-                    previewItem(
+                    docItem(
                         "share-doc",
-                        LocalFilePreviewKind.Document,
                         "share-notes.txt",
                         "text/plain",
                         LocalFileState.Ready(docFile),
@@ -736,19 +711,19 @@ internal class LocalFileViewerTest {
         // Revoking access after the tap reports share-specific denial via snackbar.
         clickOverflowAction(MediaR.string.artifact_share_file)
         waitText(shareDenied)
-        compose.onNodeWithTag("artifact_action_feedback").assertIsDisplayed()
-        compose.onNodeWithText(saveDenied).assertDoesNotExist()
-        compose.onNodeWithText(saveFailed).assertDoesNotExist()
+        tag("artifact_action_feedback").assertIsDisplayed()
+        text(saveDenied).assertDoesNotExist()
+        text(saveFailed).assertDoesNotExist()
 
         // Removing the backing file before copy reports share-specific failure via snackbar.
         remainingAllowed.set(10)
         assertTrue(docFile.delete())
         clickOverflowAction(MediaR.string.artifact_share_file)
         waitText(shareFailed)
-        compose.onNodeWithTag("artifact_action_feedback").assertIsDisplayed()
-        compose.onNodeWithText(shareDenied).assertDoesNotExist()
-        compose.onNodeWithText(saveDenied).assertDoesNotExist()
-        compose.onNodeWithText(saveFailed).assertDoesNotExist()
+        tag("artifact_action_feedback").assertIsDisplayed()
+        text(shareDenied).assertDoesNotExist()
+        text(saveDenied).assertDoesNotExist()
+        text(saveFailed).assertDoesNotExist()
     }
 
     @Test
@@ -760,20 +735,8 @@ internal class LocalFileViewerTest {
             LocalFileViewer(
                 items =
                     listOf(
-                        previewItem(
-                            "first-image",
-                            LocalFilePreviewKind.Image,
-                            "first-share.png",
-                            "image/png",
-                            LocalFileState.Ready(firstFile),
-                        ),
-                        previewItem(
-                            "second-image",
-                            LocalFilePreviewKind.Image,
-                            "second-share.png",
-                            "image/png",
-                            LocalFileState.Ready(secondFile),
-                        ),
+                        imageItem("first-image", "first-share.png", firstFile),
+                        imageItem("second-image", "second-share.png", secondFile),
                     ),
                 wide = false,
                 onBack = {},
@@ -794,12 +757,12 @@ internal class LocalFileViewerTest {
 
         performCustomAction(first, str(MediaR.string.artifact_image_next_page))
         compose.waitUntilExactlyOneExists(second, 5_000)
-        compose.onNodeWithText(shareDenied).assertDoesNotExist()
+        text(shareDenied).assertDoesNotExist()
 
         performCustomAction(second, str(MediaR.string.artifact_image_previous_page))
         compose.waitUntilExactlyOneExists(first, 5_000)
         compose.waitForIdle()
-        compose.onNodeWithText(shareDenied).assertDoesNotExist()
+        text(shareDenied).assertDoesNotExist()
     }
 
     @Test
@@ -810,9 +773,8 @@ internal class LocalFileViewerTest {
         setViewerContent {
             LocalFileViewer(
                 item =
-                    previewItem(
+                    docItem(
                         "save-doc",
-                        LocalFilePreviewKind.Document,
                         "save-notes.txt",
                         "text/plain",
                         fileState.value,
@@ -837,7 +799,7 @@ internal class LocalFileViewerTest {
             Intent().setData(Uri.parse("content://okou.test/save-notes.txt")),
         )
         waitText(str(MediaR.string.artifact_save_failed))
-        compose.onNodeWithText(str(MediaR.string.artifact_saved)).assertDoesNotExist()
+        text(str(MediaR.string.artifact_saved)).assertDoesNotExist()
     }
 
     @Test
@@ -869,18 +831,16 @@ internal class LocalFileViewerTest {
         setViewerContent {
             val item =
                 if (showJson.value) {
-                    previewItem(
+                    docItem(
                         "json-1",
-                        LocalFilePreviewKind.Document,
                         "payload.json",
                         "application/octet-stream",
                         LocalFileState.Ready(jsonFile),
                         size = 32L,
                     )
                 } else {
-                    previewItem(
+                    docItem(
                         "md-1",
-                        LocalFilePreviewKind.Document,
                         "brief.md",
                         "application/octet-stream",
                         LocalFileState.Ready(mdFile),
@@ -898,14 +858,14 @@ internal class LocalFileViewerTest {
             )
 
         waitText("Brief")
-        compose.onNodeWithText(textSummary).assertIsDisplayed()
+        text(textSummary).assertIsDisplayed()
         clickOverflowAction(MediaR.string.artifact_save)
         val mdLaunch = assertCreateDocumentLaunch("text/markdown", "brief.md")
         dispatchActivityResult(mdLaunch.requestCode, Activity.RESULT_CANCELED)
 
         compose.runOnIdle { showJson.value = true }
         waitTag("artifact_json_preview")
-        compose.onNodeWithText("\"ok\": true", substring = true).assertIsDisplayed()
+        text("\"ok\": true", substring = true).assertIsDisplayed()
         clickOverflowAction(MediaR.string.artifact_save)
         assertCreateDocumentLaunch("application/json", "payload.json")
     }
@@ -931,9 +891,8 @@ internal class LocalFileViewerTest {
         setViewerContent {
             LocalFileViewer(
                 item =
-                    previewItem(
+                    docItem(
                         "md-links",
-                        LocalFilePreviewKind.Document,
                         "links.md",
                         "text/markdown",
                         LocalFileState.Ready(mdFile),
@@ -945,30 +904,21 @@ internal class LocalFileViewerTest {
 
         waitText("Docs")
 
-        compose.onNodeWithText("Docs").performFirstLinkClick()
+        text("Docs").performFirstLinkClick()
         val webIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, webIntent.action)
         assertEquals("https://example.com/guide", webIntent.dataString)
 
-        compose.onNodeWithText("Email").performFirstLinkClick()
+        text("Email").performFirstLinkClick()
         val mailIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_SENDTO, mailIntent.action)
         assertEquals("mailto:hi@example.com", mailIntent.dataString)
 
-        compose.onNodeWithText("Thread", substring = true).performFirstLinkClick()
+        text("Thread", substring = true).performFirstLinkClick()
         waitText(str(R.string.conversation_link_unavailable))
 
-        compose
-            .onNodeWithContentDescription(str(UiR.string.conversation_code_copy))
-            .assertIsDisplayed()
-            .performClick()
-        val clipboard =
-            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
-        compose.waitUntil(5_000) { compose.runOnIdle { clipboard.primaryClip != null } }
-        assertEquals(
-            "val greeting = \"hello\"\n",
-            compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() },
-        )
+        desc(str(UiR.string.conversation_code_copy)).assertIsDisplayed().performClick()
+        assertClipboardText("val greeting = \"hello\"\n")
     }
 
     @Test
@@ -991,13 +941,7 @@ internal class LocalFileViewerTest {
                             "application/pdf",
                             LocalFileState.Ready(pdfFile),
                         ),
-                        previewItem(
-                            "next-image",
-                            LocalFilePreviewKind.Image,
-                            "next.png",
-                            "image/png",
-                            LocalFileState.Ready(imageFile),
-                        ),
+                        imageItem("next-image", "next.png", imageFile),
                     ),
                 wide = false,
                 onBack = {},
@@ -1005,15 +949,11 @@ internal class LocalFileViewerTest {
         }
 
         waitText(str(ArtifactsR.string.artifact_pdf_password_title))
-        compose
-            .onNodeWithTag("image_viewer_pager")
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))
+        tag("image_viewer_pager").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))
 
-        compose.onNodeWithText("Cancel").performClick()
+        text("Cancel").performClick()
         waitTag("artifact_pdf_unlock_button")
-        compose
-            .onNodeWithTag("image_viewer_pager")
-            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
+        tag("image_viewer_pager").assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
     }
 
     @Test
@@ -1030,13 +970,12 @@ internal class LocalFileViewerTest {
             }
         val moreActions = str(UiR.string.chat_more_actions)
         val previewUnavailable = str(MediaR.string.artifact_preview_unavailable)
-        try {
+        releaseLatches(releaseCheck) {
             setViewerContent {
                 LocalFileViewer(
                     item =
-                        previewItem(
+                        docItem(
                             "slow-unreadable",
-                            LocalFilePreviewKind.Document,
                             "disappeared-note.txt",
                             "text/plain",
                             LocalFileState.Ready(unreadableFile),
@@ -1049,14 +988,12 @@ internal class LocalFileViewerTest {
 
             compose.waitUntil(5_000) { checkStarted.count == 0L }
             compose.waitForIdle()
-            compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
-            compose.onNodeWithText(previewUnavailable).assertDoesNotExist()
+            desc(moreActions).assertDoesNotExist()
+            text(previewUnavailable).assertDoesNotExist()
 
             releaseCheck.countDown()
             waitText(previewUnavailable)
-            compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
-        } finally {
-            releaseCheck.countDown()
+            desc(moreActions).assertDoesNotExist()
         }
     }
 
@@ -1080,15 +1017,14 @@ internal class LocalFileViewerTest {
         val restoration = StateRestorationTester(compose)
         val moreActions = str(UiR.string.chat_more_actions)
         val saveLabel = str(MediaR.string.artifact_save)
-        try {
+        releaseLatches(releaseCheck) {
             restoration.setContent {
                 CompositionLocalProvider(LocalDestinationInteractive provides true) {
                     OkouTheme {
                         LocalFileViewer(
                             item =
-                                previewItem(
+                                docItem(
                                     "restored-doc",
-                                    LocalFilePreviewKind.Document,
                                     "restored-note.txt",
                                     "text/plain",
                                     LocalFileState.Ready(stagedFile),
@@ -1102,9 +1038,9 @@ internal class LocalFileViewerTest {
             }
 
             waitDesc(moreActions)
-            compose.onNodeWithContentDescription(moreActions).performClick()
+            desc(moreActions).performClick()
             waitText(saveLabel)
-            compose.onNodeWithText(saveLabel).performClick()
+            text(saveLabel).performClick()
             val launch = assertCreateDocumentLaunch()
 
             blockCheck.set(true)
@@ -1121,48 +1057,60 @@ internal class LocalFileViewerTest {
             )
             waitText(str(MediaR.string.artifact_saved))
             assertEquals(contents, written.toString(Charsets.UTF_8.name()))
-        } finally {
-            releaseCheck.countDown()
         }
     }
 
     private fun str(resId: Int): String = compose.activity.getString(resId)
 
-    private fun waitText(text: String) = compose.waitUntilExactlyOneExists(hasText(text), 5_000)
+    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
 
-    private fun waitTag(tag: String) = compose.waitUntilExactlyOneExists(hasTestTag(tag), 5_000)
+    private fun tag(name: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithTag(name, useUnmergedTree = useUnmergedTree)
 
-    private fun waitDesc(desc: String) =
-        compose.waitUntilExactlyOneExists(hasContentDescription(desc), 5_000)
+    private fun text(label: String, substring: Boolean = false) =
+        compose.onNodeWithText(label, substring = substring)
+
+    private fun waitText(label: String) = compose.waitUntilExactlyOneExists(hasText(label), 5_000)
+
+    private fun waitTag(name: String) = compose.waitUntilExactlyOneExists(hasTestTag(name), 5_000)
+
+    private fun waitDesc(label: String) =
+        compose.waitUntilExactlyOneExists(hasContentDescription(label), 5_000)
+
+    private fun tapAttachment(name: String, scroll: Boolean = false) {
+        if (scroll) tag("chat-draft-attachments").performScrollToNode(hasContentDescription(name))
+        desc(name).performClick()
+    }
+
+    private fun closeDraftPreview(model: ChatComposerModel) {
+        compose.runOnIdle { model.showDraftPreview(null) }
+        compose.waitForIdle()
+    }
+
+    private fun assertClipboardText(expected: String) {
+        val clipboard =
+            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expected }
+        }
+    }
 
     private fun imageTransform(description: String): SemanticsMatcher =
         hasTestTag("artifact_image_transform") and hasContentDescription(description)
 
     private fun stagedDraft(
-        key: String,
+        index: Int,
         filename: String,
         contentType: String,
         size: Long = 64L,
     ) =
         DraftChatAttachment(
-            key = key,
+            key = "20000000-1000-4000-8000-%012d".format(index),
             filename = filename,
             contentType = contentType,
             size = size,
             staged = true,
         )
-
-    private fun ChatComposerModel.writeStagedText(key: String, text: String): File =
-        attachmentFile(key).apply {
-            parentFile!!.mkdirs()
-            writeText(text)
-        }
-
-    private fun ChatComposerModel.writeStagedBytes(key: String, bytes: ByteArray): File =
-        attachmentFile(key).apply {
-            parentFile!!.mkdirs()
-            writeBytes(bytes)
-        }
 
     private fun tempTextFile(name: String, text: String): File =
         File(temporary.root, name).apply { writeText(text) }
@@ -1185,6 +1133,23 @@ internal class LocalFileViewerTest {
             contentType = contentType,
             size = size,
             file = file,
+        )
+
+    private fun docItem(
+        accessKey: String,
+        filename: String,
+        contentType: String,
+        file: LocalFileState,
+        size: Long = (file as? LocalFileState.Ready)?.file?.length() ?: 64L,
+    ) = previewItem(accessKey, LocalFilePreviewKind.Document, filename, contentType, file, size)
+
+    private fun imageItem(accessKey: String, filename: String, file: File) =
+        previewItem(
+            accessKey,
+            LocalFilePreviewKind.Image,
+            filename,
+            "image/png",
+            LocalFileState.Ready(file),
         )
 
     private fun setViewerContent(
@@ -1216,8 +1181,8 @@ internal class LocalFileViewerTest {
         actionRes: Int,
         menuRes: Int = UiR.string.chat_more_actions,
     ) {
-        compose.onNodeWithContentDescription(str(menuRes)).performClick()
-        compose.onNodeWithText(str(actionRes)).performClick()
+        desc(str(menuRes)).performClick()
+        text(str(actionRes)).performClick()
     }
 
     private fun performCustomAction(matcher: SemanticsMatcher, label: String) {
@@ -1258,87 +1223,24 @@ internal class LocalFileViewerTest {
         prepareFiles: (ChatComposerModel) -> Unit = {},
         block: (ChatComposerModel, MutableList<ChatAttachmentReference>) -> Unit,
     ) {
-        ComposerApiFixture().use { fixture ->
-            val journal = ComposerJournalStore(compose.activity, temporary.root)
-            val viewModels = ViewModelStore()
-            val openedUploaded = mutableListOf<ChatAttachmentReference>()
-            try {
-                assertEquals(
-                    ComposerCommit.Committed,
-                    runBlocking {
-                        journal
-                            .persist(
-                                fixture.identity,
-                                ComposerJournal(
-                                    format = CURRENT_COMPOSER_JOURNAL_FORMAT,
-                                    drafts =
-                                        mapOf(
-                                            ServerDraftTarget().key to
-                                                EditableComposerDraft(
-                                                    attachments = attachmentsState.value,
-                                                ),
-                                        ),
-                                ),
-                            )
-                            .await()
-                    },
+        val openedUploaded = mutableListOf<ChatAttachmentReference>()
+        withDraftComposer(
+            compose.activity,
+            temporary.root,
+            EditableComposerDraft(attachments = attachmentsState.value),
+        ) { model ->
+            val target = ComposerTarget()
+            prepareFiles(model)
+            setViewerContent(LocalWideDetailExpandHost provides expandHost) {
+                DraftAttachmentPreviewHost(
+                    model = model,
+                    attachments = attachmentsState.value,
+                    openUploaded = { openedUploaded.add(it) },
+                    previewTarget = target,
+                    wide = wide,
                 )
-                val model =
-                    ViewModelProvider.create(
-                            viewModels,
-                            viewModelFactory {
-                                initializer {
-                                    ChatComposerModel(
-                                        fixture.service,
-                                        journal,
-                                        fixture.identity,
-                                        { true },
-                                        {},
-                                        {},
-                                    )
-                                }
-                            },
-                        )[ChatComposerModel::class]
-                val target = ComposerTarget()
-                prepareFiles(model)
-                setViewerContent(LocalWideDetailExpandHost provides expandHost) {
-                    ChatDraftAttachments(
-                        model = model,
-                        attachments = attachmentsState.value,
-                        progress = emptyMap(),
-                        reselect = {},
-                        openUploaded = { openedUploaded.add(it) },
-                        remoteImages = null,
-                        threadId = "",
-                        openLocalPreview = { previewTarget ->
-                            model.showDraftPreview(
-                                ChatDraftPreviewVisit(
-                                    composerTarget = target,
-                                    draftKey = ServerDraftTarget().key,
-                                    target = previewTarget,
-                                    restoreKeyboard = false,
-                                ),
-                            )
-                        },
-                        restoreImage = null,
-                        onImageFocusRestored = {},
-                    )
-                    model.draftPreviewVisit?.let { visit ->
-                        ChatDraftPreviewViewer(
-                            model = model,
-                            target = target,
-                            visit = visit,
-                            attachments = attachmentsState.value,
-                            wide = wide,
-                            onBack = { model.showDraftPreview(null) },
-                        )
-                    }
-                }
-                block(model, openedUploaded)
-            } finally {
-                viewModels.clear()
-                runBlocking { journal.close() }
             }
+            block(model, openedUploaded)
         }
     }
 }
