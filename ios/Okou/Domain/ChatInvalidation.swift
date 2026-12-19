@@ -52,13 +52,6 @@ enum ChatInvalidation: Hashable, Sendable {
     case "chatIndicatorsChanged": self = .indicators
     case "chatThreadReadCursorUpdated": self = .readCursor
     default:
-      let actionPrefix = "browserUserActionChanged:"
-      if notification.hasPrefix(actionPrefix) {
-        let id = String(notification.dropFirst(actionPrefix.count))
-        guard UUID(uuidString: id) != nil else { return nil }
-        self = .computerAccess
-        return
-      }
       let draftPrefix = "draftChanged:"
       if notification.hasPrefix(draftPrefix) {
         let id = String(notification.dropFirst(draftPrefix.count))
@@ -76,7 +69,8 @@ enum ChatInvalidation: Hashable, Sendable {
       let prefixes = [
         "chatThreadMessageCreated:",
         "chatThreadDetailChanged:",
-        "chatThreadUsageChanged:"
+        "chatThreadUsageChanged:",
+        "browserUserActionChanged:"
       ]
       guard let prefix = prefixes.first(where: { notification.hasPrefix($0) }) else { return nil }
       let id = String(notification.dropFirst(prefix.count))
@@ -84,7 +78,8 @@ enum ChatInvalidation: Hashable, Sendable {
       switch prefix {
       case prefixes[0]: self = .history(threadID: id)
       case prefixes[1]: self = .detail(threadID: id)
-      default: self = .usage(threadID: id)
+      case prefixes[2]: self = .usage(threadID: id)
+      default: self = .computerAccess
       }
     }
   }
