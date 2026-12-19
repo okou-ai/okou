@@ -6,22 +6,32 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.resolvePalette
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
 import android.os.Looper
 import android.widget.Magnifier
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,12 +41,15 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -106,18 +119,53 @@ internal class ComposerFeedbackUiTest {
                 .filterIsInstance<TextContextMenuItem>()
         }
 
-    private fun renderWithContextMenu(content: @Composable () -> Unit): CapturingToolbarProvider {
+    private fun renderWithContextMenu(
+        inputMode: InputModeManager? = null,
+        content: @Composable () -> Unit,
+    ): CapturingToolbarProvider {
         val provider = CapturingToolbarProvider()
         compose.setContent {
             OkouTheme {
-                CompositionLocalProvider(
-                    LocalTextContextMenuToolbarProvider provides provider,
-                    content = content,
-                )
+                val providers = buildList {
+                    add(LocalTextContextMenuToolbarProvider provides provider)
+                    if (inputMode != null) add(LocalInputModeManager provides inputMode)
+                }
+                CompositionLocalProvider(*providers.toTypedArray(), content = content)
             }
         }
         compose.waitForIdle()
         return provider
+    }
+
+    private fun registerProcessTextActivity(
+        packageName: String,
+        className: String,
+        label: String,
+        exported: Boolean = true,
+        permission: String? = null,
+    ) {
+        val component = ComponentName(packageName, className)
+        val activityInfo =
+            ActivityInfo().apply {
+                this.packageName = packageName
+                this.name = className
+                this.exported = exported
+                this.permission = permission
+                nonLocalizedLabel = label
+                applicationInfo =
+                    ApplicationInfo().apply {
+                        this.packageName = packageName
+                        flags = ApplicationInfo.FLAG_INSTALLED
+                    }
+            }
+        val filter =
+            IntentFilter(Intent.ACTION_PROCESS_TEXT).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addDataType("text/plain")
+            }
+        val packageManager = shadowOf(compose.activity.packageManager)
+        packageManager.addOrUpdateActivity(activityInfo)
+        packageManager.addIntentFilterForActivity(component, filter)
     }
 
     private fun longClickMenu(
@@ -134,14 +182,16 @@ internal class ComposerFeedbackUiTest {
         text: String,
         onQuote: ((ComposerFeedbackSelection) -> Boolean)? = { true },
         onFork: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = { _, _ -> true },
+        inputMode: InputModeManager? = null,
     ): Pair<CapturingToolbarProvider, List<TextContextMenuItem>> {
-        val provider = renderWithContextMenu {
-            ConversationMessageRow(
-                ConversationMessage(reply),
-                onQuoteSelection = onQuote,
-                onForkSelection = onFork,
-            )
-        }
+        val provider =
+            renderWithContextMenu(inputMode = inputMode) {
+                ConversationMessageRow(
+                    ConversationMessage(reply),
+                    onQuoteSelection = onQuote,
+                    onForkSelection = onFork,
+                )
+            }
         return provider to longClickMenu(provider, text)
     }
 
@@ -431,11 +481,17 @@ internal class ComposerFeedbackUiTest {
                     true
                 },
             )
-        assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
+        val copyIndex = items.indexOfFirst { it.key == TextContextMenuKeys.CopyKey }
         val quoteIndex = items.indexOfFirst { it.key == ConversationTextContextMenuKeys.Quote }
         val forkIndex = items.indexOfFirst { it.key == ConversationTextContextMenuKeys.Fork }
-        assertTrue(quoteIndex >= 0)
+        val selectAllIndex = items.indexOfFirst {
+            it.key == ConversationTextContextMenuKeys.SelectAll
+        }
+        assertTrue(copyIndex >= 0)
+        assertTrue(quoteIndex > copyIndex)
         assertTrue(forkIndex > quoteIndex)
+        assertTrue(selectAllIndex > forkIndex)
+        assertFalse(items.any { it.key == TextContextMenuKeys.SelectAllKey })
 
         invokeMenuItem(provider, items[quoteIndex])
         val capturedQuote = checkNotNull(quoted)
@@ -454,12 +510,22 @@ internal class ComposerFeedbackUiTest {
 
     @Test
     fun streamingAndErrorAssistantRepliesDoNotInjectQuoteOrFork() {
+        registerProcessTextActivity(
+            packageName = "com.example.translate",
+            className = "com.example.translate.TranslateActivity",
+            label = "Translate",
+            exported = true,
+        )
         val text = "Streaming alpha bravo."
         val (_, streamingItems) =
             openReplyMenu(assistantReply(text, seqId = 1, streaming = true), text)
         assertTrue(streamingItems.any { it.key == TextContextMenuKeys.CopyKey })
+        assertTrue(streamingItems.any { it.key == TextContextMenuKeys.SelectAllKey })
+        assertTrue(streamingItems.any { it.key is ProcessTextKey && it.label == "Translate" })
         assertFalse(streamingItems.any { it.key == ConversationTextContextMenuKeys.Quote })
         assertFalse(streamingItems.any { it.key == ConversationTextContextMenuKeys.Fork })
+        assertFalse(streamingItems.any { it.key == ConversationTextContextMenuKeys.SelectAll })
+        assertFalse(streamingItems.any { it.key is ConversationTextContextMenuKeys.ProcessText })
 
         val errorReply =
             assistantReply(
@@ -524,11 +590,19 @@ internal class ComposerFeedbackUiTest {
                 true
             },
         ) { provider, items ->
-            assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
+            val copyIndex = items.indexOfFirst { it.key == TextContextMenuKeys.CopyKey }
+            val quoteIndex = items.indexOfFirst { it.key == ConversationTextContextMenuKeys.Quote }
+            val selectAllIndex = items.indexOfFirst {
+                it.key == ConversationTextContextMenuKeys.SelectAll
+            }
+            assertTrue(copyIndex >= 0)
+            assertTrue(quoteIndex > copyIndex)
+            assertTrue(selectAllIndex > quoteIndex)
+            assertFalse(items.any { it.key == TextContextMenuKeys.SelectAllKey })
             assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Fork })
             invokeMenuItem(
                 provider,
-                items.single { it.key == ConversationTextContextMenuKeys.Quote },
+                items[quoteIndex],
             )
             val selection = checkNotNull(captured)
             assertNull(selection.eventId)
@@ -550,9 +624,164 @@ internal class ComposerFeedbackUiTest {
             mailDraft().copy(status = MailDraftStatus.DELETED, body = "Deleted email body text.")
         withMailBodyMenu("mail-del", draft, MailDraftStatus.DELETED) { _, items ->
             assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
+            assertTrue(items.any { it.key == TextContextMenuKeys.SelectAllKey })
             assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Quote })
             assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Fork })
+            assertFalse(items.any { it.key == ConversationTextContextMenuKeys.SelectAll })
         }
+    }
+
+    @Test
+    fun prioritizedSelectAllSelectsFullReplyAndKeepsTouchToolbarOpen() {
+        val text = "Alpha bravo charlie delta echo."
+        val reply = assistantReply(text, seqId = 11)
+        var quoted: ComposerFeedbackSelection? = null
+        val (provider, items) =
+            openReplyMenu(
+                reply,
+                text,
+                onQuote = {
+                    quoted = it
+                    true
+                },
+            )
+        val selectAllItem = items.single { it.key == ConversationTextContextMenuKeys.SelectAll }
+        val touchSession = FakeSession()
+        compose.runOnIdle { selectAllItem.onClick.invoke(touchSession) }
+        compose.waitForIdle()
+        assertFalse(touchSession.closed)
+        assertNotNull(provider.dataProvider)
+
+        val expandedItems = readMenuItems(provider)
+        assertFalse(expandedItems.any { it.key == ConversationTextContextMenuKeys.SelectAll })
+        assertFalse(expandedItems.any { it.key == TextContextMenuKeys.SelectAllKey })
+        invokeMenuItem(
+            provider,
+            expandedItems.single { it.key == ConversationTextContextMenuKeys.Quote },
+        )
+        assertEquals(text, checkNotNull(quoted).quote)
+    }
+
+    @Test
+    fun prioritizedSelectAllClosesMenuInKeyboardMode() {
+        val text = "Alpha bravo charlie delta echo."
+        val reply = assistantReply(text, seqId = 14)
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        val (_, keyboardItems) = openReplyMenu(reply, text, inputMode = keyboard)
+        val keyboardSelectAll = keyboardItems.single {
+            it.key == ConversationTextContextMenuKeys.SelectAll
+        }
+        val keyboardSession = FakeSession()
+        compose.runOnIdle { keyboardSelectAll.onClick.invoke(keyboardSession) }
+        compose.waitForIdle()
+        assertTrue(keyboardSession.closed)
+    }
+
+    @Test
+    fun processTextActionsAppearAfterQuoteForkAndSelectAllAndExcludePrivateTargets() {
+        registerProcessTextActivity(
+            packageName = "com.example.translate",
+            className = "com.example.translate.TranslateActivity",
+            label = "Translate",
+            exported = true,
+        )
+        registerProcessTextActivity(
+            packageName = "com.example.privateapp",
+            className = "com.example.privateapp.PrivateActivity",
+            label = "Private",
+            exported = false,
+        )
+        registerProcessTextActivity(
+            packageName = "com.example.protectedapp",
+            className = "com.example.protectedapp.ProtectedActivity",
+            label = "Protected",
+            exported = true,
+            permission = "com.example.permission.PROTECTED",
+        )
+        val text = "Alpha bravo charlie delta echo."
+        val (_, items) = openReplyMenu(assistantReply(text, seqId = 12), text)
+        val copyIndex = items.indexOfFirst { it.key == TextContextMenuKeys.CopyKey }
+        val quoteIndex = items.indexOfFirst { it.key == ConversationTextContextMenuKeys.Quote }
+        val forkIndex = items.indexOfFirst { it.key == ConversationTextContextMenuKeys.Fork }
+        val selectAllIndex = items.indexOfFirst {
+            it.key == ConversationTextContextMenuKeys.SelectAll
+        }
+        val translateIndex = items.indexOfFirst {
+            it.key is ConversationTextContextMenuKeys.ProcessText && it.label == "Translate"
+        }
+        assertTrue(copyIndex >= 0)
+        assertTrue(quoteIndex > copyIndex)
+        assertTrue(forkIndex > quoteIndex)
+        assertTrue(selectAllIndex > forkIndex)
+        assertTrue(translateIndex > selectAllIndex)
+        assertFalse(items.any { it.key is ProcessTextKey })
+        assertFalse(items.any { it.label == "Private" })
+        assertFalse(items.any { it.label == "Protected" })
+
+        val session = FakeSession()
+        compose.runOnIdle { items[translateIndex].onClick.invoke(session) }
+        compose.waitForIdle()
+        assertTrue(session.closed)
+        val launched = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_PROCESS_TEXT, launched.action)
+        assertEquals("text/plain", launched.type)
+        assertEquals(
+            ComponentName("com.example.translate", "com.example.translate.TranslateActivity"),
+            launched.component,
+        )
+        assertTrue(launched.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false))
+        val processText = checkNotNull(launched.getStringExtra(Intent.EXTRA_PROCESS_TEXT))
+        assertTrue(processText.isNotEmpty() && text.contains(processText))
+    }
+
+    @Test
+    fun whitespaceOnlySelectionPreservesNativeSelectAllAndProcessText() {
+        registerProcessTextActivity(
+            packageName = "com.example.translate",
+            className = "com.example.translate.TranslateActivity",
+            label = "Translate",
+            exported = true,
+        )
+        val selectionState = SelectionState()
+        val provider = renderWithContextMenu {
+            val context = LocalContext.current
+            val inputModeManager = LocalInputModeManager.current
+            val selectAllLabel = stringResource(android.R.string.selectAll)
+            val quoteLabel = stringResource(R.string.conversation_selection_quote)
+            val forkLabel = stringResource(R.string.conversation_selection_fork)
+            SelectionContainer(
+                state = selectionState,
+                modifier =
+                    Modifier.conversationSelectionContextMenu(
+                        selectionState = selectionState,
+                        context = context,
+                        selectAllLabel = selectAllLabel,
+                        inputModeManager = inputModeManager,
+                        quoteLabel = quoteLabel,
+                        forkLabel = forkLabel,
+                        eventId = CHAT_EVENT,
+                        onQuote = { true },
+                        onFork = { true },
+                    ),
+            ) {
+                Text("Alpha   Bravo")
+            }
+        }
+        compose.runOnIdle { selectionState.select(TextRange(5, 8)) }
+        await { provider.dataProvider != null }
+        val items = readMenuItems(provider)
+        assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
+        assertTrue(items.any { it.key == TextContextMenuKeys.SelectAllKey })
+        assertTrue(items.any { it.key is ProcessTextKey && it.label == "Translate" })
+        assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Quote })
+        assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Fork })
+        assertFalse(items.any { it.key == ConversationTextContextMenuKeys.SelectAll })
+        assertFalse(items.any { it.key is ConversationTextContextMenuKeys.ProcessText })
     }
 
     @Test
