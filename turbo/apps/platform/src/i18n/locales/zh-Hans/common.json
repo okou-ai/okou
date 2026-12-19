@@ -5731,7 +5731,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "管理",
+        "description": "管理个人资料、登录方式和已登录的设备。",
         "sectionTitle": "账号与安全"
       },
       "appearance": {

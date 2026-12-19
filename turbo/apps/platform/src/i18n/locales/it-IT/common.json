@@ -5824,7 +5824,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Gestisci",
+        "description": "Gestisci il tuo profilo, i metodi di accesso e i dispositivi.",
         "sectionTitle": "Conto e sicurezza"
       },
       "appearance": {

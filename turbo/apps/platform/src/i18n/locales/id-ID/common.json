@@ -5731,7 +5731,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Kelola",
+        "description": "Kelola profil, metode masuk, dan perangkat Anda.",
         "sectionTitle": "Akun & Keamanan"
       },
       "appearance": {

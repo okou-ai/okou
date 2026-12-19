@@ -5731,7 +5731,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "管理",
+        "description": "プロフィール、ログイン方法、ログイン中のデバイスを管理します。",
         "sectionTitle": "アカウントとセキュリティ"
       },
       "appearance": {

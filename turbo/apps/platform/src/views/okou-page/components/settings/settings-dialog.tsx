@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   UserRound,
+  UserRoundCog,
   Users,
   Wrench,
   Wallet,
@@ -47,6 +48,7 @@ import {
 import { settingsDialogSessionActive$ } from "../../../../signals/okou-page/settings/settings-dialog-session.ts";
 import { billingPlansStandalone$ } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import { isOrgAdmin$ } from "../../../../signals/org.ts";
+import { AccountSection } from "./sections/account-section.tsx";
 import { BillingSection } from "./sections/billing-section.tsx";
 import { ChatSection } from "./sections/chat-section.tsx";
 import { CreditBalanceSection } from "./sections/credit-balance-section.tsx";
@@ -76,6 +78,7 @@ interface SidebarGroup {
 }
 
 const SECTION_CONFIG = {
+  account: { Component: AccountSection, icon: UserRoundCog },
   preference: { Component: PreferenceSection, icon: SlidersHorizontal },
   "my-okou": { Component: MyOkouSection, icon: UserRound },
   chat: { Component: ChatSection, icon: MessageCircle },
@@ -106,6 +109,16 @@ const STATIC_SECTION_META = {
       }),
       description: i18n.t(($) => {
         return $.myOkou.proactiveSettings.description;
+      }),
+    };
+  },
+  account: () => {
+    return {
+      title: i18n.t(($) => {
+        return $.settings.preferences.account.sectionTitle;
+      }),
+      description: i18n.t(($) => {
+        return $.settings.preferences.account.description;
       }),
     };
   },
@@ -276,6 +289,7 @@ function buildSidebarGroups(
   const personalSections = (
     [
       "preference",
+      "account",
       "my-okou",
       "chat",
       "tools",

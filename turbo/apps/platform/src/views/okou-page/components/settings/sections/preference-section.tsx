@@ -14,7 +14,6 @@ import { detach, Reason } from "../../../../../signals/utils.ts";
 import { TimezoneSettings } from "../timezone-settings.tsx";
 import { EmailSubscriptionSettings } from "../email-subscription-settings.tsx";
 import { SettingsSectionHeading } from "../settings-section-heading.tsx";
-import { AccountSection } from "./account-section.tsx";
 import { LanguageSettings } from "../language-settings.tsx";
 import { ColorThemeSettings } from "../color-theme-settings.tsx";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
@@ -93,15 +92,6 @@ export function PreferenceSection() {
 
   return (
     <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-3">
-        <SettingsSectionHeading
-          title={t(($) => {
-            return $.settings.preferences.account.sectionTitle;
-          })}
-        />
-        <AccountSection />
-      </section>
-
       <section
         className="flex flex-col gap-3"
         aria-labelledby="email-subscriptions-heading"

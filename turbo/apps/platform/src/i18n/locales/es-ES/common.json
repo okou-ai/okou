@@ -5824,7 +5824,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Gestionar",
+        "description": "Gestiona tu perfil, tus métodos de inicio de sesión y tus dispositivos.",
         "sectionTitle": "Cuenta y seguridad"
       },
       "appearance": {

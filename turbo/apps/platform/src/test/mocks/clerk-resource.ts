@@ -1,3 +1,4 @@
+import type { BrowserClerk } from "@clerk/shared/types";
 import { createStore, state } from "ccstate";
 
 import { mockedClerk } from "../../__tests__/mock-auth.ts";
@@ -105,6 +106,12 @@ export async function loadScript(src: string): Promise<null> {
   }
   Reflect.set(window, CLERK_UI_GLOBAL, {
     ClerkUI: MockClerkUI,
+    mountAccount(node: HTMLElement, clerk: BrowserClerk) {
+      node.textContent = clerk.user?.primaryEmailAddress?.emailAddress ?? "";
+      return () => {
+        node.replaceChildren();
+      };
+    },
     version: CLERK_UI_VERSION,
   });
   return null;

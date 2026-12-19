@@ -5762,7 +5762,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Verwalten",
+        "description": "Verwalte dein Profil, deine Anmeldemethoden und deine Geräte.",
         "sectionTitle": "Konto & Sicherheit"
       },
       "appearance": {

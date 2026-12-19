@@ -54,6 +54,7 @@ import {
 // used to live at the bottom of it.
 export const SETTINGS_SECTIONS = [
   "preference",
+  "account",
   "my-okou",
   "chat",
   "tools",

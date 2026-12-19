@@ -5760,7 +5760,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Manage",
+        "description": "Manage your profile, sign-in methods, and devices.",
         "sectionTitle": "Account & security"
       },
       "appearance": {

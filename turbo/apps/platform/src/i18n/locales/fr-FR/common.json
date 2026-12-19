@@ -5824,7 +5824,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Gérer",
+        "description": "Gérez votre profil, vos méthodes de connexion et vos appareils.",
         "sectionTitle": "Compte et sécurité"
       },
       "appearance": {

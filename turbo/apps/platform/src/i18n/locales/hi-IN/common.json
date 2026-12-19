@@ -5762,7 +5762,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "प्रबंधित करें",
+        "description": "अपनी प्रोफ़ाइल, साइन इन करने के तरीके और डिवाइस मैनेज करें।",
         "sectionTitle": "खाता एवं सुरक्षा"
       },
       "appearance": {

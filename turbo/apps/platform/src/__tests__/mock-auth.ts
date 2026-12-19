@@ -247,10 +247,6 @@ function clearMockedAuth() {
   );
   mockedClerk.buildUrlWithAuth.mockReset();
   mockedClerk.buildUrlWithAuth.mockImplementation(defaultBuildUrlWithAuthImpl);
-  mockedClerk.buildUserProfileUrl.mockReset();
-  mockedClerk.buildUserProfileUrl.mockImplementation(
-    defaultBuildUserProfileUrlImpl,
-  );
   mockedClerk.buildSignInUrl.mockReset();
   mockedClerk.buildSignInUrl.mockImplementation(defaultBuildSignInUrlImpl);
   mockedClerk.buildSignUpUrl.mockReset();
@@ -329,10 +325,6 @@ const clientSignInCreate = vi.fn<typeof defaultClientSignInCreateImpl>(
 
 const defaultBuildUrlWithAuthImpl = (to: string) => {
   return to;
-};
-
-const defaultBuildUserProfileUrlImpl = () => {
-  return "https://accounts.example.test/user";
 };
 
 export interface MockedClerkLoadOptions {
@@ -570,9 +562,6 @@ export const mockedClerk = {
   // instances append the __clerk_db_jwt session handoff parameter.
   buildUrlWithAuth: vi.fn<typeof defaultBuildUrlWithAuthImpl>(
     defaultBuildUrlWithAuthImpl,
-  ),
-  buildUserProfileUrl: vi.fn<typeof defaultBuildUserProfileUrlImpl>(
-    defaultBuildUserProfileUrlImpl,
   ),
   setActive: vi.fn<typeof defaultSetActiveImpl>(defaultSetActiveImpl),
   createOrganization: vi.fn<MockedCreateOrganization>(() => {

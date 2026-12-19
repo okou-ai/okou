@@ -5731,7 +5731,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "관리",
+        "description": "프로필, 로그인 방법 및 로그인한 기기를 관리하세요.",
         "sectionTitle": "계정 및 보안"
       },
       "appearance": {

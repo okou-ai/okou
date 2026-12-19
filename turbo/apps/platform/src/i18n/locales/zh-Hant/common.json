@@ -5731,7 +5731,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "管理",
+        "description": "管理個人資料、登入方式和已登入的裝置。",
         "sectionTitle": "帳號與安全"
       },
       "appearance": {
