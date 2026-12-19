@@ -9,6 +9,8 @@ import ai.okou.android.chat.ConfirmedChat
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -48,7 +50,10 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             uiState,
             performRowAction = { id, action ->
                 requests += id to action
-                uiState.setUnread(id, false)
+                uiState.value =
+                    uiState.value.copy(
+                        pendingRowActions = uiState.value.pendingRowActions + (id to action),
+                    )
                 true
             },
         )
@@ -58,24 +63,55 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val listBounds = chatList().bounds()
         val outgoingBounds = outgoing.bounds()
         val original = neighbor.bounds().top
-        val armed = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val armed = colors.primary.toArgb()
+        val surfaceLuminance = colors.surface.luminance()
 
         compose.runWithManualClock {
             outgoing.performTouchInput {
                 down(center)
                 moveTo(center + Offset(96.dp.toPx(), 0f))
             }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(180)
+            val releaseLeft = outgoing.bounds().left
             outgoing.performTouchInput { up() }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeByFrame()
             assertEquals(listOf(MENU_CHAT_A to ChatRowAction.MarkRead), requests)
             assertEquals(original, neighbor.bounds().top)
-            val pixels = chatList().captureToImage().toPixelMap()
+            outgoing.assertDoesNotExist()
+            val pendingExitPixels = chatList().captureToImage().toPixelMap()
             val sampleX = (outgoingBounds.left - listBounds.left + 48.dp).toPxInt()
             val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
-            assertEquals(armed, pixels[sampleX, sampleY].toArgb())
+            assertEquals(armed, pendingExitPixels[sampleX, sampleY].toArgb())
+
+            compose.runOnIdle { uiState.setUnread(MENU_CHAT_A, false) }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeByFrame()
-            outgoing.assertDoesNotExist()
+            assertEquals(original, neighbor.bounds().top)
+            val readExitPixels = chatList().captureToImage().toPixelMap()
+            assertEquals(armed, readExitPixels[sampleX, sampleY].toArgb())
+            val titleLeft = (releaseLeft - listBounds.left + 14.dp).toPxInt()
+            val titleRight = (outgoingBounds.right - listBounds.left - 16.dp).toPxInt()
+            val titleTop = (outgoingBounds.top - listBounds.top + 8.dp).toPxInt()
+            val titleBottom = (outgoingBounds.bottom - listBounds.top - 8.dp).toPxInt()
+            fun PixelMap.titleInk(): Float {
+                var total = 0f
+                for (y in titleTop until titleBottom) {
+                    for (x in titleLeft until titleRight) {
+                        total += (surfaceLuminance - this[x, y].luminance()).coerceAtLeast(0f)
+                    }
+                }
+                return total
+            }
+            val unreadInk = pendingExitPixels.titleInk()
+            val readInk = readExitPixels.titleInk()
+            assertTrue(
+                "Expected unread weight to clear on release: $unreadInk -> $readInk",
+                readInk > 0f && readInk < unreadInk,
+            )
+
             compose.mainClock.advanceTimeBy(96)
             val during = neighbor.bounds().top
             assertTrue(during < original && during > outgoingBounds.top)
@@ -106,9 +142,12 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 down(center)
                 moveTo(center - Offset(96.dp.toPx(), 0f))
             }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(180)
             outgoing.performTouchInput { up() }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeByFrame()
+            outgoing.assertDoesNotExist()
             val pixels = chatList().captureToImage().toPixelMap()
             val sampleX = (outgoingBounds.right - listBounds.left - 48.dp).toPxInt()
             val sampleY = (outgoingBounds.top - listBounds.top + 5.dp).toPxInt()
