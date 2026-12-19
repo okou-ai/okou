@@ -119,4 +119,47 @@
         <item quantity="many">%1$d di %2$d righe</item>
         <item quantity="other">%1$d di %2$d righe</item>
     </plurals>
+    <string name="artifact_database">Database SQLite</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="one">%d tabella</item>
+        <item quantity="many">%d tabelle</item>
+        <item quantity="other">%d tabelle</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="one">%d vista</item>
+        <item quantity="many">%d viste</item>
+        <item quantity="other">%d viste</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="one">%d colonna</item>
+        <item quantity="many">%d colonne</item>
+        <item quantity="other">%d colonne</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="one">%1$s riga</item>
+        <item quantity="many">%1$s righe</item>
+        <item quantity="other">%1$s righe</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ righe</string>
+    <string name="artifact_sqlite_column_count_capped">%1$d+ colonne</string>
+    <string name="artifact_sqlite_empty">Questo database non contiene tabelle o viste</string>
+    <string name="artifact_sqlite_too_large">I database superiori a 32 MB non possono essere visualizzati in anteprima</string>
+    <string name="artifact_sqlite_invalid">Impossibile aprire questo database</string>
+    <string name="artifact_sqlite_table_load_failed">Impossibile caricare questa tabella</string>
+    <string name="artifact_sqlite_table_empty">Questa tabella non contiene righe</string>
+    <string name="artifact_sqlite_tables_section">Tabelle</string>
+    <string name="artifact_sqlite_views_section">Viste</string>
+    <string name="artifact_sqlite_unsupported_section">Non supportato</string>
+    <string name="artifact_sqlite_view_label">Vista</string>
+    <string name="artifact_sqlite_virtual_label">Tabella virtuale · Non supportato</string>
+    <string name="artifact_sqlite_schema_action">Schema tabella</string>
+    <string name="artifact_sqlite_schema_title">Schema</string>
+    <string name="artifact_sqlite_schema_empty">Nessun dettaglio sulle colonne disponibile</string>
+    <string name="artifact_sqlite_primary_key">Chiave primaria</string>
+    <string name="artifact_sqlite_back">Torna al database</string>
+    <string name="artifact_sqlite_truncated_objects">Visualizzazione dei primi %1$d elementi.</string>
+    <string name="artifact_sqlite_truncated_columns">Visualizzazione delle prime %1$d colonne.</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">Visualizzazione delle prime %1$d colonne. Salva o apri il file per la tabella completa.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">Visualizzazione delle prime %1$s righe e %2$d colonne.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Visualizzazione delle prime %1$s righe e %2$d colonne. Salva o apri il file per la tabella completa.</string>
 </resources>

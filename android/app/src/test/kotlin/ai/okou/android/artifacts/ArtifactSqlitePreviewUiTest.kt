@@ -1,0 +1,173 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.chat.LocalFilePreviewItem
+import ai.okou.android.chat.LocalFilePreviewKind
+import ai.okou.android.chat.LocalFileState
+import ai.okou.android.chat.LocalFileViewer
+import ai.okou.android.core.media.R as MediaR
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    application = TestOkouApplication::class,
+    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
+)
+class ArtifactSqlitePreviewUiTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
+
+    private fun createSqliteFile(name: String, vararg statements: String): File {
+        val file = File(temporary.newFolder(), name)
+        BundledSQLiteDriver().open(file.path).use { connection ->
+            for (sql in statements) {
+                connection.execSQL(sql)
+            }
+        }
+        return file
+    }
+
+    private fun createZipFile(name: String, entries: List<Pair<String, ByteArray>>): File {
+        val file = File(temporary.newFolder(), name)
+        ZipOutputStream(file.outputStream()).use { zos ->
+            for ((entryName, bytes) in entries) {
+                zos.putNextEntry(ZipEntry(entryName))
+                zos.write(bytes)
+                zos.closeEntry()
+            }
+        }
+        return file
+    }
+
+    @Test
+    fun localFileViewerRendersSqliteOverviewAndOpensTableDetailOverlay() {
+        val db =
+            createSqliteFile(
+                "local.sqlite",
+                "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT)",
+                "INSERT INTO tasks VALUES (1, 'Ship preview')",
+            )
+        val item =
+            LocalFilePreviewItem(
+                accessKey = "local-sql-1",
+                kind = LocalFilePreviewKind.Database,
+                filename = db.name,
+                contentType = "application/vnd.sqlite3",
+                size = db.length(),
+                file = LocalFileState.Ready(db),
+            )
+
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    LocalFileViewer(item = item, wide = false, onBack = {})
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_object_tasks"), 5_000)
+        compose.onNodeWithTag("artifact_sqlite_object_tasks").performClick()
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_table_header"), 5_000)
+        compose.onNodeWithText("Ship preview").assertIsDisplayed()
+
+        compose
+            .onNodeWithContentDescription(
+                compose.activity.getString(
+                    ai.okou.android.feature.artifacts.R.string.artifact_sqlite_back,
+                ),
+            )
+            .performClick()
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_object_tasks"), 5_000)
+    }
+
+    @Test
+    fun localFileViewerDemotesNonSqliteDbToUnsupportedFallback() {
+        val fakeDb = File(temporary.newFolder(), "legacy.db").apply { writeText("plain text file") }
+        val item =
+            LocalFilePreviewItem(
+                accessKey = "local-sql-2",
+                kind = LocalFilePreviewKind.Database,
+                filename = fakeDb.name,
+                contentType = "application/octet-stream",
+                size = fakeDb.length(),
+                file = LocalFileState.Ready(fakeDb),
+            )
+
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    LocalFileViewer(item = item, wide = false, onBack = {})
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(
+            hasText(compose.activity.getString(MediaR.string.artifact_preview_unsupported)),
+            5_000,
+        )
+    }
+
+    @Test
+    fun localZipViewerPreviewsSqliteEntryAndDrillsIntoTableDetail() {
+        val db =
+            createSqliteFile(
+                "inside.sqlite",
+                "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)",
+                "INSERT INTO notes VALUES (1, 'From archive')",
+            )
+        val zip = createZipFile("bundle.zip", listOf("db/inside.sqlite" to db.readBytes()))
+        val item =
+            LocalFilePreviewItem(
+                accessKey = "local-zip-sql-1",
+                kind = LocalFilePreviewKind.Zip,
+                filename = zip.name,
+                contentType = "application/zip",
+                size = zip.length(),
+                file = LocalFileState.Ready(zip),
+            )
+
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    LocalFileViewer(item = item, wide = false, onBack = {})
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasText("inside.sqlite"), 5_000)
+        compose.onNodeWithText("inside.sqlite").performClick()
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_object_notes"), 5_000)
+        compose.onNodeWithTag("artifact_sqlite_object_notes").performClick()
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_table_header"), 5_000)
+        compose.onNodeWithText("From archive").assertIsDisplayed()
+    }
+}

@@ -180,6 +180,7 @@ private fun ArtifactContent?.awaitsViewerPresentation(): Boolean =
         ArtifactContent.LocalPdf,
         is ArtifactContent.Pdf,
         ArtifactContent.PreparedZip,
+        ArtifactContent.PreparedSqlite,
         is ArtifactContent.HostedPresentation -> true
         is ArtifactContent.Media -> video
         is ArtifactContent.Text,
@@ -191,6 +192,11 @@ private fun ArtifactContent?.awaitsViewerPresentation(): Boolean =
         ArtifactContent.ZipTooManyEntries,
         ArtifactContent.ZipUnsafe,
         ArtifactContent.ZipInvalid,
+        is ArtifactContent.LocalSqlite,
+        is ArtifactContent.Sqlite,
+        ArtifactContent.SqliteEmpty,
+        ArtifactContent.SqliteOversized,
+        ArtifactContent.SqliteInvalid,
         is ArtifactContent.WebsiteCover,
         ArtifactContent.Unsupported -> false
     }

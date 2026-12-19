@@ -115,4 +115,43 @@
         <item quantity="one">%2$d में से %1$d पंक्ति</item>
         <item quantity="other">%2$d में से %1$d पंक्तियाँ</item>
     </plurals>
+    <string name="artifact_database">SQLite डेटाबेस</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="one">%d तालिका</item>
+        <item quantity="other">%d तालिकाएँ</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="one">%d व्यू</item>
+        <item quantity="other">%d व्यू</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="one">%d कॉलम</item>
+        <item quantity="other">%d कॉलम</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="one">%1$s पंक्ति</item>
+        <item quantity="other">%1$s पंक्तियाँ</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ पंक्तियाँ</string>
+    <string name="artifact_sqlite_column_count_capped">%1$d+ कॉलम</string>
+    <string name="artifact_sqlite_empty">इस डेटाबेस में कोई तालिका या व्यू नहीं है</string>
+    <string name="artifact_sqlite_too_large">32 MB से बड़े डेटाबेस का पूर्वावलोकन नहीं किया जा सकता</string>
+    <string name="artifact_sqlite_invalid">यह डेटाबेस नहीं खुल सका</string>
+    <string name="artifact_sqlite_table_load_failed">यह तालिका लोड नहीं हो सकी</string>
+    <string name="artifact_sqlite_table_empty">इस तालिका में कोई पंक्ति नहीं है</string>
+    <string name="artifact_sqlite_tables_section">तालिकाएँ</string>
+    <string name="artifact_sqlite_views_section">व्यू</string>
+    <string name="artifact_sqlite_unsupported_section">असमर्थित</string>
+    <string name="artifact_sqlite_view_label">व्यू</string>
+    <string name="artifact_sqlite_virtual_label">वर्चुअल तालिका · असमर्थित</string>
+    <string name="artifact_sqlite_schema_action">तालिका स्कीमा</string>
+    <string name="artifact_sqlite_schema_title">स्कीमा</string>
+    <string name="artifact_sqlite_schema_empty">कॉलम का कोई विवरण उपलब्ध नहीं है</string>
+    <string name="artifact_sqlite_primary_key">प्राथमिक कुंजी</string>
+    <string name="artifact_sqlite_back">डेटाबेस पर वापस जाएँ</string>
+    <string name="artifact_sqlite_truncated_objects">पहले %1$d आइटम दिखाए जा रहे हैं।</string>
+    <string name="artifact_sqlite_truncated_columns">पहले %1$d कॉलम दिखाए जा रहे हैं।</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">पहले %1$d कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">पहली %1$s पंक्तियाँ और %2$d कॉलम दिखाए जा रहे हैं।</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">पहली %1$s पंक्तियाँ और %2$d कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
 </resources>

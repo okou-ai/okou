@@ -87,6 +87,7 @@ fun ZipArchiveEntry.iconRes(): Int =
             ZipEntryKind.Video -> MediaR.drawable.ic_videocam
             ZipEntryKind.Audio -> UiR.drawable.okou_ic_audio_file
             ZipEntryKind.Zip -> UiR.drawable.okou_ic_folder_zip
+            ZipEntryKind.Database -> UiR.drawable.okou_ic_database
         }
     }
 
@@ -101,6 +102,7 @@ fun ZipArchiveEntry.typeLabelRes(): Int =
             ZipEntryKind.Video -> MediaR.string.artifact_video
             ZipEntryKind.Audio -> R.string.artifact_audio
             ZipEntryKind.Zip -> R.string.artifact_zip
+            ZipEntryKind.Database -> R.string.artifact_database
             ZipEntryKind.Document,
             ZipEntryKind.Other -> R.string.artifact_file
         }

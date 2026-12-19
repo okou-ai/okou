@@ -117,4 +117,45 @@
         <item quantity="one">%1$d of %2$d row</item>
         <item quantity="other">%1$d of %2$d rows</item>
     </plurals>
+    <string name="artifact_database">SQLite database</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="one">%d table</item>
+        <item quantity="other">%d tables</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="one">%d view</item>
+        <item quantity="other">%d views</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="one">%d column</item>
+        <item quantity="other">%d columns</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="one">%1$s row</item>
+        <item quantity="other">%1$s rows</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ rows</string>
+    <string name="artifact_sqlite_column_count_capped">%1$d+ columns</string>
+    <string name="artifact_sqlite_empty">This database has no tables or views</string>
+    <string name="artifact_sqlite_too_large">Databases over 32 MB can’t be previewed</string>
+    <string name="artifact_sqlite_invalid">Couldn’t open this database</string>
+    <string name="artifact_sqlite_table_load_failed">Couldn’t load this table</string>
+    <string name="artifact_sqlite_table_empty">This table has no rows</string>
+    <string name="artifact_sqlite_tables_section">Tables</string>
+    <string name="artifact_sqlite_views_section">Views</string>
+    <string name="artifact_sqlite_unsupported_section">Unsupported</string>
+    <string name="artifact_sqlite_view_label">View</string>
+    <string name="artifact_sqlite_virtual_label">Virtual table · Unsupported</string>
+    <string name="artifact_sqlite_schema_action">Table schema</string>
+    <string name="artifact_sqlite_schema_title">Schema</string>
+    <string name="artifact_sqlite_schema_empty">No column details available</string>
+    <string name="artifact_sqlite_primary_key">Primary key</string>
+    <string name="artifact_sqlite_blob_cell" translatable="false">[BLOB, %1$s]</string>
+    <string name="artifact_sqlite_null_cell" translatable="false">NULL</string>
+    <string name="artifact_sqlite_back">Back to database</string>
+    <string name="artifact_sqlite_truncated_objects">Showing first %1$d items.</string>
+    <string name="artifact_sqlite_truncated_columns">Showing first %1$d columns.</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">Showing first %1$d columns. Save or open the file for the full table.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">Showing first %1$s rows and %2$d columns.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Showing first %1$s rows and %2$d columns. Save or open the file for the full table.</string>
 </resources>
