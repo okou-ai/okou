@@ -137,6 +137,7 @@ fun CreditUsagePage(
             state.selectedTab,
             state.myRange,
             state.timezone,
+            state.mySyncPending,
             state.myData.value?.rows?.size,
             state.myData.value?.hasMore,
             state.loadingMore,
@@ -144,6 +145,7 @@ fun CreditUsagePage(
         ) {
             if (
                 state.selectedTab != CreditUsageTab.Mine ||
+                    state.mySyncPending ||
                     state.loadingMore ||
                     state.loadMoreFailed ||
                     state.myData.value?.hasMore != true

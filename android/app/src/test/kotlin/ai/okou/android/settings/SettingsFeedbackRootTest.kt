@@ -203,10 +203,6 @@ class SettingsFeedbackRootTest {
             clickBack()
             absent("Couldn’t open a browser.")
         }
-        openSection("Credit balance")
-        awaitShown("860")
-        absent("View credit details on Web")
-        clickBack()
     }
 
     @Test

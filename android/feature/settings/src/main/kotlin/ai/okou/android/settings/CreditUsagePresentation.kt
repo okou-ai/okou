@@ -191,20 +191,6 @@ fun mergeMemberCreditBalances(
             ),
         )
     }
-    for (credit in memberCredits.orEmpty()) {
-        if (!seen.add(credit.memberId)) continue
-        rows.add(
-            MemberCreditBalanceEntry(
-                memberId = credit.memberId,
-                displayName = credit.memberId,
-                secondaryEmail = null,
-                totalCredits = credit.totalCredits,
-                purchasedCredits = credit.purchasedCredits,
-                bonusCredits = credit.bonusCredits,
-                creditGrants = credit.creditGrants,
-            ),
-        )
-    }
     return rows
 }
 

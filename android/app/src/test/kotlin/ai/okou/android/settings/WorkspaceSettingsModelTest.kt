@@ -853,11 +853,22 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(1, fixture.orgMembersReads.get())
 
             // Re-entering MemberCreditBalances within 10 minutes keeps cached members without
-            // blanking.
+            // blanking and resets per-visit credit refresh notices.
+            fixture.usagePackStatus = 400
+            fixture.orgMembersStatus = 400
+            m.reopen(Dest.CreditBalance)
+            val balanceFailure =
+                m.await { it.creditRefreshFailure != null && it.orgMembers.unavailable }
+                    .creditRefreshFailure
+            assertNotNull(balanceFailure)
+            fixture.usagePackStatus = 200
             m.visible(Dest.MemberCreditBalances)
-            runCurrent()
+            val memberFailure = m.await {
+                it.creditRefreshFailure != null && it.creditRefreshFailure !== balanceFailure
+            }
+            assertNotNull(memberFailure.creditRefreshFailure)
             assertEquals(2, m.ui.orgMembers.value?.size)
-            assertFalse(m.ui.orgMembers.refreshing)
+            fixture.orgMembersStatus = 200
 
             // Revoking admin clears workspace credits, org members, and hides member balances.
             isAdmin = false

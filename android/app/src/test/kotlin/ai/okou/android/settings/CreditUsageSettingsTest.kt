@@ -209,4 +209,51 @@ class CreditUsageSettingsTest {
             assertNotNull(reverted.myData.value)
         }
     }
+
+    @Test
+    fun mySyncPendingTracksSilentCachedRefreshUntilLoadMoreCanProceed() = runTest {
+        val secondReadStarted = CompletableDeferred<Unit>()
+        val releaseSecondRead = CompletableDeferred<Unit>()
+        var page1Calls = 0
+        try {
+            withCreditUsage(
+                pageSize = 1,
+                interceptRecord = { _, _, page, proceed ->
+                    if (page == 1 && ++page1Calls == 2) {
+                        secondReadStarted.complete(Unit)
+                        releaseSecondRead.await()
+                    }
+                    proceed()
+                },
+            ) { fixture, model, _ ->
+                fixture.creditUsageRecordResponse = { _, _, page, _ ->
+                    """{"period":null,"rows":[{"threadId":"t-$page","title":"Row $page","credits":5,"tokens":50,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"}],"totalCredits":10,"pagination":{"page":$page,"pageSize":1,"total":2}}"""
+                }
+                model.show(timezone = "UTC", isAdmin = true)
+                model.state.first {
+                    it.myData.value?.rows?.size == 1 && !it.mySyncPending
+                }
+
+                // Switch away and back within the 10-minute cache window so cached data displays
+                // immediately while a silent background refresh runs.
+                model.selectTab(CreditUsageTab.Team)
+                model.selectTab(CreditUsageTab.Mine)
+                secondReadStarted.await()
+                assertTrue(model.state.value.mySyncPending)
+                assertFalse(model.state.value.myData.refreshing)
+
+                // A scroll-tail loadMore call during refresh is deferred; once mySyncPending clears
+                // the next loadMore appends page 2 cleanly.
+                model.loadMore()
+                assertFalse(model.state.value.loadingMore)
+                releaseSecondRead.complete(Unit)
+                model.state.first { !it.mySyncPending }
+                model.loadMore()
+                val loaded = model.state.first { it.myData.value?.rows?.size == 2 }
+                assertEquals(listOf("t-1", "t-2"), loaded.myData.value!!.rows.map { it.threadId })
+            }
+        } finally {
+            releaseSecondRead.complete(Unit)
+        }
+    }
 }

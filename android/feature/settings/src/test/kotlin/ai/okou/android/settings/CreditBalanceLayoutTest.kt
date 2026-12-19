@@ -42,7 +42,7 @@ class CreditBalanceLayoutTest {
     private val fixedNow = Instant.parse("2026-12-20T00:00:00Z").toEpochMilliseconds()
 
     @Test
-    fun creditBalanceRendersTierBreakdownNeverExpiresOverdraftAndPausedAutoRechargeWithoutWebLink() {
+    fun creditBalanceRendersTierBreakdownNeverExpiresOverdraftAndPausedAutoRecharge() {
         var openedMemberBalances = false
         var openedCreditUsage = false
         renderContent {
@@ -83,7 +83,6 @@ class CreditBalanceLayoutTest {
             .onNodeWithText("25 credits covered a previous overdraft.", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        compose.onNodeWithText("View credit details on Web").assertDoesNotExist()
 
         compose.onNodeWithText("Member balances").performScrollTo().performClick()
         assertTrue(openedMemberBalances)

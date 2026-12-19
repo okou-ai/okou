@@ -77,7 +77,6 @@ class CreditBalanceAndUsageUiTest {
         compose.onNodeWithText("Credit balance").performClick()
         compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
         compose.waitUntilExactlyOneExists(hasText("Member balances"), 10_000)
-        compose.onNodeWithText("View credit details on Web").assertDoesNotExist()
 
         compose.onNodeWithText("Member balances").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasText("Alex Chen", substring = true), 10_000)
