@@ -7,9 +7,12 @@ import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ProjectListUiState
+import ai.okou.android.releaseLatches
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -27,69 +30,71 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+internal val homeSurfaceIdentity =
+    WorkspaceIdentity(
+        apiOrigin = "https://api.okou.test",
+        userId = "user-a",
+        sessionId = "session-a",
+        workspaceId = "org-a",
+    )
+
+internal fun homeSurfaceChat(
+    id: String,
+    title: String? = id,
+    sortAt: String,
+    pinnedAt: String? = null,
+    projectId: String? = null,
+    archived: Boolean = false,
+    muted: Boolean = false,
+    hidden: Boolean? = false,
+): ConfirmedChat =
+    ConfirmedChat(
+        id = id,
+        projectId = projectId,
+        title = title,
+        createdAt = sortAt,
+        updatedAt = sortAt,
+        sortAt = sortAt,
+        pinnedAt = pinnedAt,
+        archived = archived,
+        muted = muted,
+        hidden = hidden,
+        renamedAt = null,
+        pinOrder = null,
+    )
+
+internal fun homeSurfaceProject(id: String, archived: Boolean = false): ConfirmedProject =
+    ConfirmedProject(
+        id = id,
+        name = "Project $id",
+        createdAt = "2026-12-01T00:00:00Z",
+        updatedAt = "2026-12-01T00:00:00Z",
+        archived = archived,
+    )
+
 class OkouDynamicShortcutPublisherTest {
-    private val identity =
-        WorkspaceIdentity(
-            apiOrigin = "https://api.okou.test",
-            userId = "user-a",
-            sessionId = "session-a",
-            workspaceId = "org-a",
-        )
-
-    private fun chat(
-        id: String,
-        title: String? = id,
-        sortAt: String,
-        pinnedAt: String? = null,
-        projectId: String? = null,
-        archived: Boolean = false,
-        muted: Boolean = false,
-        hidden: Boolean? = false,
-    ): ConfirmedChat =
-        ConfirmedChat(
-            id = id,
-            projectId = projectId,
-            title = title,
-            createdAt = sortAt,
-            updatedAt = sortAt,
-            sortAt = sortAt,
-            pinnedAt = pinnedAt,
-            archived = archived,
-            muted = muted,
-            hidden = hidden,
-            renamedAt = null,
-            pinOrder = null,
-        )
-
-    private fun project(id: String, archived: Boolean = false): ConfirmedProject =
-        ConfirmedProject(
-            id = id,
-            name = "Project $id",
-            createdAt = "2026-12-01T00:00:00Z",
-            updatedAt = "2026-12-01T00:00:00Z",
-            archived = archived,
-        )
+    private val identity = homeSurfaceIdentity
 
     @Test
     fun selectPriorityChatsOrdersUnreadWorkingPinnedRecentNewestFirstWithinGroups() {
         val threads =
             listOf(
-                chat("recent-old", sortAt = "2026-12-17T08:00:00Z"),
-                chat("recent-new", sortAt = "2026-12-17T12:00:00Z"),
-                chat(
+                homeSurfaceChat("recent-old", sortAt = "2026-12-17T08:00:00Z"),
+                homeSurfaceChat("recent-new", sortAt = "2026-12-17T12:00:00Z"),
+                homeSurfaceChat(
                     "pinned-old",
                     sortAt = "2026-12-17T07:00:00Z",
                     pinnedAt = "2026-12-16T00:00:00Z",
                 ),
-                chat(
+                homeSurfaceChat(
                     "pinned-new",
                     sortAt = "2026-12-17T11:00:00Z",
                     pinnedAt = "2026-12-15T00:00:00Z",
                 ),
-                chat("working-old", sortAt = "2026-12-17T06:00:00Z"),
-                chat("working-new", sortAt = "2026-12-17T10:00:00Z"),
-                chat("unread-old", sortAt = "2026-12-17T05:00:00Z"),
-                chat("unread-new", sortAt = "2026-12-17T09:00:00Z"),
+                homeSurfaceChat("working-old", sortAt = "2026-12-17T06:00:00Z"),
+                homeSurfaceChat("working-new", sortAt = "2026-12-17T10:00:00Z"),
+                homeSurfaceChat("unread-old", sortAt = "2026-12-17T05:00:00Z"),
+                homeSurfaceChat("unread-new", sortAt = "2026-12-17T09:00:00Z"),
             )
         val indicators =
             mapOf(
@@ -125,25 +130,25 @@ class OkouDynamicShortcutPublisherTest {
     fun selectPriorityChatsExcludesArchivedHiddenMutedAndArchivedProjectChats() {
         val projects =
             listOf(
-                project("proj-active", archived = false),
-                project("proj-archived", archived = true),
+                homeSurfaceProject("proj-active", archived = false),
+                homeSurfaceProject("proj-archived", archived = true),
             )
         val threads =
             listOf(
-                chat("archived", sortAt = "2026-12-17T12:00:00Z", archived = true),
-                chat("hidden", sortAt = "2026-12-17T12:01:00Z", hidden = true),
-                chat("muted", sortAt = "2026-12-17T12:02:00Z", muted = true),
-                chat(
+                homeSurfaceChat("archived", sortAt = "2026-12-17T12:00:00Z", archived = true),
+                homeSurfaceChat("hidden", sortAt = "2026-12-17T12:01:00Z", hidden = true),
+                homeSurfaceChat("muted", sortAt = "2026-12-17T12:02:00Z", muted = true),
+                homeSurfaceChat(
                     "in-archived-project",
                     sortAt = "2026-12-17T12:03:00Z",
                     projectId = "proj-archived",
                 ),
-                chat(
+                homeSurfaceChat(
                     "in-active-project",
                     sortAt = "2026-12-17T11:00:00Z",
                     projectId = "proj-active",
                 ),
-                chat("top-level", sortAt = "2026-12-17T10:00:00Z"),
+                homeSurfaceChat("top-level", sortAt = "2026-12-17T10:00:00Z"),
             )
         val selected =
             selectPriorityChats(
@@ -160,8 +165,8 @@ class OkouDynamicShortcutPublisherTest {
     fun selectPriorityChatsClassifiesActiveThreadsAsWorkingEvenWhenInUnreadSet() {
         val threads =
             listOf(
-                chat("running-and-unread", sortAt = "2026-12-17T12:00:00Z"),
-                chat("plain-unread", sortAt = "2026-12-17T08:00:00Z"),
+                homeSurfaceChat("running-and-unread", sortAt = "2026-12-17T12:00:00Z"),
+                homeSurfaceChat("plain-unread", sortAt = "2026-12-17T08:00:00Z"),
             )
         val selected =
             selectPriorityChats(
@@ -178,12 +183,12 @@ class OkouDynamicShortcutPublisherTest {
     fun projectPriorityChatsComputesFullCountsOrderingAndSortTimestampsInSinglePass() {
         val threads =
             listOf(
-                chat("unread-1", sortAt = "2026-12-17T08:00:00Z"),
-                chat("unread-2", sortAt = "2026-12-17T09:00:00Z"),
-                chat("unread-3", sortAt = "2026-12-17T10:00:00Z"),
-                chat("working-1", sortAt = "2026-12-17T11:00:00Z"),
-                chat("bad-timestamp", sortAt = "not-a-timestamp"),
-                chat("muted-unread", sortAt = "2026-12-17T12:00:00Z", muted = true),
+                homeSurfaceChat("unread-1", sortAt = "2026-12-17T08:00:00Z"),
+                homeSurfaceChat("unread-2", sortAt = "2026-12-17T09:00:00Z"),
+                homeSurfaceChat("unread-3", sortAt = "2026-12-17T10:00:00Z"),
+                homeSurfaceChat("working-1", sortAt = "2026-12-17T11:00:00Z"),
+                homeSurfaceChat("bad-timestamp", sortAt = "not-a-timestamp"),
+                homeSurfaceChat("muted-unread", sortAt = "2026-12-17T12:00:00Z", muted = true),
             )
         val indicators =
             mapOf(
@@ -223,12 +228,12 @@ class OkouDynamicShortcutPublisherTest {
     @Test
     fun publisherIgnoresUnconfirmedStateCapsAtTwoUsesUntitledFallbackAndDeduplicates() = runTest {
         val store = RecordingDynamicShortcutStore()
-        val publisher = OkouDynamicShortcutPublisher(store) { "New chat" }
+        val publisher = publisher(store)
         val threads =
             listOf(
-                chat("t1", title = "  ", sortAt = "2026-12-17T12:00:00Z"),
-                chat("t2", title = "Second", sortAt = "2026-12-17T11:00:00Z"),
-                chat("t3", title = "Third", sortAt = "2026-12-17T10:00:00Z"),
+                homeSurfaceChat("t1", title = "  ", sortAt = "2026-12-17T12:00:00Z"),
+                homeSurfaceChat("t2", title = "Second", sortAt = "2026-12-17T11:00:00Z"),
+                homeSurfaceChat("t3", title = "Third", sortAt = "2026-12-17T10:00:00Z"),
             )
 
         publisher.publish(identity, ChatListUiState(threads = threads, confirmedAt = null))
@@ -257,10 +262,11 @@ class OkouDynamicShortcutPublisherTest {
     @Test
     fun publisherClearRemovesShortcutsOnceAndAllowsRepublishingSameEntries() = runTest {
         val store = RecordingDynamicShortcutStore()
-        val publisher = OkouDynamicShortcutPublisher(store) { "New chat" }
+        val publisher = publisher(store)
         val confirmed =
             ChatListUiState(
-                threads = listOf(chat("t1", title = "Alpha", sortAt = "2026-12-17T12:00:00Z")),
+                threads =
+                    listOf(homeSurfaceChat("t1", title = "Alpha", sortAt = "2026-12-17T12:00:00Z")),
                 confirmedAt = 1_000L,
             )
 
@@ -276,10 +282,11 @@ class OkouDynamicShortcutPublisherTest {
     @Test
     fun publisherClearsShortcutsWhenConfirmedWorkspaceBecomesEmpty() = runTest {
         val store = RecordingDynamicShortcutStore()
-        val publisher = OkouDynamicShortcutPublisher(store) { "New chat" }
+        val publisher = publisher(store)
         val nonEmpty =
             ChatListUiState(
-                threads = listOf(chat("t1", title = "Alpha", sortAt = "2026-12-17T12:00:00Z")),
+                threads =
+                    listOf(homeSurfaceChat("t1", title = "Alpha", sortAt = "2026-12-17T12:00:00Z")),
                 confirmedAt = 1_000L,
             )
         val empty = ChatListUiState(threads = emptyList(), confirmedAt = 2_000L)
@@ -292,9 +299,11 @@ class OkouDynamicShortcutPublisherTest {
 
     @Test
     fun publisherClearIfMismatchPreservesMatchingScopeAndClearsStaleWorkspaceOrUser() = runTest {
-        val store = RecordingDynamicShortcutStore()
-        store.persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
-        val publisher = OkouDynamicShortcutPublisher(store) { "New chat" }
+        val store =
+            RecordingDynamicShortcutStore(
+                persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha")),
+            )
+        val publisher = publisher(store)
 
         // Cold start matching persisted scope keeps launcher shortcuts intact.
         publisher.clearIfMismatch(identity)
@@ -309,7 +318,8 @@ class OkouDynamicShortcutPublisherTest {
         // Warm publisher clears when identity changes to another user.
         val confirmed =
             ChatListUiState(
-                threads = listOf(chat("t2", title = "Beta", sortAt = "2026-12-17T12:00:00Z")),
+                threads =
+                    listOf(homeSurfaceChat("t2", title = "Beta", sortAt = "2026-12-17T12:00:00Z")),
                 confirmedAt = 1_000L,
             )
         publisher.publish(identity, confirmed)
@@ -327,36 +337,24 @@ class OkouDynamicShortcutPublisherTest {
             val allowPublishFinish = CountDownLatch(1)
             val cleared = CountDownLatch(1)
             val store =
-                object : DynamicShortcutStore {
-                    @Volatile var persisted: List<DynamicChatShortcut> = emptyList()
-                    @Volatile var clearCount: Int = 0
-
-                    override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
+                RecordingDynamicShortcutStore(
+                    beforeSet = {
                         publishEntered.countDown()
                         assertTrue(allowPublishFinish.await(5, TimeUnit.SECONDS))
-                        persisted = entries
-                    }
-
-                    override fun clear() {
-                        persisted = emptyList()
-                        clearCount++
-                        cleared.countDown()
-                    }
-
-                    override fun clearIfMismatch(userId: String, workspaceId: String): Boolean =
-                        false
-                }
-            val publisher =
-                OkouDynamicShortcutPublisher(store = store, ioDispatcher = Dispatchers.IO) {
-                    "New chat"
-                }
+                    },
+                    afterClear = { cleared.countDown() },
+                )
+            val publisher = publisher(store)
             val confirmed =
                 ChatListUiState(
-                    threads = listOf(chat("t1", title = "Alpha", sortAt = "2026-12-17T12:00:00Z")),
+                    threads =
+                        listOf(
+                            homeSurfaceChat("t1", title = "Alpha", sortAt = "2026-12-17T12:00:00Z"),
+                        ),
                     confirmedAt = 1_000L,
                 )
 
-            try {
+            releaseLatches(allowPublishFinish) {
                 val publishJob = launch(Dispatchers.IO) { publisher.publish(identity, confirmed) }
                 assertTrue(publishEntered.await(5, TimeUnit.SECONDS))
 
@@ -369,8 +367,6 @@ class OkouDynamicShortcutPublisherTest {
                 assertTrue(cleared.await(5, TimeUnit.SECONDS))
                 assertEquals(1, store.clearCount)
                 assertEquals(emptyList<DynamicChatShortcut>(), store.persisted)
-            } finally {
-                allowPublishFinish.countDown()
             }
         }
 
@@ -378,36 +374,15 @@ class OkouDynamicShortcutPublisherTest {
     fun homeScreenSyncClearAndAwaitWaitsForInFlightClear() = runBlocking {
         val clearEntered = CountDownLatch(1)
         val allowClearFinish = CountDownLatch(1)
-        val initial = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
         val store =
-            object : DynamicShortcutStore {
-                @Volatile var persisted: List<DynamicChatShortcut> = initial
-                @Volatile var clearCount: Int = 0
-
-                override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
-                    persisted = entries
-                }
-
-                override fun clear() {
+            RecordingDynamicShortcutStore(
+                persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha")),
+                beforeClear = {
                     clearEntered.countDown()
                     assertTrue(allowClearFinish.await(5, TimeUnit.SECONDS))
-                    persisted = emptyList()
-                    clearCount++
-                }
-
-                override fun clearIfMismatch(userId: String, workspaceId: String): Boolean {
-                    if (persisted.isEmpty()) return false
-                    if (persisted.all { it.userId == userId && it.workspaceId == workspaceId }) {
-                        return false
-                    }
-                    clear()
-                    return true
-                }
-            }
-        val publisher =
-            OkouDynamicShortcutPublisher(store = store, ioDispatcher = Dispatchers.IO) {
-                "New chat"
-            }
+                },
+            )
+        val publisher = publisher(store)
         val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val sync =
             HomeScreenSync(
@@ -445,11 +420,12 @@ class OkouDynamicShortcutPublisherTest {
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
     fun homeScreenSyncPreservesConflatedClearsAndIgnoresStaleOwnerDetach() = runTest {
-        val store = RecordingDynamicShortcutStore()
-        store.persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
+        val store =
+            RecordingDynamicShortcutStore(
+                persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha")),
+            )
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val publisher =
-            OkouDynamicShortcutPublisher(store = store, ioDispatcher = dispatcher) { "New chat" }
+        val publisher = publisher(store, ioDispatcher = dispatcher)
         val syncScope = CoroutineScope(SupervisorJob() + dispatcher)
         val sync =
             HomeScreenSync(
@@ -469,7 +445,10 @@ class OkouDynamicShortcutPublisherTest {
 
             val confirmed =
                 ChatListUiState(
-                    threads = listOf(chat("t2", title = "Beta", sortAt = "2026-12-17T12:00:00Z")),
+                    threads =
+                        listOf(
+                            homeSurfaceChat("t2", title = "Beta", sortAt = "2026-12-17T12:00:00Z"),
+                        ),
                     confirmedAt = 1_000L,
                 )
             publisher.publish(identity, confirmed)
@@ -499,19 +478,32 @@ class OkouDynamicShortcutPublisherTest {
         }
     }
 
-    private class RecordingDynamicShortcutStore : DynamicShortcutStore {
-        val publishCalls = mutableListOf<List<DynamicChatShortcut>>()
-        var persisted: List<DynamicChatShortcut> = emptyList()
-        var clearCount = 0
+    private fun publisher(
+        store: DynamicShortcutStore,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) = OkouDynamicShortcutPublisher(store = store, ioDispatcher = ioDispatcher) { "New chat" }
+
+    private class RecordingDynamicShortcutStore(
+        persisted: List<DynamicChatShortcut> = emptyList(),
+        private val beforeSet: () -> Unit = {},
+        private val beforeClear: () -> Unit = {},
+        private val afterClear: () -> Unit = {},
+    ) : DynamicShortcutStore {
+        val publishCalls = CopyOnWriteArrayList<List<DynamicChatShortcut>>()
+        @Volatile var persisted: List<DynamicChatShortcut> = persisted
+        @Volatile var clearCount: Int = 0
 
         override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
+            beforeSet()
             publishCalls += entries
             persisted = entries
         }
 
         override fun clear() {
+            beforeClear()
             persisted = emptyList()
             clearCount++
+            afterClear()
         }
 
         override fun clearIfMismatch(userId: String, workspaceId: String): Boolean {

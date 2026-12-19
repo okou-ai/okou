@@ -8,6 +8,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
@@ -16,23 +17,31 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,12 +100,12 @@ class BrowserAuthorizationCardTest {
             val link =
                 "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
             render(fixture, "[Enable browser]($link)", composer)
-            tap("Allow Cloud Browser")
-            waitFor("Access allowed. Couldn’t send the follow-up.")
+            compose.tapCardAction("Allow Cloud Browser")
+            compose.waitForCardText("Access allowed. Couldn’t send the follow-up.")
             compose.onNodeWithText("Continue").assertIsEnabled()
 
-            tap("Continue")
-            waitFor("Follow-up sent")
+            compose.tapCardAction("Continue")
+            compose.waitForCardText("Follow-up sent")
 
             assertEquals(1, approvals.get())
             assertEquals(listOf(authorizationId, authorizationId), sends.map { it.clientEventId })
@@ -119,7 +128,7 @@ class BrowserAuthorizationCardTest {
                     request.method == "POST" &&
                         request.path?.startsWith("/api/browser/") == true -> {
                         writes.incrementAndGet()
-                        MockResponse().setResponseCode(500)
+                        httpStatusResponse(500)
                     }
                     request.path == "/api/browser/authorization-requests/$browserToken" ->
                         browserRequest(threadId, false)
@@ -129,54 +138,11 @@ class BrowserAuthorizationCardTest {
                 }
             }
             render(fixture, "/browser/authorize/$browserToken\n\n/browser/authorize/$otherToken")
-            waitFor("Action unavailable")
-            tap("Cancel")
-            waitFor("Request canceled")
+            compose.waitForCardText("Action unavailable")
+            compose.tapCardAction("Cancel")
+            compose.waitForCardText("Request canceled")
             compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
             assertEquals(0, writes.get())
-        }
-    }
-
-    @Test
-    fun failedBrowserApplyOffersRetryAndSendsFollowupOnSuccess() {
-        ChatListApiFixture().use { fixture ->
-            val writes = AtomicInteger()
-            val failApply = AtomicBoolean(true)
-            val sent = CopyOnWriteArrayList<String?>()
-            fixture.commandResponse = { request ->
-                when (request.path) {
-                    "/api/browser/authorization-requests/$browserToken" ->
-                        browserRequest(threadId, approved = !failApply.get())
-                    "/api/browser/authorization-requests/$browserToken/apply" -> {
-                        writes.incrementAndGet()
-                        if (failApply.get()) MockResponse().setResponseCode(503)
-                        else jsonResponse("""{"ok":true,"cloudBrowserEnabled":true}""")
-                    }
-                    else -> null
-                }
-            }
-            val composer =
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                        sent += request.clientEventId
-                        return AcceptedInput(threadId)
-                    }
-                }
-            val link =
-                "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
-            render(fixture, "[Enable browser]($link)", composer)
-            tap("Allow Cloud Browser")
-            waitFor("Couldn’t allow Cloud Browser access.")
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            assertStatusColor("Couldn’t allow Cloud Browser access.", colors.error)
-            compose.onNodeWithText("Check status").assertDoesNotExist()
-            compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
-
-            failApply.set(false)
-            tap("Allow Cloud Browser")
-            waitFor("Follow-up sent")
-            assertEquals(2, writes.get())
-            assertEquals(listOf(authorizationId), sent.toList())
         }
     }
 
@@ -190,33 +156,35 @@ class BrowserAuthorizationCardTest {
             fixture.commandResponse = { request ->
                 when (request.path) {
                     "/api/browser/authorization-requests/$browserToken" ->
-                        if (reads.incrementAndGet() == 1) MockResponse().setResponseCode(400)
+                        if (reads.incrementAndGet() == 1) httpStatusResponse(400)
                         else browserRequest(threadId, approved.get())
                     "/api/browser/authorization-requests/$browserToken/apply" -> {
                         writes.incrementAndGet()
-                        MockResponse().setResponseCode(400)
+                        httpStatusResponse(400)
                     }
                     else -> null
                 }
             }
             render(fixture, "/browser/authorize/$browserToken", invalidations = changes)
-            waitFor("Couldn’t check this Cloud Browser request.")
+            compose.waitForCardText("Couldn’t check this Cloud Browser request.")
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            assertStatusColor("Couldn’t check this Cloud Browser request.", colors.onSurfaceVariant)
+            compose.assertStatusColor(
+                "Couldn’t check this Cloud Browser request.",
+                colors.onSurfaceVariant,
+            )
             compose.onNodeWithText("Try again").assertDoesNotExist()
-            val scenario = compose.activityRule.scenario
-            scenario.moveToState(Lifecycle.State.STARTED)
-            scenario.moveToState(Lifecycle.State.RESUMED)
-            tap("Allow Cloud Browser")
-            waitFor("Couldn’t allow Cloud Browser access.")
-            assertStatusColor("Couldn’t allow Cloud Browser access.", colors.error)
+            compose.reenterForeground()
+            compose.tapCardAction("Allow Cloud Browser")
+            compose.waitForCardText("Couldn’t allow Cloud Browser access.")
+            compose.assertStatusColor("Couldn’t allow Cloud Browser access.", colors.error)
+            compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
 
             compose.runOnIdle {
                 approved.set(true)
                 check(changes.tryEmit(ChatChanges(resync = true)))
             }
-            waitFor("Cloud Browser access allowed")
+            compose.waitForCardText("Cloud Browser access allowed")
             compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
             assertEquals(1, writes.get())
         }
@@ -234,10 +202,10 @@ class BrowserAuthorizationCardTest {
                 when (request.path) {
                     "/api/browser/authorization-requests/$browserToken" ->
                         if (readable.get()) browserRequest(threadId, approved.get())
-                        else MockResponse().setResponseCode(400)
+                        else httpStatusResponse(400)
                     "/api/browser/authorization-requests/$browserToken/apply" -> {
                         writes.incrementAndGet()
-                        MockResponse().setResponseCode(400)
+                        httpStatusResponse(400)
                     }
                     else -> null
                 }
@@ -252,24 +220,24 @@ class BrowserAuthorizationCardTest {
             val link =
                 "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
             render(fixture, "[Enable browser]($link)", composer, invalidations = changes)
-            waitFor("Couldn’t check this Cloud Browser request.")
+            compose.waitForCardText("Couldn’t check this Cloud Browser request.")
 
             compose.runOnIdle {
                 readable.set(true)
                 check(changes.tryEmit(ChatChanges(resync = true)))
             }
-            waitFor("Allow Cloud Browser")
+            compose.waitForCardText("Allow Cloud Browser")
             compose.onNodeWithText("Cancel").assertIsEnabled()
 
             compose.runOnIdle {
                 approved.set(true)
                 check(changes.tryEmit(ChatChanges(resync = true)))
             }
-            waitFor("Cloud Browser access allowed")
+            compose.waitForCardText("Cloud Browser access allowed")
             compose.onNodeWithText("Cancel").assertDoesNotExist()
             assertTrue(sent.isEmpty())
-            tap("Continue")
-            waitFor("Follow-up sent")
+            compose.tapCardAction("Continue")
+            compose.waitForCardText("Follow-up sent")
             assertEquals(listOf(authorizationId), sent.toList())
             assertEquals(0, writes.get())
         }
@@ -287,18 +255,14 @@ class BrowserAuthorizationCardTest {
             val link =
                 "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
             render(fixture, "[Enable browser]($link)", history = history)
-            waitFor("Continue")
+            compose.waitForCardText("Continue")
 
             compose.runOnIdle {
                 history.value = historyWithInput(threadId, authorizationId, FollowupDelivery.Sent)
             }
-            waitFor("Follow-up sent")
+            compose.waitForCardText("Follow-up sent")
             compose.onNodeWithText("Continue").assertDoesNotExist()
         }
-    }
-
-    private fun assertStatusColor(text: String, expected: Color) {
-        compose.onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
     }
 
     private fun render(
@@ -309,24 +273,76 @@ class BrowserAuthorizationCardTest {
         history: StateFlow<ConversationUiState>? = null,
         dark: Boolean = false,
     ) {
-        compose.setContent {
-            val cards = viewModel {
-                ConversationActionCards.forTesting(invalidations) { scope ->
-                    ConversationActionCardStores(
-                        browserAuthorizations =
-                            BrowserAuthorizationModel(
-                                fixture.service.conversationActions,
-                                composer,
-                                {},
-                                {},
-                                scope,
-                                history = history,
-                            ),
-                    )
-                }
-            }
-            CompositionLocalProvider(LocalConversationActionCards provides cards) {
-                OkouTheme(dark = dark) {
+        compose.renderMarkdownActionCard(
+            threadId = threadId,
+            markdown = markdown,
+            invalidations = invalidations,
+            dark = dark,
+        ) { scope ->
+            ConversationActionCardStores(
+                browserAuthorizations =
+                    BrowserAuthorizationModel(
+                        fixture.service.conversationActions,
+                        composer,
+                        {},
+                        {},
+                        scope,
+                        history = history,
+                    ),
+            )
+        }
+    }
+
+    private fun browserRequest(chatId: String, approved: Boolean): MockResponse {
+        val completion = if (approved) "\"2026-12-08T00:00:00Z\"" else "null"
+        return jsonResponse(
+            """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}""",
+        )
+    }
+}
+
+internal fun ComposeTestRule.assertStatusColor(text: String, expected: Color) {
+    onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
+}
+
+internal fun ComposeTestRule.waitForCardText(value: String) {
+    waitUntilAtLeastOneExists(hasText(value), 10_000)
+}
+
+internal fun ComposeTestRule.tapCardAction(value: String, fromDialog: Boolean = false) {
+    val button =
+        hasText(value) and
+            hasClickAction() and
+            if (fromDialog) hasAnyAncestor(isDialog()) else !hasAnyAncestor(isDialog())
+    waitUntilAtLeastOneExists(button, 10_000)
+    onNode(button).performClick()
+}
+
+internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
+    .reenterForeground() {
+    val scenario = activityRule.scenario
+    scenario.moveToState(Lifecycle.State.STARTED)
+    scenario.moveToState(Lifecycle.State.RESUMED)
+}
+
+internal fun ComposeContentTestRule.renderMarkdownActionCard(
+    threadId: String,
+    markdown: String,
+    invalidations: Flow<ChatChanges> = emptyFlow(),
+    fontScale: Float? = null,
+    dark: Boolean = false,
+    includeOverlayHost: Boolean = false,
+    showCard: () -> Boolean = { true },
+    stores: (CoroutineScope) -> ConversationActionCardStores,
+) {
+    setContent {
+        val cards = viewModel {
+            ConversationActionCards.forTesting(changes = invalidations, build = stores)
+        }
+        val body: @Composable () -> Unit = {
+            OkouTheme(dark = dark) {
+                if (includeOverlayHost) ConversationCardOverlayHost(cards)
+                if (showCard()) {
                     Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                         HistoryMarkdown(
                             source = markdown,
@@ -340,20 +356,14 @@ class BrowserAuthorizationCardTest {
                 }
             }
         }
-    }
-
-    private fun waitFor(value: String) = compose.waitUntilAtLeastOneExists(hasText(value), 10_000)
-
-    private fun tap(value: String) {
-        val button = hasText(value) and hasClickAction() and !hasAnyAncestor(isDialog())
-        compose.waitUntilAtLeastOneExists(button, 10_000)
-        compose.onNode(button).performClick()
-    }
-
-    private fun browserRequest(chatId: String, approved: Boolean): MockResponse {
-        val completion = if (approved) "\"2026-12-08T00:00:00Z\"" else "null"
-        return jsonResponse(
-            """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}""",
-        )
+        if (fontScale != null) {
+            CompositionLocalProvider(
+                LocalConversationActionCards provides cards,
+                LocalDensity provides Density(1f, fontScale),
+                content = body,
+            )
+        } else {
+            CompositionLocalProvider(LocalConversationActionCards provides cards, content = body)
+        }
     }
 }

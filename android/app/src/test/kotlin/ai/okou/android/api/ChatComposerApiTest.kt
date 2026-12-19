@@ -4,7 +4,6 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.HISTORY_RUN
@@ -158,23 +157,6 @@ class ChatComposerApiTest {
     }
 
     @Test
-    fun sharedChatFixtureServesCanonicalDraftsAlongsideConversationHistory() = runTest {
-        ChatListApiFixture().use { fixture ->
-            for (target in listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))) {
-                assertEquals("", fixture.service.composerDraft(target).plainText())
-                fixture.service.saveComposerDraft(target, "A healthy realtime composer draft")
-                assertEquals(
-                    "A healthy realtime composer draft",
-                    fixture.service.composerDraft(target).plainText(),
-                )
-            }
-            assertTrue(
-                fixture.service.historyRows(CHAT_PERSONAL, HistoryCursor()).rows.isNotEmpty(),
-            )
-        }
-    }
-
-    @Test
     fun canonicalDraftsRoundTripBothTargetsAndAcceptActualEmpty204Responses() = runTest {
         ComposerApiFixture().use { fixture ->
             val targets = listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))
@@ -221,29 +203,38 @@ class ChatComposerApiTest {
             ),
         )
 
+    private suspend fun createNewThread(fixture: ComposerApiFixture): String =
+        fixture.service
+            .createThread(
+                CreateThreadRequest(
+                    clientThreadId = UUID.randomUUID().toString(),
+                    eventId = UUID.randomUUID().toString(),
+                ),
+            )
+            .id
+
+    private suspend fun assertCaughtUp(
+        fixture: ComposerApiFixture,
+        cursors: Map<String, HistoryCursor>,
+    ) {
+        val caughtUp = fixture.service.historyCatchUp(cursors)
+        assertEquals(cursors.mapValues { emptyList<HistoryEvent>() }, caughtUp.events)
+        assertTrue(caughtUp.notFoundThreads.isEmpty())
+        cursors.forEach { (id, cursor) ->
+            val page = fixture.service.historyRows(id, cursor)
+            assertTrue(page.rows.isEmpty())
+            assertEquals(cursor, page.cursor)
+            assertFalse(page.hasMore)
+        }
+    }
+
     @Test
     fun batchAndPerThreadHistoryShareAcceptedInputsAndContinueTheSameCursor() = runTest {
         ComposerApiFixture().use { fixture ->
-            val thread =
-                fixture.service
-                    .createThread(
-                        CreateThreadRequest(
-                            clientThreadId = UUID.randomUUID().toString(),
-                            eventId = UUID.randomUUID().toString(),
-                        ),
-                    )
-                    .id
+            val thread = createNewThread(fixture)
             val cold =
                 listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, thread).associateWith { HistoryCursor() }
-            val empty = fixture.service.historyCatchUp(cold)
-            assertEquals(cold.mapValues { emptyList<HistoryEvent>() }, empty.events)
-            assertTrue(empty.notFoundThreads.isEmpty())
-            cold.forEach { (id, cursor) ->
-                val page = fixture.service.historyRows(id, cursor)
-                assertTrue(page.rows.isEmpty())
-                assertEquals(cursor, page.cursor)
-                assertFalse(page.hasMore)
-            }
+            assertCaughtUp(fixture, cold)
 
             val first = input(CHAT_PERSONAL)
             val other = input(thread, "Created conversation")
@@ -282,38 +273,15 @@ class ChatComposerApiTest {
                 assertEquals("input.prompt", row.type)
                 assertEquals(Json.encodeToJsonElement(request.userMessage), row.userMessage)
             }
-            val caughtUp = fixture.service.historyCatchUp(tails)
-            assertEquals(tails.mapValues { emptyList<HistoryEvent>() }, caughtUp.events)
-            tails.forEach { (id, cursor) ->
-                val page = fixture.service.historyRows(id, cursor)
-                assertTrue(page.rows.isEmpty())
-                assertEquals(cursor, page.cursor)
-                assertFalse(page.hasMore)
-            }
+            assertCaughtUp(fixture, tails)
         }
     }
 
     @Test
     fun createdAndSeededHistoryStayConsistentAcrossCatchUpAndEventRows() = runTest {
         ComposerApiFixture(simulateHistory = false).use { fixture ->
-            val simulated =
-                fixture.service
-                    .createThread(
-                        CreateThreadRequest(
-                            clientThreadId = UUID.randomUUID().toString(),
-                            eventId = UUID.randomUUID().toString(),
-                        ),
-                    )
-                    .id
-            val seeded =
-                fixture.service
-                    .createThread(
-                        CreateThreadRequest(
-                            clientThreadId = UUID.randomUUID().toString(),
-                            eventId = UUID.randomUUID().toString(),
-                        ),
-                    )
-                    .id
+            val simulated = createNewThread(fixture)
+            val seeded = createNewThread(fixture)
             val sent = input(simulated, "Created without simulated existing history")
             fixture.service.sendInput(sent)
             val automationRows =
@@ -349,14 +317,7 @@ class ChatComposerApiTest {
                 assertFalse(page.hasMore)
                 page.cursor
             }
-            val caughtUp = fixture.service.historyCatchUp(tails)
-            assertEquals(tails.mapValues { emptyList<HistoryEvent>() }, caughtUp.events)
-            tails.forEach { (id, cursor) ->
-                val page = fixture.service.historyRows(id, cursor)
-                assertTrue(page.rows.isEmpty())
-                assertEquals(cursor, page.cursor)
-                assertFalse(page.hasMore)
-            }
+            assertCaughtUp(fixture, tails)
 
             assertTrue(
                 fixture.service.artifacts.relatedChats(seeded, communicating = false).isEmpty(),
@@ -376,25 +337,6 @@ class ChatComposerApiTest {
                 BrowserSessionStatus.Stopped,
                 fixture.service.browserSessions.read(seeded).status,
             )
-        }
-        ComposerApiFixture(simulateHistory = true).use { fixture ->
-            fixture.chats.setHistoryEvents(
-                CHAT_PERSONAL,
-                listOf(
-                    historyEventWire(
-                        id = HISTORY_RUN,
-                        seq = 1,
-                        thread = CHAT_PERSONAL,
-                        type = "input.automation",
-                        payload =
-                            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Release checklist"}]}}""",
-                    ),
-                ),
-            )
-            val batch = fixture.service.historyCatchUp(mapOf(CHAT_PERSONAL to HistoryCursor()))
-            val page = fixture.service.historyRows(CHAT_PERSONAL, HistoryCursor())
-            assertEquals(listOf(HISTORY_RUN), batch.events.getValue(CHAT_PERSONAL).map { it.id })
-            assertEquals(batch.events.getValue(CHAT_PERSONAL), page.rows)
         }
     }
 

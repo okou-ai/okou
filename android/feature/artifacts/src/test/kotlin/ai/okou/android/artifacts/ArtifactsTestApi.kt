@@ -31,6 +31,58 @@ internal const val TEST_CHAT_IN_PROJECT = "55555555-5555-4555-8555-555555555555"
 internal fun artifactJsonResponse(body: String): MockResponse =
     MockResponse().setHeader("Content-Type", "application/json").setBody(body)
 
+internal fun ArtifactsTestApi.onPath(path: String, handler: (RecordedRequest) -> MockResponse) {
+    val previous = commandResponse
+    commandResponse = { request ->
+        if (request.requestUrl?.encodedPath == path) handler(request) else previous(request)
+    }
+}
+
+internal fun ArtifactsTestApi.onVisibility(id: String, handler: (RecordedRequest) -> MockResponse) =
+    onPath("/api/artifacts/$id/visibility", handler)
+
+internal fun siteUrlResponse(
+    siteId: String,
+    url: String = "https://fixture.okou.app/",
+    effectiveUrl: String = "https://launch.example.com/",
+) =
+    artifactJsonResponse(
+        """{"siteId":"$siteId","publicSlug":"fixture","url":"$url","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
+    )
+
+internal fun filePolicy(
+    id: String,
+    audience: String,
+    role: String? = null,
+    ownerUrl: String = "https://app.okou.ai/artifacts/o1",
+    shareAddress: String = "https://app.okou.ai/artifacts/s1",
+    organizationId: String = "org",
+) = visibilityPolicy(id, "file", audience, role, ownerUrl, shareAddress, organizationId)
+
+internal fun sitePolicy(
+    id: String,
+    audience: String,
+    role: String?,
+    address: String,
+    organizationId: String = "org",
+) = visibilityPolicy(id, "hosted-site", audience, role, address, address, organizationId)
+
+private fun visibilityPolicy(
+    id: String,
+    kind: String,
+    audience: String,
+    role: String?,
+    ownerUrl: String,
+    shareAddress: String,
+    organizationId: String,
+): MockResponse {
+    val share = if (audience == "private") "null" else "\"$shareAddress\""
+    val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
+    return artifactJsonResponse(
+        """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$share,"shortUrl":$share,"organization":{"id":"$organizationId","name":"Launch team"}}""",
+    )
+}
+
 internal class ArtifactsTestApi : Closeable {
     private val https = FixtureHttpsServer()
     val server: MockWebServer

@@ -16,7 +16,11 @@ import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
+import ai.okou.android.runWithManualClock
+import ai.okou.android.withKeyboardInput
+import ai.okou.android.withTouchModeDisabled
 import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -75,7 +79,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
@@ -131,7 +134,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 assertEquals(listOf(firstMailId), fixture.reads)
             }
             text("Release campaign").performClick()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            assertPanelVisible()
             compose.onNodeWithContentDescription("Back").assertIsFocused()
             waitText("Quarterly follow-up")
             batchRowText("Email draft unavailable").assertIsDisplayed().assert(!hasClickAction())
@@ -148,10 +151,10 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             compose.onNodeWithContentDescription("Back").assertIsFocused().performKeyInput {
                 pressKey(Key.Escape)
             }
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            assertPanelClosed()
             node(mailCard and hasText("Release campaign")).assertIsFocused()
             text("Read the inline draft here.").performFirstLinkClick()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            assertPanelVisible()
         }
 
     @Test
@@ -175,72 +178,62 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             selected.assertIsDisplayed().assertIsFocused()
             assertEquals(before, selected.getUnclippedBoundsInRoot().top)
             clickBack()
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            assertPanelClosed()
         }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h620dp")
-    fun returningFromDraftRestoresBatchScrollAndFocusedRowAtBothMotionScales() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val resolver = compose.activity.contentResolver
-        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
-        val originalScale = Settings.Global.getString(resolver, setting)
-        instrumentation.setInTouchMode(false)
-        withMailFixture(
-            true,
-            precedingUnavailable = List(16) { "unavailable-$it" },
-            mount = false,
-            onFinally = {
-                try {
-                    Settings.Global.putString(resolver, setting, originalScale)
-                } finally {
-                    instrumentation.resetInTouchMode()
-                }
-            },
-        ) { fixture ->
-            Settings.Global.putFloat(resolver, setting, 1f)
-            content(fixture)
-            val batchCard = mailCard and hasText("Release campaign") and hasClickAction()
-            waitNode(batchCard)
-            node(batchCard).performClick()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-            val draftRow = batchRow and hasText("Quarterly follow-up")
-            waitNode(draftRow)
-            val row = node(draftRow)
-            row.performScrollTo().assertIsDisplayed()
-            row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            val rowBounds = row.getUnclippedBoundsInRoot()
-            val detail = text(REVIEW_BODY)
-            val back = compose.onNodeWithContentDescription("Back")
-            for (scale in listOf(1f, 0f)) {
-                onIdle { Settings.Global.putFloat(resolver, setting, scale) }
-                compose.waitForIdle()
-                compose.mainClock.autoAdvance = false
-                try {
-                    row.performClick()
-                    compose.mainClock.advanceTimeBy(48)
-                    row.assertDoesNotExist()
-                    val enteringLeft = detail.getUnclippedBoundsInRoot().left
-                    compose.mainClock.advanceTimeBy(300)
-                    val settledLeft = detail.getUnclippedBoundsInRoot().left
-                    if (scale == 0f) assertEquals(settledLeft, enteringLeft)
-                    else assertTrue(enteringLeft > settledLeft)
-                    back.performClick()
-                    compose.mainClock.advanceTimeBy(48)
-                    detail.assertDoesNotExist()
-                    val popLeft = row.getUnclippedBoundsInRoot().left
-                    if (scale == 0f) assertEquals(rowBounds.left, popLeft)
-                    else assertTrue(popLeft < rowBounds.left)
-                    compose.mainClock.advanceTimeBy(300)
-                    row.assertIsDisplayed().assertIsFocused()
-                    assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
-                } finally {
-                    compose.mainClock.autoAdvance = true
+    fun returningFromDraftRestoresBatchScrollAndFocusedRowAtBothMotionScales() =
+        withTouchModeDisabled {
+            val resolver = compose.activity.contentResolver
+            val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+            val originalScale = Settings.Global.getString(resolver, setting)
+            withMailFixture(
+                true,
+                precedingUnavailable = List(16) { "unavailable-$it" },
+                mount = false,
+                onFinally = { Settings.Global.putString(resolver, setting, originalScale) },
+            ) { fixture ->
+                Settings.Global.putFloat(resolver, setting, 1f)
+                content(fixture)
+                val batchCard = mailCard and hasText("Release campaign") and hasClickAction()
+                waitNode(batchCard)
+                node(batchCard).performClick()
+                assertPanelVisible()
+                val draftRow = batchRow and hasText("Quarterly follow-up")
+                waitNode(draftRow)
+                val row = node(draftRow)
+                row.performScrollTo().assertIsDisplayed()
+                row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                val rowBounds = row.getUnclippedBoundsInRoot()
+                val detail = text(REVIEW_BODY)
+                val back = compose.onNodeWithContentDescription("Back")
+                for (scale in listOf(1f, 0f)) {
+                    onIdle { Settings.Global.putFloat(resolver, setting, scale) }
+                    compose.waitForIdle()
+                    compose.runWithManualClock {
+                        row.performClick()
+                        compose.mainClock.advanceTimeBy(48)
+                        row.assertDoesNotExist()
+                        val enteringLeft = detail.getUnclippedBoundsInRoot().left
+                        compose.mainClock.advanceTimeBy(300)
+                        val settledLeft = detail.getUnclippedBoundsInRoot().left
+                        if (scale == 0f) assertEquals(settledLeft, enteringLeft)
+                        else assertTrue(enteringLeft > settledLeft)
+                        back.performClick()
+                        compose.mainClock.advanceTimeBy(48)
+                        detail.assertDoesNotExist()
+                        val popLeft = row.getUnclippedBoundsInRoot().left
+                        if (scale == 0f) assertEquals(rowBounds.left, popLeft)
+                        else assertTrue(popLeft < rowBounds.left)
+                        compose.mainClock.advanceTimeBy(300)
+                        row.assertIsDisplayed().assertIsFocused()
+                        assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
+                    }
                 }
             }
         }
-    }
 
     @Test
     fun unavailableStoredBatchKeepsItsMarkdownLink() =
@@ -248,7 +241,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             compose.waitUntil(10_000) { fixture.model.isBatchUnavailable(mailBatchId) }
             compose.onAllNodes(mailCard).assertCountEquals(1)
             text("Release campaign").performFirstLinkClick()
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            assertPanelClosed()
             onIdle {
                 assertEquals(listOf(mailBatchId), fixture.batchReads)
                 assertEquals(listOf(firstMailId), fixture.reads)
@@ -268,8 +261,8 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             waitText("Release campaign")
             compose.onAllNodes(mailCard).assertCountEquals(1)
             text("Release campaign").performFirstLinkClick()
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
-            compose.onNodeWithTag("mail-review-card").performClick()
+            assertPanelClosed()
+            openDraft()
             text("Send").assertIsDisplayed().assertIsEnabled()
             text("Delete").performClick()
             text("Delete email draft?").assertIsDisplayed()
@@ -284,14 +277,14 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     @Test
     fun initialReadFailureShowsOneMessageAndRecoversOnReopening() =
         withMailFixture(false, readFailure = ApiFailure.IncompatibleResponse()) { fixture ->
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             val failure = hasText("Couldn’t load this draft.") and inPanel
             waitNode(failure)
             compose.onAllNodes(failure).assertCountEquals(1)
             assertTextNotShown("Check status", "Send")
             clickBack()
             onIdle { fixture.readFailure = null }
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             waitText(REVIEW_BODY)
             text("Send").assertIsDisplayed()
         }
@@ -301,7 +294,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
         withAttachment("notes.txt", "text/plain", 13L, "Original note", "original-message") {
             fixture,
             original ->
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             scrollDisplayedText("notes.txt")
                 .assertHeightIsAtLeast(72.dp)
                 .assert(hasClickAction())
@@ -319,13 +312,12 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun reconnectTargetsTheDraftAccountEvenWhenAnotherAccountIsDefault() {
         val defaultId = "10000000-0000-4000-8000-000000000014"
-        withConnectorAuthorization({
-            it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
+        withGmailAuthorization({
             it.addAccount("gmail", defaultId, "Default mailbox")
             it.selectDefaultAccount(defaultId)
         }) { _, authorization ->
             withMailFixture(false, reconnectDraft(), authorization) {
-                compose.onNodeWithTag("mail-review-card").performClick()
+                openDraft()
                 text("Reconnect").performClick()
                 waitDisplayed(hasText("Draft mailbox") and inSheet)
                 assertTextNotShown("Default mailbox", "Send")
@@ -385,14 +377,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             openBatch()
             batchRowText("Queued").assertIsDisplayed().performClick()
             panelText("Queued").assertIsDisplayed()
-            text(QUEUED_NOTICE)
-                .assertIsDisplayed()
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
+            text(QUEUED_NOTICE).assertIsDisplayed().assert(politeLiveRegion)
             assertTextNotShown("Send", "Delete")
             onIdle { fixture.setFirstDraft(queued.copy(status = MailDraftStatus.SENT)) }
             text("Check status").performClick()
@@ -406,16 +391,11 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     @Test
     fun batchQueuedStatusLocksWritesWhileOlderDraftDetailsAreVisible() {
         val draft = mailDraft()
-        val release = CompletableDeferred<Unit>()
-        withMailFixture(true, draft, onFinally = { release.complete(Unit) }) { fixture ->
+        withMailFixture(true, draft) { fixture ->
             openBatch()
             batchRowText(draft.subject).performClick()
             text("Send").assertIsEnabled()
-            onIdle {
-                fixture.firstDraftReadGate = release
-                fixture.setFirstDraft(draft.copy(status = MailDraftStatus.QUEUED))
-                fixture.invalidateFirstDraft()
-            }
+            fixture.stageFirst(draft.copy(status = MailDraftStatus.QUEUED), fixture.gate())
             waitNode(hasText("Queued") and inPanel)
             text("Check status").assertIsDisplayed()
             assertTextNotShown("Send", "Delete")
@@ -425,9 +405,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
 
     @Test
     fun queuedDraftRequiringReconnectShowsReconnectInsteadOfQueuedDetail() =
-        withConnectorAuthorization({
-            it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
-        }) { _, authorization ->
+        withGmailAuthorization { _, authorization ->
             withMailFixture(true, reconnectDraft(MailDraftStatus.QUEUED, false), authorization) {
                 waitDisplayed(mailCard and hasText("Reconnect required"))
                 openBatch()
@@ -442,26 +420,15 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
 
     @Test
     fun staleReconnectDraftDoesNotOverrideQueuedBatchStatusWhileRefreshing() =
-        withConnectorAuthorization({
-            it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
-        }) { _, authorization ->
-            val release = CompletableDeferred<Unit>()
-            withMailFixture(
-                true,
-                reconnectDraft(detail = false),
-                authorization,
-                onFinally = { release.complete(Unit) },
-            ) { fixture ->
+        withGmailAuthorization { _, authorization ->
+            withMailFixture(true, reconnectDraft(detail = false), authorization) { fixture ->
                 openBatch()
                 val row = batchRow and hasText("Reconnect required")
                 waitNode(row)
                 node(row).performClick()
                 text("Reconnect").assertIsDisplayed()
-                onIdle {
-                    fixture.firstDraftReadGate = release
-                    fixture.setFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED))
-                    fixture.invalidateFirstDraft()
-                }
+                val release = fixture.gate()
+                fixture.stageFirst(mailDraft().copy(status = MailDraftStatus.QUEUED), release)
                 waitNode(hasText("Queued") and inPanel)
                 text(QUEUED_NOTICE).assertIsDisplayed()
                 text("Check status").assertIsDisplayed()
@@ -477,19 +444,12 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     fun unconfirmedSendAnnouncesTheStatusThenShowsQueuedAndRestoresWritesAfterRevert() {
         val draft = mailDraft()
         withMailFixture(false, draft, sendFailure = httpError(502)) { fixture ->
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             text("Send").performClick()
             val message =
                 "Couldn’t confirm whether this email was sent. Check status before taking further action."
             waitText(message)
-            text(message)
-                .assertIsDisplayed()
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
+            text(message).assertIsDisplayed().assert(politeLiveRegion)
             assertTextNotShown("Send", "Delete")
             onIdle { fixture.setFirstDraft(draft.copy(status = MailDraftStatus.QUEUED)) }
             text("Check status").performClick()
@@ -509,7 +469,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
         val sending = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
         withMailFixture(false, sending.copy(status = MailDraftStatus.SENDING)) { fixture ->
             waitText("Sending…")
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             text("Check status").assertIsDisplayed()
             onIdle { fixture.setFirstDraft(sending.copy(status = MailDraftStatus.SENT)) }
             text("Check status").performClick()
@@ -522,15 +482,11 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     @Test
     fun checkStatusShowsDisabledCheckingLabelWhileInFlight() {
         val sending = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
-        val release = CompletableDeferred<Unit>()
-        withMailFixture(
-            false,
-            sending.copy(status = MailDraftStatus.SENDING),
-            onFinally = { release.complete(Unit) },
-        ) { fixture ->
+        withMailFixture(false, sending.copy(status = MailDraftStatus.SENDING)) { fixture ->
             waitText("Sending…")
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             text("Check status").assertIsEnabled()
+            val release = fixture.gate()
             onIdle {
                 fixture.firstDraftReadGate = release
                 fixture.setFirstDraft(sending.copy(status = MailDraftStatus.QUEUED))
@@ -552,7 +508,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
         withAttachment("payload.json", "application/json; charset=utf-8", 12L, """{"ok":true}""") {
             _,
             _ ->
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             scrollDisplayedText("payload.json").performClick()
             waitNode(hasTestTag("artifact_json_preview"))
             text("\"ok\": true", substring = true).assertIsDisplayed()
@@ -571,7 +527,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     @Test
     fun attachmentPreviewStaysClosedAfterReconnectRestoresAccess() =
         withAttachment("notes.txt", "text/plain", 13L, "Attachment body") { fixture, original ->
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             scrollDisplayedText("notes.txt").performClick()
             waitText("Attachment body")
             onIdle {
@@ -597,51 +553,46 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
         compose.waitUntil(timeoutMs) { onIdle(condition) }
 
     @Test
-    fun anUnavailableInlineBatchOnlyOpensReviewOnTheFirstTap() {
-        val batchRead = CompletableDeferred<Unit>()
+    fun anUnavailableInlineBatchOnlyOpensReviewOnTheFirstTap() =
         withMailFixture(
             batchEnabled = true,
             batchFailure = httpError(404),
             inlineBatch = true,
-            configure = { it.batchReadGate = batchRead },
-            onFinally = { batchRead.complete(Unit) },
+            configure = { it.batchReadGate = it.gate() },
         ) { fixture ->
             val link = text("Read the inline batch here.")
             onIdle { assertEquals(0, fixture.switchReads) }
             link.performFirstLinkClick()
             compose.waitUntilExactlyOneExists(hasTestTag("mail-review-panel"), 10_000)
-            onIdle { batchRead.complete(Unit) }
+            onIdle { checkNotNull(fixture.batchReadGate).complete(Unit) }
             compose.waitUntil(10_000) { fixture.model.isBatchUnavailable(mailBatchId) }
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            assertPanelClosed()
             onIdle { assertEquals(1, fixture.externalLinks.size) }
             link.performFirstLinkClick()
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            assertPanelClosed()
             onIdle {
                 assertEquals(listOf(mailBatchId), fixture.batchReads)
                 assertEquals(2, fixture.externalLinks.size)
                 assertEquals(fixture.externalLinks.first(), fixture.externalLinks.last())
             }
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun batchWaitsForSwitchAndMountedMailRefreshesAfterPauseWithoutStop() {
-        val release = CompletableDeferred<Unit>()
+    fun batchWaitsForSwitchAndMountedMailRefreshesAfterPauseWithoutStop() =
         withMailFixture(
             batchEnabled = true,
             configure = {
-                it.switchGate = release
+                it.switchGate = it.gate()
                 it.switchFailure = ApiFailure.IncompatibleResponse()
             },
-            onFinally = { release.complete(Unit) },
         ) { fixture ->
             compose.waitUntilNodeCount(mailCard, 2, 10_000)
             node(mailCard and !hasClickAction()).assertIsDisplayed()
             onIdle {
                 assertNull(fixture.model.switches.value.batchEnabled)
                 assertTrue(fixture.batchReads.isEmpty())
-                release.complete(Unit)
+                checkNotNull(fixture.switchGate).complete(Unit)
             }
             compose.waitUntil(10_000) { fixture.model.switches.value.failed }
             pauseAndResume { compose.runOnUiThread { fixture.switchFailure = null } }
@@ -662,7 +613,6 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
                 assertTrue(fixture.batchReads.size > 1)
             }
         }
-    }
 
     @Test
     fun standaloneBatchRetriesAnUnknownCapabilityWhenTapped() =
@@ -678,7 +628,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             }
             node(failedCard).assertHasClickAction().performClick()
             openBatch()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            assertPanelVisible()
         }
 
     @Test
@@ -701,7 +651,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
                     }
                 try {
                     content(fixture)
-                    compose.onNodeWithTag("mail-review-card").performClick()
+                    openDraft()
                     text("Reconnect").performClick()
                     compose.waitUntilExactlyOneExists(connectorSheet, 5_000)
                     waitIdle { authorization.uiState.value.canChangeAccounts }
@@ -735,7 +685,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
                     scenario.onActivity { assertFalse(fixture.model.closeReconnect(firstMailId)) }
                     val finalRead = CountDownLatch(1)
                     connectors.accountsReplyGate = finalRead
-                    try {
+                    releaseLatches(finalRead) {
                         scenario.moveToState(Lifecycle.State.RESUMED)
                         node(hasText("Cancel") and inSheet).assertIsNotEnabled()
                         onIdle {
@@ -744,8 +694,6 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
                         }
                         compose.waitUntilDoesNotExist(connectorSheet, 5_000)
                         assertEquals(false, fixture.model.reconnect.value?.presented)
-                    } finally {
-                        finalRead.countDown()
                     }
                     waitIdle {
                         fixture.model.reconnect.value == null &&
@@ -775,7 +723,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
                 ),
             configure = { it.partBytes = mailDiagramPng() },
         ) {
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             text("Chart.PNG").performScrollTo().performClick()
             val image = hasContentDescription("Chart.PNG")
             compose.waitUntilExactlyOneExists(image, 5_000)
@@ -828,57 +776,39 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             onIdle { fixture.makeFirstBatchMemberUnavailable() }
             waitText("Email draft unavailable")
             card.assertHasNoClickAction()
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            assertPanelClosed()
         }
     }
 
     @Test
-    fun sendAndDeleteShowTheirPendingLabelDuringPreflight() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        val sendRead = CompletableDeferred<Unit>()
-        val deleteRead = CompletableDeferred<Unit>()
-        try {
-            withMailFixture(
-                false,
-                sendFailure = httpError(400),
-                mount = false,
-                onFinally = {
-                    sendRead.complete(Unit)
-                    deleteRead.complete(Unit)
-                },
-            ) { fixture ->
-                fun assertPendingAction(label: String, otherButton: String, focused: Boolean) {
-                    node(hasText(label) and inPanel and !hasClickAction()).assertIsDisplayed()
-                    val button =
-                        node(hasText(label) and inPanel and hasClickAction())
-                            .assertIsDisplayed()
-                            .assertIsNotEnabled()
-                    if (focused) button.assertIsFocused()
-                    text(otherButton).assertIsNotEnabled()
-                }
-                compose.activityRule.scenario.recreate()
-                content(fixture)
-                waitText("Release review")
-                compose.onNodeWithTag("mail-review-card").performClick()
-                onIdle { fixture.firstDraftReadGate = sendRead }
-                val sendButton = node(hasText("Send") and inPanel and hasClickAction())
-                sendButton.performSemanticsAction(SemanticsActions.RequestFocus) {
-                    assertTrue(it())
-                }
-                sendButton.assertIsFocused().performClick()
-                assertPendingAction("Sending…", "Delete", focused = true)
-                sendRead.complete(Unit)
-                waitText("Couldn’t complete the action. Check the draft and try again.")
-                onIdle { fixture.firstDraftReadGate = deleteRead }
-                text("Delete").performClick()
-                confirmDeleteDraft()
-                assertPendingAction("Deleting…", "Send", focused = false)
-                deleteRead.complete(Unit)
-                waitNode(hasText("Deleted") and inPanel)
+    fun sendAndDeleteShowTheirPendingLabelDuringPreflight() = compose.withKeyboardInput {
+        withMailFixture(false, sendFailure = httpError(400)) { fixture ->
+            fun assertPendingAction(label: String, otherButton: String, focused: Boolean) {
+                node(hasText(label) and inPanel and !hasClickAction()).assertIsDisplayed()
+                val button =
+                    node(hasText(label) and inPanel and hasClickAction())
+                        .assertIsDisplayed()
+                        .assertIsNotEnabled()
+                if (focused) button.assertIsFocused()
+                text(otherButton).assertIsNotEnabled()
             }
-        } finally {
-            instrumentation.resetInTouchMode()
+            val sendRead = fixture.gate()
+            val deleteRead = fixture.gate()
+            waitText("Release review")
+            openDraft()
+            onIdle { fixture.firstDraftReadGate = sendRead }
+            val sendButton = node(hasText("Send") and inPanel and hasClickAction())
+            sendButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            sendButton.assertIsFocused().performClick()
+            assertPendingAction("Sending…", "Delete", focused = true)
+            sendRead.complete(Unit)
+            waitText("Couldn’t complete the action. Check the draft and try again.")
+            onIdle { fixture.firstDraftReadGate = deleteRead }
+            text("Delete").performClick()
+            confirmDeleteDraft()
+            assertPendingAction("Deleting…", "Send", focused = false)
+            deleteRead.complete(Unit)
+            waitNode(hasText("Deleted") and inPanel)
         }
     }
 
@@ -939,15 +869,17 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
                         """<p>Diagram:</p><img src="cid:diagram"><img src="https://example.com/pixel">""",
                     inlineImages = listOf(MailDraftImage("diagram", "figure", "Mail diagram")),
                 )
-        val original = CompletableDeferred<ByteArray>()
+        lateinit var original: CompletableDeferred<ByteArray>
         withMailFixture(
             false,
             draft,
-            configure = { it.readPart = { original.await() } },
-            onFinally = { original.complete(ByteArray(0)) },
+            configure = {
+                original = it.gate(ByteArray(0))
+                it.readPart = { original.await() }
+            },
         ) { fixture ->
             waitText("Release review")
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             waitNode(hasContentDescription("Loading image…"))
             assertTextNotShown("Loading image…")
             original.complete(mailDiagramPng())
@@ -956,7 +888,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             val bounds = node(diagram).getUnclippedBoundsInRoot()
             assertEquals(2f, (bounds.right - bounds.left) / (bounds.bottom - bounds.top), 0.1f)
             clickBack()
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             waitDisplayed(diagram)
             onIdle {
                 assertEquals(listOf("figure"), fixture.partReads)
@@ -1002,19 +934,11 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBounceTest : MailReviewPanelFixture() {
-    private fun stageFirst(f: Fixture, d: MailDraft, gate: CompletableDeferred<Unit>? = null) =
-        onIdle {
-            if (gate != null) f.firstDraftReadGate = gate
-            f.setFirstDraft(d)
-            f.invalidateFirstDraft()
-        }
-
     @Test
     fun returningToMailChecksBounceVisibilityAgainAfterCardsLeave() {
         val sent = mailDraft().copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce))
-        val release = CompletableDeferred<Unit>()
-        withMailFixture(false, sent, standalone = true, onFinally = { release.complete(Unit) }) {
-            fixture ->
+        withMailFixture(false, sent, standalone = true) { fixture ->
+            val release = fixture.gate()
             waitNode(mailCard and hasText("Bounced"), 5_000)
             val beforeResume = pauseAndResume {
                 compose.runOnUiThread {
@@ -1035,7 +959,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             onIdle { assertTrue(fixture.switchReads > beforeReturn) }
             node(mailCard and hasText("Bounced")).assertDoesNotExist()
             node(mailCard and hasText("Sent")).performClick()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            assertPanelVisible()
             assertTextNotShown(BOUNCE_REASON)
             onIdle { release.complete(Unit) }
             scrollDisplayedText(sent.body)
@@ -1044,22 +968,21 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
     }
 
     @Test
-    fun openingSentEmailRecoversFromFailedBounceSwitchReadOnMountedCard() {
-        val release = CompletableDeferred<Unit>()
+    fun openingSentEmailRecoversFromFailedBounceSwitchReadOnMountedCard() =
         withMailFixture(
             false,
             mailDraft().copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce)),
             standalone = true,
             configure = { it.switchFailure = ApiFailure.IncompatibleResponse() },
-            onFinally = { release.complete(Unit) },
         ) { fixture ->
+            val release = fixture.gate()
             compose.waitUntil(5_000) { fixture.model.switches.value.failed }
             onIdle {
                 fixture.switchFailure = null
                 fixture.switchGate = release
             }
             node(mailCard and hasText("Sent")).performClick()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            assertPanelVisible()
             assertTextNotShown(BOUNCE_REASON)
             onIdle { release.complete(Unit) }
             waitText(BOUNCE_REASON, 5_000)
@@ -1067,7 +990,6 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             clickBack()
             node(mailCard and hasText("Bounced")).assertIsDisplayed()
         }
-    }
 
     @Test
     fun mountedSentCardAndDetailShowBounceAndKeepGmailLink() {
@@ -1077,7 +999,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             waitNode(card and hasText("Sent"))
             node(card).performClick()
             panelText("Sent").assertIsDisplayed()
-            stageFirst(fixture, sent.copy(bounces = listOf(mailBounce)))
+            fixture.stageFirst(sent.copy(bounces = listOf(mailBounce)))
             waitNode(inPanel and hasText("Bounced"))
             scrollDisplayedText(BOUNCE_REASON)
             panelText("Sent").assertDoesNotExist()
@@ -1099,7 +1021,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
         val sent = mailDraft().copy(status = MailDraftStatus.SENT)
         withMailFixture(true, sent, singleMemberBatch = true) { fixture ->
             waitNode(campaignCard and hasText("1 of 1 sent"))
-            stageFirst(fixture, sent.copy(bounces = listOf(mailBounce)))
+            fixture.stageFirst(sent.copy(bounces = listOf(mailBounce)))
             waitNode(campaignCard and hasText("Bounced"))
             node(campaignCard and hasText("1 email") and hasText("Bounced")).assertIsDisplayed()
             node(campaignCard and hasText("1 of 1 sent")).assertDoesNotExist()
@@ -1121,14 +1043,13 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
                 )
         val sibling = mailDraft("Quarterly follow-up").copy(status = MailDraftStatus.SENT)
         val queued = mailDraft("Reminder").copy(status = MailDraftStatus.QUEUED)
-        val detailRefresh = CompletableDeferred<Unit>()
         withMailFixture(
             true,
             sent,
             moreDrafts = mapOf("aa9b63e4-1b2c-41c3-8b45-3fc523c23115" to queued),
             configure = { it.setSecondDraft(sibling) },
-            onFinally = { detailRefresh.complete(Unit) },
         ) { fixture ->
+            val detailRefresh = fixture.gate()
             val first = batchRow and hasText(sent.subject)
             val second = batchRow and hasText(sibling.subject)
             waitNode(campaignCard and hasText("2 of 4 sent"))
@@ -1140,7 +1061,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
                     bounce("cc@example.com"),
                     bounce("bcc@example.com", BounceReason.DOMAIN_NOT_FOUND),
                 )
-            stageFirst(fixture, sent.copy(bounces = bounces), detailRefresh)
+            fixture.stageFirst(sent.copy(bounces = bounces), detailRefresh)
             waitNode(first and hasText("Bounced"))
             panelText("1 bounced").assertIsDisplayed()
             panelText("1 queued").assertIsDisplayed()
@@ -1178,7 +1099,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
                 )
         withMailFixture(false, sent, keyboard = true, dark = true) {
             waitNode(mailCard and hasText("Bounced"))
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             scrollDisplayedText("two@example.com · Mailbox full")
             val more = text("2 more bounced addresses")
             more
@@ -1213,7 +1134,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             )
         withMailFixture(false, missing) { fixture ->
             waitNode(mailCard and hasText("Bounced"))
-            compose.onNodeWithTag("mail-review-card").performClick()
+            openDraft()
             scrollDisplayedText("2 more bounced addresses")
             scrollDisplayedText("Email details are unavailable.")
             onIdle { fixture.replaceFirstDraft(sent) }
@@ -1269,6 +1190,8 @@ private val batchRow: SemanticsMatcher = hasTestTag("mail-review-batch-row")
 internal val inPanel: SemanticsMatcher = hasAnyAncestor(hasTestTag("mail-review-panel"))
 private val connectorSheet: SemanticsMatcher = hasTestTag("connector-sheet")
 internal val inSheet: SemanticsMatcher = hasAnyAncestor(connectorSheet)
+private val politeLiveRegion: SemanticsMatcher =
+    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
 private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
 
@@ -1276,6 +1199,18 @@ private fun bounce(to: String, reason: BounceReason = mailBounce.reason) =
     mailBounce.copy(recipient = to, reason = reason)
 
 private fun MailReviewPanelFixture.node(matcher: SemanticsMatcher) = compose.onNode(matcher)
+
+private fun MailReviewPanelFixture.openDraft() {
+    compose.onNodeWithTag("mail-review-card").performClick()
+}
+
+private fun MailReviewPanelFixture.assertPanelVisible() {
+    compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+}
+
+private fun MailReviewPanelFixture.assertPanelClosed() {
+    compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+}
 
 private fun MailReviewPanelFixture.clickBack() =
     compose.onNodeWithContentDescription("Back").performClick()
@@ -1345,6 +1280,18 @@ internal fun withConnectorAuthorization(
         )
     }
 
+private fun withGmailAuthorization(
+    setup: (ConnectorApiFixture) -> Unit = {},
+    block: (ConnectorApiFixture, ConnectorModel) -> Unit,
+) =
+    withConnectorAuthorization(
+        {
+            it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
+            setup(it)
+        },
+        block,
+    )
+
 abstract class MailReviewPanelFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -1397,8 +1344,17 @@ abstract class MailReviewPanelFixture {
             try {
                 onFinally()
             } finally {
-                compose.runOnIdle { fixture.close() }
+                fixture.releaseGates()
+                compose.runOnUiThread { fixture.close() }
             }
+        }
+    }
+
+    protected fun Fixture.stageFirst(draft: MailDraft, gate: CompletableDeferred<Unit>? = null) {
+        compose.runOnIdle {
+            if (gate != null) firstDraftReadGate = gate
+            setFirstDraft(draft)
+            invalidateFirstDraft()
         }
     }
 
@@ -1547,6 +1503,7 @@ abstract class MailReviewPanelFixture {
                     secondMailId to mailDraft("Quarterly follow-up"),
                 )
                 .apply { putAll(moreDrafts) }
+        private val autoReleasedGates = mutableListOf<() -> Unit>()
         var deletes = 0
         val deletedIds = mutableListOf<String>()
         val sends = mutableListOf<String>()
@@ -1713,7 +1670,23 @@ abstract class MailReviewPanelFixture {
             else file.writeText(checkNotNull(partText) { "Unexpected part download" })
         }
 
-        override fun close() = owners.clear()
+        fun gate(): CompletableDeferred<Unit> = gate(Unit)
+
+        fun <T> gate(fallback: T): CompletableDeferred<T> =
+            CompletableDeferred<T>().also { deferred ->
+                autoReleasedGates += {
+                    val _ = deferred.complete(fallback)
+                }
+            }
+
+        internal fun releaseGates() {
+            autoReleasedGates.forEach { it() }
+        }
+
+        override fun close() {
+            releaseGates()
+            owners.clear()
+        }
     }
 }
 

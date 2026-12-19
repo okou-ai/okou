@@ -8,6 +8,7 @@ import ai.okou.android.chat.DraftInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.foryou.ForYouCard
+import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouService
 import android.graphics.Insets
 import android.net.Uri
@@ -57,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
@@ -204,6 +204,47 @@ abstract class ForYouRootFixture {
             )
             .assertDoesNotExist()
     }
+
+    protected fun withHardwareKeyboard(run: () -> Unit) {
+        compose.withKeyboardInput(block = run)
+    }
+
+    protected fun withLargeText(check: () -> Unit) {
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
+            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+            check()
+        }
+    }
+
+    protected fun SemanticsNodeInteraction.awaitStateDescription(description: String) {
+        compose.waitUntil(10_000) {
+            fetchSemanticsNodeOrNull()?.config?.getOrElse(SemanticsProperties.StateDescription) {
+                ""
+            } == description
+        }
+    }
+
+    protected fun forYouModelOrNull(): ForYouModel? =
+        ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready?.forYou
+
+    protected fun forYouModel(): ForYouModel = checkNotNull(forYouModelOrNull())
+
+    protected fun awaitUnavailableSource(threadId: String) {
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                threadId in forYouModelOrNull()?.state?.value?.unavailableSources.orEmpty()
+            }
+        }
+    }
+
+    protected fun waitUntilMainIdle(idleMillis: Long = 0, condition: () -> Boolean) {
+        compose.waitUntil(10_000) {
+            val mainLooper = shadowOf(Looper.getMainLooper())
+            if (idleMillis > 0) mainLooper.idleFor(idleMillis, TimeUnit.MILLISECONDS)
+            else mainLooper.idle()
+            condition()
+        }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -315,7 +356,7 @@ class ForYouSourceRefreshTest : ForYouRootFixture() {
             else previous(request)
         }
         application.releaseSummary.countDown()
-        awaitUnread("3 unread cards")
+        compose.onNodeWithTag("for_you_entry").awaitStateDescription("3 unread cards")
 
         compose.openChatListSettings()
         compose
@@ -327,24 +368,13 @@ class ForYouSourceRefreshTest : ForYouRootFixture() {
         systemUpdates.performScrollTo().performClick()
         compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
         compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
-        awaitUnread("2 unread cards")
+        compose.onNodeWithTag("for_you_entry").awaitStateDescription("2 unread cards")
 
         openFeed()
         repeat(2) {
             compose.onNodeWithContentDescription(label(R.string.for_you_next)).performClick()
         }
         awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
-    }
-
-    private fun awaitUnread(description: String) {
-        val entry = compose.onNodeWithTag("for_you_entry")
-        compose.waitUntil(10_000) {
-            entry.fetchSemanticsNodeOrNull()?.config?.getOrElse(
-                SemanticsProperties.StateDescription,
-            ) {
-                ""
-            } == description
-        }
     }
 }
 
@@ -369,32 +399,23 @@ class ForYouPredictiveBackRootTest : ForYouRootFixture() {
     }
 
     @Test
-    fun sourceReturnRestoresSourceButtonFocusAfterPredictiveBackCommit() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            openFeed()
-            val source = compose.onNodeWithText(label(R.string.for_you_source), substring = true)
-            source.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
-            source.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            val conversation = compose.onNodeWithTag("conversation")
-            compose.waitUntil(10_000) { conversation.fetchSemanticsNodeOrNull() != null }
+    fun sourceReturnRestoresSourceButtonFocusAfterPredictiveBackCommit() = withHardwareKeyboard {
+        openFeed()
+        val source = compose.onNodeWithText(label(R.string.for_you_source), substring = true)
+        source.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        source.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        val conversation = compose.onNodeWithTag("conversation")
+        compose.waitUntil(10_000) { conversation.fetchSemanticsNodeOrNull() != null }
 
-            val back = PredictiveBackGesture(compose)
-            back.start()
-            back.cancel()
-            conversation.assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        back.start()
+        back.cancel()
+        conversation.assertIsDisplayed()
 
-            back.start()
-            back.commit()
-            awaitText(FIRST_SUGGESTION_TITLE)
-            compose
-                .onNodeWithText(label(R.string.for_you_source), substring = true)
-                .assertIsFocused()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
+        back.start()
+        back.commit()
+        awaitText(FIRST_SUGGESTION_TITLE)
+        compose.onNodeWithText(label(R.string.for_you_source), substring = true).assertIsFocused()
     }
 
     @Test
@@ -433,15 +454,10 @@ class ForYouRootTest : ForYouRootFixture() {
         assertEquals(0, fixture.listVisits)
         assertTrue(fixture.reads.isEmpty())
         application.releaseSummary.countDown()
-        compose.waitUntil(10_000) {
-            compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull()?.config?.getOrElse(
-                SemanticsProperties.StateDescription,
-            ) {
-                ""
-            } == "3 unread cards"
-        }
-        val entryBounds = compose.onNodeWithTag("for_you_entry").getUnclippedBoundsInRoot()
-        compose.onNodeWithTag("for_you_entry").performClick()
+        val entryNode = compose.onNodeWithTag("for_you_entry")
+        entryNode.awaitStateDescription("3 unread cards")
+        val entryBounds = entryNode.getUnclippedBoundsInRoot()
+        entryNode.performClick()
         awaitText(FIRST_SUGGESTION_TITLE)
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION) }
         val cards = compose.onNodeWithTag("for_you_card_pager")
@@ -470,16 +486,9 @@ class ForYouRootTest : ForYouRootFixture() {
         awaitText(NEXT_SUGGESTION_TITLE)
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
         compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
-        compose.waitUntil(10_000) {
-            compose.onNodeWithTag("for_you_entry").fetchSemanticsNodeOrNull()?.config?.getOrElse(
-                SemanticsProperties.StateDescription,
-            ) {
-                ""
-            } == "1 unread card"
-        }
-        assertEquals(entryBounds, compose.onNodeWithTag("for_you_entry").getUnclippedBoundsInRoot())
-        compose
-            .onNodeWithTag("for_you_entry")
+        entryNode.awaitStateDescription("1 unread card")
+        assertEquals(entryBounds, entryNode.getUnclippedBoundsInRoot())
+        entryNode
             .assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 unread card"),
             )
@@ -570,14 +579,12 @@ class ForYouRootTest : ForYouRootFixture() {
         }
         val entry = compose.onNodeWithTag("for_you_entry")
         val skeleton = compose.onNodeWithContentDescription(label(R.string.for_you_loading))
-        try {
+        releaseLatches(release) {
             compose.waitUntil(10_000) { entry.fetchSemanticsNodeOrNull() != null }
             entry.performClick()
             compose.waitUntil(10_000) { requested.count == 0L }
             val startedAt = compose.runOnIdle {
-                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-                val state = checkNotNull(session.uiState.value.ready?.forYou).state.value
-                checkNotNull(state.initialReadStartedAt)
+                checkNotNull(forYouModel().state.value.initialReadStartedAt)
             }
             compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
             entry.assertIsDisplayed()
@@ -586,15 +593,13 @@ class ForYouRootTest : ForYouRootFixture() {
             // The read's monotonic clock advances independently of the test clocks.
             val deadline = startedAt + ContentReadFeedbackDelayMillis.milliseconds
             compose.waitUntil(10_000) { deadline.hasPassedNow() }
-            compose.mainClock.autoAdvance = false
-            entry.performClick()
-            // Keep the reentry window shorter than a fresh skeleton delay.
-            compose.mainClock.advanceTimeBy(128)
-            skeleton.assertIsDisplayed()
-            assertEquals(1, fixture.listVisits)
-        } finally {
-            release.countDown()
-            compose.mainClock.autoAdvance = true
+            compose.runWithManualClock {
+                entry.performClick()
+                // Keep the reentry window shorter than a fresh skeleton delay.
+                compose.mainClock.advanceTimeBy(128)
+                skeleton.assertIsDisplayed()
+                assertEquals(1, fixture.listVisits)
+            }
         }
         awaitText(FIRST_SUGGESTION_TITLE)
         skeleton.assertDoesNotExist()
@@ -654,18 +659,13 @@ class ForYouRootTest : ForYouRootFixture() {
             refreshStarted.countDown()
             releaseRefresh.await()
         }
-        try {
-            compose.runOnIdle {
-                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-                checkNotNull(session.uiState.value.ready?.forYou).load()
-            }
+        releaseLatches(releaseRefresh) {
+            compose.runOnIdle { forYouModel().load() }
             compose.waitUntil(10_000) { refreshStarted.count == 0L }
             fixture.empty = true
             fixture.failFeedback = true
             compose.onNodeWithText(label(R.string.for_you_later)).performScrollTo().performClick()
             compose.waitUntil(10_000) { fixture.feedback.isNotEmpty() }
-        } finally {
-            releaseRefresh.countDown()
         }
         awaitText(label(R.string.for_you_empty))
     }
@@ -682,10 +682,7 @@ class ForYouRootTest : ForYouRootFixture() {
         val source = compose.onNodeWithText(label(R.string.for_you_source), substring = true)
         try {
             openFeed()
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                earlierLookup.isCompleted
-            }
+            waitUntilMainIdle { earlierLookup.isCompleted }
             feed.missingSource = true
             source.performScrollTo().performClick()
             awaitText(label(R.string.for_you_chat_failed))
@@ -697,10 +694,7 @@ class ForYouRootTest : ForYouRootFixture() {
         }
 
         val earlierJob = runBlocking { earlierLookup.await() }
-        compose.waitUntil(10_000) {
-            shadowOf(Looper.getMainLooper()).idle()
-            earlierJob.isCompleted
-        }
+        waitUntilMainIdle { earlierJob.isCompleted }
         source.assertDoesNotExist()
         compose.onNodeWithText("Start a new chat and send").assertExists()
     }
@@ -748,10 +742,7 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.cardsFailureStatus = 400
         reloadFeed()
         compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-                session.uiState.value.ready?.forYou?.state?.value?.refreshFailure != null
-            }
+            compose.runOnIdle { forYouModelOrNull()?.state?.value?.refreshFailure != null }
         }
         compose.onNodeWithText(label(R.string.for_you_action_failed)).assertIsDisplayed()
 
@@ -761,7 +752,7 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.nextSuggestionTitle = refreshedTitle
         fixture.cardsFailureStatus = null
         fixture.failFeedback = false
-        try {
+        releaseLatches(releaseRefresh) {
             compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
             compose
                 .onNodeWithText(label(R.string.for_you_feedback_done))
@@ -769,8 +760,6 @@ class ForYouRootTest : ForYouRootFixture() {
                 .assertIsDisplayed()
                 .pressEnter()
             awaitText(NEXT_SUGGESTION_TITLE)
-        } finally {
-            releaseRefresh.countDown()
         }
 
         // The cached next card can appear before the recovery refresh clears its failure.
@@ -801,16 +790,8 @@ class ForYouRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h470dp")
-    fun theLargeDirectionDestinationStaysBelowTheStatusBarWithTheImeOpen() {
-        val fontScale = RuntimeEnvironment.getFontScale()
-        try {
-            RuntimeEnvironment.setFontScale(2f)
-            compose.activityRule.scenario.recreate()
-            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
-            assertDirectionEditorAvoidsTallIme()
-        } finally {
-            RuntimeEnvironment.setFontScale(fontScale)
-        }
+    fun theLargeDirectionDestinationStaysBelowTheStatusBarWithTheImeOpen() = withLargeText {
+        assertDirectionEditorAvoidsTallIme()
     }
 
     private fun assertDirectionEditorAvoidsTallIme(
@@ -910,17 +891,12 @@ class ForYouRootTest : ForYouRootFixture() {
             submitted.countDown()
             release.await()
         }
-        try {
+        releaseLatches(release) {
             compose.onNodeWithContentDescription(label(R.string.composer_send)).performClick()
             awaitText(label(R.string.composer_skip_attachments_title))
             compose.onNodeWithText(label(R.string.composer_skip_attachments_send)).performClick()
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                submitted.count == 0L
-            }
+            waitUntilMainIdle { submitted.count == 0L }
             attachment.assertDoesNotExist()
-        } finally {
-            release.countDown()
         }
 
         awaitText(label(R.string.composer_first_send_rejected))
@@ -951,16 +927,13 @@ class ForYouRootTest : ForYouRootFixture() {
             releaseDraftWrite.await()
         }
         fixture.failConsume = true
-        try {
+        releaseLatches(releaseDraftWrite) {
             openFeed()
             val option = compose.onNodeWithText("Continue in the original chat")
             option.performScrollTo().performClick()
             awaitText(label(R.string.for_you_action_failed))
             assertEquals(1, fixture.consumes.size)
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
-                draftWriteStarted.count == 0L
-            }
+            waitUntilMainIdle(idleMillis = 500) { draftWriteStarted.count == 0L }
 
             fixture.firstPresetThread = null
             fixture.firstSuggestionTitle = "Updated interview follow-up"
@@ -969,8 +942,7 @@ class ForYouRootTest : ForYouRootFixture() {
             awaitText("Updated interview follow-up")
             option.performScrollTo().performClick()
 
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitUntilMainIdle {
                 fixture.consumes.size >= 2 || fixture.composer.inputs.isNotEmpty()
             }
             assertTrue(fixture.composer.inputs.isEmpty())
@@ -979,8 +951,6 @@ class ForYouRootTest : ForYouRootFixture() {
             compose
                 .onNodeWithTag("message_input")
                 .assertTextContains("Sort the interview notes into next steps.")
-        } finally {
-            releaseDraftWrite.countDown()
         }
     }
 
@@ -999,13 +969,7 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.failConsume = false
         compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
         openFeed()
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-                CHAT_PERSONAL in
-                    session.uiState.value.ready?.forYou?.state?.value?.unavailableSources.orEmpty()
-            }
-        }
+        awaitUnavailableSource(CHAT_PERSONAL)
         compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
         compose.onNodeWithText("Continue in the original chat").performScrollTo().performClick()
 
@@ -1062,13 +1026,7 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.failConsume = false
         compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
         openFeed("Updated interview follow-up")
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-                CHAT_PERSONAL in
-                    session.uiState.value.ready?.forYou?.state?.value?.unavailableSources.orEmpty()
-            }
-        }
+        awaitUnavailableSource(CHAT_PERSONAL)
         compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
         option.performScrollTo().performClick()
 
@@ -1094,18 +1052,14 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.firstPresetThread = CHAT_PERSONAL
         fixture.firstSuggestionTitle = "Updated interview follow-up"
         // Deliver the old click after the model refreshes but before recomposition rebinds it.
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             val model = reloadFeed()
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitUntilMainIdle {
                 val card = model.state.value.current as? ForYouCard.Suggestion
                 card?.content?.title == fixture.firstSuggestionTitle
             }
             compose.onNodeWithText(FIRST_SUGGESTION_TITLE).assertExists()
             compose.runOnIdle { assertTrue(outdatedClick()) }
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
 
         awaitText(fixture.firstSuggestionTitle)
@@ -1113,8 +1067,7 @@ class ForYouRootTest : ForYouRootFixture() {
         assertTrue(fixture.consumes.isEmpty())
         option.performScrollTo().performClick()
 
-        compose.waitUntil(10_000) {
-            shadowOf(Looper.getMainLooper()).idle()
+        waitUntilMainIdle {
             fixture.consumes.isNotEmpty() || fixture.composer.inputs.isNotEmpty()
         }
         assertTrue(fixture.composer.inputs.isEmpty())
@@ -1154,8 +1107,7 @@ class ForYouRootTest : ForYouRootFixture() {
         input.assertTextContains(original)
         input.performTextReplacement(firstEdit)
         input.performTextReplacement("$firstEdit this week")
-        compose.waitUntil(10_000) {
-            shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS)
+        waitUntilMainIdle(idleMillis = 500) {
             fixture.composer.drafts[path].toString().contains("after the call this week")
         }
         fun assertReferencedText(parts: JsonArray) {
@@ -1217,11 +1169,7 @@ class ForYouRootTest : ForYouRootFixture() {
         compose
             .onNodeWithContentDescription(label(R.string.for_you_position_description, 1, 3))
             .assertIsDisplayed()
-        val layouts = mutableListOf<TextLayoutResult>()
-        position.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
-        }
-        val style = layouts.single().layoutInput.style
+        val style = position.textLayoutResult().layoutInput.style
         assertEquals(OkouTypography.labelLarge.fontSize, style.fontSize)
         assertEquals(OkouTypography.labelLarge.lineHeight, style.lineHeight)
         assertEquals(OkouTypography.labelLarge.fontWeight, style.fontWeight)
@@ -1243,21 +1191,7 @@ class ForYouRootTest : ForYouRootFixture() {
         previous.assertIsEnabled()
     }
 
-    private fun reloadFeed() = compose.runOnIdle {
-        val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
-        checkNotNull(session.uiState.value.ready?.forYou).also { it.load() }
-    }
-
-    private fun withHardwareKeyboard(run: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            run()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
-    }
+    private fun reloadFeed() = compose.runOnIdle { forYouModel().also { it.load() } }
 
     private fun SemanticsNodeInteraction.pressEnter() =
         performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().performKeyInput {
@@ -1280,14 +1214,7 @@ class ForYouRootTest : ForYouRootFixture() {
                 .addAttachments(DraftInput(target.key), listOf(selection))
         }
         val attachment = compose.onNodeWithContentDescription("unavailable.txt")
-        val reselect = label(R.string.chat_attachment_reselect)
-        compose.waitUntil(10_000) {
-            attachment.fetchSemanticsNodeOrNull()?.config?.getOrElse(
-                SemanticsProperties.StateDescription,
-            ) {
-                ""
-            } == reselect
-        }
+        attachment.awaitStateDescription(label(R.string.chat_attachment_reselect))
         return attachment
     }
 }

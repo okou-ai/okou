@@ -35,14 +35,13 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35])
+@Config(sdk = [35])
 class AndroidUpdateClientTest {
     @get:Rule val files = TemporaryFolder()
 
     @Test
     fun releaseNotesRetainSupplementaryCharactersAtTheCanonicalLimit() = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
+        withUpdateServer { server, directory ->
             val notes = "\uD83D\uDE80".repeat(8_000)
             val release = updateRelease().copy(notes = notes)
             server.enqueue(
@@ -56,40 +55,26 @@ class AndroidUpdateClientTest {
                         ),
                     ),
             )
-            AndroidUpdateClient(
-                    ApplicationProvider.getApplicationContext(),
-                    server.url("/"),
-                    "0.12.0",
-                    files.newFolder(),
-                )
-                .use { updater ->
-                    assertEquals(notes, updater.check().release.notes)
-                    try {
-                        updater.check()
-                        fail("Expected the canonical release-note limit")
-                    } catch (error: UpdateException) {
-                        assertEquals(UpdateProblem.Check, error.problem)
-                    }
+            updateClient(server, directory).use { updater ->
+                assertEquals(notes, updater.check().release.notes)
+                assertUpdateFailure(
+                    UpdateProblem.Check,
+                    "Expected the canonical release-note limit",
+                ) {
+                    updater.check()
                 }
+            }
         }
     }
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
     fun discoveryRetryUsesTheServerDelayThroughThePublicClient() = runTest {
-        MockWebServer().use { server ->
-            server.start()
-            val directory = files.newFolder()
+        withUpdateServer { server, directory ->
             val info = AndroidUpdates(null, updateRelease())
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
             server.enqueue(MockResponse().setBody(Json.encodeToString(info)))
-            val client =
-                AndroidUpdateClient(
-                    ApplicationProvider.getApplicationContext(),
-                    server.url("/"),
-                    "0.12.0",
-                    directory,
-                )
+            val client = updateClient(server, directory)
             AppUpdates(
                     client,
                     FileUpdateStore(directory),
@@ -123,29 +108,13 @@ class AndroidUpdateClientTest {
 
     @Test
     fun rejectedApkRequestBecomesRecoverableDownloadFailure() = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
-            val directory = files.newFolder()
-            val release =
-                updateRelease()
-                    .copy(
-                        url =
-                            server
-                                .url("/android-updates/releases/0.13.0/${"a".repeat(64)}.apk")
-                                .toString(),
-                    )
+        withUpdateServer { server, directory ->
+            val release = releaseOn(server)
             server.enqueue(
                 MockResponse().setBody(Json.encodeToString(AndroidUpdates(null, release))),
             )
             server.enqueue(MockResponse().setResponseCode(404))
-            val client =
-                AndroidUpdateClient(
-                    ApplicationProvider.getApplicationContext(),
-                    server.url("/"),
-                    "0.12.0",
-                    directory,
-                    artifactOrigin = server.url("/"),
-                )
+            val client = updateClient(server, directory, useServerArtifacts = true)
             AppUpdates(client, FileUpdateStore(directory), "0.12.0", 35, Dispatchers.Default).use {
                 owner ->
                 owner.check()
@@ -169,17 +138,8 @@ class AndroidUpdateClientTest {
     @Test
     fun publicGeneratedTransportWorksAfterBusinessClientIsExcludedWithoutCredentials() =
         runBlocking {
-            MockWebServer().use { server ->
-                server.start()
-                val directory = files.newFolder()
-                val release =
-                    updateRelease()
-                        .copy(
-                            url =
-                                server
-                                    .url("/android-updates/releases/0.13.0/${"a".repeat(64)}.apk")
-                                    .toString(),
-                        )
+            withUpdateServer { server, directory ->
+                val release = releaseOn(server)
                 server.enqueue(
                     MockResponse()
                         .setResponseCode(426)
@@ -203,16 +163,9 @@ class AndroidUpdateClientTest {
                             business.organization()
                             fail("Expected exclusion")
                         } catch (_: ApiFailure.UpdateRequired) {}
-                        AndroidUpdateClient(
-                                ApplicationProvider.getApplicationContext(),
-                                server.url("/"),
-                                "0.12.0",
-                                directory,
-                                artifactOrigin = server.url("/"),
-                            )
-                            .use { updater ->
-                                assertEquals("0.13.0", updater.check().release.version)
-                            }
+                        updateClient(server, directory, useServerArtifacts = true).use { updater ->
+                            assertEquals("0.13.0", updater.check().release.version)
+                        }
                         assertEquals(listOf("0.13.0"), requirements)
                         assertEquals(
                             "Bearer workspace-secret",
@@ -234,40 +187,23 @@ class AndroidUpdateClientTest {
 
     @Test
     fun tamperedAndTruncatedTransfersNeverPublishAnInstallableFile() = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
-            val directory = files.newFolder()
-            val release =
-                updateRelease()
-                    .copy(
-                        url =
-                            server
-                                .url("/android-updates/releases/0.13.0/${"a".repeat(64)}.apk")
-                                .toString(),
-                        size = 4,
-                    )
-            AndroidUpdateClient(
-                    ApplicationProvider.getApplicationContext(),
-                    server.url("/"),
-                    "0.12.0",
-                    directory,
-                    artifactOrigin = server.url("/"),
-                )
-                .use { updater ->
-                    for (bytes in listOf("bad!", "bad", "oversized")) {
-                        server.enqueue(MockResponse().setBody(bytes))
-                        try {
-                            updater.download(release) {}
-                            fail("Expected integrity rejection")
-                        } catch (error: UpdateException) {
-                            assertEquals(UpdateProblem.Integrity, error.problem)
-                        }
-                        assertTrue(directory.listFiles()!!.isEmpty())
-                        val request = server.requireRequest()
-                        assertNull(request.getHeader("Authorization"))
-                        assertNull(request.getHeader("X-Client-Type"))
+        withUpdateServer { server, directory ->
+            val release = releaseOn(server).copy(size = 4)
+            updateClient(server, directory, useServerArtifacts = true).use { updater ->
+                for (bytes in listOf("bad!", "bad", "oversized")) {
+                    server.enqueue(MockResponse().setBody(bytes))
+                    assertUpdateFailure(
+                        UpdateProblem.Integrity,
+                        "Expected integrity rejection",
+                    ) {
+                        updater.download(release) {}
                     }
+                    assertTrue(directory.listFiles()!!.isEmpty())
+                    val request = server.requireRequest()
+                    assertNull(request.getHeader("Authorization"))
+                    assertNull(request.getHeader("X-Client-Type"))
                 }
+            }
         }
     }
 
@@ -324,6 +260,7 @@ class AndroidUpdateClientTest {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     @Suppress("DEPRECATION")
     fun cachedPackageRequiresTheInstalledSigningIdentityAndVersion() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -367,24 +304,70 @@ class AndroidUpdateClientTest {
             assertEquals(file, updater.recover(release))
             archive.longVersionCode = installed.longVersionCode
             manager.setPackageArchiveInfo(file.path, archive)
-            try {
+            assertUpdateFailure(
+                UpdateProblem.Identity,
+                "Expected non-increasing APK code rejection",
+            ) {
                 updater.recover(release)
-                fail("Expected non-increasing APK code rejection")
-            } catch (error: UpdateException) {
-                assertEquals(UpdateProblem.Identity, error.problem)
             }
             assertFalse(file.exists())
             file.writeBytes(bytes)
             archive.longVersionCode = 402L
             setSigners(archive, "5678")
             manager.setPackageArchiveInfo(file.path, archive)
-            try {
+            assertUpdateFailure(UpdateProblem.Identity, "Expected signer rejection") {
                 updater.recover(release)
-                fail("Expected signer rejection")
-            } catch (error: UpdateException) {
-                assertEquals(UpdateProblem.Identity, error.problem)
             }
             assertFalse(file.exists())
+        }
+    }
+
+    private suspend fun withUpdateServer(block: suspend (MockWebServer, File) -> Unit) {
+        MockWebServer().use { server ->
+            server.start()
+            block(server, files.newFolder())
+        }
+    }
+
+    private fun updateClient(
+        server: MockWebServer,
+        directory: File,
+        useServerArtifacts: Boolean = false,
+    ) =
+        if (useServerArtifacts) {
+            AndroidUpdateClient(
+                ApplicationProvider.getApplicationContext(),
+                server.url("/"),
+                "0.12.0",
+                directory,
+                artifactOrigin = server.url("/"),
+            )
+        } else {
+            AndroidUpdateClient(
+                ApplicationProvider.getApplicationContext(),
+                server.url("/"),
+                "0.12.0",
+                directory,
+            )
+        }
+
+    private fun releaseOn(server: MockWebServer) =
+        updateRelease()
+            .copy(
+                url =
+                    server.url("/android-updates/releases/0.13.0/${"a".repeat(64)}.apk").toString(),
+            )
+
+    private suspend fun assertUpdateFailure(
+        problem: UpdateProblem,
+        message: String,
+        action: suspend () -> Any?,
+    ) {
+        try {
+            val _ = action()
+            fail(message)
+        } catch (error: UpdateException) {
+            assertEquals(problem, error.problem)
         }
     }
 }

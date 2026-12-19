@@ -2,8 +2,10 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.feature.settings.R as SettingsR
+import android.app.Instrumentation
 import android.app.LocaleManager
 import android.app.UiModeManager
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.view.KeyEvent
@@ -104,7 +106,7 @@ class NativeShellTest {
             val minChoiceHeight = (56 * app.resources.displayMetrics.density).roundToInt()
             fun button(id: Int) =
                 reveal(
-                    By.pkg(app.packageName)
+                    app.pkgSelector()
                         .clickable(true)
                         .checkable(false)
                         .enabled(true)
@@ -158,7 +160,7 @@ class NativeShellTest {
             openPicker(SettingsR.string.palette_blue_horizon, SettingsR.string.palette_blue_horizon)
             dismissPicker(SettingsR.string.palette_blue_horizon)
             await("Restored palette label is Traditional Chinese") {
-                findCurrent(By.pkg(app.packageName).text("藍色地平線")) != null
+                findCurrent(app.pkgText("藍色地平線")) != null
             }
             openPicker(SettingsR.string.language_zh_hant, SettingsR.string.language_zh_hant)
             dismissPicker(SettingsR.string.language_zh_hant)
@@ -167,29 +169,11 @@ class NativeShellTest {
     @Test
     fun launcherRelaunchAfterNonLauncherStartReusesActivityAndBackExitsApp() =
         onIsolatedDevice("launcher-relaunch") {
-            val initialStart =
-                device.executeShellCommand(
-                    "am start -W -f 0x10008000" +
-                        " -n ${app.packageName}/${MainActivity::class.java.name}",
-                )
-            assertTrue(
-                "Initial start succeeded: $initialStart",
-                initialStart.contains("Status: ok"),
-            )
-            device.awaitChatList(app)
-            var initialActivity: MainActivity? = null
-            var initialSession: SessionModel? = null
-            awaitActivity("Initial MainActivity resumed") { activity ->
-                initialActivity = activity
-                initialSession = ViewModelProvider(activity)[SessionModel::class.java]
-                true
-            }
-            val expectedActivity = checkNotNull(initialActivity)
-            val expectedSession = checkNotNull(initialSession)
+            val (expectedActivity, expectedSession) = startNonLauncherMain()
 
             assertTrue("Home key injected", device.pressHome())
             await("MainActivity stopped after pressing Home") {
-                !device.hasObject(By.pkg(app.packageName)) &&
+                !device.hasObject(app.pkgSelector()) &&
                     activitiesInStage(Stage.STOPPED).contains(expectedActivity)
             }
 
@@ -215,32 +199,14 @@ class NativeShellTest {
             assertTrue("System Back key injected", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             assertTrue(
                 "Back from root chat list leaves the app",
-                device.wait(Until.gone(By.pkg(app.packageName)), WAIT),
+                device.waitGone(app.pkgSelector()),
             )
         }
 
     @Test
     fun launcherRelaunchOverChildActivityFinishesDuplicateAndPreservesChild() =
         onIsolatedDevice("launcher-relaunch-over-child") {
-            val initialStart =
-                device.executeShellCommand(
-                    "am start -W -f 0x10008000" +
-                        " -n ${app.packageName}/${MainActivity::class.java.name}",
-                )
-            assertTrue(
-                "Initial start succeeded: $initialStart",
-                initialStart.contains("Status: ok"),
-            )
-            device.awaitChatList(app)
-            var initialActivity: MainActivity? = null
-            var initialSession: SessionModel? = null
-            awaitActivity("Initial MainActivity resumed") { activity ->
-                initialActivity = activity
-                initialSession = ViewModelProvider(activity)[SessionModel::class.java]
-                true
-            }
-            val expectedActivity = checkNotNull(initialActivity)
-            val expectedSession = checkNotNull(initialSession)
+            val (expectedActivity, expectedSession) = startNonLauncherMain()
             var childActivity: ComponentActivity? = null
             instrumentation.runOnMainSync {
                 expectedActivity.startActivity(
@@ -255,7 +221,7 @@ class NativeShellTest {
 
             assertTrue("Home key injected", device.pressHome())
             await("Task activities stopped after pressing Home") {
-                !device.hasObject(By.pkg(app.packageName)) &&
+                !device.hasObject(app.pkgSelector()) &&
                     activitiesInStage(Stage.STOPPED)
                         .containsAll(
                             listOf(expectedActivity, expectedChild),
@@ -271,7 +237,7 @@ class NativeShellTest {
                 )
             assertFalse("Launcher relaunch failed: $output", output.contains("Error:"))
             await("Duplicate MainActivity finished and child activity regained window focus") {
-                device.hasObject(By.pkg(app.packageName)) &&
+                device.hasObject(app.pkgSelector()) &&
                     isResumedWithWindowFocus(expectedChild) &&
                     activeMainActivities() == listOf(expectedActivity)
             }
@@ -294,9 +260,30 @@ class NativeShellTest {
             )
             assertTrue(
                 "Back from root chat list leaves the app",
-                device.wait(Until.gone(By.pkg(app.packageName)), WAIT),
+                device.waitGone(app.pkgSelector()),
             )
         }
+
+    private fun startNonLauncherMain(): Pair<MainActivity, SessionModel> {
+        val initialStart =
+            device.executeShellCommand(
+                "am start -W -f 0x10008000" +
+                    " -n ${app.packageName}/${MainActivity::class.java.name}",
+            )
+        assertTrue(
+            "Initial start succeeded: $initialStart",
+            initialStart.contains("Status: ok"),
+        )
+        device.awaitChatList(app)
+        var initialActivity: MainActivity? = null
+        var initialSession: SessionModel? = null
+        awaitActivity("Initial MainActivity resumed") { activity ->
+            initialActivity = activity
+            initialSession = ViewModelProvider(activity)[SessionModel::class.java]
+            true
+        }
+        return checkNotNull(initialActivity) to checkNotNull(initialSession)
+    }
 
     private fun launch() {
         check(scenario == null)
@@ -323,11 +310,11 @@ class NativeShellTest {
     }
 
     private fun text(id: Int): UiObject2 =
-        requireNotNull(device.wait(Until.findObject(label(id)), WAIT)) {
+        requireNotNull(device.waitObject(label(id))) {
             "Native control not found: ${app.getString(id)}"
         }
 
-    private fun label(id: Int): BySelector = By.pkg(app.packageName).text(app.getString(id))
+    private fun label(id: Int): BySelector = app.pkgText(id)
 
     private fun findCurrent(target: BySelector): UiObject2? {
         // API 35 can retain offscreen Compose descendants after a scroll without events.
@@ -337,36 +324,26 @@ class NativeShellTest {
 
     private fun reveal(target: BySelector, value: String, firstChoice: Int? = null): UiObject2 {
         if (findCurrent(target) == null) {
-            val selector = By.pkg(app.packageName).scrollable(true)
+            val selector = app.pkgSelector().scrollable(true)
             if (firstChoice != null) selector.hasDescendant(appearanceOption(firstChoice))
-            fun container() = requireNotNull(device.wait(Until.findObject(selector), WAIT))
-            val visible =
-                object : Condition<UiObject2, Boolean> {
-                    override fun apply(container: UiObject2) = findCurrent(target) != null
-                }
+            fun container() = requireNotNull(device.waitObject(selector))
+            val visible = Condition<UiObject2, Boolean> { _ -> findCurrent(target) != null }
             // The sheet starts at the first choice. The overview can retain a scroll.
             if (firstChoice != null || !container().scrollUntil(Direction.UP, visible)) {
                 container().scrollUntil(Direction.DOWN, visible)
             }
         }
-        return requireNotNull(
-            device.wait(
-                object : Condition<UiDevice, UiObject2?> {
-                    override fun apply(device: UiDevice) = findCurrent(target)
-                },
-                WAIT,
-            ),
-        ) {
+        return requireNotNull(device.waitFor { findCurrent(target) }) {
             "Native preference control not reachable: $value"
         }
     }
 
     // Compose exposes the label as a child of the native checkable option.
     private fun appearanceOption(id: Int): BySelector =
-        By.pkg(app.packageName).checkable(true).hasDescendant(label(id))
+        app.pkgSelector().checkable(true).hasDescendant(label(id))
 
     private fun appearanceRow() =
-        By.pkg(app.packageName)
+        app.pkgSelector()
             .clickable(true)
             .checkable(false)
             .enabled(true)
@@ -378,8 +355,7 @@ class NativeShellTest {
     }
 
     private fun selectAppearance(id: Int) {
-        requireNotNull(device.wait(Until.findObject(appearanceOption(id).enabled(true)), WAIT))
-            .click()
+        requireNotNull(device.waitObject(appearanceOption(id).enabled(true))).click()
         await("Appearance choice is applied") {
             !device.hasObject(appearanceOption(id)) &&
                 device.hasObject(appearanceRow().hasDescendant(label(id)))
@@ -472,15 +448,7 @@ class NativeShellTest {
         activeActivities().filterIsInstance<MainActivity>()
 
     private fun await(description: String, check: () -> Boolean) {
-        assertTrue(
-            description,
-            device.wait(
-                object : Condition<UiDevice, Boolean> {
-                    override fun apply(device: UiDevice) = check()
-                },
-                WAIT,
-            ) == true,
-        )
+        assertTrue(description, device.waitCondition { check() })
     }
 
     private fun isNight(activity: MainActivity): Boolean =
@@ -488,53 +456,142 @@ class NativeShellTest {
             Configuration.UI_MODE_NIGHT_YES
 
     /** Capture before cleanup; preserve every primary/diagnostic/restoration failure. */
-    private fun onIsolatedDevice(name: String, test: () -> Unit) {
-        val apiFixture = app as TestOkouApplication
-        val apiPreferences = apiFixture.snapshotApiPreferences()
-        val cacheSnapshot =
-            ChatCacheSnapshot(app.noBackupFilesDir.resolve("chat-list"), app.chatCache)
-        val locales = requireNotNull(app.getSystemService(LocaleManager::class.java))
-        val applicationLocales = locales.applicationLocales
-        val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
-        val nightMode = mode.nightMode
-        val failures = mutableListOf<Throwable>()
-        try {
+    private fun onIsolatedDevice(name: String, test: () -> Unit) =
+        runNativeCase(
+            screenshotName = "$name-failure",
+            hierarchyName = "$name-hierarchy.xml",
+            device = device,
+        ) {
+            val locales = requireNotNull(app.getSystemService(LocaleManager::class.java))
+            val applicationLocales = locales.applicationLocales
+            val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
+            val nightMode = mode.nightMode
+            onCleanup { automation.dropShellPermissionIdentity() }
+            onCleanup { mode.nightMode = nightMode }
+            onCleanup { locales.applicationLocales = applicationLocales }
             automation.adoptShellPermissionIdentity("android.permission.MODIFY_DAY_NIGHT_MODE")
-            apiFixture.restoreApiPreferences(emptyMap())
+            preserveAppState(clearPreferences = true)
+            onCleanup { closeActivity() }
             test()
-        } catch (failure: Throwable) {
-            failures += failure
-            try {
-                takeScreenshot().writeToTestStorage("$name-failure")
-            } catch (diagnostic: Throwable) {
-                failure.addSuppressed(diagnostic)
-            }
-            try {
-                TestStorage().openOutputFile("$name-hierarchy.xml").use {
-                    device.dumpWindowHierarchy(it)
-                }
-            } catch (diagnostic: Throwable) {
-                failure.addSuppressed(diagnostic)
-            }
-        } finally {
-            fun restore(action: () -> Unit) {
-                try {
-                    action()
-                } catch (failure: Throwable) {
-                    failures += failure
-                }
-            }
-            restore { closeActivity() }
-            restore { cacheSnapshot.restore() }
-            restore { apiFixture.restoreApiPreferences(apiPreferences) }
-            restore { locales.applicationLocales = applicationLocales }
-            restore { mode.nightMode = nightMode }
-            restore { automation.dropShellPermissionIdentity() }
         }
-        MultipleFailureException.assertEmpty(failures)
+}
+
+internal const val NATIVE_WAIT_MS = 10_000L
+
+internal class NativeCaseScope(
+    val instrumentation: Instrumentation,
+    val device: UiDevice,
+    private val failures: MutableList<Throwable>,
+) {
+    private val cleanups = mutableListOf<() -> Unit>()
+    private var failureDiagnostic: ((Throwable) -> Unit)? = null
+
+    val app: TestOkouApplication
+        get() = instrumentation.targetContext.applicationContext as TestOkouApplication
+
+    val failed: Boolean
+        get() = failures.isNotEmpty()
+
+    fun onCleanup(action: () -> Unit) {
+        cleanups += action
     }
 
-    private companion object {
-        const val WAIT = 10_000L
+    fun onFailure(action: (Throwable) -> Unit) {
+        failureDiagnostic = action
+    }
+
+    fun preserveAppState(clearPreferences: Boolean = false) {
+        val preferences = app.snapshotApiPreferences()
+        val cache = ChatCacheSnapshot(app.noBackupFilesDir.resolve("chat-list"), app.chatCache)
+        onCleanup { app.restoreApiPreferences(preferences) }
+        onCleanup { cache.restore() }
+        if (clearPreferences) app.restoreApiPreferences(emptyMap())
+    }
+
+    fun preserveAuth(): TestAuthentication {
+        val auth = app.authentication as TestAuthentication
+        val original = auth.state.value
+        onCleanup { auth.state.value = original }
+        return auth
+    }
+
+    internal fun captureFailure(error: Throwable, screenshotName: String, hierarchyName: String?) {
+        fun runDiagnostic(capture: () -> Unit) {
+            try {
+                capture()
+            } catch (diagnostic: Throwable) {
+                error.addSuppressed(diagnostic)
+            }
+        }
+        failureDiagnostic?.let { action -> runDiagnostic { action(error) } }
+        runDiagnostic { takeScreenshot().writeToTestStorage(screenshotName) }
+        if (hierarchyName != null) {
+            runDiagnostic {
+                TestStorage().openOutputFile(hierarchyName).use {
+                    device.dumpWindowHierarchy(it)
+                }
+            }
+        }
+    }
+
+    internal fun runCleanups() {
+        for (cleanup in cleanups.asReversed()) {
+            try {
+                cleanup()
+            } catch (error: Throwable) {
+                failures += error
+            }
+        }
     }
 }
+
+internal fun runNativeCase(
+    screenshotName: String,
+    hierarchyName: String? = null,
+    device: UiDevice? = null,
+    block: NativeCaseScope.() -> Unit,
+) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val resolvedDevice = device ?: UiDevice.getInstance(instrumentation)
+    val failures = mutableListOf<Throwable>()
+    val scope = NativeCaseScope(instrumentation, resolvedDevice, failures)
+    try {
+        scope.block()
+    } catch (error: Throwable) {
+        failures += error
+        scope.captureFailure(error, screenshotName, hierarchyName)
+    } finally {
+        scope.runCleanups()
+    }
+    MultipleFailureException.assertEmpty(failures)
+}
+
+internal fun Context.pkgSelector(): BySelector = By.pkg(packageName)
+
+internal fun Context.pkgText(text: String): BySelector = By.pkg(packageName).text(text)
+
+internal fun Context.pkgText(id: Int): BySelector = pkgText(getString(id))
+
+internal fun Context.pkgDesc(desc: String): BySelector = By.pkg(packageName).desc(desc)
+
+internal fun Context.pkgDesc(id: Int): BySelector = pkgDesc(getString(id))
+
+internal fun UiDevice.waitCondition(
+    timeoutMs: Long = NATIVE_WAIT_MS,
+    predicate: UiDevice.() -> Boolean,
+): Boolean = wait(Condition<UiDevice, Boolean> { it.predicate() }, timeoutMs) == true
+
+internal fun <T : Any> UiDevice.waitFor(
+    timeoutMs: Long = NATIVE_WAIT_MS,
+    produce: UiDevice.() -> T?,
+): T? = wait(Condition<UiDevice, T?> { it.produce() }, timeoutMs)
+
+internal fun UiDevice.waitObject(
+    selector: BySelector,
+    timeoutMs: Long = NATIVE_WAIT_MS,
+): UiObject2? = wait(Until.findObject(selector), timeoutMs)
+
+internal fun UiDevice.waitGone(
+    selector: BySelector,
+    timeoutMs: Long = NATIVE_WAIT_MS,
+): Boolean = wait(Until.gone(selector), timeoutMs) == true

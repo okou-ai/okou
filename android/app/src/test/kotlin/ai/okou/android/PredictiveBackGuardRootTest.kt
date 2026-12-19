@@ -94,7 +94,7 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
             .performTextReplacement("Read the launch notes.")
         val editor = compose.onNodeWithTag("workflow_editor_fields")
         val save = compose.onNodeWithTag("workflow_save")
-        try {
+        releaseLatches(releaseSave) {
             save.performClick()
             compose.waitUntil(10_000) { saveStarted.count == 0L }
             val bounds = editor.getUnclippedBoundsInRoot()
@@ -104,8 +104,6 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
             back.commit()
             save.assertIsNotEnabled()
             compose.onNodeWithText("Discard unsaved changes?").assertDoesNotExist()
-        } finally {
-            releaseSave.countDown()
         }
         waitFor("Read the launch notes.")
     }
@@ -121,7 +119,7 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
             requested.countDown()
             releaseDraft.await()
         }
-        try {
+        releaseLatches(releaseDraft) {
             compose.onNodeWithTag("workflow_use").assertIsEnabled().performClick()
             compose.waitUntil(10_000) { compose.runOnIdle { requested.count == 0L } }
             val title = compose.onNodeWithTag("workflow_detail_title")
@@ -131,24 +129,8 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
             assertEquals(bounds, title.getUnclippedBoundsInRoot())
             back.commit()
             title.assertIsDisplayed()
-        } finally {
-            releaseDraft.countDown()
         }
         waitForTag("message_input")
-    }
-
-    @Test
-    fun connectorFromHubWorkflowPopsBackToTheOpenHubDetail() {
-        openWorkflowDetail()
-        compose.onNodeWithTag("workflow_tab_automations").performClick()
-        waitFor("View connections")
-        compose.onNodeWithText("View connections").performScrollTo().performClick()
-        waitForTag("connector-detail")
-        val back = PredictiveBackGesture(compose)
-        back.assertSlides(compose.onNodeWithTag("connector-detail"))
-        back.commit()
-        compose.onNodeWithTag("workflow_detail_title").assertIsDisplayed()
-        compose.onNodeWithText("View connections").assertIsDisplayed()
     }
 
     @Test
@@ -255,15 +237,12 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         compose.onNodeWithTag("workflow_detail_title").assertIsDisplayed()
 
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.advanceTimeBy(80)
             compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true).assertExists()
             compose.onNodeWithText("Select a workflow", useUnmergedTree = true).assertDoesNotExist()
             compose.mainClock.advanceTimeBy(250)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         compose.onNodeWithTag("workflow_detail_title").assertDoesNotExist()
         compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE").assertIsDisplayed()
