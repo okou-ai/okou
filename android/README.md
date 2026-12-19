@@ -98,9 +98,10 @@ refresh checks other clients; automatic live Instructions updates remain later w
 
 The workspace presentation owner retains chat-list state across navigation and
 configuration changes. Switching account/workspace or signing out retires that owner.
-Authentication and canonical preferences/member-memory bootstrap use production
-by default; see [native authentication](AUTHENTICATION.md)
-for public staging overrides, provider setup and verification boundaries.
+Authentication, Google Play Services connector OAuth client registration, and canonical
+preferences/member-memory bootstrap use production by default; see
+[native authentication](AUTHENTICATION.md) for public staging overrides, provider setup and
+verification boundaries.
 Session-bound FCM push registrations and the one-time Android 13+ notification
 permission prompt flag live in a separate DataStore under `noBackupFilesDir`.
 Notification taps route through an in-memory `NotificationTapInbox` gated on the

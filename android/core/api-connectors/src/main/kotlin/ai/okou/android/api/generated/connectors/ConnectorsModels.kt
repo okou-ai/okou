@@ -2717,8 +2717,11 @@ data class ConnectorOauthCompletion(
     val `connectionId`: String,
 )
 
+@Serializable(with = ConnectorOauthStartNativeAppAuthorizationSerializer::class)
+sealed interface ConnectorOauthStartNativeAppAuthorization
+
 @Serializable
-enum class ConnectorOauthStartNativeAppAuthorizationProvider {
+enum class ConnectorOauthStartNativeAppAuthorizationVariant1Provider {
     @SerialName("strava") STRAVA,
     @SerialName("tiktok") TIKTOK,
     @SerialName("dropbox") DROPBOX,
@@ -2726,11 +2729,89 @@ enum class ConnectorOauthStartNativeAppAuthorizationProvider {
 }
 
 @Serializable
-data class ConnectorOauthStartNativeAppAuthorization(
-    val `provider`: ConnectorOauthStartNativeAppAuthorizationProvider,
+data class ConnectorOauthStartNativeAppAuthorizationVariant1(
+    val `provider`: ConnectorOauthStartNativeAppAuthorizationVariant1Provider,
     val `callbackUrl`: String? = null,
     val `exchangeUrl`: String? = null,
-)
+) : ConnectorOauthStartNativeAppAuthorization
+
+@Serializable
+enum class ConnectorOauthStartNativeAppAuthorizationVariant2Provider {
+    @SerialName("google") GOOGLE,
+}
+
+@Serializable
+data class ConnectorOauthStartNativeAppAuthorizationVariant2(
+    val `provider`: ConnectorOauthStartNativeAppAuthorizationVariant2Provider,
+    val `serverClientId`: String,
+    val `scopes`: List<String>,
+    val `state`: String,
+) : ConnectorOauthStartNativeAppAuthorization
+
+object ConnectorOauthStartNativeAppAuthorizationSerializer :
+    KSerializer<ConnectorOauthStartNativeAppAuthorization> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.connectors.ConnectorOauthStartNativeAppAuthorization",
+        )
+
+    override fun deserialize(decoder: Decoder): ConnectorOauthStartNativeAppAuthorization {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ConnectorOauthStartNativeAppAuthorization",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ConnectorOauthStartNativeAppAuthorization",
+                )
+        val matches =
+            listOf(
+                (value["provider"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("strava", "tiktok", "dropbox", "spotify")
+                } == true,
+                (value["provider"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("google")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ConnectorOauthStartNativeAppAuthorization variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorOauthStartNativeAppAuthorizationVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ConnectorOauthStartNativeAppAuthorizationVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException(
+                    "Unknown ConnectorOauthStartNativeAppAuthorization variant",
+                )
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ConnectorOauthStartNativeAppAuthorization) {
+        when (value) {
+            is ConnectorOauthStartNativeAppAuthorizationVariant1 ->
+                encoder.encodeSerializableValue(
+                    ConnectorOauthStartNativeAppAuthorizationVariant1.serializer(),
+                    value,
+                )
+            is ConnectorOauthStartNativeAppAuthorizationVariant2 ->
+                encoder.encodeSerializableValue(
+                    ConnectorOauthStartNativeAppAuthorizationVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
 
 @Serializable
 data class ConnectorOauthStart(
@@ -2755,6 +2836,7 @@ enum class ConnectorOauthStartRequestNativeCallback {
 @Serializable
 enum class ConnectorOauthStartRequestNativeAppAuthorization {
     @SerialName("ios") IOS,
+    @SerialName("android") ANDROID,
 }
 
 @Serializable(with = ConnectorOauthStartRequestAccountSerializer::class)
@@ -2854,6 +2936,116 @@ data class ConnectorOauthStartRequest(
     val `nativeAppClientId`: String? = null,
     val `account`: ConnectorOauthStartRequestAccount,
 )
+
+@Serializable(with = ConnectorOauthCallbackSerializer::class)
+sealed interface ConnectorOauthCallback
+
+@Serializable
+enum class ConnectorOauthCallbackVariant1Status {
+    @SerialName("success") SUCCESS,
+}
+
+@Serializable
+enum class ConnectorOauthCallbackVariant1NativeAppReturnPlatform {
+    @SerialName("ios") IOS,
+    @SerialName("android") ANDROID,
+}
+
+@Serializable
+enum class ConnectorOauthCallbackVariant1NativeAppReturnHttpsHost {
+    @SerialName("app.okou.ai") APP_OKOU_AI,
+    @SerialName("staging-app.omby.ai") STAGING_APP_OMBY_AI,
+}
+
+@Serializable
+data class ConnectorOauthCallbackVariant1NativeAppReturn(
+    val `platform`: ConnectorOauthCallbackVariant1NativeAppReturnPlatform,
+    val `attemptId`: String,
+    val `httpsHost`: ConnectorOauthCallbackVariant1NativeAppReturnHttpsHost? = null,
+)
+
+@Serializable
+data class ConnectorOauthCallbackVariant1(
+    val `status`: ConnectorOauthCallbackVariant1Status,
+    val `username`: String?,
+    val `nativeAppReturn`: ConnectorOauthCallbackVariant1NativeAppReturn? = null,
+    val `customConnectorId`: String? = null,
+) : ConnectorOauthCallback
+
+@Serializable
+enum class ConnectorOauthCallbackVariant2Status {
+    @SerialName("error") ERROR,
+}
+
+@Serializable
+enum class ConnectorOauthCallbackVariant2NativeAppReturnPlatform {
+    @SerialName("ios") IOS,
+    @SerialName("android") ANDROID,
+}
+
+@Serializable
+enum class ConnectorOauthCallbackVariant2NativeAppReturnHttpsHost {
+    @SerialName("app.okou.ai") APP_OKOU_AI,
+    @SerialName("staging-app.omby.ai") STAGING_APP_OMBY_AI,
+}
+
+@Serializable
+data class ConnectorOauthCallbackVariant2NativeAppReturn(
+    val `platform`: ConnectorOauthCallbackVariant2NativeAppReturnPlatform,
+    val `attemptId`: String,
+    val `httpsHost`: ConnectorOauthCallbackVariant2NativeAppReturnHttpsHost? = null,
+)
+
+@Serializable
+data class ConnectorOauthCallbackVariant2(
+    val `status`: ConnectorOauthCallbackVariant2Status,
+    val `message`: String,
+    val `nativeAppReturn`: ConnectorOauthCallbackVariant2NativeAppReturn? = null,
+    val `customConnectorId`: String? = null,
+) : ConnectorOauthCallback
+
+object ConnectorOauthCallbackSerializer : KSerializer<ConnectorOauthCallback> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.connectors.ConnectorOauthCallback",
+        )
+
+    override fun deserialize(decoder: Decoder): ConnectorOauthCallback {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException("Expected JSON object for ConnectorOauthCallback")
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for ConnectorOauthCallback")
+        val matches =
+            listOf(
+                (value["status"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("success")
+                } == true,
+                (value["status"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("error")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException("Unknown or ambiguous ConnectorOauthCallback variant")
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(ConnectorOauthCallbackVariant1.serializer(), value)
+            1 ->
+                input.json.decodeFromJsonElement(ConnectorOauthCallbackVariant2.serializer(), value)
+            else -> throw SerializationException("Unknown ConnectorOauthCallback variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ConnectorOauthCallback) {
+        when (value) {
+            is ConnectorOauthCallbackVariant1 ->
+                encoder.encodeSerializableValue(ConnectorOauthCallbackVariant1.serializer(), value)
+            is ConnectorOauthCallbackVariant2 ->
+                encoder.encodeSerializableValue(ConnectorOauthCallbackVariant2.serializer(), value)
+        }
+    }
+}
 
 @Serializable(with = ConnectorOpenIdStartRequestAccountSerializer::class)
 sealed interface ConnectorOpenIdStartRequestAccount
@@ -4171,3 +4363,15 @@ object ConnectorOauthCompletionQuerySerializer : KSerializer<ConnectorOauthCompl
         }
     }
 }
+
+@Serializable
+enum class ConnectorOauthCallbackQueryResponseMode {
+    @SerialName("json") JSON,
+}
+
+@Serializable
+data class ConnectorOauthCallbackQuery(
+    val `code`: String,
+    val `state`: String,
+    val `responseMode`: ConnectorOauthCallbackQueryResponseMode,
+)

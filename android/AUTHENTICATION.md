@@ -66,6 +66,21 @@ passkey, autofill, and connector OAuth return flow. Production signing material 
 the existing GitHub `production` environment; this feature introduces no signing secrets or
 certificate files in source control.
 
+Native Google connector OAuth on Android uses Google Play Services
+`Identity.getAuthorizationClient` (offline server auth code flow) for built-in Google
+`auth-code` connectors, sending only the public `GOOGLE_OAUTH_CLIENT_ID` Web client ID to Android
+while keeping `GOOGLE_OAUTH_CLIENT_SECRET` and token exchange strictly on the API
+(`GET /api/connectors/:connectorSlug/callback?responseMode=json` with empty `redirect_uri`).
+For native Google Play Services authorization to succeed on signed devices, register an **Android
+OAuth Client ID** in the same Google Cloud Console project as `GOOGLE_OAUTH_CLIENT_ID` with
+package name `ai.okou.android` and the production release signing certificate SHA-1 (plus an
+optional debug Android OAuth Client ID for `ai.okou.android.debug` and the debug SHA-1 when
+testing debug builds). No changes to the Web OAuth Client ID or redirect URIs are required. Android
+checks Google Play Services availability locally before requesting native authorization; if Play
+Services is unavailable, Android starts Chrome Custom Tabs directly, and if the Android OAuth
+Client ID/SHA-1 is not registered for the installed build, Android falls back automatically to a
+browser authorization attempt and App Link return flow.
+
 Privileged workspace actions gated by `/api/org/reverification` use Clerk's prebuilt
 `Clerk.reverify(ReverificationConfig.Strict)` UI (`ReverificationActivity`,
 `exported="false"`), supporting passkeys, biometrics, and other Clerk-configured

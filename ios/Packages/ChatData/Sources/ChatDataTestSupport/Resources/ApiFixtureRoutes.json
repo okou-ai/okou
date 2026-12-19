@@ -284,7 +284,7 @@
     {"properties":{"authMethod":61,"account":67,"options":74},"required":["authMethod","account"],"types":["object"]},
     {"properties":{"sessionToken":1},"required":["sessionToken"],"types":["object"]},
     {"literals":["app"],"types":["string"]},
-    {"literals":["ios"],"types":["string"]},
+    {"literals":["ios","android"],"types":["string"]},
     {"properties":{"authMethod":61,"callbackTarget":78,"nativeCallback":68,"nativeAppAuthorization":79,"nativeAppClientId":1,"account":67},"required":["authMethod","account"],"types":["object"]},
     {"literals":["json"],"types":["string"]},
     {"additionalProperties":1,"properties":{"code":1,"auth_code":1,"state":1,"realmId":1,"error":1,"error_description":1,"responseMode":81,"openid.mode":1,"openid.ns":1,"openid.op_endpoint":1,"openid.claimed_id":1,"openid.identity":1,"openid.return_to":1,"openid.response_nonce":1,"openid.assoc_handle":1,"openid.signed":1,"openid.sig":1,"openid.realm":1},"types":["object"]},

@@ -75,12 +75,18 @@ import {
 } from "../../lib/connector-oauth-state";
 import { openIdRealmForOrigin } from "./connector-openid-auth-start";
 import {
+  isAndroidGoogleAuthorization,
   isStravaIosAuthorization,
   nativeConnectorCallbackResponse,
   nativeConnectorReturn,
 } from "./connector-native-app-authorization";
 
 const L = logger("connectors:oauth-callback");
+const GOOGLE_OIDC_SCOPE_ALIASES: Readonly<Record<string, string>> =
+  Object.freeze({
+    email: "https://www.googleapis.com/auth/userinfo.email",
+    profile: "https://www.googleapis.com/auth/userinfo.profile",
+  });
 type CallbackIdentity = {
   readonly userId: string;
   readonly orgId: string;
@@ -132,6 +138,32 @@ function invalidStateRedirectResponse(
     connectorSlug,
     "Invalid state - please try again",
     true,
+  );
+}
+
+function canonicalGoogleScope(scope: string): string {
+  return GOOGLE_OIDC_SCOPE_ALIASES[scope] ?? scope;
+}
+
+function hasAllRequestedGoogleScopes(
+  requestedScopes: readonly string[],
+  grantedScopes: readonly string[],
+): boolean {
+  const granted = new Set(grantedScopes.map(canonicalGoogleScope));
+  return requestedScopes.every((scope) => {
+    return granted.has(canonicalGoogleScope(scope));
+  });
+}
+
+function hasRequiredAndroidGoogleGrant(
+  requestedScopes: readonly string[],
+  grantedScopes: readonly string[],
+  token: ConnectorAuthProviderGrantResult,
+): boolean {
+  return (
+    hasAllRequestedGoogleScopes(requestedScopes, grantedScopes) &&
+    Boolean(token.outputs.refreshToken) &&
+    Boolean(token.userInfo?.id)
   );
 }
 
@@ -604,6 +636,25 @@ async function exchangeAndValidateCallbackGrant(
         ),
       };
     }
+  }
+  if (
+    args.grantKind === "auth-code" &&
+    isAndroidGoogleAuthorization(stored) &&
+    !hasRequiredAndroidGoogleGrant(
+      resolvedState.oauthRequestedScopes,
+      grantedScopes,
+      token,
+    )
+  ) {
+    return {
+      ok: false,
+      response: redirectWithError(
+        args.origin,
+        args.connectorSlug,
+        "Authorize all requested access to connect this account for background use.",
+        true,
+      ),
+    };
   }
   return { ok: true, token, grantedScopes };
 }
