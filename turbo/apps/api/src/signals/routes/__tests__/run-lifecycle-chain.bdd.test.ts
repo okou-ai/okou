@@ -71,7 +71,7 @@ import { runsCancelRoutes } from "../runs-cancel";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { workflowsRoutes } from "../workflows";
@@ -192,7 +192,7 @@ const webhooksAgentEventsApi = setupApp({
 })(webhookEventsContract);
 const webhooksAgentHeartbeatApi = setupApp({
   context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
+  routes: webhooksAgentHealthUsageRoutes,
 })(webhookHeartbeatContract);
 const webhooksAgentStoragePrepareApi = setupApp({
   context,

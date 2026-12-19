@@ -261,7 +261,6 @@ export {
   webhookBuiltInGenerationFalContract,
   webhookCompleteContract,
   webhookHeartbeatContract,
-  webhookTelemetryContract,
   // Direct upload contracts (Webhook endpoints for sandbox)
   webhookStoragesPrepareContract,
   webhookStoragesCommitContract,
@@ -270,7 +269,6 @@ export {
   type WebhookFirewallAuthContract,
   type WebhookCompleteContract,
   type WebhookHeartbeatContract,
-  type WebhookTelemetryContract,
   type WebhookStoragesPrepareContract,
   type WebhookStoragesCommitContract,
   webhookUsageEventContract,

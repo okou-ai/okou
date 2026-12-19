@@ -36,7 +36,7 @@ import { userPreferencesRoutes } from "../user-preferences";
 import { runnersRoutes } from "../runners";
 import { runnersStartupRoutes } from "../runners-startup";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
@@ -108,7 +108,7 @@ const webhooksAgentEventsApi = setupApp({
 })(webhookEventsContract);
 const webhooksAgentHeartbeatApi = setupApp({
   context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
+  routes: webhooksAgentHealthUsageRoutes,
 })(webhookHeartbeatContract);
 const webhooksAgentStoragePrepareApi = setupApp({
   context,

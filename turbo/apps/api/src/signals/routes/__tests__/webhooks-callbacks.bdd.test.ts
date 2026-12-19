@@ -60,7 +60,7 @@ import { sharedThreadRoutes } from "../shared-threads";
 import { voiceIoQuotaRoutes } from "../voice-io-quota";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
@@ -278,11 +278,11 @@ describe("webhooks-callbacks.bdd", () => {
   })(webhookEventsContract);
   const webhooksAgentHeartbeatApi = setupApp({
     context,
-    routes: webhooksAgentHealthUsageTelemetryRoutes,
+    routes: webhooksAgentHealthUsageRoutes,
   })(webhookHeartbeatContract);
   const webhooksAgentUsageEventApi = setupApp({
     context,
-    routes: webhooksAgentHealthUsageTelemetryRoutes,
+    routes: webhooksAgentHealthUsageRoutes,
   })(webhookUsageEventContract);
   const webhooksAgentStoragePrepareApi = setupApp({
     context,
