@@ -214,7 +214,7 @@ struct ComputerSurface: UIViewRepresentable {
                 as? String ?? "ios"
             ] as [String: Any]
           config["watching"] = surface.watching
-          guard let url = Bundle.main.url(forResource: "ComputerTunnel.wasm", withExtension: "gz")
+          guard let url = Bundle.main.url(forResource: "ComputerTunnel", withExtension: "wasm")
           else { throw APIClientError.invalidResponse }
           config["tunnel"] = try Data(contentsOf: url).base64EncodedString()
           _ = try await view.callAsyncJavaScript(

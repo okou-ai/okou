@@ -66,7 +66,7 @@ async function pair(config: Config) {
     connect: response,
     client: { kind: "web", version: config.version },
     pureBrowserDialer: createIrohWasmDialer({
-      wasmUrl: "data:application/gzip;base64," + config.tunnel,
+      wasmUrl: "data:application/wasm;base64," + config.tunnel,
     }),
     signal,
   });
