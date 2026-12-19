@@ -58,7 +58,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -91,6 +90,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.time.Clock
@@ -494,19 +494,12 @@ private fun ComputerIdentityHeader(
                 modifier = Modifier.semantics { heading() },
             )
             if (statusText != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (dotColor != null) {
-                        Box(Modifier.size(7.dp).background(dotColor, CircleShape))
-                    }
-                    Text(
-                        statusText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
+                RemoteDeviceStatusText(
+                    text = statusText,
+                    dotColor = dotColor,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
             }
         }
     }
@@ -572,7 +565,11 @@ private fun ComputerSoftwareSection(
                             software.version,
                             latestRelease,
                         ),
-                        style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        style =
+                            typography.bodySmall.copy(
+                                fontFeatureSettings = "tnum",
+                                textDirection = TextDirection.Ltr,
+                            ),
                         color = colors.onSurfaceVariant,
                     )
                 }
@@ -735,11 +732,15 @@ private fun ComputerConnectionsSection(
                 color = colors.onSurfaceVariant,
             )
         } else {
-            Column(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
                 connections.forEachIndexed { index, connection ->
                     val lastSeen = formatRemoteDeviceLastSeen(connection.lastSeenAt, dates)
                     OkouSegmentedItem(
                         position = SegmentedRowPosition(index, connections.size),
+                        modifier = Modifier.testTag("computer-connection-${connection.id}"),
                         applyRowPadding = false,
                         supportingContent =
                             lastSeen?.let {
@@ -782,7 +783,11 @@ private fun ComputerUpdateModal(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     transition,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    style =
+                        MaterialTheme.typography.bodyMedium.copy(
+                            fontFeatureSettings = "tnum",
+                            textDirection = TextDirection.Ltr,
+                        ),
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(stringResource(R.string.computers_update_dialog_body))
@@ -815,7 +820,11 @@ private fun ComputerUpdateModal(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     transition,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    style =
+                        MaterialTheme.typography.bodyMedium.copy(
+                            fontFeatureSettings = "tnum",
+                            textDirection = TextDirection.Ltr,
+                        ),
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(

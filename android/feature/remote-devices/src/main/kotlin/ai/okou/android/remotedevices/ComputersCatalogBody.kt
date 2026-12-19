@@ -57,8 +57,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -78,6 +81,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -85,7 +89,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -539,7 +548,7 @@ private fun CloudComputersSection(
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.Center,
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -652,57 +661,60 @@ private fun CloudComputersSection(
             }
         }
 
-        ComputersSectionHeading(
-            title = stringResource(R.string.computers_cloud_active_chats),
-            trailingLabel = activeChats.size.toString(),
-            topPadding = 4.dp,
-        )
-        if (activeChats.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth()) {
-                activeChats.forEachIndexed { index, chat ->
-                    OkouSegmentedItem(
-                        position = SegmentedRowPosition(index, activeChats.size),
-                        onClick = { onOpenChat(chat.id) },
-                        modifier = Modifier.testTag("cloud-active-chat-${chat.id}"),
-                        leadingContent = {
-                            Box(
-                                Modifier.size(24.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                runningIndicator(index)
-                            }
-                        },
-                        trailingContent = {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_chevron_right),
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp),
+        if (activeChats.isNotEmpty() || usage != null) {
+            ComputersSectionHeading(
+                title = stringResource(R.string.computers_cloud_active_chats),
+                trailingLabel = activeChats.size.toString(),
+                topPadding = 4.dp,
+            )
+            if (activeChats.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth()) {
+                    activeChats.forEachIndexed { index, chat ->
+                        OkouSegmentedItem(
+                            position = SegmentedRowPosition(index, activeChats.size),
+                            onClick = { onOpenChat(chat.id) },
+                            modifier = Modifier.testTag("cloud-active-chat-${chat.id}"),
+                            leadingContent = {
+                                Box(
+                                    Modifier.size(24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    runningIndicator(index)
+                                }
+                            },
+                            trailingContent = {
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_chevron_right),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            },
+                        ) {
+                            Text(
+                                chat.title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        },
-                    ) {
-                        Text(
-                            chat.title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        }
                     }
                 }
+            } else if (mine == 0) {
+                Text(
+                    stringResource(R.string.computers_cloud_no_active_chats),
+                    Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    style = typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
             }
-        } else if (usage != null && mine == 0) {
-            Text(
-                stringResource(R.string.computers_cloud_no_active_chats),
-                Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                style = typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
-        }
-        if (usage != null && mine != activeChats.size) {
-            Text(
-                stringResource(R.string.computers_cloud_scope_hint),
-                Modifier.padding(horizontal = 24.dp, vertical = 2.dp).testTag("cloud-scope-hint"),
-                style = typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
+            if (usage != null && mine != activeChats.size) {
+                Text(
+                    stringResource(R.string.computers_cloud_scope_hint),
+                    Modifier.padding(horizontal = 24.dp, vertical = 2.dp)
+                        .testTag("cloud-scope-hint"),
+                    style = typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -912,7 +924,11 @@ private fun ComputersSectionHeading(
             Spacer(Modifier.width(8.dp))
             Text(
                 trailingLabel,
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                style =
+                    MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = "tnum",
+                        textDirection = TextDirection.Ltr,
+                    ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -986,19 +1002,12 @@ private fun ComputerDirectoryRow(
                 {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (summary.isNotEmpty()) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (dotColor != null) {
-                                    Box(Modifier.size(7.dp).background(dotColor, CircleShape))
-                                }
-                                Text(
-                                    summary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            RemoteDeviceStatusText(
+                                text = summary,
+                                dotColor = dotColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         if (showUpdateBadge) {
                             Text(
@@ -1091,5 +1100,65 @@ private fun ComputersDirectoryEmpty(
         modifier = Modifier.padding(horizontal = 16.dp),
         illustrationLayout = layout,
         action = recovery,
+    )
+}
+
+@Composable
+internal fun RemoteDeviceStatusText(
+    text: String,
+    dotColor: Color?,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
+    if (dotColor == null) {
+        Text(
+            text = text,
+            modifier = modifier,
+            style = style,
+            color = color,
+            maxLines = maxLines,
+            overflow = overflow,
+        )
+        return
+    }
+    val density = LocalDensity.current
+    val dotId = "status-dot"
+    val annotated =
+        remember(text) {
+            buildAnnotatedString {
+                appendInlineContent(dotId, "\u2060")
+                append(text)
+            }
+        }
+    val inlineContent =
+        remember(dotColor, density) {
+            val dotWidth = with(density) { 12.dp.toSp() }
+            val dotHeight = with(density) { 7.dp.toSp() }
+            mapOf(
+                dotId to
+                    InlineTextContent(
+                        Placeholder(
+                            width = dotWidth,
+                            height = dotHeight,
+                            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                        ),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                            Box(Modifier.size(7.dp).background(dotColor, CircleShape))
+                        }
+                    },
+            )
+        }
+    Text(
+        text = annotated,
+        inlineContent = inlineContent,
+        modifier = modifier,
+        style = style,
+        color = color,
+        maxLines = maxLines,
+        overflow = overflow,
     )
 }

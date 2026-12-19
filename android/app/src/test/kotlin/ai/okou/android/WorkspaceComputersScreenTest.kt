@@ -34,6 +34,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,6 +44,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import java.io.IOException
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -535,5 +538,85 @@ class WorkspaceComputersScreenTest {
             formatRemoteDeviceDuration(Locale.US, 2.hours + 30.minutes),
         )
         assertEquals("1 day, 2 hours", formatRemoteDeviceDuration(Locale.US, 26.hours))
+    }
+
+    @Test
+    fun cloudHeaderVerticallyAlignsTitleWithManageLimit() {
+        val okModel = buildModel(StubDirectoryService(listOf(ownedDevice())))
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = okModel,
+                    currentUserId = "user-1",
+                    isWorkspaceAdmin = true,
+                )
+            }
+        }
+        compose.waitForIdle()
+        val titleBounds = compose.onNodeWithText("Okou Cloud Computers").getUnclippedBoundsInRoot()
+        val manageBounds = compose.onNodeWithTag("cloud-manage-limit").getUnclippedBoundsInRoot()
+        val titleCenterY = (titleBounds.top.value + titleBounds.bottom.value) / 2f
+        val manageCenterY = (manageBounds.top.value + manageBounds.bottom.value) / 2f
+        assertTrue(
+            "Expected cloud title ($titleCenterY) and Manage limit ($manageCenterY) to align vertically",
+            abs(titleCenterY - manageCenterY) <= 2f,
+        )
+    }
+
+    @Test
+    fun cloudPartialFailureHidesOrphanActiveChatsAndConnectionsKeepSegmentedGap() {
+        val multiConnDevice =
+            ownedDevice()
+                .copy(
+                    connections =
+                        listOf(
+                            RemoteDeviceConnectionInfo(
+                                "host-1",
+                                "Studio Primary",
+                                "2026-12-18T11:30:00Z",
+                            ),
+                            RemoteDeviceConnectionInfo(
+                                "host-2",
+                                "Studio Backup",
+                                "2026-12-18T11:00:00Z",
+                            ),
+                        ),
+                )
+        val model =
+            buildModel(
+                StubDirectoryService(
+                    devices = listOf(multiConnDevice),
+                    usageHandler = { throw ApiFailure.Http(403, "FORBIDDEN", "denied", null) },
+                ),
+            )
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    currentUserId = "user-1",
+                    isWorkspaceAdmin = true,
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("cloud-load-failed").assertIsDisplayed()
+        compose.onNodeWithText("My active chats").assertDoesNotExist()
+        compose.onNodeWithText("\uFFFD", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag(computerRowKey("dev-owned")).assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("\uFFFD", substring = true).assertDoesNotExist()
+
+        compose.onNodeWithTag("computer-connection-host-1").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("computer-connection-host-2").performScrollTo().assertIsDisplayed()
+        val firstBounds =
+            compose.onNodeWithTag("computer-connection-host-1").getUnclippedBoundsInRoot()
+        val secondBounds =
+            compose.onNodeWithTag("computer-connection-host-2").getUnclippedBoundsInRoot()
+        // Segmented rows keep ListItemDefaults.SegmentedGap (2dp) between adjacent connection
+        // cards.
+        assertTrue(secondBounds.top.value - firstBounds.bottom.value >= 1.5f)
     }
 }
