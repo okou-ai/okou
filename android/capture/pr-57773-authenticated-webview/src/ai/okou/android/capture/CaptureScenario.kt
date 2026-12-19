@@ -47,7 +47,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -60,13 +62,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
-import androidx.core.view.WindowCompat
+import androidx.core.graphics.drawable.toDrawable
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -385,18 +389,6 @@ class CaptureScenario {
 
                         val scenario = ActivityScenario.launch(MainActivity::class.java)
                         try {
-                            fun updateSystemBars(dark: Boolean) {
-                                scenario.onActivity { activity ->
-                                    val controller =
-                                        WindowCompat.getInsetsController(
-                                            activity.window,
-                                            activity.window.decorView,
-                                        )
-                                    controller.isAppearanceLightStatusBars = !dark
-                                    controller.isAppearanceLightNavigationBars = !dark
-                                }
-                            }
-
                             fun awaitWebViewSettled(
                                 expectedTitle: String,
                                 expectedUrl: String,
@@ -467,7 +459,30 @@ class CaptureScenario {
                                             )
                                         } ?: listOf(WorkspaceScreen.Workspace(0))
 
+                                    LaunchedEffect(darkMode) {
+                                        val style =
+                                            if (darkMode)
+                                                SystemBarStyle.dark(
+                                                    android.graphics.Color.TRANSPARENT,
+                                                )
+                                            else
+                                                SystemBarStyle.light(
+                                                    android.graphics.Color.TRANSPARENT,
+                                                    android.graphics.Color.BLACK,
+                                                )
+                                        activity.enableEdgeToEdge(
+                                            statusBarStyle = style,
+                                            navigationBarStyle = style,
+                                        )
+                                    }
                                     OkouTheme(dark = darkMode) {
+                                        val windowBackground =
+                                            MaterialTheme.colorScheme.background.toArgb()
+                                        LaunchedEffect(windowBackground) {
+                                            activity.window.setBackgroundDrawable(
+                                                windowBackground.toDrawable(),
+                                            )
+                                        }
                                         CompositionLocalProvider(
                                             LocalConversationActionCards provides cards,
                                             LocalAuthenticatedWebOpener provides opener,
@@ -546,8 +561,6 @@ class CaptureScenario {
                                     }
                                 }
                             }
-                            updateSystemBars(dark = false)
-
                             val loadingIndicator =
                                 By.pkg(app.packageName)
                                     .desc(app.getString(R.string.authenticated_web_loading))
@@ -620,13 +633,19 @@ class CaptureScenario {
                                         title = "Research browser",
                                     )
                             }
-                            updateSystemBars(dark = true)
                             val _ =
                                 awaitWebViewSettled(
                                     expectedTitle = "Research browser",
                                     expectedUrl = darkUrl,
                                     previousWebView = lightWebView,
                                 )
+                            waitForObject(
+                                By.pkg(app.packageName)
+                                    .desc(app.getString(UiR.string.updates_close)),
+                            )
+                            waitForObject(
+                                By.pkg(app.packageName).text("Research browser"),
+                            )
                             waitUntilGone(
                                 loadingIndicator,
                                 "Expected dark mode loading indicator to clear",
@@ -650,7 +669,6 @@ class CaptureScenario {
                                         title = "Research browser",
                                     )
                             }
-                            updateSystemBars(dark = false)
                             waitForObject(
                                 By.pkg(app.packageName)
                                     .text(app.getString(R.string.authenticated_web_load_failed)),
