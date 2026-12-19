@@ -48,7 +48,7 @@ pub fn codex_rollout_thread_id(file_name: &str) -> Option<String> {
 /// Read and validate the SDK session ID from the first nonblank record of a Pi JSONL session file.
 ///
 /// Uses the same streaming blank-line and JSON object parser as [`SessionSource::copy_to`].
-pub fn read_pi_session_id(path: &Path) -> io::Result<String> {
+fn read_pi_session_id(path: &Path) -> io::Result<String> {
     let file = File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)

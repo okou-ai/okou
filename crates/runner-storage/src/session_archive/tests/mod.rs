@@ -330,6 +330,55 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
         SessionArchiveError::Invalid(_)
     ));
 
+    // 1b. Corrupt ext4 file extent hit during `io::copy` maps to `Invalid`, not `Io`
+    let bad_block = work.path().join("bad-block.ext4");
+    File::create(&bad_block)
+        .unwrap()
+        .set_len(4 * 1024 * 1024)
+        .unwrap();
+    let bad_block_out = Command::new("mkfs.ext4")
+        .args(["-F", "-q", "-b", "4096", "-O", "^metadata_csum", "-d"])
+        .arg(&src_dir)
+        .arg(&bad_block)
+        .output()
+        .expect("mkfs.ext4 must be installed");
+    assert!(bad_block_out.status.success());
+    let img_bytes = fs::read(&bad_block).unwrap();
+    let file_offset = img_bytes
+        .windows(claude_body.len())
+        .position(|w| w == claude_body.as_bytes())
+        .expect("session payload block must exist in ext4 image");
+    let file_block = u32::try_from(file_offset / 4096).unwrap();
+    let mut extent_needle = Vec::with_capacity(24);
+    extent_needle.extend_from_slice(&[
+        0x0A, 0xF3, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00,
+    ]);
+    extent_needle.extend_from_slice(&file_block.to_le_bytes());
+    let extent_offset = img_bytes
+        .windows(extent_needle.len())
+        .position(|w| w == extent_needle.as_slice())
+        .expect("inline extent for session file must exist in inode table");
+    File::options()
+        .write(true)
+        .open(&bad_block)
+        .unwrap()
+        .write_all_at(&u32::MAX.to_le_bytes(), (extent_offset + 20) as u64)
+        .unwrap();
+    assert!(
+        Ext4::load_from_path(&bad_block)
+            .unwrap()
+            .open(format!("/{claude_rel}").as_str())
+            .is_ok(),
+        "open must succeed so corruption is exercised during file body copy"
+    );
+    let bad_block_err =
+        export_ext4_session_archive(&bad_block, &claude, &scratch, &mut Vec::new()).unwrap_err();
+    assert!(
+        matches!(&bad_block_err, SessionArchiveError::Invalid(msg) if msg.contains("corrupt filesystem")),
+        "unexpected corrupt-block error: {bad_block_err:?}"
+    );
+
     // 2. Dirty journal (`INCOMPAT_RECOVER`)
     let dirty = work.path().join("dirty.ext4");
     fs::copy(&base_img, &dirty).unwrap();
