@@ -58,6 +58,7 @@ class SelectionTests(unittest.TestCase):
             "GITHUB_EVENT_PATH": str(self.event_file),
             "GITHUB_OUTPUT": str(self.output),
             "GH_TOKEN": "read-ci",
+            "IOS_SIMULATOR_MAIN_SHA": BASE,
             "IOS_SIMULATOR_RUNNER_ID": "21",
             "IOS_SIMULATOR_TEAM_IDS": "24 25",
             "IOS_SIMULATOR_WORKFLOW_BLOB": WORKFLOW,
@@ -135,7 +136,7 @@ class SelectionTests(unittest.TestCase):
         self, *, guard=False, updated_pr=None, mode=None, worker_env=None, lag=0
     ):
         env = self.env.copy()
-        dispatch = {"parent": "75", "commit": HEAD}
+        dispatch = {"parent": "75", "commit": env["GITHUB_SHA"]}
         if env.get("GITHUB_JOB") == "select-native":
             dispatch["native"] = "true"
         event = {
@@ -157,7 +158,7 @@ class SelectionTests(unittest.TestCase):
             }
             env.update(
                 GITHUB_EVENT_NAME="workflow_dispatch",
-                GITHUB_SHA=BASE,
+                GITHUB_SHA=env["IOS_SIMULATOR_MAIN_SHA"],
                 GITHUB_RUN_ID="76",
                 GITHUB_REF="refs/heads/main",
                 GITHUB_ACTOR_ID="41898282",
@@ -173,8 +174,8 @@ class SelectionTests(unittest.TestCase):
         self.output.write_text("")
         with (
             patch.dict(os.environ, env, clear=True),
-            patch.object(selector.time, "monotonic", side_effect=lambda: self.seconds),
-            patch.object(selector.time, "sleep", side_effect=advance),
+            # Git subprocesses need the real clock for their own wait loops.
+            patch.object(selector, "time") as clock,
             patch.object(
                 selector, "__file__", str(self.event_file.parent / SCRIPT.name)
             ),
@@ -182,6 +183,8 @@ class SelectionTests(unittest.TestCase):
             patch.object(HTTPSHandler, "https_open") as send,
             redirect_stdout(io.StringIO()) as logs,
         ):
+            clock.monotonic.side_effect = lambda: self.seconds
+            clock.sleep.side_effect = advance
             self.requests = []
 
             def reply(request):
@@ -205,7 +208,14 @@ class SelectionTests(unittest.TestCase):
                     self.assertNotIn("Authorization", headers)
                     self.assertTrue(
                         key in (MAIN, PARENT)
-                        or key.startswith(("commits/", "pulls/", "contents/"))
+                        or key.startswith(
+                            (
+                                "commits/",
+                                "pulls/",
+                                "contents/",
+                                "actions/workflows/ios.yml/runs?",
+                            )
+                        )
                     )
                 else:
                     expected = "read-ci"
@@ -234,8 +244,219 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.evaluate(mode="--wait"), "")
         self.assertEqual(self.evaluate(guard=True), "")
 
+    def git(self, *args):
+        return subprocess.check_output(
+            [
+                "git",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                *args,
+            ],
+            cwd=self.repo,
+            env={"PATH": os.defpath, "HOME": str(self.repo)},
+            text=True,
+        ).strip()
+
+    def queue(self, *prior_paths, size=1, tamper=False, conflict=False):
+        """Create real PR heads and single-parent squashes behind protected main."""
+        self.repo = self.event_file.parent / "origin"
+        self.repo.mkdir()
+        self.enterContext(patch.object(selector, "ORIGIN", self.repo.as_uri()))
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "uploadpack.allowFilter", "true")
+        app = self.repo / self.item["filename"]
+        app.parent.mkdir()
+        app.write_text("original\n1\n2\n3\n4\nold\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "common ancestor")
+        fork = self.git("rev-parse", "HEAD")
+        app.write_text("upstream\n1\n2\n3\n4\nold\n")
+        self.git("commit", "-qam", "main advanced")
+        main = base = self.git("rev-parse", "HEAD")
+        self.data[MAIN]["object"]["sha"] = self.job["head_sha"] = main
+        self.data[WORKER.replace(BASE, main)] = self.data[WORKER]
+
+        for number, path in enumerate(prior_paths, 30):
+            self.git("checkout", "-q", "--detach", main)
+            target = self.repo / path
+            target.parent.mkdir(exist_ok=True, parents=True)
+            target.write_text("addition\n")
+            self.git("add", ".")
+            self.git("commit", "-qm", "earlier PR")
+            tip = self.git("rev-parse", "HEAD")
+            self.git("update-ref", f"refs/pull/{number}/head", tip)
+            self.git("checkout", "-q", "--detach", base)
+            self.git("cherry-pick", "--no-commit", tip)
+            self.git("commit", "-qm", "earlier squash")
+            head = self.git("rev-parse", "HEAD")
+            branch = f"gh-readonly-queue/main/pr-{number}-{base}"
+            self.git("update-ref", f"refs/heads/{branch}", head)
+            self.data[f"pulls/{number}"] = dict(
+                self.pr, number=number, head=dict(self.pr["head"], sha=tip)
+            )
+            self.data[f"pulls/{number}/reviews?per_page=100"] = []
+            self.data[f"pulls/{number}/files?per_page=100"] = [{"filename": path}]
+            run = dict(
+                self.parent,
+                head_branch=branch,
+                head_sha=head,
+                actor={"id": 25},
+                status="completed",
+                conclusion="success",
+            )
+            self.lookup = (
+                f"actions/workflows/ios.yml/runs?event=merge_group&head_sha={head}"
+            )
+            self.data[self.lookup] = {"total_count": 1, "workflow_runs": [run]}
+            base = head
+
+        self.git("checkout", "-q", "--detach", fork)
+        app.write_text(("conflict" if conflict else "original") + "\n1\n2\n3\n4\nnew\n")
+        files = [self.item]
+        for index in range(1, size):
+            name = f"ios/File{index}.swift"
+            (self.repo / name).write_text("new\n")
+            files.append({"filename": name})
+        self.git("add", ".")
+        self.git("commit", "-qm", "target PR")
+        tip = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/pull/33/head", tip)
+        self.pr["head"]["sha"] = tip
+        self.pr["changed_files"] = size
+        self.data[FILES] = files[:100]
+        self.data[FILES + "&page=2"] = files[100:]
+        # Upstream and the PR changed different lines of the same file.
+        self.git("checkout", "-q", "--detach", base)
+        self.git("checkout", tip, "--", "ios/")
+        app.write_text(
+            "upstream\n1\n2\n3\n4\n" + ("tampered" if tamper else "new") + "\n"
+        )
+        self.git("commit", "-qam", "queue result")
+        head = self.git("rev-parse", "HEAD")
+        ref = f"refs/heads/gh-readonly-queue/main/pr-33-{base}"
+        self.git("update-ref", ref, head)
+        self.env.update(
+            GITHUB_JOB="select-native",
+            IOS_SIMULATOR_MAIN_SHA=main,
+            GITHUB_SHA=head,
+            GITHUB_REF=ref,
+        )
+        self.group.update(base_sha=base, head_sha=head, head_ref=ref)
+        self.grant["workflow_run"]["head_sha"] = head
+        self.data[CONFIG.replace(HEAD, head)] = self.data[CONFIG]
+
+    def test_two_verified_predecessors_and_a_paginated_clean_merge(self):
+        self.queue("turbo/api.ts", "android/App.kt", size=155)
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+        self.assertIn(FILES + "&page=2", self.requests)
+        self.assertEqual(self.evaluate(mode="--wait"), "")
+        self.native_success()
+        self.assertEqual(self.evaluate(mode="--finish"), "route=mini\n")
+        self.job["head_sha"] = self.group["base_sha"]
+        with self.assertRaises(ValueError):
+            self.evaluate(mode="--finish")
+        with patch.dict(self.env, GITHUB_JOB="select-simulator"):
+            self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_incomplete_duplicate_or_sensitive_later_pages(self):
+        self.queue(size=101)
+        for last in (
+            [],
+            [self.item],
+            [{"filename": "ios/scripts/build.sh"}],
+            [{"filename": "ios/File100.swift", "previous_filename": ".github/a"}],
+        ):
+            with (
+                self.subTest(last=last),
+                patch.dict(self.data, {FILES + "&page=2": last}),
+            ):
+                self.assert_hosted_and_guard_rejected()
+        with patch.dict(self.pr, changed_files=3001):
+            self.assert_hosted_and_guard_rejected()
+
+    def test_previous_entry_must_be_an_identifiable_team_queue_run(self):
+        self.queue("turbo/a")
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+        page = self.data[self.lookup]
+        run = page["workflow_runs"][0]
+        pr = self.data["pulls/30"]
+        for obj, changes in (
+            (page, {"total_count": 2}),
+            (run, {"event": "push"}),
+            (run, {"head_sha": BASE}),
+            (run, {"conclusion": "failure"}),
+            (run, {"actor": {"id": 72}}),
+            (pr, {"user": dict(pr["user"], id=72)}),
+            (pr, {"head": dict(pr["head"], repo={"full_name": "other/repo"})}),
+            (pr, {"state": "closed"}),
+            (
+                self.data,
+                {
+                    "pulls/30/reviews?per_page=100": [
+                        {"user": {"id": 27}, "state": "CHANGES_REQUESTED"}
+                    ]
+                },
+            ),
+            (
+                self.data["pulls/30/files?per_page=100"][0],
+                {"previous_filename": "ios/a"},
+            ),
+        ):
+            with self.subTest(changes=changes), patch.dict(obj, changes):
+                self.assert_hosted_and_guard_rejected()
+        self.git("update-ref", "refs/pull/30/head", self.env["IOS_SIMULATOR_MAIN_SHA"])
+        self.assert_hosted_and_guard_rejected()
+
+    def test_live_refs_must_still_match_the_verified_history(self):
+        self.queue()
+        for ref in ("refs/heads/main", "refs/pull/33/head", self.group["head_ref"]):
+            with self.subTest(ref=ref):
+                original = self.git("rev-parse", ref)
+                self.git("update-ref", ref, self.git("rev-parse", "main^"))
+                self.assert_hosted_and_guard_rejected()
+                self.git("update-ref", ref, original)
+
+    def test_rejects_an_unlisted_path_even_when_counts_match(self):
+        self.queue(size=101)
+        with patch.dict(self.data[FILES + "&page=2"][0], filename="ios/Other.swift"):
+            self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_a_queue_commit_with_the_right_tree_but_wrong_parent(self):
+        self.queue()
+        head = self.git("commit-tree", "HEAD^{tree}", "-p", "main^", "-m", "wrong base")
+        self.git("update-ref", self.group["head_ref"], head)
+        self.env["GITHUB_SHA"] = self.group["head_sha"] = head
+        self.data[CONFIG.replace(HEAD, head)] = self.data[CONFIG]
+        self.assert_hosted_and_guard_rejected()
+
+    def test_build_controls_are_protected_inside_an_allowed_directory(self):
+        self.queue("turbo/Package.swift")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_a_third_predecessor(self):
+        self.queue("turbo/a", "android/b", "turbo/c")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_an_ios_predecessor(self):
+        self.queue("ios/Extra.swift")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_different_contents_even_with_the_expected_paths(self):
+        self.queue("android/b", tamper=True)
+        self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_a_conflicted_merge_even_if_the_queue_resolved_it(self):
+        self.queue(conflict=True)
+        self.assert_hosted_and_guard_rejected()
+
     def test_native_dispatch_guard_and_recovery_use_the_same_grant(self):
-        self.env["GITHUB_JOB"] = "select-native"
+        self.queue()
         self.assertEqual(self.evaluate(), "child=76\n")
         self.assertEqual(self.evaluate(guard=True), "")
         self.assertEqual(self.evaluate(mode="--wait"), "")
@@ -251,6 +472,7 @@ class SelectionTests(unittest.TestCase):
                 "ios/Packages/ChatData/Package.swift",
                 "ios/Packages/ChatData/Package@swift-6.0.swift",
                 "ios/Config/Local.xcconfig",
+                "ios/Scripts/tool.sh",
             ):
                 with (
                     self.subTest(path=path, field=field),
@@ -262,8 +484,7 @@ class SelectionTests(unittest.TestCase):
                     with self.assertRaises(SystemExit):
                         self.evaluate(guard=True)
 
-    def test_native_success_requires_both_suites_archive_transfer_and_cleanup(self):
-        self.env["GITHUB_JOB"] = "select-native"
+    def native_success(self):
         steps = [
             {"name": name, "conclusion": "success"}
             for name in (
@@ -275,22 +496,27 @@ class SelectionTests(unittest.TestCase):
             )
         ]
         self.job.update(status="completed", conclusion="success", steps=steps)
+        return steps
+
+    def test_native_success_requires_both_suites_archive_transfer_and_cleanup(self):
+        self.env["GITHUB_JOB"] = "select-native"
+        steps = self.native_success()
         self.assertEqual(self.evaluate(mode="--finish"), "route=mini\n")
         for step in steps:
             with (
                 self.subTest(step=step["name"]),
                 patch.dict(step, conclusion="skipped"),
+                self.assertRaises(RuntimeError),
             ):
-                with self.assertRaises(RuntimeError):
-                    self.evaluate(mode="--finish")
+                self.evaluate(mode="--finish")
         self.job["conclusion"] = "failure"
         for step in steps[1:4]:
             with (
                 self.subTest(step=step["name"]),
                 patch.dict(step, conclusion="failure"),
+                self.assertRaises(RuntimeError),
             ):
-                with self.assertRaises(RuntimeError):
-                    self.evaluate(mode="--finish")
+                self.evaluate(mode="--finish")
         for step in steps:
             step["conclusion"] = "skipped"
         steps[0]["conclusion"] = "failure"
@@ -687,6 +913,7 @@ class SelectionTests(unittest.TestCase):
             "IOS_SIMULATOR_RUNNER_ID",
             "IOS_SIMULATOR_TEAM_IDS",
             "IOS_SIMULATOR_WORKFLOW_BLOB",
+            "IOS_SIMULATOR_MAIN_SHA",
         ):
             with self.subTest(name=name), patch.dict(self.env, {name: ""}):
                 self.assertEqual(self.evaluate(), "route=hosted\n")
@@ -850,9 +1077,13 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(controller["runs-on"], "ubuntu-latest")
         self.assertEqual(controller["steps"][0]["with"]["ref"], "refs/heads/main")
         self.assertIn("github.run_attempt == 1", controller["if"])
-        self.assertIn(
-            "steps.base.outputs.commit == github.event.merge_group.base_sha",
-            controller["steps"][1]["env"]["TRUSTED_BASE"],
+        self.assertEqual(
+            controller["steps"][1]["env"]["IOS_SIMULATOR_MAIN_SHA"],
+            "${{ steps.base.outcome == 'success' && steps.base.outputs.commit || '' }}",
+        )
+        self.assertEqual(
+            controller["steps"][3]["env"]["IOS_SIMULATOR_MAIN_SHA"],
+            "${{ steps.base.outputs.commit }}",
         )
         self.assertIn("needs.select-simulator.outputs.route == 'hosted'", hosted["if"])
         # The ordinary queue path skips resolve-release, a transitive dependency.

@@ -25,10 +25,12 @@ path.
 A main merge group with changed iOS inputs also builds an **unsigned device
 Release archive**, with locked Swift packages and no production credentials.
 GitHub normally runs Swift package tests, simulator validation and device
-compilation in separate parallel jobs. Eligible team PRs queued alone on
-main may dispatch the [Mac worker](../ops/ios-simulator-runner/README.md).
-The default offloads only simulator tests. In full native mode the worker
-also builds test products, runs both packages and creates the unsigned archive.
+compilation in separate parallel jobs. Eligible team PRs on main may
+dispatch the [Mac worker](../ops/ios-simulator-runner/README.md).
+The default offloads only simulator tests for a single PR. Full native mode
+also accepts up to two verified preceding team PRs confined to `turbo/` and
+`android/`. The worker builds test products, runs both packages and creates
+the unsigned archive for the exact queue commit.
 The parent grants one matching child on runner 21 up to 20 seconds to accept.
 Missing pickup or verified infrastructure failure permits one hosted attempt.
 Compiler and test failures block publication. Release evidence resolution,

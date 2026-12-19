@@ -48,11 +48,17 @@ def restore(cache, temp, key):
     commit = record["commit"]
     if key != record["key"] or not re.fullmatch(r"[0-9a-f]{40}", commit):
         return False
-    # A successful but abandoned queue candidate must never seed a later PR.
-    if subprocess.run(
-        ["git", "merge-base", "--is-ancestor", commit, "HEAD^"],
-        stderr=subprocess.DEVNULL,
-    ).returncode:
+    # HEAD^ may still be in the queue. Only reuse a build already on the
+    # protected main revision that dispatched this worker.
+    main = os.environ.get("GITHUB_SHA", "")
+    if (
+        not re.fullmatch(r"[0-9a-f]{40}", main)
+        or subprocess.run(
+            ["git", "merge-base", "--is-ancestor", commit, main],
+            check=False,
+            stderr=subprocess.DEVNULL,
+        ).returncode
+    ):
         return False
     # SwiftPM records absolute paths to downloaded XCFrameworks and local
     # packages. Re-resolve from the pins after a move, even with the same lock.
