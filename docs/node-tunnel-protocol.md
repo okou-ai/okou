@@ -71,8 +71,11 @@ binary. All three use v2 with Rust `yamux`. Browser clients use
 with the same framing. The interop suite runs the client against a compiled
 Rust node. See `fixtures/node-tunnel/` for ticket and exec examples.
 
-Desktop and Okou Node advertise `node.tunnel.v2` at registration. The supported
-versions start at Desktop 1.9.1, Okou Node 1.7.1, Web 0.1265.1 and CLI 11.10.1.
+Desktop and Okou Node advertise `node.tunnel.v2` at registration. The v2 protocol
+baseline is Desktop 1.9.1, Okou Node 1.7.1, Web 0.1265.1 and CLI 11.10.1.
+The API also enforces the current minimum versions for
+[Desktop](../turbo/apps/api/src/lib/desktop-compatibility.json) and
+[Okou Node](../turbo/apps/api/src/lib/node-compatibility.json) at registration.
 Before cutover, drain older Runner images and running guests, refresh cached
 Web clients and confirm the API rollback target supports v2. Pre-cutover
 App builds including 0.1265.1 and 0.1266.0 select v2 by reading the enabled-key
