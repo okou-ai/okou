@@ -670,6 +670,7 @@ private constructor(
                             chats::refreshAfterSend,
                             onSessionFailure,
                             scope = scope,
+                            memberConfirmations = owner.memberConfirmations,
                         ),
                     recovery = recovery,
                     composer = composer,

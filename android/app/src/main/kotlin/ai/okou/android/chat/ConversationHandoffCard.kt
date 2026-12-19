@@ -53,7 +53,6 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             is ConversationHandoff.Consent -> R.string.handoff_wallet_connect_title
             is ConversationHandoff.Spend -> R.string.handoff_wallet_spend_title
             is ConversationHandoff.Hosted -> R.string.handoff_wallet_hosted_title
-            is ConversationHandoff.MemberConfirmation -> R.string.elicitation_title
         }
     val notice =
         when {
@@ -111,7 +110,6 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 request is ConversationHandoff.Plan -> R.string.handoff_plan_compare
                 request is ConversationHandoff.Consent -> R.string.handoff_wallet_authorize
                 request is ConversationHandoff.Spend -> R.string.handoff_wallet_review
-                request is ConversationHandoff.MemberConfirmation -> R.string.chat_connector_review
                 else -> R.string.handoff_wallet_open_link
             }
         if (buttonLabel != null) {

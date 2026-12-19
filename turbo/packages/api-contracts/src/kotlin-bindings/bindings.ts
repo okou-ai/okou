@@ -120,6 +120,10 @@ import { browserUserActionsContract } from "../contracts/browser-user-actions";
 import { walletUserContract } from "../contracts/wallet";
 import { bankingWorkspaceContract } from "../contracts/banking";
 import {
+  mcpConnectorsContract,
+  toolConfirmationPayloadSchema,
+} from "../contracts/mcp-connectors";
+import {
   mailContract,
   mailDraftSchema,
   mailProviderSchema,
@@ -503,6 +507,17 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "RevokeBankingGrantRequest",
     response: "BankingWorkspaceStatus",
     route: bankingWorkspaceContract.revokeGrant,
+  },
+  {
+    name: "mcpToolForm",
+    response: "McpToolConfirmation",
+    route: mcpConnectorsContract.toolForm,
+  },
+  {
+    name: "answerMcpToolForm",
+    request: "McpToolAnswerRequest",
+    response: "McpToolCallback",
+    route: mcpConnectorsContract.answerToolForm,
   },
   {
     domain: "mail",
@@ -1687,6 +1702,36 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "RevokeBankingGrantRequest",
     schema: bankingWorkspaceContract.revokeGrant.body,
+    direction: "input",
+  },
+  {
+    name: "McpToolConfirmationPayload",
+    schema: toolConfirmationPayloadSchema,
+    representation: "raw-object",
+    direction: "output",
+  },
+  {
+    name: "McpToolCallback",
+    schema: mcpConnectorsContract.answerToolForm.responses[200],
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "McpToolConfirmation",
+    schema: mcpConnectorsContract.toolForm.responses[200],
+    direction: "output",
+  },
+  {
+    name: "McpToolAnswerContent",
+    schema:
+      mcpConnectorsContract.answerToolForm.body.shape.answer.options[0].shape
+        .content,
+    representation: "raw-object",
+    direction: "input",
+  },
+  {
+    name: "McpToolAnswerRequest",
+    schema: mcpConnectorsContract.answerToolForm.body,
     direction: "input",
   },
   {

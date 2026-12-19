@@ -1,9 +1,13 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -39,6 +43,24 @@ internal fun elicitationFixtureRequest(fields: String = "", required: String = "
             as ConversationActionBlock.Elicitation)
         .request
 
+internal fun memberConfirmationFixtureLink(
+    payload: String =
+        """{"v":1,"confirmation":"member","source":"Spoofed source","title":"Spoofed title","message":"Spoofed message","requestedSchema":{"type":"object","properties":{}}}""",
+    thread: String = CHAT_PERSONAL,
+): String = elicitationLink(payload, thread)
+
+internal fun memberConfirmationFixtureRequest(
+    payload: String =
+        """{"v":1,"confirmation":"member","source":"Spoofed source","title":"Spoofed title","message":"Spoofed message","requestedSchema":{"type":"object","properties":{}}}""",
+    thread: String = CHAT_PERSONAL,
+): ElicitationActionRequest =
+    (classifyConversationActionUrl(
+            memberConfirmationFixtureLink(payload, thread),
+            ConversationActionContext(thread),
+        )
+            as ConversationActionBlock.Elicitation)
+        .request
+
 class McpElicitationCodecTest {
     @Test
     fun trustedLinksDecodeUnicodeAndKeepOrderedWireKeys() {
@@ -65,22 +87,87 @@ class McpElicitationCodecTest {
     }
 
     @Test
-    fun memberConfirmationUsesTheAuthenticatedPageOnlyInItsOwnThread() {
-        val link =
+    fun memberConfirmationClassifiesAsNativeElicitationOnlyInItsOwnThread() {
+        val linkA =
             elicitationLink(
                 """{"v":1,"confirmation":"member","message":"Review","requestedSchema":{"type":"object","properties":{}}}""",
             )
-        val url = "https://app.okou.ai$link"
+        val linkB =
+            elicitationLink(
+                """{"v":1,"confirmation":"member","title":"Different","message":"Other","requestedSchema":{"type":"object","properties":{}}}""",
+            )
+        val url = "https://app.okou.ai$linkA"
         val context = ConversationActionContext(CHAT_PERSONAL)
-        for (value in listOf(link, url)) {
-            val block =
-                classifyConversationActionUrl(value, context) as ConversationActionBlock.Handoff
-            assertEquals(ConversationHandoff.MemberConfirmation(url), block.request)
-        }
+        val relative =
+            classifyConversationActionUrl(linkA, context) as ConversationActionBlock.Elicitation
+        val absolute =
+            classifyConversationActionUrl(url, context) as ConversationActionBlock.Elicitation
+        val duplicate =
+            classifyConversationActionUrl(linkB, context) as ConversationActionBlock.Elicitation
+        assertEquals(relative.request, absolute.request)
+        assertTrue(relative.request.payload.requiresMemberConfirmation)
+        assertEquals(relative.request.resourceKey, duplicate.request.resourceKey)
+        assertNotEquals(
+            elicitationFixtureRequest().resourceKey,
+            relative.request.resourceKey,
+        )
         assertTrue(
-            classifyConversationActionUrl(link, ConversationActionContext(ElicitationTestId))
+            classifyConversationActionUrl(linkA, ConversationActionContext(ElicitationTestId))
                 is ConversationActionBlock.Unavailable,
         )
+    }
+
+    @Test
+    fun parseMemberConfirmationPayloadAcceptsToolContextAndRejectsConfirmationFlag() {
+        val raw =
+            Json.parseToJsonElement(
+                    """
+                    {
+                      "v": 1,
+                      "source": "google-drive",
+                      "title": "Share file?",
+                      "toolContext": "  google-drive · share · user@example.com  ",
+                      "message": "Share launch plan with team@example.com?",
+                      "requestedSchema": {
+                        "type": "object",
+                        "properties": {
+                          "approval_choice": {
+                            "type": "string",
+                            "title": "File access",
+                            "enum": ["ALLOW_ONCE", "DENY_ONCE"],
+                            "enumNames": ["Allow once", "Don't allow"]
+                          }
+                        },
+                        "required": ["approval_choice"]
+                      }
+                    }
+                    """
+                        .trimIndent(),
+                )
+                .jsonObject
+        val parsed = parseMemberConfirmationPayload(raw)
+        assertTrue(parsed.requiresMemberConfirmation)
+        assertEquals("google-drive", parsed.source)
+        assertEquals("Share file?", parsed.title)
+        assertEquals("google-drive · share · user@example.com", parsed.toolContext)
+        assertEquals("Share launch plan with team@example.com?", parsed.message)
+        assertEquals(setOf("approval_choice"), parsed.schema.required)
+
+        val blankContext =
+            Json.parseToJsonElement(
+                    """{"v":1,"toolContext":"   ","message":"Confirm","requestedSchema":{"type":"object","properties":{}}}""",
+                )
+                .jsonObject
+        assertNull(parseMemberConfirmationPayload(blankContext).toolContext)
+
+        val withConfirmation =
+            Json.parseToJsonElement(
+                    """{"v":1,"confirmation":"member","message":"Confirm","requestedSchema":{"type":"object","properties":{}}}""",
+                )
+                .jsonObject
+        assertThrows(IllegalArgumentException::class.java) {
+            parseMemberConfirmationPayload(withConfirmation)
+        }
     }
 
     @Test

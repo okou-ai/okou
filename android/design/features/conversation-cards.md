@@ -218,8 +218,18 @@ offer `Continue` for any missing follow-up.
 ## MCP form elicitation requests
 
 Show title, optional source, and message. Requests requiring member
-confirmation show `Action required` and `Review` opening the authenticated web
-form in Custom Tabs (never answering locally). Otherwise:
+confirmation (`confirmation == "member"`) start as `Action required` with
+`View details` (never rendering untrusted URL fields and making zero reads on
+mount, short-circuiting already-answered transcript receipts). Tapping
+`View details` loads the authoritative form from
+`GET /api/mcp-connectors/tools/form` (`Checking request…` while loading,
+`Could not load this request.` on retryable load failure, `Action unavailable`
+on `404`), shows optional server `toolContext` above the message, requires
+native reverification only for `source == "okou"` accept actions, persists the
+answer via `POST /api/mcp-connectors/tools/answer` before sending the returned
+callback message to chat, and reconciles ambiguous or conflicting responses to
+offer `Send saved approval to chat` / `Send saved refusal to chat` without
+re-submitting. Otherwise (and for loaded member confirmation forms):
 
 - **No fields:** `Submit` and `Decline` on the card.
 - **Single required choice (`<= 4` options):** Labeled native radio rows on the
@@ -271,8 +281,9 @@ form in Custom Tabs (never answering locally). Otherwise:
 - Verify Cloud Browser preview statuses/aspect ratio, Remote device unified Mac
   vs. per-service grants, builtin and custom connector auth modes & exclusive
   overlay locking, firewall batch review, banking selection/revocation, Cloud
-  Browser input color/file/secure fields, MCP inline vs. sheet forms, Codex
-  idempotent reset, and Link Wallet consent continuation.
+  Browser input color/file/secure fields, MCP inline vs. sheet forms and native
+  member confirmation (preview-before-load, reverification, saved decision
+  recovery), Codex idempotent reset, and Link Wallet consent continuation.
 - Verify error vs. supporting color roles, passive chat-history follow-up
   settlement, and wrapping/reachability across light/dark, compact height, and
   `320dp` at `200%` font scale.

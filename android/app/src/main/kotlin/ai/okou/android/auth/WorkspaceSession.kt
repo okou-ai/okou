@@ -159,6 +159,9 @@ interface WorkspaceSession :
     val browserUserActions: ai.okou.android.chat.BrowserUserActionService?
         get() = null
 
+    val memberConfirmations: ai.okou.android.chat.MemberConfirmationService?
+        get() = null
+
     val workflowService: WorkflowService?
         get() = null
 
@@ -249,6 +252,7 @@ class CanonicalWorkspaceSession(
         )
     override val browserSessions = ai.okou.android.chat.BrowserSessionService(api)
     override val bankingActions = ai.okou.android.chat.BankingActionService(api)
+    override val memberConfirmations = ai.okou.android.chat.MemberConfirmationService(api)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(transport)
     override val remoteDevices: RemoteDeviceActionService =

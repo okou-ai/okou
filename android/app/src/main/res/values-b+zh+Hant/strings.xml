@@ -186,4 +186,8 @@
     <string name="elicitation_min_length">至少需要 %1$s 個字元。</string>
     <string name="elicitation_min_number">不可小於 %1$s。</string>
     <string name="elicitation_select_at_least_one">請至少選擇一項。</string>
+    <string name="elicitation_view_details">檢視詳情</string>
+    <string name="elicitation_load_failed">無法載入此請求。</string>
+    <string name="elicitation_notify_approval">將已儲存的同意決定傳送至對話</string>
+    <string name="elicitation_notify_refusal">將已儲存的拒絕決定傳送至對話</string>
 </resources>

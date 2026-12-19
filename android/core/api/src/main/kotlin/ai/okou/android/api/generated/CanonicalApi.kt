@@ -78,6 +78,19 @@ interface CanonicalApi {
         @Body body: RevokeBankingGrantRequest,
     ): Response<BankingWorkspaceStatus>
 
+    @GET("/api/mcp-connectors/tools/form")
+    suspend fun `mcpToolForm`(
+        @Header("Authorization") token: String,
+        @Query("requestId") `queryRequestId`: String,
+        @Query("threadId") `queryThreadId`: String,
+    ): Response<McpToolConfirmation>
+
+    @POST("/api/mcp-connectors/tools/answer")
+    suspend fun `answerMcpToolForm`(
+        @Header("Authorization") token: String,
+        @Body body: McpToolAnswerRequest,
+    ): Response<McpToolCallback>
+
     @GET("/api/chat-threads/{threadId}/browser")
     suspend fun `browserSessionWire`(
         @Header("Authorization") token: String,
