@@ -408,6 +408,11 @@ class ArtifactPdfFilesTest {
                     files.withFile(url, version, cachedOnly = true) { it.file.readText() },
                 )
             }
+            ArtifactPdfFiles(::mediaTestContext, transfers).use { pdfFiles ->
+                assertNull(
+                    pdfFiles.withFile(url, version, cachedOnly = true) { it.file.readText() },
+                )
+            }
             assertEquals(1, server.requestCount)
         }
     }

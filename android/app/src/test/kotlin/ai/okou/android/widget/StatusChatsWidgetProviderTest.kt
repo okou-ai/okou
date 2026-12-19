@@ -435,6 +435,7 @@ class StatusChatsWidgetProviderTest {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun statusChatsWidgetInfoRestrictsProviderToHomeScreen() {
         val category = readWidgetCategory(R.xml.widget_status_chats_info)
         assertTrue((category and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0)

@@ -202,6 +202,7 @@ class QuickCaptureWidgetProviderTest {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun manifestRegistersQuickCaptureProviderForHomeAndLockScreen() {
         val receiverInfo =
             app.packageManager.getReceiverInfo(
