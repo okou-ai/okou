@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowDetailShadowedBy
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
+import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -689,9 +690,7 @@ class WorkflowModel(
     private fun loadDirectoryRules() {
         refreshRange(
             rulesRead,
-            fetch = {
-                operations.workflowAutomations().groupBy({ it.workflow.id }, { it.automation })
-            },
+            fetch = operations::workflowAutomations,
             receive = ::publishDirectoryRules,
             denied = {
                 mutable.value =
@@ -783,16 +782,16 @@ class WorkflowModel(
         val previouslyKnown = current.catalog.orEmpty().mapTo(mutableSetOf()) { it.id }
         previouslyKnown.addAll(details.keys)
         selected?.let(previouslyKnown::add)
-        val removed = previouslyKnown.filter { it !in summaries && updates[it] == null }
         // A workflow may have been seen only in a chat. The catalog excludes system workflows.
         val openChat = chat.value
         updateChatGroups { _, groups ->
             groups.filter { (workflow, rules) ->
-                workflow.id in summaries ||
-                    updates[workflow.id] != null ||
-                    rules.any { it.official != null }
+                if (rules.any { it.official != null }) return@filter true
+                previouslyKnown.add(workflow.id)
+                workflow.id in summaries || updates[workflow.id] != null
             }
         }
+        val removed = previouslyKnown.filter { it !in summaries && updates[it] == null }
         if (openChat.groups != chat.value.groups && chatRead?.isActive == true) {
             // A search can revoke access while an older chat refresh is still in flight.
             openChat.threadId?.let(::invalidateChatAutomations)
@@ -832,14 +831,35 @@ class WorkflowModel(
     }
 
     private fun publishDirectoryRules(
-        directory: Map<String, List<WorkflowAutomation>>,
+        directory: WorkspaceWorkflowAutomations,
         updates: Map<String, WorkflowDirectoryUpdate?>,
     ) {
-        val confirmed = directory.withDirectoryUpdates(updates)
+        val confirmed =
+            directory.groupBy({ it.workflow.id }, { it.automation }).withDirectoryUpdates(updates)
+        // A previously empty chat can receive its first rule. Newer detail confirmations
+        // already updated their groups, including any changes to the workflow's name.
+        val deliveries =
+            directory
+                .filter {
+                    it.automation.chatThreadId in chatRules.keys && it.workflow.id !in updates
+                }
+                .groupBy { it.automation.chatThreadId }
         updateChatGroups { threadId, groups ->
-            groups
-                .mapValues { (workflow, rules) ->
-                    if (rules.any { it.official != null }) rules
+            val owners = groups.keys.associateByTo(linkedMapOf(), ChatWorkflow::id)
+            for ((workflow, _) in deliveries[threadId].orEmpty()) {
+                owners.getOrPut(workflow.id) {
+                    ChatWorkflow(
+                        workflow.id,
+                        workflow.name,
+                        workflow.displayName,
+                        workflow.description,
+                    )
+                }
+            }
+            owners.values
+                .associateWith { workflow ->
+                    val existing = groups[workflow].orEmpty()
+                    if (existing.any { it.official != null }) existing
                     else confirmed[workflow.id].orEmpty().filter { it.chatThreadId == threadId }
                 }
                 .filterValues { it.isNotEmpty() }
@@ -1277,15 +1297,14 @@ class WorkflowModel(
         if (selectedMatches && toggles.any { it.value.phase.needsReadback }) details.remove(id)
         else details.put(id, detail)
         val update = WorkflowDirectoryUpdate(detail)
+        val owner = ChatWorkflow(id, detail.name, detail.displayName, detail.description)
         updateChatGroups { threadId, groups ->
-            if (groups.keys.none { it.id == id }) return@updateChatGroups groups
             val bound = detail.automations.filter { it.chatThreadId == threadId }
-            val owner = ChatWorkflow(id, detail.name, detail.displayName, detail.description)
-            buildMap {
-                for ((workflow, rules) in groups) {
-                    if (workflow.id != id) put(workflow, rules)
-                    else if (bound.isNotEmpty()) put(owner, bound)
-                }
+            val existing = groups.keys.firstOrNull { it.id == id }
+            when {
+                bound.isEmpty() -> if (existing == null) groups else groups - existing
+                existing == null -> groups + (owner to bound)
+                else -> groups.mapKeys { if (it.key.id == id) owner else it.key } + (owner to bound)
             }
         }
         // The directory read may complete after the user has left this detail.

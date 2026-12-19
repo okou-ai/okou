@@ -429,8 +429,9 @@ the [automation row](workflows.md#automations) for each rule. Include the
 last run when available. Use the
 [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
 per chat, loading only when the page opens. Apply confirmed changes from
-workflow management without extending the cache lifetime. Remove rules that
-were deleted, moved to another chat or are no longer accessible. Keep system
+workflow management without extending the cache lifetime. Show newly bound
+rules even when the cached list was empty. Remove rules that were deleted,
+moved to another chat or are no longer accessible. Keep system
 rules when refreshing the user workflow directory. Show the full-page empty
 state when no rules deliver here.
 
