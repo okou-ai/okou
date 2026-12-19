@@ -556,6 +556,7 @@ fun OkouActionSurface(
     content: @Composable RowScope.() -> Unit,
 ) {
     val active = enabled && !pending
+    val activate = { if (active) onClick() }
     val themeColors = MaterialTheme.colorScheme
     val shape =
         when (treatment) {
@@ -620,6 +621,7 @@ fun OkouActionSurface(
                 modifier =
                     modifier
                         .minimumInteractiveComponentSize()
+                        .indication(interactionSource, focusIndication)
                         .then(
                             if (shadowElevation > 0.dp) {
                                 Modifier.shadow(shadowElevation, shape, clip = false)
@@ -628,13 +630,12 @@ fun OkouActionSurface(
                         .then(if (border != null) Modifier.border(border, shape) else Modifier)
                         .background(containerColor, shape)
                         .clip(shape)
-                        .indication(interactionSource, focusIndication)
                         .clickable(
                             interactionSource = interactionSource,
                             indication = if (pending) null else stateLayerIndication,
                             enabled = active || pending,
                             role = Role.Button,
-                            onClick = { if (active) onClick() },
+                            onClick = activate,
                         )
                         .then(pendingSemantics)
                         .defaultMinSize(
