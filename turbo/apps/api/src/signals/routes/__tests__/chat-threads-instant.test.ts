@@ -51,9 +51,15 @@ test(
         );
       }),
     );
-    const { actor } = await fixture.entitledNativeChatActor({
-      orgId: createUniqueStaffOrgIdFixture(),
-    });
+    const orgId = createUniqueStaffOrgIdFixture();
+    const { actor } = await fixture.entitledNativeChatActor({ orgId });
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId },
+      {
+        [FeatureSwitchKey.InstantMode]: true,
+      },
+    );
     const first = await fixture.sendChatRun(actor, {
       prompt: "Prepare the launch plan",
     });
@@ -61,7 +67,14 @@ test(
     await fixture.completeChatRunOk(first.runId, execution.sandboxHeaders);
     await flushWaitUntilForTest();
     const prompt = "What happens next?";
-    const outsider = fixture.bdd.user({ orgId: actor.orgId });
+    const outsider = fixture.bdd.user({ orgId });
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...outsider, orgId },
+      {
+        [FeatureSwitchKey.InstantMode]: true,
+      },
+    );
     const params = { id: first.threadId };
     await accept(
       client.preview({
@@ -119,10 +132,9 @@ test(
   },
 );
 
-test("a first send can preview before thread creation and never reads another chat", async () => {
-  const { actor } = await fixture.entitledNativeChatActor({
-    orgId: createUniqueStaffOrgIdFixture(),
-  });
+test("a first send requires opt-in and can preview before thread creation without reading another chat", async () => {
+  const orgId = createUniqueStaffOrgIdFixture();
+  const { actor } = await fixture.entitledNativeChatActor({ orgId });
   const requests: unknown[] = [];
   const preview =
     "A monthly price can hide a usage limit. Comparing both plans at the same usage makes the difference easier to see.";
@@ -139,6 +151,22 @@ test("a first send can preview before thread creation and never reads another ch
   const params = { id: randomUUID() };
   const inputId = randomUUID();
   const text = "Compare these two plans";
+  const body = { text, inputId, firstMessage: true };
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId },
+    {
+      [FeatureSwitchKey.InstantMode]: false,
+    },
+  );
+  await accept(client.preview({ headers, params, body }), [403]);
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId },
+    {
+      [FeatureSwitchKey.InstantMode]: true,
+    },
+  );
   await accept(
     client.preview({
       headers,
@@ -148,11 +176,7 @@ test("a first send can preview before thread creation and never reads another ch
     [409],
   );
   const response = await accept(
-    client.preview({
-      headers,
-      params,
-      body: { text, inputId, firstMessage: true },
-    }),
+    client.preview({ headers, params, body }),
     [200],
   );
   const stream: unknown = response.body;
