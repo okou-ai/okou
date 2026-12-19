@@ -95,8 +95,8 @@ private fun decodeMemberConfirmationForm(
                 is McpToolConfirmationVariant2 ->
                     parseMemberConfirmationPayload(confirmation.payload)
             }
-        } catch (error: IllegalArgumentException) {
-            throw ApiFailure.IncompatibleResponse(error)
+        } catch (_: IllegalArgumentException) {
+            throw ApiFailure.IncompatibleResponse()
         }
     return when (confirmation) {
         is McpToolConfirmationVariant1 -> {

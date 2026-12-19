@@ -125,6 +125,7 @@ internal fun ElicitationActionCard(
                     OkouActionButton(
                         label = if (notifyPending) submittingLabel else notifyLabel,
                         onClick = { model.notifySavedDecision(request) },
+                        modifier = Modifier.focusRequester(focus.requester),
                         enabled = actionsEnabled,
                         layoutLabels = listOf(notifyLabel, submittingLabel),
                         retainDisabledFocus = notifyPending,

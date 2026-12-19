@@ -5,12 +5,16 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.resolvePalette
+import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -23,7 +27,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
@@ -316,6 +323,43 @@ class MemberConfirmationElicitationCardTest {
                 .getUnclippedBoundsInRoot()
         assertTrue(notifyBounds.right <= rootWidth)
     }
+
+    @Test
+    fun keyboardSheetTransitionToSavedDecisionMovesFocusToNotifyButton() =
+        compose.withKeyboardInput {
+            val formPayload =
+                memberPayload(
+                    fields = """"reason":{"type":"string","title":"Reason"}""",
+                    required = """"reason"""",
+                )
+            backend.onRead = { _, _ ->
+                MemberConfirmationForm.Pending(
+                    payload = formPayload,
+                    token = MemberConfirmationTestToken,
+                    source = MemberConfirmationSource.Provider,
+                )
+            }
+            backend.onAnswer = { _, _, _, _ ->
+                MemberConfirmationCallback("Saved approval", refused = false)
+            }
+            composer.send = { throw ApiFailure.Network(IOException("chat offline")) }
+            render { ElicitationActionCard(request) }
+            await("View details")
+            compose.onNodeWithText("View details").performClick()
+            await("Answer")
+
+            val answer = compose.onNodeWithText("Answer")
+            answer.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            answer.performKeyInput { pressKey(Key.Enter) }
+            compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+
+            compose.onNode(hasSetTextAction()).performTextInput("Audit")
+            compose.onNode(hasText("Submit") and inSheet).performClick()
+
+            await("Send saved approval to chat")
+            compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
+            compose.onNodeWithText("Send saved approval to chat").assertIsFocused()
+        }
 
     private fun render(
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),

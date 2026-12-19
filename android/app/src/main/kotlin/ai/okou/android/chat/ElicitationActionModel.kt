@@ -286,7 +286,11 @@ internal constructor(
             }
             try {
                 val form = service.readForm(key.threadId, key.requestId)
-                setMemberConfirmation(key, form.toMemberConfirmationState())
+                if (reconcileRecorded(key)) {
+                    setMemberConfirmation(key, MemberConfirmationState.Unloaded)
+                } else {
+                    setMemberConfirmation(key, form.toMemberConfirmationState())
+                }
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
                 if (reconcileRecorded(key)) {
@@ -315,14 +319,7 @@ internal constructor(
         cards.launchExclusive(
             key = key,
             onStarted = { setEntry(key, FollowupState.Sending, ElicitationPendingAction.Notify) },
-            onFinally = {
-                if (!retired) {
-                    if (state.value.entries[key] == FollowupState.Sending) {
-                        setEntry(key, FollowupState.Idle)
-                    }
-                    prune(key)
-                }
-            },
+            onFinally = { finishSending(key) },
         ) {
             if (reconcileRecorded(key)) return@launchExclusive
             deliverMemberConfirmationCallback(key, answered.callback)
@@ -628,14 +625,7 @@ internal constructor(
         cards.launchExclusive(
             key = key,
             onStarted = { setEntry(key, FollowupState.Sending, pendingAction) },
-            onFinally = {
-                if (!retired) {
-                    if (state.value.entries[key] == FollowupState.Sending) {
-                        setEntry(key, FollowupState.Idle)
-                    }
-                    prune(key)
-                }
-            },
+            onFinally = { finishSending(key) },
         ) {
             if (reconcileRecorded(key)) return@launchExclusive
             val prompt = formatElicitationIntentMessage(request, response)
@@ -668,14 +658,7 @@ internal constructor(
         cards.launchExclusive(
             key = key,
             onStarted = { setEntry(key, FollowupState.Sending, pendingAction) },
-            onFinally = {
-                if (!retired) {
-                    if (state.value.entries[key] == FollowupState.Sending) {
-                        setEntry(key, FollowupState.Idle)
-                    }
-                    prune(key)
-                }
-            },
+            onFinally = { finishSending(key) },
         ) {
             if (reconcileRecorded(key)) return@launchExclusive
             var pending = pendingMemberConfirmation(request) ?: return@launchExclusive
@@ -769,6 +752,15 @@ internal constructor(
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
             handleMemberWriteFailure(key, error, closeEditor = true)
+        }
+    }
+
+    private fun finishSending(key: ElicitationReceiptKey) {
+        if (!retired) {
+            if (state.value.entries[key] == FollowupState.Sending) {
+                if (!reconcileRecorded(key)) setEntry(key, FollowupState.Idle)
+            }
+            prune(key)
         }
     }
 
