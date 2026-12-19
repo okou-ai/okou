@@ -166,7 +166,11 @@ test("onboarding-sources-first-telemetry-006 clicking Telegram and Discord recor
   );
   context.mocks.browser.open(browserPeer(context));
   await setupPage({ context, path: "/onboarding/slack", auth: harbor.auth });
-  click(await findAction("button", "Discord"));
+  const discordButton = await findAction("button", "Discord");
+  await waitFor(() => {
+    return expect(discordButton).toBeEnabled();
+  });
+  click(discordButton);
   await service.checking.promise;
   expect(events).toContainEqual(
     expect.objectContaining({
@@ -186,11 +190,16 @@ test("onboarding-sources-first-telemetry-006 clicking Telegram and Discord recor
       "Added",
     );
   });
-  click(await findAction("button", "Telegram"));
+  const telegramButton = await findAction("button", "Telegram");
+  expect(telegramButton).toBeEnabled();
+  click(telegramButton);
   await screen.findByText(
     "Telegram connection is not configured yet. Please contact support.",
   );
-  await expect(findAction("button", "Telegram")).resolves.toBeEnabled();
+  await screen.findByText(
+    "This attempt did not confirm a connection. Check your current status before trying again.",
+  );
+  expect(telegramButton).toBeEnabled();
   expect(events).toContainEqual(
     expect.objectContaining({
       name: "Onboarding: ChannelClicked",
