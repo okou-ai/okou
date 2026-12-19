@@ -786,7 +786,7 @@ test(
       // Hang OIDC discovery until the bounded refresh-identity AbortSignal fires.
       // Own the deferred with context.signal so TimeoutError is observed by the
       // abort listener rather than reported as an unhandled deferred rejection.
-      const deadline = new AbortController();
+      const deadline: { controller?: AbortController } = {};
       const timeout = new DOMException(
         "Refresh identity discovery deadline",
         "TimeoutError",
@@ -796,13 +796,17 @@ test(
           return undefined;
         }
         context.mocks.abortSignal.timeout.mockReset();
-        return deadline.signal;
+        deadline.controller = new AbortController();
+        return deadline.controller.signal;
       });
       let discoveryAborted = false;
       server.use(
         http.get(
           "https://custom-oauth.example.test/.well-known/openid-configuration",
           ({ request }) => {
+            if (!deadline.controller) {
+              return HttpResponse.error();
+            }
             const stalled = createDeferredPromise<Response>(context.signal);
             const onAbort = () => {
               discoveryAborted = true;
@@ -815,7 +819,7 @@ test(
             } else {
               request.signal.addEventListener("abort", onAbort, { once: true });
             }
-            deadline.abort(timeout);
+            deadline.controller.abort(timeout);
             return stalled.promise;
           },
           { once: true },
@@ -827,7 +831,7 @@ test(
         authorizedWith("custom-oauth-refreshed-access-token"),
       );
       expect(discoveryAborted).toBeTruthy();
-      expect(deadline.signal.reason).toBe(timeout);
+      expect(deadline.controller?.signal.reason).toBe(timeout);
       await expect(accountOf(fixture, connector.id)).resolves.toMatchObject(
         connectedAs("stalled-initial"),
       );
