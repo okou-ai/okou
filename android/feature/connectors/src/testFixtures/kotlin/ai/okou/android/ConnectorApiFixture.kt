@@ -975,6 +975,9 @@ class ConnectorApiFixture(
                                 (if (kind == "http") prefixes else emptyList()) ||
                             existing.oauthConfig != oauthConfig ||
                             clientSecretRotated)
+                val disconnectedAutomatic =
+                    existing.authMode == "automatic" &&
+                        (authMode != "automatic" || existing.endpoint != endpoint)
                 val updated =
                     existing.copy(
                         displayName = displayName,
@@ -990,7 +993,7 @@ class ConnectorApiFixture(
                         oauthConfig = oauthConfig,
                     )
                 customConnectors[id] = updated
-                if (disconnectedOAuth) {
+                if (disconnectedOAuth || disconnectedAutomatic) {
                     accounts.values.removeAll { it.customConnectorId == id }
                 }
                 json(updated.toJson())

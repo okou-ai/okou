@@ -140,13 +140,15 @@ and hub navigation; saving locks exit.
     public clients; optional `Resource`, `Audience`, `Access type`, `Prompt`
     preserving unknown `authorizationParams`).
 - **Save & concurrency:** Breaking edits to existing OAuth connectors confirm
-  disconnecting existing workspace OAuth accounts before submitting and refresh
-  account status after save. Successful creation inserts the connector into the
-  catalog and opens its detail screen (switching from `Connected only` or a
-  category filter so the new connector remains reachable). Untouched open
-  editors adopt newer confirmed readbacks; dirty editors keep user edits while
-  updating the comparison baseline; `404`/`403` errors evict or refresh access
-  cleanly.
+  disconnecting existing workspace OAuth accounts before submitting, and edits
+  refresh account overview and detail status after save. Successful creation
+  inserts the connector into the catalog and opens its detail screen (switching
+  from `Connected only`, clearing any category filter, and clearing any active
+  search keyword so the new connector remains reachable). Untouched open editors
+  adopt newer confirmed readbacks without clobbering unchanged injection fields;
+  dirty editors keep user edits while updating the comparison baseline;
+  `404`/`403` errors evict or refresh access cleanly and disable saving while
+  unavailable or forbidden.
 
 ### Access policy row
 

@@ -1635,7 +1635,9 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         val connectors = models.connectors ?: return
         if (!state.workspaceReady) return
         if (connectors.uiState.value.customEditor?.session?.isCreate == true) return
+        if (!connectors.canOpenCustomCreate()) return
         guardHubEdit {
+            if (!connectors.canOpenCustomCreate()) return@guardHubEdit
             state.activeHubSearch.cancelComposition()
             chrome.connectorReturnFocus.cancel()
             clearHubDetails(keepConnector = true)
@@ -1657,6 +1659,9 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun selectCreatedCustomConnector(created: CustomConnectorDefinition) {
         chrome.pendingCustomEditorExit = null
         chrome.connectorOpeningRow = null
+        if (state.activeHubSearch.keyword.isNotEmpty()) {
+            state.activeHubSearch.clearQuery()
+        }
         state.connectorDirectory.target = created.target
         if (state.connectorDirectory.scope == ConnectorDirectoryScope.Connected) {
             state.connectorDirectory.scope = ConnectorDirectoryScope.Custom

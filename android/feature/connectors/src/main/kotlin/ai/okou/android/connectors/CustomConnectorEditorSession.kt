@@ -545,6 +545,8 @@ private constructor(
     internal fun receiveConfirmed(latest: CustomConnectorDefinition): Boolean {
         if (!isEditing || !latest.id.equals(editingId, ignoreCase = true)) return false
         return Snapshot.withMutableSnapshot {
+            val previousBaseline = baseline
+            if (latest == previousBaseline) return@withMutableSnapshot true
             val allTextFields = buildList {
                 add(displayName)
                 add(prefixesRaw)
@@ -580,8 +582,15 @@ private constructor(
                 mcpEndpoint.replaceTextPreservingSelection(
                     if (latest.kind == CustomConnectorKind.Mcp) latest.endpoint.orEmpty() else "",
                 )
-                injections.clear()
-                injections.addAll(initialInjectionsFor(latest))
+                val injectionsChanged =
+                    previousBaseline == null ||
+                        latest.authMode != previousBaseline.authMode ||
+                        latest.headerInjections != previousBaseline.headerInjections ||
+                        latest.queryInjections != previousBaseline.queryInjections
+                if (injectionsChanged) {
+                    injections.clear()
+                    injections.addAll(initialInjectionsFor(latest))
+                }
                 val oauth = latest.oauthConfig
                 oauthAuthorizationUrl.replaceTextPreservingSelection(
                     oauth?.authorizationUrl.orEmpty(),

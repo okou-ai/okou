@@ -414,7 +414,9 @@ internal fun WorkspaceHubStandalone(
         val model = connectors ?: return
         if (!actionsEnabled) return
         if (model.uiState.value.customEditor?.session?.isCreate == true) return
+        if (!model.canOpenCustomCreate()) return
         guardWorkflowEdit {
+            if (!model.canOpenCustomCreate()) return@guardWorkflowEdit
             searchState.cancelComposition()
             connectorReturnFocus.cancel()
             pendingConnectorEditorExit = null
@@ -430,6 +432,9 @@ internal fun WorkspaceHubStandalone(
     fun selectCreatedCustomConnector(created: CustomConnectorDefinition) {
         pendingConnectorEditorExit = null
         connectorOpeningRow = null
+        if (searchState.keyword.isNotEmpty()) {
+            searchState.clearQuery()
+        }
         connectorDirectory.target = created.target
         if (connectorDirectory.scope == ConnectorDirectoryScope.Connected) {
             connectorDirectory.scope = ConnectorDirectoryScope.Custom

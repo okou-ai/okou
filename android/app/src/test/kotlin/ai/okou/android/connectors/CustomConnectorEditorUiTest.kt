@@ -193,6 +193,10 @@ class CustomConnectorEditorUiTest {
     fun createMcpAutomaticAndEditToCustomOAuthWithBreakingDisconnectConfirmation() {
         withHub { fixture, _ ->
             compose.waitUntilAtLeastOneExists(hasTestTag("connector-new-custom"), 10_000)
+            // Start with an active search keyword that matches Gmail; creating Docs MCP clears the
+            // stale query so the created connector remains visible in the catalog.
+            compose.onNodeWithTag("chat_search_query").performTextReplacement("Gmail")
+            compose.waitUntilDoesNotExist(hasText("Slack"), 10_000)
             compose.onNodeWithTag("connector-new-custom").performClick()
             compose.waitUntilAtLeastOneExists(hasTestTag("custom-connector-editor"), 10_000)
 
@@ -315,6 +319,10 @@ class CustomConnectorEditorUiTest {
             compose.onNode(hasText("Save and disconnect") and onDialog).performClick()
             compose.waitUntilDoesNotExist(hasTestTag("custom-connector-editor"), 10_000)
             assertEquals(2, fixture.customUpdateWrites.size)
+
+            // Returning to the catalog shows the created connector (stale search query cleared).
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Docs MCP"), 10_000)
         }
     }
 

@@ -367,6 +367,7 @@ internal fun WorkspaceHubPane(
                     workspaceReady &&
                         connectors != null &&
                         !hubWriting &&
+                        connectorState.canChangeDefinition &&
                         connectorState.customEditor?.session?.isCreate != true,
                 onCreateCustom = onCreateCustomConnector,
                 restoreCreateCustomFocus = restoreCreateCustomConnectorFocus,

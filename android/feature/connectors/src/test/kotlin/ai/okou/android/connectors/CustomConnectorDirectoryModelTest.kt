@@ -1019,7 +1019,10 @@ internal class CustomConnectorDirectoryModelTest {
                 accountAccessChanged = false,
                 resync = false,
             )
-            model.await { it.customEditor?.session?.baseline?.canEdit == true }
+            model.await {
+                it.customEditor?.session?.baseline?.canEdit == true &&
+                    it.customEditor.problem == null
+            }
 
             fixture.removeCustomConnector(CUSTOM_HTTP_ID)
             assertTrue(model.requestCustomEditorSave())
@@ -1029,5 +1032,58 @@ internal class CustomConnectorDirectoryModelTest {
                     it.userCustomByTarget?.containsKey(target) == false
             }
             assertEquals(ConnectorReadFailure.Unavailable, missing.detail.failure)
+            assertFalse(model.requestCustomEditorSave())
+        }
+
+    @Test
+    fun updateAutomaticMcpEndpointRefreshesConnectedOverviewAndAccounts() =
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_MCP_ID,
+                        slug = "_auto_mcp",
+                        displayName = "Auto MCP",
+                        kind = "mcp",
+                        endpoint = "https://old-mcp.example.com/mcp",
+                        prefixTemplates = emptyList(),
+                        authMode = "automatic",
+                        accessMode = "private",
+                        accessOwner = true,
+                    ),
+                )
+                fixture.addCustomAccount(
+                    connectionId = CUSTOM_HTTP_ACCOUNT,
+                    customConnectorId = CUSTOM_MCP_ID,
+                    name = "Auto MCP Account",
+                    authMethod = "automatic",
+                )
+            },
+        ) { fixture, model ->
+            val target = ConnectorTarget.Custom(CUSTOM_MCP_ID)
+            model.select(target)
+            model.await {
+                it.target == target &&
+                    it.detail.data?.customDefinition != null &&
+                    it.visibleConnected?.containsKey(target) == true
+            }
+            val overviewBefore = fixture.overviewRequests.get()
+
+            assertTrue(model.openCustomEdit(CUSTOM_MCP_ID))
+            val session = checkNotNull(model.uiState.value.customEditor?.session)
+            session.mcpEndpoint.setTextAndPlaceCursorAtEnd("https://new-mcp.example.com/mcp")
+            assertTrue(model.requestCustomEditorSave())
+
+            val refreshed = model.await {
+                it.customEditor == null &&
+                    fixture.overviewRequests.get() > overviewBefore &&
+                    it.connected.startedAt == null &&
+                    it.visibleConnected?.containsKey(target) == false &&
+                    it.accounts.data?.isEmpty() == true
+            }
+            assertEquals(
+                "https://new-mcp.example.com/mcp",
+                refreshed.detail.data?.customDefinition?.endpoint,
+            )
         }
 }

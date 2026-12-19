@@ -276,11 +276,32 @@ internal class CustomConnectorEditorSessionTest {
         val original = simpleHttpConnector(iconDataUrl = VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
         val session = CustomConnectorEditorSession.forEdit(original)
         assertEquals(CustomConnectorIconUpdate.Unchanged, session.buildWriteInput().iconUpdate)
+        val initialRow = session.injections.single()
 
-        // Untouched edit adopts newer confirmed baseline.
+        // Identical refresh is a no-op and preserves live injection row / TextFieldState instances.
+        assertTrue(session.receiveConfirmed(original))
+        assertTrue(session.injections.single() === initialRow)
+
+        // Untouched edit adopts newer confirmed baseline while preserving unchanged injection rows.
         val serverUpdated = original.copy(displayName = "Billing API Server")
         assertTrue(session.receiveConfirmed(serverUpdated))
         assertEquals("Billing API Server", session.displayName.text.toString())
+        assertTrue(session.injections.single() === initialRow)
+        assertFalse(session.isDirty)
+
+        // Updating header injections on the server replaces untouched rows cleanly.
+        val injectionsUpdated =
+            serverUpdated.copy(
+                headerInjections =
+                    listOf(
+                        CustomConnectorHeaderInjection(
+                            name = "X-Api-Key",
+                            valueTemplate = "{{secrets.secret}}",
+                        ),
+                    ),
+            )
+        assertTrue(session.receiveConfirmed(injectionsUpdated))
+        assertEquals("X-Api-Key", session.injections.single().nameState.text.toString())
         assertFalse(session.isDirty)
 
         // Dirty edit keeps user input while updating baseline comparison.
@@ -288,7 +309,7 @@ internal class CustomConnectorEditorSessionTest {
         assertTrue(session.isDirty)
         assertEquals(CustomConnectorIconUpdate.Remove, session.buildWriteInput().iconUpdate)
 
-        val concurrentRename = serverUpdated.copy(displayName = "Billing API Concurrent")
+        val concurrentRename = injectionsUpdated.copy(displayName = "Billing API Concurrent")
         assertTrue(session.receiveConfirmed(concurrentRename))
         assertEquals("Billing API Server", session.displayName.text.toString())
         assertNull(session.iconDataUrl)

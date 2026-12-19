@@ -136,7 +136,8 @@ internal fun CustomConnectorEditorScreen(
     DisposableEffect(copyJob) { onDispose { copyJob.cancel() } }
 
     val editRevoked = session.isEditing && session.baseline?.canEdit == false
-    val editable = actionsEnabled && !editorState.saving && !editRevoked
+    val editUnavailable = editorState.problem == CustomConnectorSaveProblem.Unavailable
+    val editable = actionsEnabled && !editorState.saving && !editRevoked && !editUnavailable
     val inset = workspaceDetailHorizontalInset(wide)
     val topPadding = workspaceDetailTopPadding(wide)
     val redirectUrl = remember(webOrigin) { customConnectorOAuthRedirectUrl(webOrigin) }
@@ -1148,10 +1149,12 @@ private fun CustomConnectorOAuthSection(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val expanded = session.oauthOptionsExpanded
+            val toggleShape = RoundedCornerShape(8.dp)
             Row(
                 modifier =
                     Modifier.heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .updateFocusOutline(toggleShape, MaterialTheme.colorScheme.onSurface)
+                        .clip(toggleShape)
                         .clickable(role = Role.Button) { session.oauthOptionsExpanded = !expanded }
                         .padding(vertical = 4.dp)
                         .semantics {
