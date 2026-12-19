@@ -58,7 +58,7 @@ fun BankingActionCard(
     val followup = card.followup
     val matchesRequest = state.matches(request)
     val focus = reviewFocusRequester ?: remember(model, key) { FocusRequester() }
-    val review = onReview ?: { model.openEditor(key, request) }
+    val review: () -> Unit = onReview ?: { model.openEditor(key, request) }
     if (state.disabled) {
         ConversationUnavailableActionCard(modifier)
         return
