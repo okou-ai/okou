@@ -89,6 +89,11 @@ impl Sink {
         })))
     }
 
+    /// Independent batching for dispatches, including attempts without an assigned job.
+    pub fn operation_batcher(&self) -> AxiomIngest {
+        self.0.operations.new_batcher()
+    }
+
     pub(crate) fn for_run(&self, context: &ExecutionContext, sandbox: &str) -> Option<RunSink> {
         Some(RunSink {
             destinations: self.0.clone(),

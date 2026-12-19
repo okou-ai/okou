@@ -66,6 +66,7 @@ type RunnerHeartbeatBody = zInfer<
 >;
 
 interface CapturedDispatch {
+  readonly attemptId: string | null;
   readonly runnerId: string;
   readonly heartbeatGeneration: number;
   readonly envelope: DispatchEnvelope;
@@ -356,6 +357,7 @@ function createRunnerRegistry(defaultGroup: string) {
             throw new Error("Unexpected direct Runner dispatch identity");
           }
           const captured: CapturedDispatch = {
+            attemptId: request.headers.get("x-okou-dispatch-attempt-id"),
             runnerId: args.runnerId,
             heartbeatGeneration: args.heartbeatGeneration,
             envelope,
@@ -1124,6 +1126,13 @@ describe("Direct Runner dispatch", () => {
       dispatch.envelope.notAfter,
     );
     expect(retry?.rawBytes.compare(dispatch.rawBytes)).toBe(0);
+    const attemptIds = setup.registry.allDispatches.map((post) => {
+      return post.attemptId;
+    });
+    for (const id of attemptIds) {
+      expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    }
+    expect(new Set(attemptIds).size).toBe(3);
     expect((await setup.readRunOutcome(threadId, runId)).status).toBe(
       "running",
     );

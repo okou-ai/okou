@@ -44,7 +44,7 @@ import { meModelProvidersUpsertRoutes } from "../../routes/me-model-providers-up
 import { runnersRoutes } from "../../routes/runners";
 import { runsCancelRoutes } from "../../routes/runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../../routes/webhooks-agent-complete";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../../routes/webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../../routes/webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../../routes/webhooks-clerk";
 import { webhooksRunMemoryArchiveRoutes } from "../../routes/webhooks-run-memory-archive";
 import {
@@ -142,7 +142,7 @@ const webhooksAgentCompleteApi = setupApp({
 })(webhookCompleteContract);
 const webhooksAgentHeartbeatApi = setupApp({
   context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
+  routes: webhooksAgentHealthUsageRoutes,
 })(webhookHeartbeatContract);
 const webhooksMemoryArchiveApi = setupApp({
   context,

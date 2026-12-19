@@ -155,7 +155,7 @@ type DirectAxiomIngestErrorOptions =
       readonly cause: unknown;
     };
 
-export class DirectAxiomIngestError extends Error {
+class DirectAxiomIngestError extends Error {
   readonly reason:
     "http_status" | "invalid_response" | "partial_ingest" | "transport_error";
   readonly dataset: string;

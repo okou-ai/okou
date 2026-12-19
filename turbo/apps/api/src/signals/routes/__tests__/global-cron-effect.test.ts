@@ -130,7 +130,7 @@ import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { captureAblyBatchPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -248,7 +248,7 @@ describe("usage compaction", () => {
       );
       const telemetryApi = setupApp({
         context,
-        routes: webhooksAgentHealthUsageTelemetryRoutes,
+        routes: webhooksAgentHealthUsageRoutes,
       })(runWebhookContract);
       const usageRecordApi = setupApp({ context, routes: usageRecordRoutes })(
         usageRecordContract,
@@ -378,7 +378,7 @@ describe("usage compaction", () => {
       );
       const telemetryApi = setupApp({
         context,
-        routes: webhooksAgentHealthUsageTelemetryRoutes,
+        routes: webhooksAgentHealthUsageRoutes,
       })(runWebhookContract);
 
       const settleUnpricedTurn = async (prompt: string) => {
@@ -4793,7 +4793,7 @@ describe("proactive billing", () => {
       const activityRun = await runs.nextReceivedExecution(group);
       const telemetryApi = setupApp({
         context,
-        routes: webhooksAgentHealthUsageTelemetryRoutes,
+        routes: webhooksAgentHealthUsageRoutes,
       })(runWebhookContract);
       // Drain starter onboarding usage-pack credits to 0 before proactive dispatch
       await accept(

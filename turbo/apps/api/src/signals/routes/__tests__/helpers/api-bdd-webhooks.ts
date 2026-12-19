@@ -29,7 +29,7 @@ import { setupAppWithRoutes } from "../../../../__tests__/test-app";
 
 import { webhooksAgentCompleteRoutes } from "../../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../../webhooks-agent-storage";
 import { webhooksBuiltInGenerationRoutes } from "../../webhooks-built-in-generations";
 import { flushWaitUntilForTest } from "../../../context/wait-until";
@@ -42,7 +42,7 @@ import { integrationsHeartbeatRoutes } from "../../integrations-heartbeat";
 const TEST_APP_ROUTES = Object.freeze([
   ...webhooksAgentCompleteRoutes,
   ...webhooksAgentEventsRoutes,
-  ...webhooksAgentHealthUsageTelemetryRoutes,
+  ...webhooksAgentHealthUsageRoutes,
   ...webhooksAgentStorageRoutes,
   ...webhooksBuiltInGenerationRoutes,
   ...webhooksClerkRoutes,
@@ -508,7 +508,7 @@ export function createWebhookCallbackApi(context: TestContext) {
       statuses: readonly (200 | 400 | 401 | 404 | 500)[],
     ) {
       return await accept(
-        setupApp({ context, routes: webhooksAgentHealthUsageTelemetryRoutes })(
+        setupApp({ context, routes: webhooksAgentHealthUsageRoutes })(
           webhookHeartbeatContract,
         ).send({
           headers,
@@ -544,7 +544,7 @@ export function createWebhookCallbackApi(context: TestContext) {
       return await accept(
         setupApp({
           context,
-          routes: webhooksAgentHealthUsageTelemetryRoutes,
+          routes: webhooksAgentHealthUsageRoutes,
         })(webhookUsageEventContract).send({ headers, body }),
         statuses,
       );

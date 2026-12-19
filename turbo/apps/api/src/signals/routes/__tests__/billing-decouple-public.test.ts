@@ -8,7 +8,7 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import {
   decodeSandboxClaims,
@@ -43,7 +43,7 @@ test(
 
     const telemetryApi = setupApp({
       context,
-      routes: webhooksAgentHealthUsageTelemetryRoutes,
+      routes: webhooksAgentHealthUsageRoutes,
     })(runWebhookContract);
     await accept(
       telemetryApi.usageEvent({

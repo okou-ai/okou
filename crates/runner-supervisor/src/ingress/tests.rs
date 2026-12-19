@@ -1,5 +1,6 @@
 use super::*;
 use flate2::{Compression, write::GzEncoder};
+use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, json_response};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -48,10 +49,38 @@ fn gzip_bytes(body: &[u8]) -> Vec<u8> {
     encoder.finish().unwrap()
 }
 
-fn dispatch_timing(head: &str) -> Option<serde_json::Value> {
-    head.lines()
-        .find_map(|line| line.strip_prefix("x-okou-runner-dispatch-timing: "))
-        .map(|header| serde_json::from_str(header).expect("dispatch timing JSON"))
+async fn capture_dispatches(runtime: &mut IngressRuntime, count: usize) -> RawHttpTestServer {
+    let server = RawHttpTestServer::spawn(
+        (0..count)
+            .map(|_| {
+                RawHttpAction::Respond(json_response("200 OK", r#"{"ingested":1,"failed":0}"#))
+            })
+            .collect(),
+    )
+    .await;
+    attach_ingest(runtime, &server);
+    server
+}
+
+fn attach_ingest(runtime: &mut IngressRuntime, server: &RawHttpTestServer) {
+    let ingest = AxiomIngest::new(
+        format!("{}/ingest", server.url()),
+        "token".into(),
+        4096,
+        1,
+        |e| panic!("{e:?}"),
+    )
+    .unwrap();
+    runtime.enable_dispatch_telemetry(ingest.new_batcher());
+}
+
+async fn dispatch_timing(server: &mut RawHttpTestServer) -> serde_json::Value {
+    let request = server.next_request("dispatch operation").await;
+    assert!(request.starts_with("POST /ingest "));
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let [row] = rows.try_into().unwrap();
+    row
 }
 
 fn health_request(id: RunnerProcessIdentity, credential: &str) -> String {
@@ -147,14 +176,8 @@ async fn dispatch_rejects_untrusted_routing_auth_and_bounded_body_without_custod
             413,
         ),
     ] {
-        let (actual_status, _, head) = request(&socket, &bad).await;
+        let (actual_status, _, _) = request(&socket, &bad).await;
         assert_eq!(actual_status, status);
-        let timing = dispatch_timing(&head);
-        if matches!(status, 400 | 413) {
-            assert_eq!(timing, Some(json!({"runnerVersion": RUNNER_VERSION})));
-        } else {
-            assert!(timing.is_none());
-        }
     }
     let mut invalids = vec!["{".to_owned()];
     for (key, value) in [
@@ -188,14 +211,6 @@ async fn dispatch_rejects_untrusted_routing_auth_and_bounded_body_without_custod
             serde_json::from_str::<serde_json::Value>(&response.1).unwrap()["disposition"],
             "unknown"
         );
-        let timing = dispatch_timing(&response.2).unwrap();
-        assert!(timing["bodyReadMs"].as_f64().is_some_and(|ms| ms >= 0.0));
-        assert!(
-            timing["envelopeParseMs"]
-                .as_f64()
-                .is_some_and(|ms| ms >= 0.0)
-        );
-        assert!(timing.get("acceptanceMs").is_none());
     }
     assert!(matches!(
         receiver.try_recv(),
@@ -234,12 +249,26 @@ async fn dispatch_rejects_untrusted_routing_auth_and_bounded_body_without_custod
 async fn expired_http_replay_is_unknown_and_new_runs_still_enter_intake() {
     let (_root, directory) = namespace();
     let id = identity(1);
-    let runtime = IngressRuntime::start(directory.clone(), id, HOST.into(), TOKEN, RUNNER_VERSION)
-        .await
-        .unwrap();
+    let mut runtime =
+        IngressRuntime::start(directory.clone(), id, HOST.into(), TOKEN, RUNNER_VERSION)
+            .await
+            .unwrap();
     let (intake, mut receiver) =
         dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(4)), None);
     runtime.enable_dispatch(intake);
+    let (release, gate) = tokio::sync::oneshot::channel();
+    let receipt = json_response("200 OK", r#"{"ingested":1,"failed":0}"#);
+    let mut server = RawHttpTestServer::spawn(vec![
+        RawHttpAction::WaitThenRespond {
+            release: gate,
+            response: receipt.clone(),
+        },
+        RawHttpAction::Respond(receipt.clone()),
+        RawHttpAction::Respond(receipt.clone()),
+        RawHttpAction::Respond(receipt),
+    ])
+    .await;
+    attach_ingest(&mut runtime, &server);
     let socket = directory.join(format!("{}.sock", id.runner_id()));
     let run_id = runner_types::ids::RunId::new_v4();
     let deadline = dispatch::now_ms() + 60_000;
@@ -263,8 +292,9 @@ async fn expired_http_replay_is_unknown_and_new_runs_still_enter_intake() {
     });
     let original = dispatch_request(id, run_id, &input.to_string());
     let compressed = gzip_bytes(input.to_string().as_bytes());
+    let attempt = Uuid::new_v4();
     let mut sent = format!(
-        "POST /runners/{}/control/runs/{run_id}/dispatch HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {TOKEN}\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+        "POST /runners/{}/control/runs/{run_id}/dispatch HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer {TOKEN}\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nx-okou-dispatch-attempt-id: {attempt}\r\nContent-Length: {}\r\n\r\n",
         id.runner_id(),
         compressed.len()
     )
@@ -290,27 +320,50 @@ async fn expired_http_replay_is_unknown_and_new_runs_still_enter_intake() {
             "disposition": "accepted"
         })
     );
-    let timing = dispatch_timing(&response.2).unwrap();
-    assert_eq!(timing["runnerVersion"], RUNNER_VERSION);
+    let timing = dispatch_timing(&mut server).await;
+    assert_eq!(timing["op_type"], "runner_dispatch");
+    assert_eq!(timing["source"], "runner");
+    assert_eq!(timing["run_id"], run_id.to_string());
+    assert_eq!(timing["runner_id"], id.runner_id().to_string());
+    assert_eq!(timing["heartbeat_generation"], 7);
+    assert_eq!(timing["dispatch_attempt_id"], attempt.to_string());
+    assert_eq!(timing["dispatch_outcome"], "accepted");
+    assert_eq!(timing["runner_version"], RUNNER_VERSION);
     assert!(
-        timing["bodyGzipDecodeMs"]
+        timing["runner_body_gzip_decode_ms"]
             .as_f64()
             .is_some_and(|ms| ms >= 0.0)
     );
-    let body_read = timing["bodyReadMs"].as_f64().unwrap();
-    let envelope_parse = timing["envelopeParseMs"].as_f64().unwrap();
-    let context_decode = timing["contextDecodeMs"].as_f64().unwrap();
+    let body_read = timing["runner_body_read_ms"].as_f64().unwrap();
+    let envelope_parse = timing["runner_envelope_parse_ms"].as_f64().unwrap();
+    let context_decode = timing["runner_context_decode_ms"].as_f64().unwrap();
     assert!(body_read >= 0.0 && envelope_parse >= 0.0 && context_decode >= 0.0);
-    assert!(timing["acceptanceMs"].as_f64().unwrap() >= body_read);
+    assert!(timing["runner_acceptance_ms"].as_f64().unwrap() >= body_read);
 
     // An HTTP retry can observe custody but contributes no new parse or acceptance.
-    let (status, body, head) = request(&socket, &original).await;
+    // The first Axiom receipt is still withheld while the retry completes.
+    let retry_attempt = Uuid::new_v4();
+    let retry = original.replace(
+        "Content-Type:",
+        &format!("x-okou-dispatch-attempt-id: {retry_attempt}\r\nContent-Type:"),
+    );
+    let (status, body, _) = request(&socket, &retry).await;
+    release.send(()).unwrap();
     assert_eq!(status, 200);
     assert_eq!(body, response.1);
-    let timing = dispatch_timing(&head).unwrap();
-    assert_eq!(timing["runnerVersion"], RUNNER_VERSION);
-    assert!(timing["bodyReadMs"].as_f64().is_some_and(|ms| ms >= 0.0));
-    for unavailable in ["envelopeParseMs", "contextDecodeMs", "acceptanceMs"] {
+    let timing = dispatch_timing(&mut server).await;
+    assert_eq!(timing["dispatch_attempt_id"], retry_attempt.to_string());
+    assert_eq!(timing["runner_version"], RUNNER_VERSION);
+    assert!(
+        timing["runner_body_read_ms"]
+            .as_f64()
+            .is_some_and(|ms| ms >= 0.0)
+    );
+    for unavailable in [
+        "runner_envelope_parse_ms",
+        "runner_context_decode_ms",
+        "runner_acceptance_ms",
+    ] {
         assert!(timing.get(unavailable).is_none());
     }
     assert!(receiver.try_recv().is_err());
@@ -344,6 +397,7 @@ async fn expired_http_replay_is_unknown_and_new_runs_still_enter_intake() {
     );
     drop(owned);
     runtime.shutdown().await;
+    server.assert_finished().await;
 }
 
 #[test]
@@ -403,12 +457,14 @@ async fn dispatch_bounds_chunked_bodies_even_without_content_length() {
 async fn dispatch_body_timing_distinguishes_one_and_multiple_data_frames() {
     let (_root, directory) = namespace();
     let id = identity(1);
-    let runtime = IngressRuntime::start(directory.clone(), id, HOST.into(), TOKEN, RUNNER_VERSION)
-        .await
-        .unwrap();
+    let mut runtime =
+        IngressRuntime::start(directory.clone(), id, HOST.into(), TOKEN, RUNNER_VERSION)
+            .await
+            .unwrap();
     let (intake, _receiver) =
         dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(1)), None);
     runtime.enable_dispatch(intake);
+    let mut server = capture_dispatches(&mut runtime, 2).await;
     let socket = directory.join(format!("{}.sock", id.runner_id()));
     let run_id = runner_types::ids::RunId::new_v4();
     let head = format!(
@@ -420,12 +476,16 @@ async fn dispatch_body_timing_distinguishes_one_and_multiple_data_frames() {
         ("1\r\n{\r\n1\r\n \r\n0\r\n\r\n", true),
     ] {
         // The data frames carry deliberately invalid JSON so no work is queued.
-        let (status, _, headers) = request(&socket, &format!("{head}{wire_body}")).await;
+        let (status, _, _) = request(&socket, &format!("{head}{wire_body}")).await;
         assert_eq!(status, 200);
-        let timing = dispatch_timing(&headers).unwrap();
-        let total = timing["bodyReadMs"].as_f64().unwrap();
-        let first = timing["bodyFirstFrameMs"].as_f64().unwrap();
-        let remainder = timing["bodyFirstToLastFrameMs"].as_f64().unwrap();
+        let timing = dispatch_timing(&mut server).await;
+        assert_eq!(timing["dispatch_outcome"], "unknown");
+        assert!(timing["runner_envelope_parse_ms"].is_number());
+        let total = timing["runner_body_read_ms"].as_f64().unwrap();
+        let first = timing["runner_body_first_frame_ms"].as_f64().unwrap();
+        let remainder = timing["runner_body_first_to_last_frame_ms"]
+            .as_f64()
+            .unwrap();
         assert!(first >= 0.0 && total >= first && total >= remainder);
         if multiple {
             assert!(remainder > 0.0);
@@ -434,18 +494,21 @@ async fn dispatch_body_timing_distinguishes_one_and_multiple_data_frames() {
         }
     }
     runtime.shutdown().await;
+    server.assert_finished().await;
 }
 
 #[tokio::test]
 async fn incomplete_dispatch_body_times_out_and_releases_its_transaction_slot() {
     let (_root, directory) = namespace();
     let id = identity(1);
-    let runtime = IngressRuntime::start(directory.clone(), id, HOST.into(), TOKEN, RUNNER_VERSION)
-        .await
-        .unwrap();
+    let mut runtime =
+        IngressRuntime::start(directory.clone(), id, HOST.into(), TOKEN, RUNNER_VERSION)
+            .await
+            .unwrap();
     let (intake, _receiver) =
         dispatch::DispatchIntake::new(Arc::new(tokio::sync::Semaphore::new(1)), None);
     runtime.enable_dispatch(intake);
+    let mut server = capture_dispatches(&mut runtime, 2).await;
     let socket = directory.join(format!("{}.sock", id.runner_id()));
     let run_id = runner_types::ids::RunId::new_v4();
     let mut stream = UnixStream::connect(&socket).await.unwrap();
@@ -472,16 +535,18 @@ async fn incomplete_dispatch_body_times_out_and_releases_its_transaction_slot() 
         .unwrap();
     let response = String::from_utf8(response).unwrap();
     assert!(response.starts_with("HTTP/1.1 408"));
-    let timing = dispatch_timing(&response).unwrap();
-    assert!(timing["bodyReadMs"].is_number());
-    assert!(timing.get("bodyFirstFrameMs").is_none());
-    assert!(timing.get("bodyFirstToLastFrameMs").is_none());
+    let timing = dispatch_timing(&mut server).await;
+    assert_eq!(timing["http_status"], 408);
+    assert!(timing["runner_body_read_ms"].is_number());
+    assert!(timing.get("runner_body_first_frame_ms").is_none());
+    assert!(timing.get("runner_body_first_to_last_frame_ms").is_none());
     assert_eq!(
         request(&socket, &dispatch_request(id, run_id, "{")).await.0,
         200,
         "the sole shared slot must be available again"
     );
     runtime.shutdown().await;
+    server.assert_finished().await;
 }
 
 #[tokio::test]

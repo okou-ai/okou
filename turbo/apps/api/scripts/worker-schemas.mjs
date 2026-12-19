@@ -153,10 +153,6 @@ function router(spec, deferField) {
     }
     for (const p of props) {
       const key = p.name.text;
-      // This large body is validated before authentication.
-      if (key === "body" && path.text === "/api/webhooks/run/telemetry") {
-        continue;
-      }
       if (fields.has(key)) {
         deferField(p);
       }

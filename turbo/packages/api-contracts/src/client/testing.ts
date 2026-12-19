@@ -748,7 +748,6 @@ import {
   webhookStripeConnectContract as OriginalWebhookStripeConnectContract,
   webhookStripeContract as OriginalWebhookStripeContract,
   webhookSubscriptionUsageContract as OriginalWebhookSubscriptionUsageContract,
-  webhookTelemetryContract as OriginalWebhookTelemetryContract,
   webhookUsageEventContract as OriginalWebhookUsageEventContract,
   webhookWorkflowAutomationContract as OriginalWebhookWorkflowAutomationContract,
 } from "../contracts/webhooks";
@@ -773,7 +772,6 @@ import {
   webhookStripeConnectContract,
   webhookStripeContract,
   webhookSubscriptionUsageContract,
-  webhookTelemetryContract,
   webhookUsageEventContract,
   webhookWorkflowAutomationContract,
 } from "./webhooks";
@@ -1360,7 +1358,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [webhookStripeConnectContract, OriginalWebhookStripeConnectContract],
   [webhookStripeContract, OriginalWebhookStripeContract],
   [webhookSubscriptionUsageContract, OriginalWebhookSubscriptionUsageContract],
-  [webhookTelemetryContract, OriginalWebhookTelemetryContract],
   [webhookUsageEventContract, OriginalWebhookUsageEventContract],
   [
     webhookWorkflowAutomationContract,

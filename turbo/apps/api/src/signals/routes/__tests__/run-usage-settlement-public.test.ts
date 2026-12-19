@@ -22,7 +22,7 @@ import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { usageMembersRoutes } from "../usage-members";
 import { usageRecordRoutes } from "../usage-record";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -92,7 +92,7 @@ function report(
   >["events"],
 ) {
   return accept(
-    setupApp({ context, routes: webhooksAgentHealthUsageTelemetryRoutes })(
+    setupApp({ context, routes: webhooksAgentHealthUsageRoutes })(
       runWebhookContract,
     ).usageEvent({
       headers: scene.headers,

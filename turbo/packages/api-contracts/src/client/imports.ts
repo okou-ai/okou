@@ -1951,22 +1951,10 @@ export const clientContractImportManifest = [
       "webhookStripeConnectContract",
       "webhookStripeContract",
       "webhookSubscriptionUsageContract",
-      "webhookTelemetryContract",
       "webhookUsageEventContract",
       "webhookWorkflowAutomationContract",
     ],
-    bindings: [
-      {
-        name: "homeReuseResultSchema",
-        source: "contracts/runner-primitives",
-        imported: "homeReuseResultSchema",
-      },
-      {
-        name: "sandboxReuseResultSchema",
-        source: "contracts/runner-primitives",
-        imported: "sandboxReuseResultSchema",
-      },
-    ],
+    bindings: [],
   },
   {
     module: "welcome-chat-threads",

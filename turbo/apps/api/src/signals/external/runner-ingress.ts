@@ -4,14 +4,12 @@ import { channel } from "node:diagnostics_channel";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { runnerDispatchResponseSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
-import { runnerVersionSchema } from "@okouai/api-contracts/contracts/runner-primitives";
-import { number, object } from "zod";
 import { getBuildVersion, normalizeBuildCommitSha } from "../../lib/build-info";
 import { env } from "../../lib/env";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { singleton } from "../../lib/singleton";
 import { monotonicNow } from "../../lib/time";
-import { safeJsonParse, safeSync, settleIncludingAbort } from "../utils";
+import { safeSync, settleIncludingAbort } from "../utils";
 import type { DirectRunTarget } from "../services/direct-run-ownership.service";
 import type { DirectRunCandidate } from "../services/runner-reuse-preference";
 import { recordSandboxOperation } from "./sandbox-op-log";
@@ -30,7 +28,6 @@ type RunnerDispatchEncoding = "identity" | "gzip";
 type DispatchObservation =
   "accepted" | "rejected" | "busy" | "unknown" | "not-delivered";
 
-const dispatchTimingHeader = "x-okou-runner-dispatch-timing";
 // Compress payloads exceeding a single 10-MSS TCP slow-start flight / 16 KiB TLS record.
 const gzipMinBodyBytes = 16 * 1024;
 // Fit typical compressed dispatches in one output chunk to avoid worker resubmissions.
@@ -59,17 +56,6 @@ export async function gzipRunnerDispatchBody(body: string, bodyBytes: number) {
     elapsedMs: monotonicNow() - startedAt,
   };
 }
-const runnerElapsedMs = number().nonnegative().optional();
-const runnerDispatchTimingSchema = object({
-  runnerVersion: runnerVersionSchema,
-  bodyReadMs: runnerElapsedMs,
-  bodyFirstFrameMs: runnerElapsedMs,
-  bodyFirstToLastFrameMs: runnerElapsedMs,
-  bodyGzipDecodeMs: runnerElapsedMs,
-  envelopeParseMs: runnerElapsedMs,
-  contextDecodeMs: runnerElapsedMs,
-  acceptanceMs: runnerElapsedMs,
-});
 
 interface DispatchTransportObservation extends RunnerDispatchTiming {
   readonly origin: string;
@@ -138,15 +124,6 @@ const dispatchTransport = singleton(() => {
   return scope;
 });
 
-function readRunnerDispatchTiming(response: Response | undefined) {
-  const header = response?.headers.get(dispatchTimingHeader);
-  if (!header || header.length > 512) {
-    return undefined;
-  }
-  const parsed = runnerDispatchTimingSchema.safeParse(safeJsonParse(header));
-  return parsed.success ? parsed.data : undefined;
-}
-
 function definitelyNotConnected(error: unknown): boolean {
   if (!(error instanceof Error)) {
     return false;
@@ -169,6 +146,7 @@ function definitelyNotConnected(error: unknown): boolean {
 function dispatchRequestOptions(
   serviceToken: string,
   encoding: RunnerDispatchEncoding,
+  attemptId: string,
 ) {
   return {
     method: "POST",
@@ -177,6 +155,7 @@ function dispatchRequestOptions(
     headers: {
       authorization: `Bearer ${serviceToken}`,
       "content-type": "application/json",
+      "x-okou-dispatch-attempt-id": attemptId,
       ...(encoding === "gzip" ? { "content-encoding": "gzip" } : {}),
     },
   };
@@ -313,8 +292,10 @@ export async function postRunnerDispatch(
   signal.throwIfAborted();
   const { target, runId, body, bodyBytes, serviceToken, timeoutMs } = args;
   const encoding = typeof body === "string" ? "identity" : "gzip";
-  let response: Response | undefined;
+  // Keep retries byte-identical for Runner custody while correlating each HTTP attempt.
+  const attemptId = randomUUID();
   let responseHeadersMs: number | undefined;
+  let httpStatus: number | undefined;
   let observation: DispatchObservation | undefined;
   const startedAt = monotonicNow();
   const origin = `https://${target.hostname}`;
@@ -336,7 +317,7 @@ export async function postRunnerDispatch(
       const request = requestTransport?.request ?? fetch;
       transport.poolAtStart = observeDispatchPool(requestTransport, origin);
       return request(url, {
-        ...dispatchRequestOptions(serviceToken, encoding),
+        ...dispatchRequestOptions(serviceToken, encoding, attemptId),
         body,
         signal: deadline,
       });
@@ -349,7 +330,7 @@ export async function postRunnerDispatch(
       return response;
     });
     if (fetched.ok) {
-      response = fetched.value;
+      httpStatus = fetched.value.status;
       responseHeadersMs = monotonicNow() - startedAt;
     }
     signal.throwIfAborted();
@@ -370,7 +351,6 @@ export async function postRunnerDispatch(
     const attemptElapsedMs = monotonicNow() - startedAt;
     // Telemetry is optional even after the Runner has taken custody.
     safeSync(() => {
-      const timings = readRunnerDispatchTiming(response);
       const poolAtStart = transport.poolAtStart;
       recordSandboxOperation({
         sandboxType: "runner",
@@ -379,7 +359,7 @@ export async function postRunnerDispatch(
         durationMs: attemptElapsedMs,
         success: observation === "accepted",
         dimensions: {
-          dispatch_attempt_id: randomUUID(),
+          dispatch_attempt_id: attemptId,
           runner_id: target.runnerId,
           heartbeat_generation: target.heartbeatGeneration,
           api_version: getBuildVersion(),
@@ -404,18 +384,9 @@ export async function postRunnerDispatch(
             api_dispatch_pool_pending_at_start: poolAtStart.pending,
           }),
           response_headers_ms: responseHeadersMs,
-          http_status: response?.status,
+          http_status: httpStatus,
           dispatch_outcome:
             observation ?? (signal.aborted ? "aborted" : "error"),
-          runner_version: timings?.runnerVersion,
-          runner_body_read_ms: timings?.bodyReadMs,
-          runner_body_first_frame_ms: timings?.bodyFirstFrameMs,
-          runner_body_first_to_last_frame_ms: timings?.bodyFirstToLastFrameMs,
-          runner_body_gzip_decode_ms: timings?.bodyGzipDecodeMs,
-          runner_envelope_parse_ms: timings?.envelopeParseMs,
-          runner_context_decode_ms: timings?.contextDecodeMs,
-          runner_acceptance_ms:
-            observation === "accepted" ? timings?.acceptanceMs : undefined,
         },
       });
     });

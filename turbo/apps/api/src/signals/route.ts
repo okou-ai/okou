@@ -245,7 +245,7 @@ import { webhooksRunMemoryArchiveRoutes } from "./routes/webhooks-run-memory-arc
 import { webhooksAgentEventsRoutes } from "./routes/webhooks-agent-events";
 import { webhooksAgentGmailDraftUpdatedRoutes } from "./routes/webhooks-agent-gmail-draft-updated";
 import { webhooksAgentFirewallAuthRoutes } from "./routes/webhooks-agent-firewall-auth";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "./routes/webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "./routes/webhooks-agent-health-usage";
 import { webhooksAgentSessionOutputRoutes } from "./routes/webhooks-agent-session-output";
 import { webhooksAgentStorageRoutes } from "./routes/webhooks-agent-storage";
 import { webhooksSubscriptionUsageRoutes } from "./routes/webhooks-subscription-usage";
@@ -295,7 +295,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...webhooksWorkflowAutomationsRoutes,
   ...webhooksStripeRoutes,
   ...webhooksStripeConnectRoutes,
-  ...webhooksAgentHealthUsageTelemetryRoutes,
+  ...webhooksAgentHealthUsageRoutes,
   ...webhooksAgentCompleteRoutes,
   ...webhooksRunMemoryArchiveRoutes,
   ...webhooksAgentDataRequestRoutes,

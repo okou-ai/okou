@@ -108,11 +108,6 @@ const runtimeServiceRouteBindings = [
     route: runWebhookContract.sessionOutput,
   },
   {
-    id: "webhooks.run.telemetry",
-    owner: "guest-agent",
-    route: runWebhookContract.telemetry,
-  },
-  {
     id: "webhooks.run.storages.prepare",
     owner: "guest-agent",
     route: runWebhookContract.storagePrepare,
