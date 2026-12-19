@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.5](https://github.com/okou-ai/okou/compare/runner-types-v0.26.4...runner-types-v0.26.5) (2026-12-19)
+
+
+### Performance Improvements
+
+* publish session output from the runner behind a beta switch ([#57816](https://github.com/okou-ai/okou/issues/57816)) ([33b4284](https://github.com/okou-ai/okou/commit/33b4284076d20b76c8f59562f237eef9b14cab17))
+
 ## [0.26.4](https://github.com/okou-ai/okou/compare/runner-types-v0.26.3...runner-types-v0.26.4) (2026-12-19)
 
 ## [0.26.3](https://github.com/okou-ai/okou/compare/runner-types-v0.26.2...runner-types-v0.26.3) (2026-12-18)

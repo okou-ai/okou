@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.138.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.138.1...guest-agent-v0.138.2) (2026-12-19)
+
+
+### Performance Improvements
+
+* publish session output from the runner behind a beta switch ([#57816](https://github.com/okou-ai/okou/issues/57816)) ([33b4284](https://github.com/okou-ai/okou/commit/33b4284076d20b76c8f59562f237eef9b14cab17))
+
 ## [0.138.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.138.0...guest-agent-v0.138.1) (2026-12-19)
 
 

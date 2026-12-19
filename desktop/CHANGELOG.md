@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.36.7](https://github.com/okou-ai/okou/compare/desktop-v1.36.6...desktop-v1.36.7) (2026-12-19)
+
+
+### Refactoring
+
+* **node:** make tunnel v3 the only transport ([#57767](https://github.com/okou-ai/okou/issues/57767)) ([48c9af8](https://github.com/okou-ai/okou/commit/48c9af8ece6abbfaae13172686da0d2495260c80))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.36.6](https://github.com/okou-ai/okou/compare/desktop-v1.36.5...desktop-v1.36.6) (2026-12-19)
 
 

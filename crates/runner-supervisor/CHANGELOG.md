@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.6...runner-supervisor-v0.35.7) (2026-12-19)
+
+
+### Refactoring
+
+* **runner:** send dispatch timings to axiom and remove the legacy telemetry webhook ([#57813](https://github.com/okou-ai/okou/issues/57813)) ([bea99cd](https://github.com/okou-ai/okou/commit/bea99cdc155f06db9cb9d10f79393942671d6343))
+
 ## [0.35.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.5...runner-supervisor-v0.35.6) (2026-12-19)
 
 
