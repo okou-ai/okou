@@ -68,7 +68,7 @@ fun ChatAutomationsPage(
             snapshot.takeIf { it.threadId == threadId } ?: ChatAutomationState(),
         )
     val rules = state.rules
-    val groups = remember(rules) { rules.orEmpty().groupBy { checkNotNull(it.workflow).id } }
+    val groups = state.groups.orEmpty()
     val sources = remember(rules) { workflowEventSources(rules.orEmpty()) }
     val position = rememberLazyListState()
     val focus = remember(threadId) { DirectoryReturnFocus() }
@@ -124,8 +124,8 @@ fun ChatAutomationsPage(
                         modifier = Modifier.fillMaxSize().testTag("chat_automation_list"),
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
-                        groups.forEach { (id, group) ->
-                            val workflow = checkNotNull(group.first().workflow)
+                        groups.forEach { (workflow, group) ->
+                            val id = workflow.id
                             item(key = "heading:$id") {
                                 WorkspaceSearchGroupHeading(
                                     workflowDisplayTitle(workflow.name, workflow.displayName),
