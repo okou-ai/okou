@@ -6,6 +6,7 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedback
@@ -38,6 +39,7 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberShortDateTime
+import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.ForYouFocusReturn
@@ -225,17 +227,22 @@ internal fun ForYouScreen(
                 if (card == null) {
                     ForYouReadState(state, cardWidth)
                 } else {
-                    ForYouCardPages(model, state, card) { page, selected, active ->
-                        cardPositions.Content(page.id) {
-                            ForYouCardBody(
-                                model,
-                                state,
-                                page,
-                                composer,
-                                cardWidth,
-                                selected,
-                                active,
-                            )
+                    val timeFormatRevision = rememberSystemTimeFormatRevisionState()
+                    CompositionLocalProvider(
+                        LocalSystemTimeFormatRevision provides timeFormatRevision,
+                    ) {
+                        ForYouCardPages(model, state, card) { page, selected, active ->
+                            cardPositions.Content(page.id) {
+                                ForYouCardBody(
+                                    model,
+                                    state,
+                                    page,
+                                    composer,
+                                    cardWidth,
+                                    selected,
+                                    active,
+                                )
+                            }
                         }
                     }
                 }

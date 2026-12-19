@@ -5,6 +5,7 @@ import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
@@ -28,6 +29,7 @@ import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
@@ -570,64 +572,70 @@ fun ModelAccounts(
             }
         }
         else -> {
-            val groups = accounts.groupBy { it.provider }
-            val providers =
-                if (ModelAccountProvider.GoogleAi in groups)
-                    defaultModelAccountProviders + ModelAccountProvider.GoogleAi
-                else defaultModelAccountProviders
-            for (provider in providers) {
-                val group = groups[provider].orEmpty()
-                val providerName = stringResource(provider.title)
-                SettingsSection(
-                    providerName,
-                    leading = { ModelAccountProviderIcon(provider) },
-                ) {
-                    SettingsGroup {
-                        if (group.isEmpty()) {
-                            Text(
-                                stringResource(R.string.settings_account_not_connected),
-                                Modifier.padding(16.dp).heightIn(min = 24.dp),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        } else {
-                            Column(Modifier.fillMaxWidth().selectableGroup()) {
-                                group.forEachIndexed { index, account ->
-                                    key(account.id) {
-                                        if (index > 0) HorizontalDivider()
-                                        val switch = state.switching[provider]
-                                        ModelAccountRow(
-                                            account,
-                                            providerName,
-                                            index + 1,
-                                            switch == account.id,
-                                            switch != null,
-                                            account.id in state.resetting,
-                                            confirmResetAccountId == account.id &&
-                                                confirmResetCredits != null,
-                                            pendingResetFocusAccountId == account.id,
-                                            actionsEnabled,
-                                            activateAccount,
-                                            openOnWeb,
-                                            { restoreFocus ->
-                                                confirmResetAccountId = account.id
-                                                pendingResetFocusAccountId =
-                                                    account.id.takeIf { restoreFocus }
-                                            },
-                                            {
-                                                if (pendingResetFocusAccountId == account.id) {
-                                                    pendingResetFocusAccountId = null
-                                                }
-                                            },
-                                            nowMillis,
-                                        )
+            val timeFormatRevision = rememberSystemTimeFormatRevisionState()
+            CompositionLocalProvider(LocalSystemTimeFormatRevision provides timeFormatRevision) {
+                val groups = accounts.groupBy { it.provider }
+                val providers =
+                    if (ModelAccountProvider.GoogleAi in groups)
+                        defaultModelAccountProviders + ModelAccountProvider.GoogleAi
+                    else defaultModelAccountProviders
+                for (provider in providers) {
+                    val group = groups[provider].orEmpty()
+                    val providerName = stringResource(provider.title)
+                    SettingsSection(
+                        providerName,
+                        leading = { ModelAccountProviderIcon(provider) },
+                    ) {
+                        SettingsGroup {
+                            if (group.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.settings_account_not_connected),
+                                    Modifier.padding(16.dp).heightIn(min = 24.dp),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                            } else {
+                                Column(Modifier.fillMaxWidth().selectableGroup()) {
+                                    group.forEachIndexed { index, account ->
+                                        key(account.id) {
+                                            if (index > 0) HorizontalDivider()
+                                            val switch = state.switching[provider]
+                                            ModelAccountRow(
+                                                account,
+                                                providerName,
+                                                index + 1,
+                                                switch == account.id,
+                                                switch != null,
+                                                account.id in state.resetting,
+                                                confirmResetAccountId == account.id &&
+                                                    confirmResetCredits != null,
+                                                pendingResetFocusAccountId == account.id,
+                                                actionsEnabled,
+                                                activateAccount,
+                                                openOnWeb,
+                                                { restoreFocus ->
+                                                    confirmResetAccountId = account.id
+                                                    pendingResetFocusAccountId =
+                                                        account.id.takeIf { restoreFocus }
+                                                },
+                                                {
+                                                    if (pendingResetFocusAccountId == account.id) {
+                                                        pendingResetFocusAccountId = null
+                                                    }
+                                                },
+                                                nowMillis,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+                SettingsWebAction(
+                    stringResource(R.string.settings_accounts_web_manage),
+                    openOnWeb,
+                )
             }
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_manage), openOnWeb)
         }
     }
 }
@@ -1011,7 +1019,7 @@ private fun formatRelativeDateTime(
             val today = calendar.get(Calendar.JULIAN_DAY)
             calendar.time = target
             val dayOffset = calendar.get(Calendar.JULIAN_DAY) - today
-            val formattedTime = formatClockTime(context, targetMillis, zone)
+            val formattedTime = formatClockTime(context, locale, targetMillis, zone)
             val formattedWeekday =
                 if (dayOffset in 1..6) {
                     SimpleDateFormat("EEE", locale).apply { timeZone = zone }.format(target)

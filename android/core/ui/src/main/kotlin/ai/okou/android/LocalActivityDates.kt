@@ -14,10 +14,10 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -100,21 +100,23 @@ class LocalActivityDates(
         else formatDate.format(value)
 }
 
+val LocalSystemTimeFormatRevision = compositionLocalOf<IntState?> { null }
+
 @Composable
-fun rememberSystemTimeFormatRevision(): Int {
+fun rememberSystemTimeFormatRevisionState(): IntState {
     val context = LocalContext.current
-    var revision by remember { mutableIntStateOf(0) }
+    val revision = remember { mutableIntStateOf(0) }
     LifecycleStartEffect(context) {
         val receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    revision++
+                    revision.intValue++
                 }
             }
         val hourCycleObserver =
             object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
-                    revision++
+                    revision.intValue++
                 }
             }
         val filter =
@@ -134,7 +136,7 @@ fun rememberSystemTimeFormatRevision(): Int {
             false,
             hourCycleObserver,
         )
-        revision++
+        revision.intValue++
         onStopOrDispose {
             resolver.unregisterContentObserver(hourCycleObserver)
             context.unregisterReceiver(receiver)
@@ -143,11 +145,21 @@ fun rememberSystemTimeFormatRevision(): Int {
     return revision
 }
 
+@Composable
+fun rememberSystemTimeFormatRevision(): Int =
+    (LocalSystemTimeFormatRevision.current ?: rememberSystemTimeFormatRevisionState()).intValue
+
 fun formatClockTime(
     context: Context,
+    locale: Locale,
     epochMillis: Long,
     zone: TimeZone = TimeZone.getDefault(),
-): String = DateFormat.getTimeFormat(context).apply { timeZone = zone }.format(Date(epochMillis))
+): String {
+    val skeleton = if (DateFormat.is24HourFormat(context)) "Hm" else "hm"
+    return SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+        .apply { timeZone = zone }
+        .format(Date(epochMillis))
+}
 
 fun formatShortDateTime(
     context: Context,

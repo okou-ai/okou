@@ -3,8 +3,12 @@ package ai.okou.android
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
@@ -96,17 +100,22 @@ class LocalActivityDatesTest {
         val pacific = TimeZone.getTimeZone("America/Los_Angeles")
         try {
             Settings.System.putString(context.contentResolver, setting, "24")
-            assertEquals("18:30", formatClockTime(context, instant, utc))
-            assertEquals("10:30", formatClockTime(context, instant, pacific))
+            assertEquals("18:30", formatClockTime(context, Locale.US, instant, utc))
+            assertEquals("10:30", formatClockTime(context, Locale.US, instant, pacific))
             val utc24 = formatShortDateTime(context, Locale.US, instant, utc)
             assertTrue("Expected 24h UTC time in $utc24", utc24.contains("18:30"))
             assertTrue("Expected year in $utc24", utc24.contains("2026"))
 
             Settings.System.putString(context.contentResolver, setting, "12")
-            val utc12 = formatClockTime(context, instant, utc)
+            val utc12 = formatClockTime(context, Locale.US, instant, utc)
             assertTrue(
                 "Expected 12h UTC time in $utc12",
                 utc12.contains("6:30") && utc12.contains("PM"),
+            )
+            val japan12 = formatClockTime(context, Locale.JAPAN, instant, utc)
+            assertTrue(
+                "Expected Japanese 12h UTC time in $japan12",
+                japan12.contains("6:30") && !japan12.contains("PM"),
             )
             val pacific12 = formatShortDateTime(context, Locale.US, instant, pacific)
             assertTrue(
@@ -147,6 +156,64 @@ class LocalActivityDatesTest {
             compose.waitUntil(3_000) {
                 runCatching {
                         compose.onNodeWithText("AM", substring = true).assertExists()
+                        true
+                    }
+                    .getOrDefault(false)
+            }
+        } finally {
+            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
+            TimeZone.setDefault(previousZone)
+        }
+    }
+
+    @Test
+    fun localSystemTimeFormatRevisionAvoidsPerReaderReceiversAndUpdatesAllReaders() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val setting = Settings.System.TIME_12_24
+        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
+        val previousZone = TimeZone.getDefault()
+        val firstInstant = millis("2026-02-02T18:30:00Z")
+        val secondInstant = millis("2026-02-02T19:45:00Z")
+        val provided = mutableIntStateOf(0)
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            Settings.System.putString(context.contentResolver, setting, "24")
+            compose.setContent {
+                CompositionLocalProvider(LocalSystemTimeFormatRevision provides provided) {
+                    Column {
+                        Text(rememberShortDateTime(firstInstant))
+                        Text(rememberShortDateTime(secondInstant))
+                    }
+                }
+            }
+            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
+
+            compose.runOnIdle {
+                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
+            }
+            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
+
+            compose.runOnIdle {
+                Settings.System.putString(context.contentResolver, setting, "12")
+                provided.intValue++
+            }
+            compose.waitUntil(3_000) {
+                runCatching {
+                        compose
+                            .onNode(
+                                hasText("10:30", substring = true) and
+                                    hasText("AM", substring = true),
+                            )
+                            .assertExists()
+                        compose
+                            .onNode(
+                                hasText("11:45", substring = true) and
+                                    hasText("AM", substring = true),
+                            )
+                            .assertExists()
                         true
                     }
                     .getOrDefault(false)
