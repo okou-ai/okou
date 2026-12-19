@@ -227,6 +227,7 @@ class ConnectorApiFixture(
     @Volatile var customOAuthStartError: Pair<Int, String?>? = null
     @Volatile var customShareStatus: Int? = null
     @Volatile var customDeleteStatus: Int? = null
+    @Volatile var defaultCustomAccountDisplayName = true
     val customConnectorRequests = AtomicInteger()
     val customCreateWrites = CopyOnWriteArrayList<JsonObject>()
     val customUpdateWrites = CopyOnWriteArrayList<Pair<String, JsonObject>>()
@@ -645,9 +646,10 @@ class ConnectorApiFixture(
         service = ConnectorService(transport) { onReverify?.invoke() }
     }
 
-    fun authorizeGmail() {
+    fun authorizeGmail(displayName: String? = null) {
         synchronized(accounts) {
-            accounts[CONNECTOR_GMAIL_ACCOUNT] = FixtureAccount("gmail", null, "gmail@example.com")
+            accounts[CONNECTOR_GMAIL_ACCOUNT] =
+                FixtureAccount("gmail", displayName, "gmail@example.com")
             oauthCompletion = CONNECTOR_GMAIL_ACCOUNT
         }
     }
@@ -1108,7 +1110,9 @@ class ConnectorApiFixture(
                                 slug = connector.id,
                                 name =
                                     accountSpec["displayName"]?.jsonPrimitive?.contentOrNull
-                                        ?: connector.displayName,
+                                        ?: connector.displayName.takeIf {
+                                            defaultCustomAccountDisplayName
+                                        },
                                 email = "",
                                 enabled = true,
                                 authMethod = connector.authMode,
@@ -1157,7 +1161,10 @@ class ConnectorApiFixture(
                             accounts[newId] =
                                 FixtureAccount(
                                     slug = connector.id,
-                                    name = connector.displayName,
+                                    name =
+                                        connector.displayName.takeIf {
+                                            defaultCustomAccountDisplayName
+                                        },
                                     email = "",
                                     enabled = true,
                                     authMethod = "automatic",
@@ -1693,7 +1700,11 @@ class ConnectorApiFixture(
             }
             parts.getOrNull(1) == "connector-accounts" && parts.size >= 3 -> {
                 val id = parts[2]
-                val account = accounts[id] ?: return rejected(404)
+                val account = accounts[id]
+                if (account == null) {
+                    if (request.method == "PATCH") renameRequests.incrementAndGet()
+                    return rejected(404)
+                }
                 when (request.method) {
                     "GET" -> {
                         val matchesTarget =

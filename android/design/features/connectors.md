@@ -232,6 +232,47 @@ unsafe-URL, temporary provider-unavailability, and binding-change failures,
 keeping preflight failures retryable) inline in `Error` inside the panel/field,
 and clear temporary secrets on completion, cancel, or exit.
 
+### Post-connect account naming
+
+When `Connect account` or `Add account` started from service detail (built-in or
+custom, across all authorization methods) confirms a newly connected account
+without a saved display name, replace the open
+[shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+content in place as a
+[same-level substep](../shared/motion.md#adaptive-panel-transitions) instead of
+closing and reopening a modal:
+
+- **Header and copy:** `Name your <connector> account` (`titleLarge`), optional
+  confirmed account identifier (`bodyMedium` `OnSurfaceVariant`, omitted without
+  blank space when absent), and `Optional. You can rename it anytime.`
+  (`bodyMedium` `OnSurfaceVariant`).
+- **Field and quick presets:** Auto-focused `OutlinedTextField` (`<= 255`
+  characters, `ImeAction.Done` submits when valid, reserved supporting-text
+  slot) followed by a wrapping row (`8dp` horizontal, `4dp` vertical) of six
+  single-select `FilterChip` presets without leading check icons (`Primary`,
+  `Secondary`, `Personal`, `Work`, `Customer`, `Company`) synchronized with
+  trimmed input; tapping the active preset clears the field. Manual
+  `Account → Rename` remains unchanged without preset chips.
+- **Actions and skip semantics:** Pinned `Skip` (`TextButton`) and width-locked
+  `Save` / `Saving…` (filled `Button`). Keep `Save` disabled when trimmed input
+  is empty or exceeds `255` characters (showing
+  `The account name exceeds the character limit of 255.` for over-limit input
+  with no required-field error when blank). `Skip`, Back, and outside dismissal
+  close the panel immediately without sending a rename request, leaving the
+  newly connected account available in service detail.
+- **Exclusions:** Skip this substep for reconnect, reauthorize, or
+  permission-update repairs, conversation authorization cards or mail draft
+  recovery, and deduplicated authorizations that resolve to an already-named
+  account.
+- **Saving, errors, and concurrent readbacks:** Follow
+  [Editing and saving](../shared/state-and-feedback.md#editing-and-saving): lock
+  dismissal while `Saving…` and retain the IME session, show inline save errors
+  (`Couldn’t save. Your changes are kept.` or network error) without discarding
+  the draft or preset selection, close silently when an untouched prompt
+  receives a confirmed remote name, keep dirty edits with an updated comparison
+  baseline when renamed elsewhere, and close cleanly if the account is deleted
+  or loses access.
+
 ## Verification
 
 - Verify `Connected`, unconnected `Custom`, and deduplicated `Recommended`
@@ -247,6 +288,13 @@ and clear temporary secrets on completion, cancel, or exit.
   invalidation, and all authorization methods (including secret clearing,
   inline browser-launch errors, and distinct retryable MCP `Automatic` OAuth
   failure messages across detail and conversation panels).
+- Verify post-connect account naming across built-in and custom `Connect` /
+  `Add` flows (in-place substep transition without modal teardown, identifier
+  display vs. omission, six preset chips sync/toggle-clear, absence of presets
+  in manual `Account → Rename`, empty-input disabled `Save` with zero-request
+  `Skip`/Back, reconnect/conversation/deduplicated-account exclusions, inline
+  save failure recovery, concurrent remote rename/deletion readbacks,
+  recreation state retention, and `320dp` / `200%` / compact-height wrapping).
 - Verify custom connector creation and editing across HTTP API and MCP
   Streamable HTTP (`No authentication`, `API authentication` with header/query
   injections, missing `{{secret}}` inline error, and advanced-definition

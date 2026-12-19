@@ -51,6 +51,15 @@
     <string name="connector_account_name">Nome da conta</string>
     <string name="connector_rename_required">Digite um nome para a conta.</string>
     <string name="connector_rename_too_long">O nome da conta pode ter até %1$d caracteres.</string>
+    <string name="connector_name_prompt_title">Nomeie sua conta do %1$s</string>
+    <string name="connector_name_prompt_description">Opcional. Você pode renomeá-la a qualquer momento.</string>
+    <string name="connector_name_skip">Pular</string>
+    <string name="connector_name_preset_primary">Principal</string>
+    <string name="connector_name_preset_secondary">Secundária</string>
+    <string name="connector_name_preset_personal">Pessoal</string>
+    <string name="connector_name_preset_work">Trabalho</string>
+    <string name="connector_name_preset_customer">Cliente</string>
+    <string name="connector_name_preset_company">Empresa</string>
     <string name="connector_disconnect">Desconectar conta</string>
     <string name="connector_disconnect_title">Desconectar esta conta?</string>
     <string name="connector_disconnect_copy">Conversas e automações que usam esta conta podem precisar de outra conexão. As outras contas continuam disponíveis.</string>

@@ -28,6 +28,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
@@ -147,6 +149,39 @@ fun ConnectorRenameSheet(
     }
 }
 
+internal class ConnectorSheetSpec(
+    val title: String,
+    val onDismiss: () -> Unit,
+    val contentKey: Any,
+    val dismissible: Boolean,
+    val secure: Boolean = false,
+    val actionStatusHeight: Dp = 0.dp,
+    val feedback: SettingsSheetFeedback? = null,
+    val actions: (@Composable () -> Unit)? = null,
+    val content: @Composable ColumnScope.() -> Unit,
+)
+
+@Composable
+internal fun ConnectorSheetHost(spec: ConnectorSheetSpec) {
+    SettingsSheet(
+        title = spec.title,
+        onDismiss = spec.onDismiss,
+        modifier = Modifier.testTag("connector-sheet"),
+        contentKey = spec.contentKey,
+        pinActions = true,
+        animateSize = true,
+        fullScreenInShortWindow = true,
+        dismissible = spec.dismissible,
+        secure = spec.secure,
+        actionStatusHeight = spec.actionStatusHeight,
+        feedback = spec.feedback,
+        actions =
+            spec.actions?.let { renderActions -> { key(spec.contentKey) { renderActions() } } },
+    ) {
+        key(spec.contentKey) { spec.content(this) }
+    }
+}
+
 @Composable
 fun ConnectorAuthorizationSheet(
     model: ConnectorModel,
@@ -166,6 +201,47 @@ fun ConnectorAuthorizationSheet(
     loadingStartedAt: TimeMark? = detail.startedAt,
     contentKey: Any? = null,
 ) {
+    ConnectorSheetHost(
+        rememberBuiltinConnectorAuthorizationSheetSpec(
+            model = model,
+            service = service,
+            detail = detail,
+            account = account,
+            addingAccount = addingAccount,
+            canModify = canModify,
+            action = action,
+            cancel = cancel,
+            readFeedback = readFeedback,
+            allowDismiss = allowDismiss,
+            reauthorizing = reauthorizing,
+            waitingForAccount = waitingForAccount,
+            accountUnavailable = accountUnavailable,
+            accountsFailed = accountsFailed,
+            loadingStartedAt = loadingStartedAt,
+            contentKey = contentKey,
+        ),
+    )
+}
+
+@Composable
+internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
+    model: ConnectorModel,
+    service: String?,
+    detail: ConnectorRead<ConnectorServiceDetail>,
+    account: ConnectorSavedAccount?,
+    addingAccount: Boolean,
+    canModify: Boolean,
+    action: ConnectorAction?,
+    cancel: () -> Unit,
+    readFeedback: SnackbarHostState,
+    allowDismiss: Boolean = true,
+    reauthorizing: Boolean = account != null,
+    waitingForAccount: Boolean = false,
+    accountUnavailable: Boolean = false,
+    accountsFailed: Boolean = false,
+    loadingStartedAt: TimeMark? = detail.startedAt,
+    contentKey: Any? = null,
+): ConnectorSheetSpec {
     val actionLabel =
         remember(account?.id, account?.status, reauthorizing) {
             when {
@@ -409,14 +485,10 @@ fun ConnectorAuthorizationSheet(
             else -> canContinue
         }
     val usesFooterStatus = externalCodeSessionId == null && submitLabel != null
-    SettingsSheet(
-        title,
-        cancel,
-        modifier = Modifier.testTag("connector-sheet"),
-        contentKey = contentKey ?: (service ?: actionLabel) to account?.id,
-        pinActions = true,
-        animateSize = true,
-        fullScreenInShortWindow = true,
+    return ConnectorSheetSpec(
+        title = title,
+        onDismiss = cancel,
+        contentKey = contentKey ?: ((service ?: actionLabel) to account?.id),
         dismissible = canDismiss,
         secure = hasSecretField,
         actionStatusHeight = if (usesFooterStatus) okouFormFooterAllowance() else 0.dp,

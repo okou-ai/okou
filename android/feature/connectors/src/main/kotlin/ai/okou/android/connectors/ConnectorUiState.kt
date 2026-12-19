@@ -90,6 +90,7 @@ data class ConnectorAction(
     val problem: ConnectorProblem? = null,
     val result: ConnectorResult? = null,
     val startsAuthorization: Boolean = false,
+    val addedAccount: Boolean = false,
 ) {
     val reconciling: Boolean
         get() = authorization is ConnectorAuthorization.Receipt

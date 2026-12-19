@@ -51,6 +51,15 @@
     <string name="connector_account_name">账号名称</string>
     <string name="connector_rename_required">请输入账号名称。</string>
     <string name="connector_rename_too_long">账号名称不能超过 %1$d 个字符。</string>
+    <string name="connector_name_prompt_title">给你的%1$s账号起个名字</string>
+    <string name="connector_name_prompt_description">可选，之后可随时修改。</string>
+    <string name="connector_name_skip">跳过</string>
+    <string name="connector_name_preset_primary">主账号</string>
+    <string name="connector_name_preset_secondary">备用</string>
+    <string name="connector_name_preset_personal">个人</string>
+    <string name="connector_name_preset_work">工作</string>
+    <string name="connector_name_preset_customer">客户</string>
+    <string name="connector_name_preset_company">公司</string>
     <string name="connector_disconnect">断开账号</string>
     <string name="connector_disconnect_title">断开此账号？</string>
     <string name="connector_disconnect_copy">使用此账号的聊天和自动化可能需要重新选择连接。其他账号继续可用。</string>

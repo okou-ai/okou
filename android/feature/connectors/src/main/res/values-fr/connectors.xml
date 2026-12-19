@@ -51,6 +51,15 @@
     <string name="connector_account_name">Nom du compte</string>
     <string name="connector_rename_required">Saisissez un nom de compte.</string>
     <string name="connector_rename_too_long">Le nom du compte peut contenir jusqu’à %1$d caractères.</string>
+    <string name="connector_name_prompt_title">Nommer votre compte %1$s</string>
+    <string name="connector_name_prompt_description">Facultatif. Vous pouvez le renommer à tout moment.</string>
+    <string name="connector_name_skip">Ignorer</string>
+    <string name="connector_name_preset_primary">Principal</string>
+    <string name="connector_name_preset_secondary">Secondaire</string>
+    <string name="connector_name_preset_personal">Personnel</string>
+    <string name="connector_name_preset_work">Travail</string>
+    <string name="connector_name_preset_customer">Client</string>
+    <string name="connector_name_preset_company">Entreprise</string>
     <string name="connector_disconnect">Déconnecter le compte</string>
     <string name="connector_disconnect_title">Déconnecter ce compte\u202F?</string>
     <string name="connector_disconnect_copy">Les chats et automatisations qui utilisent ce compte peuvent nécessiter une autre connexion. Les autres comptes restent disponibles.</string>

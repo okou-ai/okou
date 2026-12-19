@@ -300,6 +300,7 @@ class ConnectorModel(
                                 ConnectorAction(
                                     ConnectorAccountTarget(target, receipt),
                                     result = ConnectorResult.Authorized,
+                                    addedAccount = snapshot.connectionId == null,
                                 ),
                         )
                     }
@@ -752,8 +753,8 @@ class ConnectorModel(
                                 confirmedAt = read.confirmedAt,
                             )
                         else null
+                    if (unavailable) invalidateRename(target)
                     if (deniedPermissions != null) {
-                        invalidateRename(target)
                         permissions.cancelCatalog()
                         permissions.forgetGrants(target)
                         updateRecentService(target) { cached ->
@@ -913,10 +914,21 @@ class ConnectorModel(
             )
     }
 
+    fun openPostConnectNaming(id: String): Boolean {
+        if (!canStartAction()) return false
+        val state = mutableState.value
+        val target = state.target ?: return false
+        if (state.detail.failure == ConnectorReadFailure.Unavailable) return false
+        val account = state.accounts.data?.firstOrNull { it.id == id } ?: return false
+        if (!account.displayName.isNullOrBlank()) return false
+        renameEditor = ConnectorRenameEditor(target, id, initialName = "", postConnect = true)
+        return true
+    }
+
     fun submitRename(editor: ConnectorRenameEditor, name: String) {
         if (renameEditor !== editor) return
         val submitted = normalizedRenameName(name)
-        if (rename(editor.accountId, submitted)) {
+        if (rename(editor.accountId, submitted, compareDisplayNameOnly = editor.postConnect)) {
             editor.submitted = submitted
         }
     }
@@ -929,17 +941,30 @@ class ConnectorModel(
         if (renameEditor?.target?.target == target) renameEditor = null
     }
 
-    fun rename(id: String, name: String): Boolean {
+    fun rename(id: String, name: String, compareDisplayNameOnly: Boolean = false): Boolean {
         if (!canStartAction()) return false
         val label = normalizedRenameName(name)
         if (label.isEmpty() || label.length > CONNECTOR_ACCOUNT_NAME_LIMIT) return false
         val state = mutableState.value
         val selected = state.target ?: return false
         val account = state.accounts.data.orEmpty().firstOrNull { it.id == id } ?: return false
-        val confirmedName = account.displayName ?: account.identity
+        val confirmedName =
+            if (compareDisplayNameOnly) account.displayName
+            else account.displayName ?: account.identity
         if (confirmedName != null && label == normalizedRenameName(confirmedName)) return false
         val target = ConnectorAccountTarget(selected, id)
-        return authorization.change(target, ConnectorResult.Renamed) {
+        return authorization.change(
+            target,
+            ConnectorResult.Renamed,
+            onNotFound = {
+                replaceAccount(target, id) { null }
+                renameEditor?.takeIf { it.target == target }?.let(::closeRename)
+                if (canLoad()) {
+                    refreshDirectory(browse = false)
+                    refreshDetail()
+                }
+            },
+        ) {
             val saved = service.rename(target.target, id, label)
             replaceAccount(target, id) { it.copy(displayName = saved) }
         }
