@@ -56,4 +56,9 @@
     <string name="conversation_action_continue">Continua</string>
     <string name="composer_sending">Invio in corso…</string>
     <string name="access_duration">Durata dell’accesso</string>
+    <string name="retry">Riprova</string>
+    <string name="composer_send">Invia</string>
+    <string name="conversation_action_check_status">Controlla stato</string>
+    <string name="chat_project_checking">Verifica in corso…</string>
+    <string name="settings_account_reconnect">Ricollegamento necessario</string>
 </resources>

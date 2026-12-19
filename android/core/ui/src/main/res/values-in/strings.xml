@@ -56,4 +56,9 @@
     <string name="conversation_action_continue">Lanjutkan</string>
     <string name="composer_sending">Mengirim…</string>
     <string name="access_duration">Durasi akses</string>
+    <string name="retry">Coba lagi</string>
+    <string name="composer_send">Kirim</string>
+    <string name="conversation_action_check_status">Periksa status</string>
+    <string name="chat_project_checking">Sedang memeriksa…</string>
+    <string name="settings_account_reconnect">Perlu dihubungkan kembali</string>
 </resources>

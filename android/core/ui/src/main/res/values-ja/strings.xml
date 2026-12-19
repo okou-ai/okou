@@ -56,4 +56,9 @@
     <string name="conversation_action_continue">続行</string>
     <string name="composer_sending">送信中…</string>
     <string name="access_duration">アクセス期間</string>
+    <string name="retry">再試行</string>
+    <string name="composer_send">送信</string>
+    <string name="conversation_action_check_status">状態を確認</string>
+    <string name="chat_project_checking">確認中…</string>
+    <string name="settings_account_reconnect">再接続が必要</string>
 </resources>

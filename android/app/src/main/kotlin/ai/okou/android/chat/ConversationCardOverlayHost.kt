@@ -34,7 +34,9 @@ internal fun ConversationCardOverlayHost(
 ) {
     // Hidden verification still needs the authorization hosts' resume/stop callbacks.
     cards.connectors?.authorization?.let { ConnectorConversationAuthorizationHost(it) }
-    cards.mailDrafts?.let { MailReconnectAuthorizationHost(it) }
+    cards.mailDrafts?.let { model ->
+        cards.mailReconnectAuthorization?.let { MailReconnectAuthorizationHost(model, it) }
+    }
 
     val overlayState by cards.overlayState.collectAsStateWithLifecycle()
     val target = overlayState.active as? Review ?: return

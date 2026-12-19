@@ -7,7 +7,6 @@
     <string name="controls_stop">Arrêter le travail en cours</string>
     <string name="controls_stop_failed">Impossible d’arrêter la tâche.</string>
     <string name="settings">Paramètres</string>
-    <string name="retry">Réessayer</string>
     <string name="auth_preparing_workspace">Préparation de votre espace de travail…</string>
     <string name="auth_choose_workspace">Choisissez votre espace de travail</string>
     <string name="auth_no_workspace">Aucun espace de travail accessible pour le moment</string>
@@ -37,7 +36,6 @@
     <string name="composer_new_project">Nouvelle discussion dans ce Projet</string>
     <string name="composer_message">Message</string>
     <string name="composer_empty_prompt">Comment puis-je t’aider ?</string>
-    <string name="composer_send">Envoyer</string>
     <string name="composer_send_to">Envoyer à</string>
     <string name="composer_use_project_name">Utiliser ce nom</string>
     <string name="composer_project_target_unavailable">Ce projet est indisponible. Choisissez une autre destination.</string>
@@ -104,7 +102,6 @@
     <string name="conversation_browser_session_loading">Chargement des détails du navigateur…</string>
     <string name="banking_title">Accès bancaire personnel</string>
     <string name="banking_scope">Lecture seule · Automatisations désactivées</string>
-    <string name="conversation_action_check_status">Vérifier le statut</string>
     <string name="banking_connect">Connecter une banque</string>
     <string name="banking_review">Choisir les comptes</string>
     <string name="banking_manage">Gérer</string>

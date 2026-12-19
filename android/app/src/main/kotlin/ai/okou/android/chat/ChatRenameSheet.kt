@@ -148,7 +148,7 @@ internal fun CreateProjectSheet(
             },
         )
     val creatingLabel = stringResource(R.string.chat_project_creating)
-    val checkingLabel = stringResource(R.string.chat_project_checking)
+    val checkingLabel = stringResource(UiR.string.chat_project_checking)
     fun submit() {
         if (!confirmEnabled) return
         field.submitProjectName()?.let(create)

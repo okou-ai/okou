@@ -7,7 +7,6 @@
     <string name="controls_stop">停止任務</string>
     <string name="controls_stop_failed">無法停止任務。</string>
     <string name="settings">設定</string>
-    <string name="retry">重試</string>
     <string name="auth_preparing_workspace">正在準備工作區…</string>
     <string name="auth_choose_workspace">選擇工作區</string>
     <string name="auth_no_workspace">還沒有可存取的工作區</string>
@@ -37,7 +36,6 @@
     <string name="composer_new_project">在此專案中新建對話</string>
     <string name="composer_message">訊息</string>
     <string name="composer_empty_prompt">想讓我幫你做什麼？</string>
-    <string name="composer_send">傳送</string>
     <string name="composer_send_to">傳送到</string>
     <string name="composer_use_project_name">使用此名稱</string>
     <string name="composer_project_target_unavailable">這個專案已無法使用，請重新選擇。</string>
@@ -102,7 +100,6 @@
     <string name="conversation_browser_session_loading">正在載入瀏覽器詳細資料…</string>
     <string name="banking_title">個人銀行存取</string>
     <string name="banking_scope">唯讀存取 · 自動化執行已關閉</string>
-    <string name="conversation_action_check_status">檢查狀態</string>
     <string name="banking_connect">連接銀行</string>
     <string name="banking_review">選擇帳戶</string>
     <string name="banking_manage">管理</string>

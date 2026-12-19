@@ -56,4 +56,9 @@
     <string name="conversation_action_continue">继续</string>
     <string name="composer_sending">正在发送…</string>
     <string name="access_duration">授权时长</string>
+    <string name="retry">重试</string>
+    <string name="composer_send">发送</string>
+    <string name="conversation_action_check_status">检查状态</string>
+    <string name="chat_project_checking">正在核对…</string>
+    <string name="settings_account_reconnect">需要重新连接</string>
 </resources>

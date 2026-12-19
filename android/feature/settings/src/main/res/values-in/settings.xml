@@ -40,7 +40,6 @@
     <string name="settings_accounts_web_manage">Kelola akun model di web</string>
     <string name="settings_accounts_web_reconnect">Hubungkan kembali di web</string>
     <string name="settings_model_account_fallback">Akun %1$d</string>
-    <string name="settings_account_reconnect">Perlu dihubungkan kembali</string>
     <string name="settings_account_switching">Mengganti…</string>
     <string name="settings_account_switch_failed">Gagal mengganti akun model.</string>
     <string name="settings_account_reset_title">Reset penggunaan?</string>

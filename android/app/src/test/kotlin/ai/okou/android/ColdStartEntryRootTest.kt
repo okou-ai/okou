@@ -343,7 +343,7 @@ class ColdStartEntryRootTest {
                 text(failure).assertIsDisplayed()
                 tag("content-read-failure-illustration").assertIsDisplayed()
                 text(workspaceStatus).assertDoesNotExist()
-                text(label(R.string.retry)).assertDoesNotExist()
+                text(label(UiR.string.retry)).assertDoesNotExist()
 
                 back()
                 text("Settings").assertIsDisplayed()

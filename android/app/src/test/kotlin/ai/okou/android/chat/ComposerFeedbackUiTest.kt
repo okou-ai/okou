@@ -6,11 +6,9 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.MailDraftBatch
-import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.auth.WorkspaceFeatureSwitches
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.resolvePalette
 import android.os.Looper
 import android.widget.Magnifier
@@ -267,7 +265,13 @@ internal class ComposerFeedbackUiTest {
         try {
             val provider = renderWithContextMenu {
                 Box(Modifier.fillMaxWidth()) {
-                    MailDraftBody(model, id, draft, status, onQuote) {}
+                    MailDraftBody(
+                        model = model,
+                        id = id,
+                        draft = draft,
+                        effectiveStatus = status,
+                        selectionModifier = mailSelectionQuoteModifier(onQuote),
+                    ) {}
                 }
             }
             test(provider, longClickMenu(provider, draft.body))
@@ -287,7 +291,7 @@ internal class ComposerFeedbackUiTest {
 
                 override suspend fun send(id: String): MailDraft = error("unused")
 
-                override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+                override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
                     error("unused")
 
                 override suspend fun delete(id: String) = error("unused")
@@ -324,7 +328,7 @@ internal class ComposerFeedbackUiTest {
                 .assertHeightIsAtLeast(48.dp)
             compose.onNodeWithTag("composer_quote_count").assertDoesNotExist()
             compose
-                .onNodeWithContentDescription(compose.activity.getString(R.string.composer_send))
+                .onNodeWithContentDescription(compose.activity.getString(UiR.string.composer_send))
                 .assertIsEnabled()
 
             compose.onNodeWithTag("composer_quote_note_q-1").performTextInput("Tighten phrasing")
@@ -379,7 +383,7 @@ internal class ComposerFeedbackUiTest {
             val sendBounds =
                 compose
                     .onNodeWithContentDescription(
-                        compose.activity.getString(R.string.composer_send),
+                        compose.activity.getString(UiR.string.composer_send),
                     )
                     .assertIsDisplayed()
                     .assertIsEnabled()

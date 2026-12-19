@@ -2550,7 +2550,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         result.assertIsDisplayed()
         assertTrue(compose.onNode(notice).bounds().top >= resultBounds.bottom)
         assertEquals(resultBounds, result.bounds())
-        text(app.getString(R.string.retry)).assertDoesNotExist()
+        text(app.getString(UiR.string.retry)).assertDoesNotExist()
         input.assertIsFocused().assert(hasText("personal"))
         app.fixture.events = events
         realtime.invalidate(ChatChanges(list = true))
@@ -2761,7 +2761,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         waitOne(unavailable, 5_000)
         text("No matching messages").assertDoesNotExist()
 
-        val retry = hasText(app.getString(R.string.retry)) and results
+        val retry = hasText(app.getString(UiR.string.retry)) and results
         compose.onNode(retry).assertDoesNotExist()
         val readStarted = CountDownLatch(1)
         val finishRead = CountDownLatch(1)

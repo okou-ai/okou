@@ -361,7 +361,7 @@ internal fun ConversationShareSheet(
                 listOf(
                     R.string.conversation_share_create,
                     R.string.conversation_share_creating,
-                    R.string.chat_project_checking,
+                    UiR.string.chat_project_checking,
                 )
             ConversationSharePanel.Link -> listOf(R.string.chat_attachment_done)
             ConversationSharePanel.Access ->
@@ -397,7 +397,7 @@ internal fun ConversationShareSheet(
         when {
             panel == ConversationSharePanel.Review &&
                 state.progress == ConversationShareProgress.Checking ->
-                R.string.chat_project_checking
+                UiR.string.chat_project_checking
             panel == ConversationSharePanel.Review &&
                 state.progress == ConversationShareProgress.Creating ->
                 R.string.conversation_share_creating

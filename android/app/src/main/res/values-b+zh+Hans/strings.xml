@@ -7,7 +7,6 @@
     <string name="controls_stop">停止任务</string>
     <string name="controls_stop_failed">未能停止任务</string>
     <string name="settings">设置</string>
-    <string name="retry">重试</string>
     <string name="auth_preparing_workspace">正在准备工作区…</string>
     <string name="auth_choose_workspace">选择工作区</string>
     <string name="auth_no_workspace">还没有可访问的工作区</string>
@@ -37,7 +36,6 @@
     <string name="composer_new_project">在项目中新建聊天</string>
     <string name="composer_message">发消息</string>
     <string name="composer_empty_prompt">想让我帮你做什么？</string>
-    <string name="composer_send">发送</string>
     <string name="composer_send_to">发送到</string>
     <string name="composer_use_project_name">使用此名称</string>
     <string name="composer_project_target_unavailable">这个项目已不可用，请重新选择。</string>
@@ -102,7 +100,6 @@
     <string name="conversation_browser_session_loading">正在加载浏览器详情…</string>
     <string name="banking_title">个人银行访问</string>
     <string name="banking_scope">只读访问 · 自动化运行已关闭</string>
-    <string name="conversation_action_check_status">检查状态</string>
     <string name="banking_connect">连接银行</string>
     <string name="banking_review">选择账户</string>
     <string name="banking_manage">管理</string>

@@ -662,7 +662,7 @@ private fun ModelAccountRow(
     val plan =
         account.planType?.trim()?.takeIf(String::isNotEmpty)?.replaceFirstChar { it.titlecase() }
     val statusText =
-        if (account.needsReconnect) stringResource(R.string.settings_account_reconnect) else null
+        if (account.needsReconnect) stringResource(UiR.string.settings_account_reconnect) else null
     val colors = MaterialTheme.colorScheme
     val selectionEnabled = actionsEnabled && !account.needsReconnect
     val foreground = colors.onSurface
