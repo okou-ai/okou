@@ -217,8 +217,8 @@ final class AttachmentDraftStore {
     }
   }
 
-  /// Photos picked from the "Add to chat" strip, in the order they were picked.
-  func importLibraryPhotos(_ assets: [PHAsset]) {
+  /// Photos and videos picked from the "Add to chat" strip, in the order they were picked.
+  func importLibraryAssets(_ assets: [PHAsset]) {
     startImport {
       for asset in assets {
         try Task.checkCancellation()

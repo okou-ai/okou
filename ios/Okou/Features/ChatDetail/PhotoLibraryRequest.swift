@@ -14,14 +14,14 @@ final class PhotoLibraryImageManager: Sendable {
     _ start: (PHImageManager, @escaping @Sendable (Result<Value, Error>) -> Void) ->
       PHImageRequestID
   ) async throws -> Value {
-    try await PhotoLibraryImageRequest<Value>.read(
+    try await PhotoLibraryRequest<Value>.read(
       start: { complete in manager.withLock { start($0, complete) } },
       cancel: { [self] id in manager.withLock { $0.cancelImageRequest(id) } })
   }
 }
 
 /// One callback request completes exactly once, including cancellation before its ID arrives.
-final class PhotoLibraryImageRequest<Value: Sendable>: Sendable {
+final class PhotoLibraryRequest<Value: Sendable>: Sendable {
   private struct State {
     var continuation: CheckedContinuation<Value, Error>?
     var requestID: PHImageRequestID?
@@ -36,17 +36,25 @@ final class PhotoLibraryImageRequest<Value: Sendable>: Sendable {
     cancelRequest = cancel
   }
 
-  @MainActor
   static func read(
+    isolation: isolated (any Actor)? = #isolation,
+    cancelOnFailure: Bool = false,
     start: (@escaping @Sendable (Result<Value, Error>) -> Void) -> PHImageRequestID,
     cancel: @escaping @Sendable (PHImageRequestID) -> Void
   ) async throws -> Value {
-    let request = PhotoLibraryImageRequest(cancel: cancel)
+    let request = PhotoLibraryRequest(cancel: cancel)
     let value = try await withTaskCancellationHandler {
       try Task.checkCancellation()
       return try await withCheckedThrowingContinuation { continuation in
         guard request.begin(continuation) else { return }
-        let id = start { request.finish($0) }
+        let id = start { result in
+          // A streaming consumer can fail before PhotoKit has finished sending data.
+          if cancelOnFailure, case .failure(let error) = result {
+            request.cancel(throwing: error)
+          } else {
+            request.finish(result)
+          }
+        }
         request.register(id)
       }
     } onCancel: {
@@ -87,7 +95,7 @@ final class PhotoLibraryImageRequest<Value: Sendable>: Sendable {
     continuation?.resume(with: result)
   }
 
-  private func cancel() {
+  private func cancel(throwing error: Error = CancellationError()) {
     let retired = state.withLock { state in
       guard !state.finished else {
         return nil as (CheckedContinuation<Value, Error>?, PHImageRequestID?)?
@@ -101,7 +109,7 @@ final class PhotoLibraryImageRequest<Value: Sendable>: Sendable {
       return (state.continuation, state.requestID)
     }
     guard let (continuation, id) = retired else { return }
-    continuation?.resume(throwing: CancellationError())
+    continuation?.resume(throwing: error)
     if let id { cancelRequest(id) }
   }
 }

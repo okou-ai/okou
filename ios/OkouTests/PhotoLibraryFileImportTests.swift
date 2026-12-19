@@ -2,6 +2,7 @@ import Foundation
 import Photos
 import Synchronization
 import UIKit
+import UniformTypeIdentifiers
 import XCTest
 
 @testable import Okou
@@ -15,7 +16,7 @@ final class PhotoLibraryFileImportTests: XCTestCase {
       let reply = Mutex<(@Sendable (Result<Data, Error>) -> Void)?>(nil)
       let read = Task.immediate {
         if when == .beforeRead { withUnsafeCurrentTask { $0?.cancel() } }
-        return try await PhotoLibraryImageRequest<Data>.read(
+        return try await PhotoLibraryRequest<Data>.read(
           start: { complete in
             reply.withLock { $0 = complete }
             if when == .acquiringID { withUnsafeCurrentTask { $0?.cancel() } }
@@ -40,7 +41,7 @@ final class PhotoLibraryFileImportTests: XCTestCase {
     }
 
     let original = Data("new selection".utf8)
-    let accepted = try await PhotoLibraryImageRequest<Data>.read(
+    let accepted = try await PhotoLibraryRequest<Data>.read(
       start: { finish in
         finish(.success(original))
         finish(.success(Data()))
@@ -84,6 +85,71 @@ final class PhotoLibraryFileImportTests: XCTestCase {
     XCTAssertEqual(try contents(photo.url.deletingLastPathComponent()), [photo.filename])
     photo.remove()
     XCTAssertEqual(try contents(target), [])
+  }
+
+  func testVideoImportKeepsTheSelectedMovieAndDiscardsPartialFiles() async throws {
+    let root = try directory()
+    let importer = AttachmentFileImporter(temporaryDirectory: root)
+    let movie = try await importer.video(
+      filename: "Screen Recording.mp4", contentType: .mpeg4Movie,
+      start: { @Sendable receive, finish in
+        receive(Data([0, 0, 0, 16]))
+        receive(Data("ftypisom".utf8))
+        finish(nil)
+        return 71
+      }, cancel: { _ in XCTFail("A completed import should not be cancelled") })
+    defer { movie.remove() }
+    XCTAssertEqual(movie.filename, "Screen Recording.mp4")
+    XCTAssertEqual(movie.contentType, "video/mp4")
+    XCTAssertEqual(movie.size, 12)
+    XCTAssertEqual(try Data(contentsOf: movie.url), Data([0, 0, 0, 16]) + Data("ftypisom".utf8))
+
+    do {
+      _ = try await importer.video(
+        filename: "Interrupted.mov", contentType: .quickTimeMovie,
+        start: { @Sendable receive, finish in
+          receive(Data("incomplete".utf8))
+          finish(CocoaError(.fileReadUnknown))
+          return 72
+        }, cancel: { _ in })
+      XCTFail("A partial download must not be attached")
+    } catch let error as CocoaError {
+      XCTAssertEqual(error.code, .fileReadUnknown)
+    }
+    let target = root.appending(path: "OkouAttachments")
+    XCTAssertEqual(try contents(target), [movie.url.deletingLastPathComponent().lastPathComponent])
+    movie.remove()
+    XCTAssertEqual(try contents(target), [])
+  }
+
+  func testCancelledVideoStopsPhotoKitAndDiscardsLateBytes() async throws {
+    let root = try directory()
+    let importer = AttachmentFileImporter(temporaryDirectory: root)
+    let cancelled = Mutex<[PHAssetResourceDataRequestID]>([])
+    let late = Mutex<(@Sendable () -> Void)?>(nil)
+    let read = Task {
+      try await importer.video(
+        filename: "Recording.mov", contentType: .quickTimeMovie,
+        start: { @Sendable receive, finish in
+          receive(Data("partial".utf8))
+          late.withLock { callback in
+            callback = {
+              receive(Data("late".utf8))
+              finish(nil)
+            }
+          }
+          withUnsafeCurrentTask { $0?.cancel() }
+          return 73
+        }, cancel: { id in cancelled.withLock { $0.append(id) } })
+    }
+    do {
+      _ = try await read.value
+      XCTFail("A cancelled import must not retain the video")
+    } catch is CancellationError {}
+    let reply = try XCTUnwrap(late.withLock { $0 })
+    reply()
+    XCTAssertEqual(cancelled.withLock { $0 }, [73])
+    XCTAssertEqual(try contents(root.appending(path: "OkouAttachments")), [])
   }
 
   private func directory() throws -> URL {
