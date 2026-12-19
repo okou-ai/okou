@@ -879,7 +879,7 @@ private fun SearchResults(
     val artifactCursor = artifactPage?.nextCursor
     val connectors = (connectorRead as? SearchRead.Ready)?.rows.orEmpty()
     val computers = (computerRead as? SearchRead.Ready)?.rows.orEmpty()
-    val computerDates = rememberLocalActivityDates()
+    val computerDates = if (computers.isNotEmpty()) rememberLocalActivityDates() else null
     val computerExpiries =
         remember(computers) {
             if (computers.isEmpty()) emptyList()
@@ -888,7 +888,8 @@ private fun SearchResults(
                 computers.flatMap { it.device.activeExpiries(anchor) }
             }
         }
-    val computerNow = rememberRemoteDeviceExpiryClock(computerExpiries)
+    val computerNow =
+        if (computers.isNotEmpty()) rememberRemoteDeviceExpiryClock(computerExpiries) else null
     val topMatches =
         remember(grouped, keyword, workflows, connectors, computers) {
             if (grouped) topSearchMatches(keyword, workflows, connectors, computers)
@@ -1350,8 +1351,8 @@ private fun SearchResults(
                             remoteDeviceSummaryText(
                                     device = hit.device,
                                     presence = hit.presence,
-                                    now = computerNow,
-                                    dates = computerDates,
+                                    now = checkNotNull(computerNow),
+                                    dates = checkNotNull(computerDates),
                                 )
                                 .ifEmpty { null }
                         SearchResult(

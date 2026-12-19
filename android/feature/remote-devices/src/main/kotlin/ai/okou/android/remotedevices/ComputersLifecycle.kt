@@ -46,11 +46,16 @@ fun rememberRemoteDeviceExpiryClock(
     expiries: List<Instant>,
     now: () -> Instant = Clock.System::now,
 ): Instant {
+    if (expiries.isEmpty()) return now()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val current by
         produceState(now(), expiries, lifecycle) {
+            var refreshOnResume = !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                value = now()
+                if (refreshOnResume) {
+                    value = now()
+                }
+                refreshOnResume = true
                 while (true) {
                     val expiry = expiries.filter { it > value }.minOrNull() ?: break
                     delay(minOf(1.minutes, expiry - value))
