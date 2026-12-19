@@ -1,4 +1,3 @@
-import { recordBillingEntry$ } from "../../../../../signals/billing-attribution.ts";
 import type { ReactNode } from "react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -38,14 +37,12 @@ import { orgMembers$ } from "../../../../../signals/external/org-members.ts";
 import { usagePackCreditsAsync$ } from "../../../../../signals/okou-page/billing.ts";
 import { orgPlanCapabilities$ } from "../../../../../signals/okou-page/org-plan-capabilities.ts";
 import {
+  openSettingsBillingPlans$,
+  openSettingsBuyCredits$,
   openSettingsUsagePackConfiguration$,
   settingsDialogSignal$,
   setSettingsActiveSection$,
 } from "../../../../../signals/okou-page/settings/settings-dialog.ts";
-import {
-  requestBuyCreditsScroll$,
-  setBillingSubPage$,
-} from "../../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import {
   closeUsagePackMembersDialog$,
   completeUsagePackMembersDialogClose$,
@@ -502,21 +499,15 @@ export function CreditBalanceSection() {
   const { t } = useTranslation();
   const setActiveSection = useSet(setSettingsActiveSection$);
   const signal = useGet(pageSignal$);
-  const setBillingSubPage = useSet(setBillingSubPage$);
-  const requestBuyCredits = useSet(requestBuyCreditsScroll$);
+  const openBillingPlans = useSet(openSettingsBillingPlans$);
+  const openBuyCredits = useSet(openSettingsBuyCredits$);
   const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const goToComparePlans = () => {
-    setActiveSection("billing", signal);
-    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-    setBillingSubPage(true, "credit_balance");
+    openBillingPlans("credit_balance");
   };
 
-  const recordEntry = useSet(recordBillingEntry$);
   const goToBuyCredits = () => {
-    recordEntry("credit_balance");
-    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-    requestBuyCredits();
-    setActiveSection("billing", signal);
+    openBuyCredits("credit_balance", signal);
   };
 
   const usagePackCreditCard = <UsagePackCreditCard isAdmin={isAdmin} />;
