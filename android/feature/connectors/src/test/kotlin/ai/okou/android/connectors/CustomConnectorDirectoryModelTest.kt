@@ -1298,8 +1298,13 @@ internal class CustomConnectorDirectoryModelTest {
         ) { fixture, model ->
             val target = ConnectorTarget.Custom(CUSTOM_MCP_ID)
             model.select(target)
-            model.await { it.target == target && it.detail.data?.customDefinition != null }
+            model.await {
+                it.target == target &&
+                    it.detail.data?.customDefinition != null &&
+                    it.accounts.data != null
+            }
             model.openCustomAuthorization(connectionId = null)
+            assertNotNull(model.customAuthorization.state.value)
 
             val cases =
                 listOf(
@@ -1381,6 +1386,7 @@ internal class CustomConnectorDirectoryModelTest {
 
             // Uncoded 502 still resolves to AuthorizationUnconfirmed and blocks duplicate start.
             model.openCustomAuthorization(connectionId = null, addingAccount = true)
+            assertNotNull(model.customAuthorization.state.value)
             fixture.customOAuthStartError = 502 to null
             val beforeUncoded = fixture.oauthStartRequests.get()
             model.customAuthorization.startOAuth()
