@@ -853,3 +853,108 @@ fn cancelled_import_cleans_up_staging_image_in_scratch_dir() {
         );
     });
 }
+
+#[tokio::test]
+async fn import_metadata_commit_faults_remove_uncommitted_and_preserve_committed_candidates() {
+    use std::sync::atomic::Ordering;
+
+    let source_fixture = Fixture::new().await;
+    let reuse = "thread-commit-fault";
+    let source_run = promote_real_ext4(&source_fixture, reuse, "commit-fault-payload").await;
+
+    let staging_dir = source_fixture.dir.path().join("snap");
+    let scratch_dir = source_fixture.dir.path().join("scratch");
+    fs::create_dir_all(&staging_dir).unwrap();
+    fs::create_dir_all(&scratch_dir).unwrap();
+
+    let (_exported, archive_bytes) = source_fixture
+        .cache
+        .export_session_archive(
+            &snapshot_target(
+                reuse,
+                Some(source_run),
+                &staging_dir,
+                HomeSnapshotPolicy::default(),
+            ),
+            SessionExportRequest {
+                selected_session: SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
+                encoding: ArchiveEncoding::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+
+    // 1. Fault BEFORE metadata rename proves uncommitted -> candidate image is removed.
+    let pre_dest = Fixture::new().await;
+    pre_dest.cache.inner.publication_fault.store(
+        PublicationFault::BeforeMetadataRename as usize,
+        Ordering::SeqCst,
+    );
+    let err = pre_dest
+        .cache
+        .import_session_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                source_run_id: source_run,
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T01:00:00Z".into(),
+                owner_policy: owner(),
+                limits: SessionArchiveLimits::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            Cursor::new(archive_bytes.clone()),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, HomeSnapshotError::Lifecycle(_)));
+    let pre_key = pre_dest.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
+    let pre_paths = pre_dest.cache.entry_paths(&pre_key);
+    assert!(
+        !pre_paths.image(&source_run.to_string()).unwrap().exists(),
+        "uncommitted candidate image must be cleaned up on pre-rename failure"
+    );
+
+    // 2. Fault AFTER metadata rename -> committed candidate image must be preserved and reusable.
+    let post_dest = Fixture::new().await;
+    post_dest.cache.inner.publication_fault.store(
+        PublicationFault::AfterMetadataRename as usize,
+        Ordering::SeqCst,
+    );
+    let err = post_dest
+        .cache
+        .import_session_archive(
+            HomeCacheImportTarget {
+                profile_name: PROFILE.into(),
+                reuse_key: reuse.into(),
+                source_run_id: source_run,
+                image_size_bytes: EXT4_SIZE,
+                completed_at: "2026-12-18T01:00:00Z".into(),
+                owner_policy: owner(),
+                limits: SessionArchiveLimits::default(),
+                scratch_dir: scratch_dir.clone(),
+            },
+            Cursor::new(archive_bytes),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, HomeSnapshotError::Lifecycle(_)));
+    let post_key = post_dest.cache.scoped_cache_key(PROFILE, reuse, EXT4_SIZE);
+    let post_paths = post_dest.cache.entry_paths(&post_key);
+    assert!(
+        post_paths.image(&source_run.to_string()).unwrap().exists(),
+        "committed candidate image must be preserved on post-rename error"
+    );
+    assert_eq!(
+        post_dest
+            .cache
+            .read_valid_metadata(&post_paths.metadata(), PROFILE, reuse, EXT4_SIZE)
+            .await
+            .unwrap()
+            .expect("committed metadata must remain valid")
+            .image_generation,
+        source_run.to_string()
+    );
+}

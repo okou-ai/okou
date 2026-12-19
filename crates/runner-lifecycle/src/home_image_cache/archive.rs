@@ -630,6 +630,13 @@ impl HomeImageCache {
             storage_fingerprints: StorageFingerprints::default(),
         };
         let metadata_bytes = Self::serialize_metadata(&metadata)?;
+        // Once `write_metadata_bytes_with_progress` starts, an async cancellation or late error
+        // after `fs::rename` (for example on trailing `sync_directory`) means `metadata.json` may
+        // already commit `candidate_path`. Disarm unconditional drop cleanup before entering the
+        // metadata commit; on error, remove `candidate_path` only when affirmatively proven
+        // uncommitted, and on mid-commit cancellation leave any uncommitted orphan for retry
+        // recovery above.
+        candidate_cleanup.disarm();
         let mut metadata_pin = None;
         if let Err(error) = self
             .write_metadata_bytes_with_progress(
@@ -641,23 +648,18 @@ impl HomeImageCache {
             )
             .await
         {
-            // A late error after `fs::rename` (for example on trailing `sync_directory`)
-            // means `metadata.json` may already commit `candidate_path`. Only unlink the
-            // candidate when `metadata.json` is affirmatively proven not to commit it;
-            // on matching generation or any ambiguous read error, preserve `candidate_path`.
             let proved_uncommitted = match self.read_metadata_file(&paths.metadata()).await {
                 Ok(committed) => committed.image_generation != metadata.image_generation,
                 Err(LifecycleError::Io(io_err)) if io_err.kind() == io::ErrorKind::NotFound => true,
                 Err(_) => false,
             };
-            if !proved_uncommitted {
-                candidate_cleanup.disarm();
+            if proved_uncommitted {
+                let _ = tokio::fs::remove_file(&candidate_path).await;
             }
             return Err(HomeSnapshotError::Lifecycle(error));
         }
 
-        // Metadata commit succeeded: disarm rollback cleanup and retire any superseded generation.
-        candidate_cleanup.disarm();
+        // Metadata commit succeeded: retire any superseded generation.
         if let Some(prev) = previous
             && let Some(old_path) = paths.image(&prev.image_generation)
             && old_path != candidate_path
