@@ -35,7 +35,7 @@ import {
   setAuthContext$,
 } from "../auth/auth-context";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { authorization$, cfIpCountry$, setResHeader$ } from "../context/hono";
+import { authorization$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
   createComputerUseHostRealtimeToken,
@@ -453,7 +453,6 @@ const register$ = command(
           {
             userId: auth.identity.userId,
             orgId: auth.identity.orgId,
-            callerCountry: get(cfIpCountry$),
           },
           signal,
         )
@@ -512,7 +511,7 @@ function createHeartbeatHandler(
   return hostBodyHandler(
     pathParamsOf(route),
     bodyResultOf(route),
-    async ({ get, set }, { auth, params, body }, signal) => {
+    async ({ set }, { auth, params, body }, signal) => {
       const result = await set(
         heartbeatComputerUseHost$,
         { ...params, ...body, ...auth.identity },
@@ -534,7 +533,6 @@ function createHeartbeatHandler(
             {
               userId: auth.identity.userId,
               orgId: auth.identity.orgId,
-              callerCountry: get(cfIpCountry$),
             },
             signal,
           )

@@ -20,7 +20,7 @@ import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/comput
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { cfIpCountry$, setResHeader$ } from "../context/hono";
+import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
 import {
   createNodeWebRtcTokens,
@@ -513,7 +513,6 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     {
       userId: auth.userId,
       orgId: auth.orgId,
-      callerCountry: get(cfIpCountry$),
       targetRelayUrls: access.irohTransport.relayUrls,
     },
     signal,

@@ -76,7 +76,6 @@ export interface IrohRelaySession {
 export interface ResolveIrohRelaySessionParams {
   readonly userId: string;
   readonly orgId: string;
-  readonly callerCountry?: string | null;
   readonly targetRelayUrls?: readonly string[];
 }
 
@@ -225,12 +224,6 @@ function isCn2RelayUrl(url: string, config: ConfiguredCn2Relays): boolean {
   }
   const parsed = parseHttpsOrigin(url);
   return parsed !== null && isCn2RelayHostname(parsed.hostname);
-}
-
-function normalizeCountryCode(
-  country: string | null | undefined,
-): string | null {
-  return country?.trim().toUpperCase() || null;
 }
 
 function scopesForCn2Relays(
@@ -402,124 +395,6 @@ function dedupeAllowedRelayUrls(urls: readonly (string | null)[]): string[] {
   return [...new Set(allowed)];
 }
 
-async function selectDialerRelayUrls(
-  params: {
-    readonly normalizedTargetRelays: readonly string[];
-    readonly targetHomeRelay: string | null;
-    readonly targetHomeUsesConfiguredCn2: boolean;
-    readonly cn2Allowed: boolean;
-    readonly isChinaCaller: boolean;
-    readonly config: ConfiguredCn2Relays;
-  },
-  signal?: AbortSignal,
-): Promise<string[] | null> {
-  const {
-    normalizedTargetRelays,
-    targetHomeRelay,
-    targetHomeUsesConfiguredCn2,
-    cn2Allowed,
-    isChinaCaller,
-    config,
-  } = params;
-  if (cn2Allowed && targetHomeUsesConfiguredCn2 && targetHomeRelay !== null) {
-    if (!isChinaCaller && config.usUrl !== null) {
-      // The home relay may change between registration and dial. Keep
-      // advertised alternatives only while they are still configured.
-      return dedupeAllowedRelayUrls([
-        config.usUrl,
-        ...normalizedTargetRelays.filter((url) => {
-          return url === config.usUrl || url === config.apUrl;
-        }),
-      ]);
-    }
-    const cfRelays = await fetchOkouRelayUrls(signal);
-    if (!cfRelays || cfRelays.length === 0) {
-      return null;
-    }
-    const nonCn2TargetRelays = normalizedTargetRelays.filter((url) => {
-      return !isCn2RelayUrl(url, config);
-    });
-    return isChinaCaller
-      ? dedupeAllowedRelayUrls([
-          targetHomeRelay,
-          config.apUrl,
-          config.usUrl,
-          ...nonCn2TargetRelays,
-          ...cfRelays,
-        ])
-      : dedupeAllowedRelayUrls([
-          targetHomeRelay,
-          ...nonCn2TargetRelays,
-          ...cfRelays,
-        ]);
-  }
-  const cfRelays = await fetchOkouRelayUrls(signal);
-  if (!cfRelays || cfRelays.length === 0) {
-    return null;
-  }
-  const safeTargetRelays = normalizedTargetRelays.filter((url) => {
-    return !isCn2RelayUrl(url, config);
-  });
-  return dedupeAllowedRelayUrls([...safeTargetRelays, ...cfRelays]);
-}
-
-async function selectHostRelayUrls(
-  cn2Allowed: boolean,
-  isChinaCaller: boolean,
-  config: ConfiguredCn2Relays,
-  signal?: AbortSignal,
-): Promise<string[] | null> {
-  const cfRelays = await fetchOkouRelayUrls(signal);
-  if (!cfRelays || cfRelays.length === 0) {
-    return null;
-  }
-  return cn2Allowed && isChinaCaller
-    ? dedupeAllowedRelayUrls([config.apUrl, config.usUrl, ...cfRelays])
-    : [...cfRelays];
-}
-
-function analyzeRelayRoutingContext(
-  params: ResolveIrohRelaySessionParams,
-  config: ConfiguredCn2Relays,
-) {
-  const hasConfiguredCn2 = config.usUrl !== null || config.apUrl !== null;
-  const isChinaCaller = normalizeCountryCode(params.callerCountry) === "CN";
-  const normalizedTargetRelays = params.targetRelayUrls
-    ? dedupeAllowedRelayUrls(params.targetRelayUrls)
-    : undefined;
-  const targetHomeRelay = normalizedTargetRelays?.[0] ?? null;
-  const targetHomeUsesConfiguredCn2 =
-    targetHomeRelay !== null &&
-    (targetHomeRelay === config.usUrl || targetHomeRelay === config.apUrl);
-  const needsEntitlementCheck =
-    hasConfiguredCn2 &&
-    (normalizedTargetRelays === undefined
-      ? isChinaCaller
-      : targetHomeUsesConfiguredCn2);
-  return {
-    isChinaCaller,
-    normalizedTargetRelays,
-    targetHomeRelay,
-    targetHomeUsesConfiguredCn2,
-    needsEntitlementCheck,
-  };
-}
-
-/**
- * Resolves the active relay list and mints a fresh 24-hour Ed25519 relay token
- * for `{ userId, orgId }`, applying organization CN2 entitlement and regional /
- * target-home routing:
- * - Standard or overseas hosts receive only the Cloudflare relay fleet and a
- *   standard token (no CN2 scopes).
- * - Entitled mainland China hosts (`cf-ipcountry: CN`) receive `[ap-cn2, us-cn2, ...CF]`
- *   with matching `scopes` so `ap-cn2` wins as home relay while preserving CF fallback.
- * - Entitled non-CN dialers (e.g. US Sandboxes) dialing a host whose home relay is
- *   on CN2 receive US first and advertised, enabled CN2 candidates when US is
- *   configured so bulk return traffic stays on US CN2 GIA-E rather than CF or AP.
- * - Entitled CN dialers dialing a CN2 host receive `[targetHomeRelay, ap-cn2, us-cn2, ...CF]`.
- * - Non-entitled callers or callers dialing non-CN2 hosts have any CN2 URLs stripped
- *   and receive only standard Cloudflare relays and a standard token.
- */
 export const resolveIrohRelaySession$ = command(
   async (
     { get },
@@ -534,10 +409,8 @@ export const resolveIrohRelaySession$ = command(
       return null;
     }
     const config = getConfiguredCn2Relays();
-    const ctx = analyzeRelayRoutingContext(params, config);
-
     let cn2Allowed = false;
-    if (ctx.needsEntitlementCheck) {
+    if (config.usUrl !== null || config.apUrl !== null) {
       const [row] = await get(db$)
         .select({
           cn2RelayAllowed: orgPlanEntitlements.cn2RelayAllowed,
@@ -552,26 +425,23 @@ export const resolveIrohRelaySession$ = command(
         runtimeStatusForEntitlement(row.status) === "active";
     }
 
-    const relayUrls =
-      ctx.normalizedTargetRelays === undefined
-        ? await selectHostRelayUrls(
-            cn2Allowed,
-            ctx.isChinaCaller,
-            config,
-            signal,
-          )
-        : await selectDialerRelayUrls(
-            {
-              normalizedTargetRelays: ctx.normalizedTargetRelays,
-              targetHomeRelay: ctx.targetHomeRelay,
-              targetHomeUsesConfiguredCn2: ctx.targetHomeUsesConfiguredCn2,
-              cn2Allowed,
-              isChinaCaller: ctx.isChinaCaller,
-              config,
-            },
-            signal,
-          );
-    if (!relayUrls || relayUrls.length === 0) {
+    const standardRelays = await fetchOkouRelayUrls(signal);
+    if (!standardRelays) {
+      return null;
+    }
+    // Keep the target's home first. Only the org grant and current configuration
+    // can add CN2 candidates, even if a host or the directory advertises them.
+    const [home, ...alternatives] = params.targetRelayUrls ?? [];
+    const cn2Relays = cn2Allowed ? [config.apUrl, config.usUrl] : [];
+    const relayUrls = dedupeAllowedRelayUrls([
+      home ?? null,
+      ...cn2Relays,
+      ...alternatives,
+      ...standardRelays,
+    ]).filter((url) => {
+      return cn2Relays.includes(url) || !isCn2RelayUrl(url, config);
+    });
+    if (relayUrls.length === 0) {
       return null;
     }
     const scopes = cn2Allowed
