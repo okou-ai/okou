@@ -19,12 +19,12 @@ impl NetworkLogHttpClient for NetworkLogHttpAdapter<'_> {
     fn prepare_network_log_upload(
         &self,
         sandbox_token: &str,
-        payload: &NetworkLogPayload,
+        payload: NetworkLogPayload,
     ) -> Result<Box<dyn PreparedNetworkLogRequest>, String> {
         let request = self
             .0
             .request_route(routes::webhooks::run::telemetry::SEND, sandbox_token)
-            .json(payload)
+            .json(&payload)
             .prepare("network_logs")
             .map_err(|error| error.to_string())?;
         let context = request.context();

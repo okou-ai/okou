@@ -35,7 +35,13 @@ pub struct NetworkLogPayload {
     network_logs: Vec<NetworkLog>,
 }
 
-const NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES: usize = 10_000;
+impl NetworkLogPayload {
+    pub fn into_entries(self) -> impl Iterator<Item = serde_json::Value> {
+        self.network_logs.into_iter().map(|log| log.0)
+    }
+}
+
+pub const NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES: usize = 10_000;
 const NETWORK_LOG_UPLOAD_INITIAL_BATCH_CAPACITY: usize = 500;
 const NETWORK_LOG_UPLOAD_MAX_BATCH_BYTES: usize = 1024 * 1024;
 const NETWORK_LOG_UPLOAD_PAYLOAD_OVERHEAD_BYTES: usize = 64;
@@ -334,7 +340,7 @@ struct NetworkLogUploadProgress {
 /// Reads the file at `path`, POSTs bounded batches to telemetry endpoint,
 /// and keeps the local file for debugging/log GC. Delivery remains best-effort.
 pub async fn upload_network_logs(
-    http: &impl NetworkLogHttpClient,
+    http: &dyn NetworkLogHttpClient,
     run_id: RunId,
     sandbox_token: &str,
     path: &Path,
@@ -739,7 +745,7 @@ impl<'a> NetworkLogBatchUploader<'a> {
 
         let request = match self
             .http
-            .prepare_network_log_upload(self.sandbox_token, &payload)
+            .prepare_network_log_upload(self.sandbox_token, payload)
         {
             Ok(request) => request,
             Err(e) => {

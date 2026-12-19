@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-10T01:02:03Z","type":"dns","request_size":2000,"latency_ms":1000}
+{"timestamp":"2026-12-10T01:02:04Z","type":"http","firewall_name":"model-provider:example","status":200,"response_size":7,"latency_ms":24.5,"request_size":5,"userId":"spoofed","runId":"spoofed","response_body":"private","unknown":"private","request_headers":{"authorization":"private"},"openrouter":{"model":"test","extra":"private","attempts":[{"model":"test","status":200,"provider":"test","extra":"private"}]}}
+{"timestamp":"2026-12-10T01:02:05Z","type":"tcp","request_size":-1,"response_size":11,"latency_ms":30}

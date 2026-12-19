@@ -425,6 +425,7 @@ impl FinalizationPhase {
 }
 
 struct DeferredUploadPhase {
+    network_destination: Option<runner_executor::telemetry::HostSink>,
     run_id: RunId,
     sandbox_token: String,
     exec_config: Arc<ExecutorConfig>,
@@ -435,6 +436,7 @@ struct DeferredUploadPhase {
 impl DeferredUploadPhase {
     async fn flush(self, telemetry: JobTelemetry, warm_memory: bool) {
         let Self {
+            network_destination,
             run_id,
             sandbox_token,
             exec_config,
@@ -466,8 +468,12 @@ impl DeferredUploadPhase {
                     );
                 }
             }
+            let webhook = crate::network_log_http_adapter::NetworkLogHttpAdapter(&exec_config.http);
             let outcome = network_logs::upload_network_logs(
-                &crate::network_log_http_adapter::NetworkLogHttpAdapter(&exec_config.http),
+                network_destination.as_ref().map_or(
+                    &webhook as &dyn runner_network::network_log_transport::NetworkLogHttpClient,
+                    |sink| sink,
+                ),
                 run_id,
                 &sandbox_token,
                 &network_log_path,
@@ -667,6 +673,7 @@ pub(super) async fn run_job(
             },
         ))
     };
+    let network_destination = JobTelemetry::direct_sink(&exec_config, &context);
     let mut executor = ExecutorInvocation {
         sandbox_recovery: Some(sandbox_recovery::source(
             &ctx,
@@ -718,6 +725,7 @@ pub(super) async fn run_job(
         test_observer,
     };
     let deferred_upload = DeferredUploadPhase {
+        network_destination,
         run_id,
         sandbox_token,
         exec_config: Arc::clone(&exec_config),

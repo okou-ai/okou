@@ -17,6 +17,8 @@ const RECEIPT_BYTES: usize = 64 * 1024;
 /// Safe metadata for reporting an unsuccessful diagnostic batch.
 #[derive(Debug)]
 pub enum IngestFailure {
+    /// The supplied batch is empty, unserializable or exceeds a local limit.
+    InvalidBatch,
     /// The server rejected the request with a non-success status.
     Rejected(StatusCode),
     /// The request failed before receiving a response.
@@ -185,17 +187,8 @@ impl AxiomIngest {
 
     /// Send a complete batch now. RPC callers may acknowledge only a matching receipt.
     pub async fn ingest_confirmed(&self, events: &[serde_json::Value]) -> bool {
-        if events.is_empty() || events.len() > self.max_events {
-            return false;
-        }
-        let Ok(body) = serde_json::to_vec(events) else {
-            return false;
-        };
-        if body.len() > self.max_bytes {
-            return false;
-        }
-        match self.send(body, events.len()).await {
-            Ok(()) => true,
+        match self.ingest_batch(events).await {
+            Ok(_) => true,
             Err(failure) => {
                 (self.report_failure)(failure);
                 false
@@ -203,7 +196,26 @@ impl AxiomIngest {
         }
     }
 
-    async fn send(&self, body: Vec<u8>, expected: usize) -> Result<(), IngestFailure> {
+    /// Return the original HTTP response with its receipt consumed and verified.
+    pub async fn ingest_batch(
+        &self,
+        events: &[serde_json::Value],
+    ) -> Result<reqwest::Response, IngestFailure> {
+        if events.is_empty() || events.len() > self.max_events {
+            return Err(IngestFailure::InvalidBatch);
+        }
+        let body = serde_json::to_vec(events).map_err(|_| IngestFailure::InvalidBatch)?;
+        if body.len() > self.max_bytes {
+            return Err(IngestFailure::InvalidBatch);
+        }
+        self.send(body, events.len()).await
+    }
+
+    async fn send(
+        &self,
+        body: Vec<u8>,
+        expected: usize,
+    ) -> Result<reqwest::Response, IngestFailure> {
         let result = self
             .client
             .post(&self.url)
@@ -212,7 +224,7 @@ impl AxiomIngest {
             .body(body)
             .send()
             .await;
-        let response = match result {
+        let mut response = match result {
             Ok(response) if response.status().is_success() => response,
             Ok(response) => {
                 return Err(IngestFailure::Rejected(response.status()));
@@ -223,7 +235,7 @@ impl AxiomIngest {
                 });
             }
         };
-        let Some(receipt) = read_receipt(response).await else {
+        let Some(receipt) = read_receipt(&mut response).await else {
             return Err(IngestFailure::UnverifiedReceipt { expected });
         };
         if receipt.ingested != expected || receipt.failed != 0 || !receipt.failures.is_empty() {
@@ -234,7 +246,7 @@ impl AxiomIngest {
                 failure_details: receipt.failures.len(),
             });
         }
-        Ok(())
+        Ok(response)
     }
 }
 
@@ -246,7 +258,7 @@ struct Receipt {
     failures: Vec<IgnoredAny>,
 }
 
-async fn read_receipt(mut response: reqwest::Response) -> Option<Receipt> {
+async fn read_receipt(response: &mut reqwest::Response) -> Option<Receipt> {
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.ok()? {
         if chunk.len() > RECEIPT_BYTES - body.len() {

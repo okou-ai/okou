@@ -20,8 +20,10 @@ fn assigned(server: &MockServer) -> Harness {
         account_id: None,
     });
     let mut runtime = Runtime::new(None);
-    runtime.telemetry =
-        Some(crate::telemetry::Sink::new(&server.base_url(), "host-token", "dev").unwrap());
+    runtime.telemetry = Some(
+        crate::telemetry::Sink::new(&server.base_url(), "host-token", "dev", "session".into())
+            .unwrap(),
+    );
     let run = runtime.install(&sandbox, &context, &cancelled).unwrap();
     assert!(run.telemetry_enabled());
     Harness {

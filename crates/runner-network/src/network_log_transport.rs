@@ -38,6 +38,6 @@ pub trait NetworkLogHttpClient: Send + Sync {
     fn prepare_network_log_upload(
         &self,
         sandbox_token: &str,
-        payload: &NetworkLogPayload,
+        payload: NetworkLogPayload,
     ) -> Result<Box<dyn PreparedNetworkLogRequest>, String>;
 }

@@ -1,5 +1,5 @@
 use super::evidence::valid_evidence;
-use super::{Assignment, AxiomIngest, Destinations};
+use super::{Assignment, AxiomIngest, Destinations, Job};
 use chrono::Utc;
 use guest_contracts::oom_evidence::decode_evidence;
 use serde::Deserialize;
@@ -49,8 +49,9 @@ impl Batch {
     pub(super) fn prepare<'a>(
         self,
         sinks: &'a Destinations,
-        id: &Assignment,
+        assignment: &Assignment,
     ) -> Option<(&'a AxiomIngest, Vec<Value>)> {
+        let id = &assignment.job;
         let (sink, rows) = match self {
             Self::SystemLog(log) if !log.is_empty() => (
                 &sinks.system,
@@ -66,7 +67,14 @@ impl Batch {
                 &sinks.operations,
                 items.into_iter().map(|item| item.row(id)).collect(),
             ),
-            Self::OomEvidence(raw) => (&sinks.metrics, evidence_rows(raw.get(), id)?),
+            Self::OomEvidence(raw) => (
+                &sinks.metrics,
+                evidence_rows(
+                    &decode_evidence(raw.get().as_bytes()).ok()?,
+                    id,
+                    &assignment.sandbox,
+                )?,
+            ),
             Self::SystemLog(_) => return None,
         };
         (!rows.is_empty()).then_some((sink, rows))
@@ -74,7 +82,7 @@ impl Batch {
 }
 
 impl Metric {
-    fn row(self, id: &Assignment) -> Value {
+    fn row(self, id: &Job) -> Value {
         let mut row = json!({
             "_time": self.ts, "runId": id.run, "userId": id.user, "cpu": self.cpu,
             "mem_used": self.mem_used, "mem_total": self.mem_total,
@@ -119,28 +127,30 @@ fn filesystem(sample: Value) -> Option<serde_json::Map<String, Value>> {
 }
 
 impl Operation {
-    fn row(self, id: &Assignment) -> Value {
+    fn row(self, id: &Job) -> Value {
         let mut row = json!({
-            "_time": self.ts, "source": "sandbox", "sandbox_type": "runner",
-            "run_id": id.run, "user_id": id.user, "framework": id.framework,
-            "subscription_provider_type": id.subscription, "op_type": self.action_type,
+            "_time": self.ts, "op_type": self.action_type,
             "duration_ms": self.duration_ms, "success": self.success, "error": self.error,
             "outcome": self.outcome, "reason": self.reason, "runner_startup_path": self.runner_startup_path,
         });
         if let Some(fields) = row.as_object_mut() {
+            id.stamp(fields);
             fields.retain(|_, v| !v.is_null() && v.as_str() != Some(""));
         }
         row
     }
 }
 
-fn evidence_rows(raw: &str, id: &Assignment) -> Option<Vec<Value>> {
-    let evidence = decode_evidence(raw.as_bytes()).ok()?;
-    if !valid_evidence(&evidence) {
+pub(super) fn evidence_rows(
+    evidence: &guest_contracts::oom_evidence::OomEvidence,
+    id: &Job,
+    sandbox: &str,
+) -> Option<Vec<Value>> {
+    if !valid_evidence(evidence) {
         return None;
     }
     let identity = json!({
-        "runId": id.run, "userId": id.user, "sandboxId": id.sandbox,
+        "runId": id.run, "userId": id.user, "sandboxId": sandbox,
         "operation_id": evidence.operation_id, "guest_boot_id": evidence.guest_boot_id,
         "started_boottime_us": evidence.started_boottime_us, "kernel_cursor": evidence.kernel_cursor,
         "ingested_at": Utc::now(), "dropped_incidents": evidence.dropped_incidents,
@@ -149,7 +159,7 @@ fn evidence_rows(raw: &str, id: &Assignment) -> Option<Vec<Value>> {
         "type": "guest_memory_snapshot", "_time": evidence.sampled_at,
         "sampled_at": evidence.sampled_at, "kernel_status": evidence.kernel_status, "groups": evidence.groups,
     })];
-    for incident in evidence.incidents {
+    for incident in &evidence.incidents {
         rows.push(json!({
             "type": "guest_oom_incident", "_time": incident.captured_at,
             "incident_id": incident.id, "captured_at": incident.captured_at, "reason": incident.reason,

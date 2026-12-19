@@ -20,6 +20,8 @@ use runner_host::home_observation::{
 use runner_lifecycle::home_image_cache::HomeImageSourceIdentity;
 use runner_network::proxy::{MitmRunUsage, RunUsageObservation};
 use runner_provider::http::HttpClient;
+pub use runner_remote::telemetry::HostSink;
+use runner_remote::telemetry::Sink;
 use runner_storage::ArchiveConnectionAttempt;
 use runner_types::ids::RunId;
 use runner_types::types::{HomeReuseResult, SandboxReuseResult};
@@ -258,6 +260,7 @@ pub struct JobTelemetry {
     http: HttpClient,
     run_id: Option<RunId>,
     sandbox_token: String,
+    direct: Option<HostSink>,
     runner_hostname: Option<String>,
     sandbox_startup_path: Option<RunnerStartupPath>,
     is_first_run: Option<bool>,
@@ -509,6 +512,32 @@ struct TelemetryPayload {
 }
 
 impl JobTelemetry {
+    pub fn for_context(
+        config: &crate::executor::ExecutorConfig,
+        context: &runner_types::types::ExecutionContext,
+    ) -> Self {
+        let mut collector = Self::new(
+            config.http.clone(),
+            context.run_id,
+            context.sandbox_token.clone(),
+            config.runner_hostname.clone(),
+        );
+        collector.direct = Self::direct_sink(config, context);
+        collector
+    }
+
+    pub fn direct_sink(
+        config: &crate::executor::ExecutorConfig,
+        context: &runner_types::types::ExecutionContext,
+    ) -> Option<HostSink> {
+        config
+            .guest_rpc
+            .as_ref()?
+            .telemetry
+            .as_ref()?
+            .for_job(context, config.http.runner_version())
+    }
+
     /// Create a per-job telemetry collector for the runner that owns the job.
     ///
     pub fn new(
@@ -521,6 +550,7 @@ impl JobTelemetry {
             http,
             run_id: Some(run_id),
             sandbox_token,
+            direct: None,
             runner_hostname,
             sandbox_startup_path: None,
             is_first_run: None,
@@ -565,8 +595,10 @@ impl JobTelemetry {
         http: HttpClient,
         token: String,
         hostname: Option<String>,
+        sink: Option<Sink>,
     ) -> SharedJobTelemetry {
         let telemetry = Self {
+            direct: sink.map(|sink| sink.for_runner(http.runner_version())),
             http,
             run_id: None,
             sandbox_token: token,
@@ -641,6 +673,7 @@ impl JobTelemetry {
             http: self.http.clone(),
             run_id: self.run_id,
             sandbox_token: self.sandbox_token.clone(),
+            direct: self.direct.clone(),
             runner_hostname: self.runner_hostname.clone(),
             sandbox_startup_path: self.sandbox_startup_path,
             is_first_run: self.is_first_run,
@@ -853,6 +886,7 @@ impl JobTelemetry {
             http: self.http.clone(),
             run_id: self.run_id,
             sandbox_token: self.sandbox_token.clone(),
+            direct: self.direct.clone(),
             runner_hostname: self.runner_hostname.clone(),
             sandbox_startup_path: self.sandbox_startup_path,
             is_first_run: self.is_first_run,
@@ -864,11 +898,18 @@ impl JobTelemetry {
         evidence: &guest_contracts::oom_evidence::OomEvidence,
         sandbox_id: &str,
     ) {
-        let payload = serde_json::json!({
-            "runId": self.run_id.map(|run| run.to_string()), "sandboxId": sandbox_id,
-            "oomEvidence": evidence,
-        });
         let send = async {
+            if let Some(direct) = &self.direct {
+                return direct
+                    .evidence(evidence, sandbox_id)
+                    .await
+                    .then_some(())
+                    .ok_or(OomEvidenceUploadFailure::MissingAck);
+            }
+            let payload = serde_json::json!({
+                "runId": self.run_id.map(|run| run.to_string()), "sandboxId": sandbox_id,
+                "oomEvidence": evidence,
+            });
             let mut response = match self
                 .http
                 .request_route(routes::webhooks::run::telemetry::SEND, &self.sandbox_token)
@@ -1049,6 +1090,7 @@ impl JobTelemetry {
                             &self.http,
                             run_id,
                             &self.sandbox_token,
+                            self.direct.as_ref(),
                             runner_hostname.clone(),
                             batch,
                         )
@@ -1059,6 +1101,7 @@ impl JobTelemetry {
                         &self.http,
                         run_id,
                         &self.sandbox_token,
+                        self.direct.as_ref(),
                         runner_hostname,
                         ops,
                     )
@@ -1196,10 +1239,19 @@ impl JobTelemetry {
         let http = self.http.clone();
         let run_id = self.run_id;
         let sandbox_token = self.sandbox_token.clone();
+        let direct = self.direct.clone();
         let runner_hostname = self.runner_hostname.clone();
 
         let handle = tokio::spawn(async move {
-            send_telemetry(&http, run_id, &sandbox_token, runner_hostname, ops).await;
+            send_telemetry(
+                &http,
+                run_id,
+                &sandbox_token,
+                direct.as_ref(),
+                runner_hostname,
+                ops,
+            )
+            .await;
         });
         self.in_flight_flushes.push(handle);
     }
@@ -1210,6 +1262,7 @@ pub(crate) struct SandboxOpReporter {
     http: HttpClient,
     run_id: Option<RunId>,
     sandbox_token: String,
+    direct: Option<HostSink>,
     runner_hostname: Option<String>,
     sandbox_startup_path: Option<RunnerStartupPath>,
     is_first_run: Option<bool>,
@@ -1230,6 +1283,7 @@ impl SandboxOpReporter {
             &self.http,
             self.run_id,
             &self.sandbox_token,
+            self.direct.as_ref(),
             self.runner_hostname.clone(),
             ops,
         )
@@ -1410,6 +1464,7 @@ async fn send_telemetry(
     http: &HttpClient,
     run_id: Option<RunId>,
     sandbox_token: &str,
+    direct: Option<&HostSink>,
     runner_hostname: Option<String>,
     ops: Vec<SandboxOp>,
 ) {
@@ -1417,6 +1472,19 @@ async fn send_telemetry(
         return;
     }
 
+    if let Some(direct) = direct {
+        if !matches!(
+            tokio::time::timeout(
+                TELEMETRY_TIMEOUT,
+                direct.operations(&ops, runner_hostname.as_deref())
+            )
+            .await,
+            Ok(true)
+        ) {
+            warn!(run_id = ?run_id, operation_count = ops.len(), "Runner operations unconfirmed");
+        }
+        return;
+    }
     let payload = TelemetryPayload {
         run_id: run_id.map(|run| run.to_string()),
         runner_hostname,

@@ -132,16 +132,20 @@ async fn run_home_image_cache_with_home(
         HomeImageCacheCommand::Gc(gc) => {
             let telemetry = match (gc.api_url, gc.token) {
                 (Some(api_url), Some(token)) => {
+                    let session_id = uuid::Uuid::new_v4().to_string();
                     match runner_provider::http::HttpClient::new(
                         runner_provider::http::HttpClientConfig {
                             api_url,
                             vercel_bypass: None,
-                            client_session_id: uuid::Uuid::new_v4().to_string(),
+                            client_session_id: session_id.clone(),
                             runner_version: env!("CARGO_PKG_VERSION"),
                         },
                     ) {
                         Ok(http) => Some(runner_executor::telemetry::JobTelemetry::new_runner(
-                            http, token, None,
+                            http,
+                            token,
+                            None,
+                            runner_remote::telemetry::Sink::from_env(session_id),
                         )),
                         Err(error) => {
                             tracing::warn!(%error, "optional GC operation telemetry unavailable");

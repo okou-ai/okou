@@ -1,6 +1,12 @@
-//! Guest diagnostics use the assignment's identity and fixed host-owned destinations.
+//! Guest and Runner diagnostics share fixed host-owned destinations.
 mod events;
 mod evidence;
+mod host;
+mod network;
+#[cfg(test)]
+mod tests;
+
+pub use host::HostSink;
 
 use crate::guest_rpc::{Scope, standard_request_deadline};
 use runner_network::axiom_ingest::AxiomIngest;
@@ -15,17 +21,24 @@ use tokio::{sync::Semaphore, time::Instant};
 pub struct Sink(Arc<Destinations>);
 
 struct Destinations {
+    session_id: String,
     system: AxiomIngest,
     metrics: AxiomIngest,
     operations: AxiomIngest,
+    network: AxiomIngest,
+}
+
+struct Job {
+    run: RunId,
+    user: String,
+    framework: String,
+    subscription: Option<String>,
+    capture: bool,
 }
 
 struct Assignment {
-    run: RunId,
-    user: String,
+    job: Job,
     sandbox: String,
-    framework: String,
-    subscription: Option<String>,
     // One ordinary flush plus an independent, time-sensitive OOM upload.
     ordinary: Semaphore,
     incident: Semaphore,
@@ -38,49 +51,49 @@ pub(crate) struct RunSink {
 }
 
 impl Sink {
-    pub fn from_env() -> Option<Self> {
+    pub fn from_env(session_id: String) -> Option<Self> {
         let token = std::env::var("AXIOM_TOKEN_TELEMETRY").ok()?;
         let suffix = std::env::var("AXIOM_DATASET_SUFFIX").ok()?;
         if token.is_empty() || !matches!(suffix.as_str(), "prod" | "dev") {
             return None;
         }
-        Self::new("https://api.axiom.co", &token, &suffix)
+        Self::new("https://api.axiom.co", &token, &suffix, session_id)
             .map_err(|_| {
-                tracing::warn!("guest telemetry Axiom client initialization failed");
+                tracing::warn!("telemetry Axiom client initialization failed");
             })
             .ok()
     }
 
-    pub(crate) fn new(origin: &str, token: &str, suffix: &str) -> Result<Self, reqwest::Error> {
+    pub(crate) fn new(
+        origin: &str,
+        token: &str,
+        suffix: &str,
+        session_id: String,
+    ) -> Result<Self, reqwest::Error> {
         let destination = |dataset: &str| {
             AxiomIngest::new(
                 format!("{origin}/v1/datasets/vm0-{dataset}-{suffix}/ingest"),
                 token.to_owned(),
                 4 * 1024 * 1024,
-                8192,
-                |failure| tracing::warn!(?failure, "guest telemetry ingest failed"),
+                runner_network::network_logs::NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES + 1,
+                |failure| tracing::warn!(?failure, "telemetry ingest failed"),
             )
         };
         Ok(Self(Arc::new(Destinations {
+            session_id,
             system: destination("sandbox-telemetry-system")?,
             metrics: destination("sandbox-telemetry-metrics")?,
             operations: destination("sandbox-op-log")?,
+            network: destination("sandbox-telemetry-network")?,
         })))
     }
 
     pub(crate) fn for_run(&self, context: &ExecutionContext, sandbox: &str) -> Option<RunSink> {
-        let identity = context.subscription_usage_identity.as_ref()?;
-        if identity.user_id.is_empty() {
-            return None;
-        }
         Some(RunSink {
             destinations: self.0.clone(),
             assignment: Arc::new(Assignment {
-                run: context.run_id,
-                user: identity.user_id.clone(),
+                job: Job::from_context(context)?,
                 sandbox: sandbox.to_owned(),
-                framework: context.cli_agent_type.clone(),
-                subscription: identity.provider_type.clone(),
                 ordinary: Semaphore::new(1),
                 incident: Semaphore::new(1),
             }),

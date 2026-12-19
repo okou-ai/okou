@@ -31,7 +31,7 @@ impl NetworkLogHttpClient for HttpClient {
     fn prepare_network_log_upload(
         &self,
         sandbox_token: &str,
-        payload: &NetworkLogPayload,
+        payload: NetworkLogPayload,
     ) -> Result<Box<dyn PreparedNetworkLogRequest>, String> {
         let _ = &self.config.vercel_bypass;
         let client_request_id = uuid::Uuid::new_v4().to_string();
@@ -55,7 +55,7 @@ impl NetworkLogHttpClient for HttpClient {
                 api_contracts::generated::constants::client::headers::CLIENT_VERSION_HEADER,
                 &client_version,
             )
-            .json(payload)
+            .json(&payload)
             .build()
             .map_err(|error| error.to_string())?;
         let context = NetworkLogRequestContext {

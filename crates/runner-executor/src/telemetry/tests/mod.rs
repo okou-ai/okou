@@ -253,6 +253,7 @@ async fn home_timings_preserve_duration_identity_and_incomplete_outcomes_in_host
         http_client_for_api_url(&server.url()),
         "host-operation-token".into(),
         None,
+        None,
     );
     let producer = RunId::new_v4();
     let reporter = telemetry.reporter();
@@ -308,6 +309,7 @@ async fn home_gc_operations_use_runner_credentials_and_omit_unknown_run_context(
         http_client_for_api_url(&server.url()),
         "host-operation-token".into(),
         None,
+        None,
     );
     let reporter = telemetry.reporter();
     let mut record = SandboxOpRecord::new("home", Duration::ZERO, true, None);
@@ -344,6 +346,7 @@ async fn home_inventory_and_admission_fields_survive_the_existing_host_http_path
     let telemetry = JobTelemetry::new_runner(
         http_client_for_api_url(&server.url()),
         "host-operation-token".into(),
+        None,
         None,
     );
     let reporter = telemetry.reporter();
@@ -431,6 +434,7 @@ async fn home_operations_buffer_while_the_existing_api_transport_is_held() {
         http_client_for_api_url(&server.url()),
         "host-operation-token".into(),
         None,
+        None,
     );
     let reporter = telemetry.reporter();
     for _ in 0..50 {
@@ -481,6 +485,7 @@ async fn host_operations_resume_after_a_full_buffer_and_completed_api_sends() {
     let telemetry = JobTelemetry::new_runner(
         http_client_for_api_url(&server.url()),
         "host-operation-token".into(),
+        None,
         None,
     );
     let reporter = telemetry.reporter();
@@ -1274,6 +1279,7 @@ async fn partial_host_drain_preserves_the_pending_age_for_the_short_suffix() {
         http_client_for_api_url(&server.url()),
         "host-operation-token".into(),
         None,
+        None,
     );
     let reporter = telemetry.reporter();
     let record = |index| {
@@ -1832,6 +1838,7 @@ async fn transport_failure_logs_stable_cause_and_safe_request_context() {
         &http_client_for_api_url(&api_url),
         Some(RunId::from(uuid::Uuid::nil())),
         "telemetry-sensitive-token",
+        None,
         None,
         vec![sandbox_op(
             "telemetry-sensitive-action",

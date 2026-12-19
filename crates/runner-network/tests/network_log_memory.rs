@@ -85,7 +85,7 @@ impl NetworkLogHttpClient for HttpClient {
     fn prepare_network_log_upload(
         &self,
         sandbox_token: &str,
-        payload: &NetworkLogPayload,
+        payload: NetworkLogPayload,
     ) -> Result<Box<dyn PreparedNetworkLogRequest>, String> {
         Ok(Box::new(PreparedUpload {
             context: NetworkLogRequestContext {
@@ -97,7 +97,7 @@ impl NetworkLogHttpClient for HttpClient {
                 .client
                 .post(&self.url)
                 .bearer_auth(sandbox_token)
-                .json(payload),
+                .json(&payload),
         }))
     }
 }
