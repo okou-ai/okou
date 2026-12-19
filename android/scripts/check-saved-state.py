@@ -52,7 +52,12 @@ def code_only(source: str) -> str:
                     i += 1
         elif source.startswith('"""', i):
             end = source.find('"""', i + 3)
-            i = len(source) if end < 0 else end + 3
+            if end < 0:
+                i = len(source)
+            else:
+                i = end + 3
+                while i < len(source) and source[i] == '"':
+                    i += 1
         elif source[i] in ('"', "'"):
             quote = source[i]
             i += 1

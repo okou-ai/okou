@@ -123,9 +123,6 @@
     <string name="banking_revoke">Cabut</string>
     <string name="banking_revoke_title">Cabut akses bank?</string>
     <string name="banking_revoke_body">Okou akan kehilangan akses ke rekening yang dipilih di ruang kerja ini. Koneksi bank tetap ada.</string>
-    <string name="banking_hour">1 jam</string>
-    <string name="banking_day">24 jam</string>
-    <string name="banking_week">7 hari</string>
     <string name="banking_month">30 hari</string>
     <string name="browser_input_title">Permintaan input browser</string>
     <string name="browser_input_enter">Masukkan data</string>

@@ -112,7 +112,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "        Lifecycle.State.STARTED\n"
                 "    ) {}\n"
                 "    l.repeatOnLifecycle(state = Lifecycle.State.STARTED) {}\n"
+                "    val active = l.currentState.isAtLeast(Lifecycle.State.STARTED)\n"
                 "}\n",
+            )
+            self.write_source(
+                root,
+                "core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt",
+                "fun DuplicateTime() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
             )
             self.write_source(
                 root,
@@ -135,7 +141,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "suspend fun LegacyPerms(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             )
             findings = MODULE.violations(root)
-            self.assertEqual(8, len(findings))
+            self.assertEqual(10, len(findings))
             self.assertTrue(all("Lifecycle.State.RESUMED" in item for item in findings))
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
@@ -148,8 +154,8 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             self.write_source(
                 root,
-                "core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt",
-                "fun Time() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+                "core/realtime/src/main/kotlin/ai/okou/android/chat/WorkspaceRealtimeLifecycle.kt",
+                "fun Foreground(l: Lifecycle) { l.currentState.isAtLeast(Lifecycle.State.STARTED) }\n",
             )
             self.write_source(
                 root,
@@ -544,6 +550,60 @@ class CheckComposeEffectsTest(unittest.TestCase):
             findings = MODULE.violations(root)
             self.assertEqual(4, len(findings))
             self.assertTrue(all("structured owner scope" in item for item in findings))
+
+    def test_rejects_raw_collect_as_state_prefs_sleep_storage_switch_and_exported_receiver(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodRuntime.kt",
+                "fun Good(ctx: Context, flow: StateFlow<Int>) {\n"
+                "    val v = flow.collectAsStateWithLifecycle()\n"
+                "    val dir = ctx.noBackupFilesDir\n"
+                "    OkouSwitch(checked = true, enabled = true, interactionSource = src)\n"
+                "    ContextCompat.registerReceiver(ctx, r, f, ContextCompat.RECEIVER_NOT_EXPORTED)\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/OkouApplication.kt",
+                "fun LegacyMigration(ctx: Context) { val dir = File(ctx.filesDir, \"updates\") }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/SettingsRows.kt",
+                "import androidx.compose.material3.Switch\n"
+                "fun OkouSwitch() { Switch(checked = true, onCheckedChange = null) }\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadRuntime.kt",
+                "import androidx.compose.runtime.collectAsState as rawCollect\n"
+                "import androidx.compose.material3.Switch as RawSwitch\n"
+                "fun Bad(ctx: Context, flow: StateFlow<Int>, prefs: SharedPreferences) {\n"
+                "    flow.collectAsState()\n"
+                "    ctx.getSharedPreferences(\"p\", 0)\n"
+                "    Thread.sleep(50)\n"
+                "    ctx.openFileOutput(\"a\", 0)\n"
+                "    ctx.getDir(\"d\", 0)\n"
+                "    val d1 = ctx.filesDir\n"
+                "    val d2 = ctx.getFilesDir()\n"
+                "    Switch(checked = true, onCheckedChange = null)\n"
+                "    ContextCompat.registerReceiver(ctx, r, f, ContextCompat.RECEIVER_EXPORTED)\n"
+                "}\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(12, len(findings))
+            self.assertTrue(any("collectAsStateWithLifecycle" in item for item in findings))
+            self.assertTrue(any("DataStore" in item for item in findings))
+            self.assertTrue(any("delay()" in item for item in findings))
+            self.assertTrue(any("noBackupFilesDir" in item for item in findings))
+            self.assertTrue(any("OkouSwitch" in item for item in findings))
+            self.assertTrue(any("RECEIVER_NOT_EXPORTED" in item for item in findings))
 
 
 if __name__ == "__main__":

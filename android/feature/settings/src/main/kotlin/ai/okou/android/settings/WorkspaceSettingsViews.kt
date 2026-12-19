@@ -20,18 +20,21 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
+import ai.okou.android.formatClockTime
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updateFocusOutline
 import android.icu.util.Calendar
+import android.icu.util.TimeZone as IcuTimeZone
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -100,6 +103,7 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.time.Instant
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
@@ -995,29 +999,44 @@ private fun formatRelativeDateTime(
     @StringRes todayRes: Int,
     @StringRes otherRes: Int,
 ): String {
-    val target = Date(value.toEpochMilliseconds())
-    val calendar = Calendar.getInstance(locale)
-    calendar.timeInMillis = nowMillis
-    val today = calendar.get(Calendar.JULIAN_DAY)
-    calendar.time = target
-    val days = calendar.get(Calendar.JULIAN_DAY) - today
-    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(target)
+    val context = LocalContext.current
+    val revision = rememberSystemTimeFormatRevision()
+    val (days, time, weekday, shortDate) =
+        remember(context, value, locale, nowMillis, revision) {
+            val zone = TimeZone.getDefault()
+            val targetMillis = value.toEpochMilliseconds()
+            val target = Date(targetMillis)
+            val calendar = Calendar.getInstance(IcuTimeZone.getTimeZone(zone.id), locale)
+            calendar.timeInMillis = nowMillis
+            val today = calendar.get(Calendar.JULIAN_DAY)
+            calendar.time = target
+            val dayOffset = calendar.get(Calendar.JULIAN_DAY) - today
+            val formattedTime = formatClockTime(context, targetMillis, zone)
+            val formattedWeekday =
+                if (dayOffset in 1..6) {
+                    SimpleDateFormat("EEE", locale).apply { timeZone = zone }.format(target)
+                } else ""
+            val formattedDate =
+                if (dayOffset !in 0..6) {
+                    DateFormat.getDateInstance(DateFormat.SHORT, locale)
+                        .apply { timeZone = zone }
+                        .format(target)
+                } else ""
+            RelativeDateTimeParts(dayOffset, formattedTime, formattedWeekday, formattedDate)
+        }
     return when {
         days == 0 -> stringResource(todayRes, time)
-        days in 1..6 ->
-            stringResource(
-                otherRes,
-                SimpleDateFormat("EEE", locale).format(target),
-                time,
-            )
-        else ->
-            stringResource(
-                otherRes,
-                DateFormat.getDateInstance(DateFormat.SHORT, locale).format(target),
-                time,
-            )
+        days in 1..6 -> stringResource(otherRes, weekday, time)
+        else -> stringResource(otherRes, shortDate, time)
     }
 }
+
+private data class RelativeDateTimeParts(
+    val days: Int,
+    val time: String,
+    val weekday: String,
+    val shortDate: String,
+)
 
 @Composable
 private fun CreditBalance(

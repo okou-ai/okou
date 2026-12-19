@@ -125,7 +125,6 @@
     <string name="connector_access_scope">पहुँच नीतियाँ इस वर्कस्पेस में आपकी सभी चैट पर लागू होती हैं।</string>
     <string name="connector_access_policy">पहुँच नीति</string>
     <string name="connector_access_timed">अनुमति है · %1$s शेष</string>
-    <string name="connector_access_deny">अस्वीकार करें</string>
     <string name="connector_access_allow_always">हमेशा अनुमति दें</string>
     <string name="connector_access_allow_hour">1 घंटे के लिए अनुमति दें</string>
     <string name="connector_access_allow_day">24 घंटे के लिए अनुमति दें</string>
@@ -142,7 +141,6 @@
     <string name="connector_basic_auth_toggle">उपयोगकर्ता नाम और पासवर्ड एन्कोड करें</string>
     <string name="connector_basic_auth_description">HTTP Basic प्रमाणीकरण के लिए Base64 में एन्कोड करने हेतु क्रेडेंशियल दर्ज करें।</string>
     <string name="connector_basic_auth_username">उपयोगकर्ता नाम</string>
-    <string name="connector_basic_auth_password">पासवर्ड</string>
     <string name="connector_basic_auth_username_colon_error">उपयोगकर्ता नाम में कोलन (:) नहीं हो सकता।</string>
     <string name="connector_custom_share">साझा करें</string>
     <string name="connector_custom_delete">हटाएं</string>
@@ -161,7 +159,6 @@
     <string name="connector_custom_delete_failed">यह कस्टम कनेक्टर हटाया नहीं जा सका। फिर कोशिश करें।</string>
     <string name="connector_custom_new">नया</string>
     <string name="connector_custom_new_content_description">नया कस्टम कनेक्टर</string>
-    <string name="connector_custom_edit">संपादित करें</string>
     <string name="connector_custom_create_title">नया कस्टम कनेक्टर</string>
     <string name="connector_custom_edit_title">कस्टम कनेक्टर संपादित करें</string>
     <string name="connector_custom_create">बनाएं</string>

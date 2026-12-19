@@ -1,12 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormFieldSupport
-import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -157,15 +155,4 @@ internal fun ConversationFormSelect(
         MaterialTheme.colorScheme.error,
         Modifier.padding(horizontal = 16.dp),
     )
-}
-
-@Composable internal fun conversationFormFooterAllowance() = okouFormFooterAllowance()
-
-@Composable
-internal fun ConversationFormFooter(
-    statusLabels: List<Int>,
-    status: @Composable () -> Unit,
-    actions: (@Composable () -> Unit)? = null,
-) {
-    OkouFormFooter(statusLabels = statusLabels, status = status, actions = actions)
 }

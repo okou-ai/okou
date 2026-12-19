@@ -13,11 +13,6 @@
     <string name="chat_remote_service_desktop">リモートデスクトップ</string>
     <string name="chat_remote_service_resources">リソース</string>
     <string name="chat_remote_review">確認</string>
-    <string name="chat_remote_allow">許可</string>
-    <string name="chat_remote_hour">1 時間</string>
-    <string name="chat_remote_day">24 時間</string>
-    <string name="chat_remote_week">7 日間</string>
-    <string name="chat_remote_always">常に</string>
     <string name="chat_remote_fortnight">14 日</string>
     <string name="chat_remote_month">30 日</string>
     <plurals name="chat_remote_devices">

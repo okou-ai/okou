@@ -7,9 +7,6 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ComposerWorkflowsItem
-import ai.okou.android.connectors.ConnectorChevron
-import ai.okou.android.connectors.connectorBodyType
-import ai.okou.android.connectors.connectorFeedbackType
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.settings.DefaultModelSettings
@@ -610,18 +607,18 @@ internal fun ConnectorOptionRow(
             tint = secondaryColor,
         )
         Column(Modifier.weight(1f)) {
-            Text(title, color = primaryColor, style = connectorBodyType())
+            Text(title, color = primaryColor, style = MaterialTheme.typography.bodyLarge)
             supportingText?.let {
                 Text(
                     it,
-                    style = connectorFeedbackType(),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = secondaryColor,
                 )
             }
         }
         if (chevron) {
             CompositionLocalProvider(LocalContentColor provides secondaryColor) {
-                ConnectorChevron()
+                Icon(painterResource(UiR.drawable.okou_ic_chevron_right), contentDescription = null)
             }
         }
     }

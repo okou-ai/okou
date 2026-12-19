@@ -639,7 +639,7 @@ fun PdfViewerPage(
     pendingExternalLink?.let { link ->
         OkouConfirmationDialog(
             title = stringResource(R.string.artifact_pdf_link_title),
-            confirm = stringResource(R.string.artifact_pdf_link_open),
+            confirm = stringResource(UiR.string.action_open),
             onDismiss = { pendingExternalLink = null },
             onConfirm = {
                 pendingExternalLink = null
@@ -702,7 +702,7 @@ private fun PdfPasswordDialog(
             Text(stringResource(R.string.artifact_pdf_password_message))
             OkouOutlinedSecureTextField(
                 state = state,
-                label = stringResource(R.string.artifact_pdf_password_label),
+                label = stringResource(UiR.string.label_password),
                 modifier = Modifier.testTag("artifact_pdf_password_input"),
                 enabled = enabled,
                 trailingIcon = {

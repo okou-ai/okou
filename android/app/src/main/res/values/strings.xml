@@ -124,9 +124,6 @@
     <string name="banking_revoke">Revoke</string>
     <string name="banking_revoke_title">Revoke banking access?</string>
     <string name="banking_revoke_body">Okou will lose access to the selected accounts in this workspace. Your bank connection will remain.</string>
-    <string name="banking_hour">1 hour</string>
-    <string name="banking_day">24 hours</string>
-    <string name="banking_week">7 days</string>
     <string name="banking_month">30 days</string>
     <string name="browser_input_title">Browser input request</string>
     <string name="browser_input_enter">Enter input</string>

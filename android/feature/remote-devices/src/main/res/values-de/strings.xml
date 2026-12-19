@@ -13,11 +13,6 @@
     <string name="chat_remote_service_desktop">Remotedesktop</string>
     <string name="chat_remote_service_resources">Ressourcen</string>
     <string name="chat_remote_review">Prüfen</string>
-    <string name="chat_remote_allow">Erlauben</string>
-    <string name="chat_remote_hour">1 Stunde</string>
-    <string name="chat_remote_day">24 Stunden</string>
-    <string name="chat_remote_week">7 Tage</string>
-    <string name="chat_remote_always">Immer</string>
     <string name="chat_remote_fortnight">14 Tage</string>
     <string name="chat_remote_month">30 Tage</string>
     <plurals name="chat_remote_devices">

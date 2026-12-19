@@ -31,7 +31,7 @@ STARTED_LIFECYCLE_ALLOWED = frozenset(
     {
         Path("app/src/main/kotlin/ai/okou/android/MainActivity.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/LocalActivityDates.kt"),
-        Path("core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt"),
+        Path("core/realtime/src/main/kotlin/ai/okou/android/chat/WorkspaceRealtimeLifecycle.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt"),
@@ -114,6 +114,18 @@ SHOW_SNACKBAR_ALLOWED = frozenset(
     }
 )
 
+FILES_DIR_ALLOWED = frozenset(
+    {
+        Path("app/src/main/kotlin/ai/okou/android/OkouApplication.kt"),
+    }
+)
+
+SWITCH_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/SettingsRows.kt"),
+    }
+)
+
 LINEAR_PROGRESS_CALL = re.compile(r"\bLinearProgressIndicator\s*\(")
 LINEAR_PROGRESS_ALIAS = re.compile(
     r"\bimport\s+androidx\s*\.\s*compose\s*\.\s*material3\s*\.\s*LinearProgressIndicator\s+as\b"
@@ -147,6 +159,7 @@ RULES = (
             r"\bLifecycleStartEffect\b"
             r"|\bON_START\b"
             r"|\brepeatOnLifecycle\s*\(\s*(?:state\s*=\s*)?(?:Lifecycle\s*\.\s*State\s*\.\s*)?STARTED\b"
+            r"|\bisAtLeast\s*\(\s*(?:Lifecycle\s*\.\s*State\s*\.\s*)?STARTED\b"
             r"|\bimport\s+androidx\s*\.\s*lifecycle\s*\.\s*compose\s*\.\s*\*"
         ),
         STARTED_LIFECYCLE_ALLOWED,
@@ -231,6 +244,42 @@ RULES = (
         re.compile(r"\bshowSnackbar\b"),
         SHOW_SNACKBAR_ALLOWED,
         "use showFeedbackResult, showFeedbackFailure, or showFeedbackAction instead of raw showSnackbar so WorkspaceFeedbackTimeout owns the deadline",
+    ),
+    (
+        re.compile(
+            r"\bcollectAsState\s*\("
+            r"|\bimport\s+androidx\s*\.\s*compose\s*\.\s*runtime\s*\.\s*collectAsState\b"
+        ),
+        frozenset(),
+        "use collectAsStateWithLifecycle instead of raw collectAsState so background destinations stop collecting flows",
+    ),
+    (
+        re.compile(r"\b(?:SharedPreferences|getSharedPreferences)\b"),
+        frozenset(),
+        "use Jetpack DataStore under noBackupFilesDir instead of SharedPreferences",
+    ),
+    (
+        re.compile(r"\bThread\s*\.\s*sleep\b"),
+        frozenset(),
+        "use coroutine delay() instead of blocking Thread.sleep",
+    ),
+    (
+        re.compile(r"\b(?:openFileOutput|getDir)\s*\(|\b(?:filesDir|getFilesDir)\b"),
+        FILES_DIR_ALLOWED,
+        "use noBackupFilesDir or cacheDir instead of filesDir, openFileOutput, or getDir so cloud backups do not retain private local data",
+    ),
+    (
+        re.compile(
+            r"\bSwitch\s*\("
+            r"|\bimport\s+androidx\s*\.\s*compose\s*\.\s*material3\s*\.\s*Switch\b"
+        ),
+        SWITCH_ALLOWED,
+        "use OkouSwitch instead of raw Switch so owning row ripple and thumb motion stay consistent",
+    ),
+    (
+        re.compile(r"\bRECEIVER_EXPORTED\b"),
+        frozenset(),
+        "use ContextCompat.RECEIVER_NOT_EXPORTED when registering dynamic broadcast receivers",
     ),
 )
 

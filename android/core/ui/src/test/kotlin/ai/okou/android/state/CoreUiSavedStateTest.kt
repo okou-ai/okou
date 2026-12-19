@@ -114,4 +114,16 @@ class CoreUiSavedStateTest {
 
         compose.runOnIdle { assertNull(focus.pending) }
     }
+
+    @Test
+    fun savedRecordDropsNullFieldsAndPreservesNonNullEntries() {
+        val record =
+            savedRecord(
+                "present" to "value",
+                "absent" to null,
+                "count" to 3,
+                "flag" to false,
+            )
+        assertEquals(mapOf("present" to "value", "count" to 3, "flag" to false), record)
+    }
 }

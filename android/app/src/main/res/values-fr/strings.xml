@@ -125,9 +125,6 @@
     <string name="banking_revoke">Révoquer</string>
     <string name="banking_revoke_title">Révoquer l’accès bancaire\u202F?</string>
     <string name="banking_revoke_body">Okou perdra l’accès aux comptes sélectionnés dans cet espace de travail. La connexion bancaire sera conservée.</string>
-    <string name="banking_hour">1 heure</string>
-    <string name="banking_day">24 heures</string>
-    <string name="banking_week">7 jours</string>
     <string name="banking_month">30 jours</string>
     <string name="browser_input_title">Demande de saisie dans le navigateur</string>
     <string name="browser_input_enter">Saisir les données</string>

@@ -61,4 +61,14 @@
     <string name="conversation_action_check_status">Periksa status</string>
     <string name="chat_project_checking">Sedang memeriksa…</string>
     <string name="settings_account_reconnect">Perlu dihubungkan kembali</string>
+    <string name="settings_timezone">Zona waktu</string>
+    <string name="access_duration_hour">1 jam</string>
+    <string name="access_duration_day">24 jam</string>
+    <string name="access_duration_week">7 hari</string>
+    <string name="access_duration_always">Selalu</string>
+    <string name="access_allow">Izinkan</string>
+    <string name="access_deny">Tolak</string>
+    <string name="action_edit">Edit</string>
+    <string name="label_password">Kata sandi</string>
+    <string name="action_open">Buka</string>
 </resources>

@@ -562,7 +562,7 @@ private fun PermissionRow(
                 stringResource(
                     when (rule.policy) {
                         ConnectorFirewallPolicy.Allow -> R.string.connector_access_allow_always
-                        ConnectorFirewallPolicy.Deny -> R.string.connector_access_deny
+                        ConnectorFirewallPolicy.Deny -> UiR.string.access_deny
                         ConnectorFirewallPolicy.Ask -> R.string.connector_permissions_ask
                     },
                 )
@@ -677,7 +677,7 @@ private val ConnectorFirewallChoice.label: Int
             ConnectorFirewallChoice.AllowHour -> R.string.connector_access_allow_hour
             ConnectorFirewallChoice.AllowDay -> R.string.connector_access_allow_day
             ConnectorFirewallChoice.AllowWeek -> R.string.connector_access_allow_week
-            ConnectorFirewallChoice.Deny -> R.string.connector_access_deny
+            ConnectorFirewallChoice.Deny -> UiR.string.access_deny
         }
 
 @StringRes

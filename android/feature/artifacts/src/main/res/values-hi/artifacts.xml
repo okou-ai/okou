@@ -66,13 +66,11 @@
     <string name="artifact_pdf_unavailable">PDF उपलब्ध नहीं है</string>
     <string name="artifact_pdf_password_title">पासवर्ड आवश्यक है</string>
     <string name="artifact_pdf_password_message">इस PDF को खोलने के लिए पासवर्ड दर्ज करें।</string>
-    <string name="artifact_pdf_password_label">पासवर्ड</string>
     <string name="artifact_pdf_password_incorrect">गलत पासवर्ड। फिर से प्रयास करें।</string>
     <string name="artifact_pdf_password_unlock">अनलॉक करें</string>
     <string name="artifact_pdf_password_locked">यह PDF पासवर्ड से सुरक्षित है</string>
     <string name="artifact_pdf_password_unsupported">इस डिवाइस पर पासवर्ड से सुरक्षित PDF समर्थित नहीं हैं</string>
     <string name="artifact_pdf_link_title">लिंक खोलें?</string>
-    <string name="artifact_pdf_link_open">खोलें</string>
     <string name="artifact_pdf_link_unsupported">यह लिंक नहीं खुल सका।</string>
     <string name="artifact_zip">संग्रह</string>
     <plurals name="artifact_zip_file_count">

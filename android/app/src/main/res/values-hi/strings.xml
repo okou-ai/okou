@@ -124,9 +124,6 @@
     <string name="banking_revoke">रद्द करें</string>
     <string name="banking_revoke_title">बैंकिंग ऐक्सेस रद्द करें?</string>
     <string name="banking_revoke_body">इस कार्यक्षेत्र में चुने गए खातों का ऐक्सेस Okou के पास नहीं रहेगा। बैंक कनेक्शन बना रहेगा।</string>
-    <string name="banking_hour">1 घंटा</string>
-    <string name="banking_day">24 घंटे</string>
-    <string name="banking_week">7 दिन</string>
     <string name="banking_month">30 दिन</string>
     <string name="browser_input_title">ब्राउज़र में जानकारी भरने का अनुरोध</string>
     <string name="browser_input_enter">जानकारी भरें</string>

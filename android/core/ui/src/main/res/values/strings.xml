@@ -63,4 +63,14 @@
     <string name="conversation_action_check_status" tools:ignore="UnusedResources">Check status</string>
     <string name="chat_project_checking" tools:ignore="UnusedResources">Checking…</string>
     <string name="settings_account_reconnect" tools:ignore="UnusedResources">Reconnect required</string>
+    <string name="settings_timezone" tools:ignore="UnusedResources">Time zone</string>
+    <string name="access_duration_hour" tools:ignore="UnusedResources">1 hour</string>
+    <string name="access_duration_day" tools:ignore="UnusedResources">24 hours</string>
+    <string name="access_duration_week" tools:ignore="UnusedResources">7 days</string>
+    <string name="access_duration_always" tools:ignore="UnusedResources">Always</string>
+    <string name="access_allow" tools:ignore="UnusedResources">Allow</string>
+    <string name="access_deny" tools:ignore="UnusedResources">Deny</string>
+    <string name="action_edit" tools:ignore="UnusedResources">Edit</string>
+    <string name="label_password" tools:ignore="UnusedResources">Password</string>
+    <string name="action_open" tools:ignore="UnusedResources">Open</string>
 </resources>

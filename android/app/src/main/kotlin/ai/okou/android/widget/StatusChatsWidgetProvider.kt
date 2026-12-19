@@ -45,16 +45,15 @@ internal fun formatWidgetRowTime(context: Context, sortAtMillis: Long, nowMillis
     if (sortAtMillis <= 0L) return ""
     val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
     val rowCal = Calendar.getInstance().apply { timeInMillis = sortAtMillis }
-    val sameDay =
-        nowCal.get(Calendar.YEAR) == rowCal.get(Calendar.YEAR) &&
-            nowCal.get(Calendar.DAY_OF_YEAR) == rowCal.get(Calendar.DAY_OF_YEAR)
+    val sameYear = nowCal.get(Calendar.YEAR) == rowCal.get(Calendar.YEAR)
+    val sameDay = sameYear && nowCal.get(Calendar.DAY_OF_YEAR) == rowCal.get(Calendar.DAY_OF_YEAR)
     if (sameDay) {
         return formatWidgetClockTime(context, sortAtMillis)
     }
     val locale =
         context.resources.configuration.locales.takeIf { !it.isEmpty }?.get(0)
             ?: Locale.getDefault()
-    val pattern = DateFormat.getBestDateTimePattern(locale, "MMMd")
+    val pattern = DateFormat.getBestDateTimePattern(locale, if (sameYear) "MMMd" else "yMMMd")
     return SimpleDateFormat(pattern, locale).format(Date(sortAtMillis))
 }
 

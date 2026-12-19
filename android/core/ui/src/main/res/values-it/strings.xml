@@ -61,4 +61,14 @@
     <string name="conversation_action_check_status">Controlla stato</string>
     <string name="chat_project_checking">Verifica in corso…</string>
     <string name="settings_account_reconnect">Ricollegamento necessario</string>
+    <string name="settings_timezone">Fuso orario</string>
+    <string name="access_duration_hour">1 ora</string>
+    <string name="access_duration_day">24 ore</string>
+    <string name="access_duration_week">7 giorni</string>
+    <string name="access_duration_always">Sempre</string>
+    <string name="access_allow">Consenti</string>
+    <string name="access_deny">Nega</string>
+    <string name="action_edit">Modifica</string>
+    <string name="label_password">Password</string>
+    <string name="action_open">Apri</string>
 </resources>

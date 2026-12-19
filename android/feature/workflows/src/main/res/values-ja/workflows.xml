@@ -5,14 +5,12 @@
     <string name="workflow_automations">自動化</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">カレンダー ID</string>
-    <string name="workflow_cancel">キャンセル</string>
     <string name="workflow_chat">チャット</string>
     <string name="workflow_chat_finished">チャットの実行が終了</string>
     <string name="workflow_connect_provider">このルールを有効にするには %1$s を接続してください。</string>
     <string name="workflow_create_uncertain">作成を確認できませんでした。エディタを閉じてルールを確認してから、やり直してください。</string>
     <string name="workflow_daily">毎日</string>
     <string name="workflow_daily_schedule">毎日 %1$s</string>
-    <string name="workflow_edit">編集</string>
     <string name="workflow_edit_automation">自動化を編集</string>
     <string name="workflow_edit_instructions">手順を編集</string>
     <string name="workflow_empty">ワークフローはまだありません</string>
@@ -93,7 +91,6 @@
     <string name="workflow_rule_paused">一時停止中</string>
     <string name="workflow_rule_stays_paused">有効にするまで、このルールは一時停止のままです。</string>
     <string name="workflow_rule_timezone">タイムゾーン · %1$s</string>
-    <string name="workflow_save">保存</string>
     <string name="workflow_schedule">スケジュール</string>
     <string name="workflow_scope_filter">ワークフローの範囲で絞り込む</string>
     <string name="workflow_select">ワークフローを選ぶと詳細が表示されます</string>
@@ -104,7 +101,6 @@
     <string name="workflow_show_all">すべて表示</string>
     <string name="workflow_status_connection">%1$s · 接続が必要</string>
     <string name="workflow_time">時刻</string>
-    <string name="workflow_timezone">タイムゾーン</string>
     <string name="workflow_transcript">Google Meet の文字起こしが完了</string>
     <string name="workflow_trigger">トリガー</string>
     <string name="workflow_trigger_rules">トリガールール</string>

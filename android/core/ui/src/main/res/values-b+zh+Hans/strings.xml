@@ -61,4 +61,14 @@
     <string name="conversation_action_check_status">检查状态</string>
     <string name="chat_project_checking">正在核对…</string>
     <string name="settings_account_reconnect">需要重新连接</string>
+    <string name="settings_timezone">时区</string>
+    <string name="access_duration_hour">1 小时</string>
+    <string name="access_duration_day">24 小时</string>
+    <string name="access_duration_week">7 天</string>
+    <string name="access_duration_always">永久</string>
+    <string name="access_allow">允许</string>
+    <string name="access_deny">拒绝</string>
+    <string name="action_edit">编辑</string>
+    <string name="label_password">密码</string>
+    <string name="action_open">打开</string>
 </resources>

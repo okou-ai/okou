@@ -123,9 +123,6 @@
     <string name="banking_revoke">撤销</string>
     <string name="banking_revoke_title">撤销银行访问权限？</string>
     <string name="banking_revoke_body">Okou 将无法访问此工作区中所选的账户。银行连接将保留。</string>
-    <string name="banking_hour">1 小时</string>
-    <string name="banking_day">24 小时</string>
-    <string name="banking_week">7 天</string>
     <string name="banking_month">30 天</string>
     <string name="browser_input_title">浏览器输入请求</string>
     <string name="browser_input_enter">填写信息</string>

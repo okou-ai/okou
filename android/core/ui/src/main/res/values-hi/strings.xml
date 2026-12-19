@@ -61,4 +61,14 @@
     <string name="conversation_action_check_status">स्थिति जाँचें</string>
     <string name="chat_project_checking">जाँच हो रही है…</string>
     <string name="settings_account_reconnect">दोबारा कनेक्ट करना होगा</string>
+    <string name="settings_timezone">समय क्षेत्र</string>
+    <string name="access_duration_hour">1 घंटा</string>
+    <string name="access_duration_day">24 घंटे</string>
+    <string name="access_duration_week">7 दिन</string>
+    <string name="access_duration_always">हमेशा</string>
+    <string name="access_allow">अनुमति दें</string>
+    <string name="access_deny">अस्वीकार करें</string>
+    <string name="action_edit">संपादित करें</string>
+    <string name="label_password">पासवर्ड</string>
+    <string name="action_open">खोलें</string>
 </resources>

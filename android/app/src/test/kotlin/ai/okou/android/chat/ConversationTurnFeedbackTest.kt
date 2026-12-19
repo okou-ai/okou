@@ -20,8 +20,10 @@ import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.showFeedbackFailure
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.LocaleList
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,6 +91,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.nio.file.Files
+import java.time.Instant
+import java.util.TimeZone
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1198,5 +1202,50 @@ class ConversationTurnFeedbackTest {
             "SuggestionChip should draw an onSurface keyboard focus outline when focused",
             added,
         )
+    }
+
+    @Test
+    fun completionTimeRefreshesOnTimeZoneAndHourCycleChanges() {
+        val context = compose.activity.applicationContext
+        val setting = Settings.System.TIME_12_24
+        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
+        val previousZone = TimeZone.getDefault()
+        val completedAt = Instant.parse("2026-02-02T18:30:00Z").toEpochMilli()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            Settings.System.putString(context.contentResolver, setting, "24")
+            setThemedContent {
+                ConversationCompletionRow(
+                    followup = null,
+                    completedAtMillis = completedAt,
+                    onFollowup = null,
+                )
+            }
+            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
+
+            compose.runOnIdle {
+                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
+            }
+            compose.waitUntil(3_000) {
+                runCatching {
+                        compose.onNodeWithText("10:30", substring = true).assertExists()
+                        true
+                    }
+                    .getOrDefault(false)
+            }
+
+            compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
+            compose.waitUntil(3_000) {
+                runCatching {
+                        compose.onNodeWithText("AM", substring = true).assertExists()
+                        true
+                    }
+                    .getOrDefault(false)
+            }
+        } finally {
+            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
+            TimeZone.setDefault(previousZone)
+        }
     }
 }

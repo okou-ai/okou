@@ -561,7 +561,7 @@ fun ConnectorDetails(
                                 val label =
                                     if (accounts.isEmpty()) R.string.connector_connect
                                     else R.string.connector_add
-                                ConnectorButton(
+                                OkouActionButton(
                                     stringResource(label),
                                     onClick = {
                                         model.dismissAction()
@@ -582,8 +582,8 @@ fun ConnectorDetails(
                                     modifier = Modifier.focusRequester(addFocus),
                                     enabled = canModify,
                                     treatment =
-                                        if (accounts.isEmpty()) ConnectorButtonTreatment.Primary
-                                        else ConnectorButtonTreatment.Outline,
+                                        if (accounts.isEmpty()) OkouActionTreatment.Primary
+                                        else OkouActionTreatment.Outline,
                                 )
                             } else if (accounts.isEmpty()) {
                                 Text(
@@ -801,11 +801,11 @@ fun ConnectorDetails(
                                 fullScreenInShortWindow = true,
                                 dismissible = !busy,
                                 actions = {
-                                    ConnectorButton(
+                                    OkouActionButton(
                                         stringResource(UiR.string.settings_cancel),
                                         ::dismissPanel,
                                         enabled = !busy,
-                                        treatment = ConnectorButtonTreatment.Outline,
+                                        treatment = OkouActionTreatment.Outline,
                                     )
                                 },
                                 feedback =
@@ -953,7 +953,7 @@ private fun CustomConnectorOverflowMenu(
                                 if (canEdit) {
                                     add(
                                         WorkspaceMenuItem(
-                                            label = stringResource(R.string.connector_custom_edit),
+                                            label = stringResource(UiR.string.action_edit),
                                             onClick = {
                                                 dismiss()
                                                 onEdit()
@@ -1313,11 +1313,11 @@ private fun ConnectorAccountActions(
 @Composable
 fun ConnectorCloseAction(close: () -> Unit, enabled: Boolean = true) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        ConnectorButton(
+        OkouActionButton(
             stringResource(UiR.string.updates_close),
             close,
             enabled = enabled,
-            treatment = ConnectorButtonTreatment.Text,
+            treatment = OkouActionTreatment.Text,
         )
     }
 }
@@ -1472,14 +1472,3 @@ internal fun ConnectorProgress(label: Int) {
 @Composable
 fun ConnectorSavedAccount.label() =
     displayName ?: identity ?: stringResource(R.string.connector_account)
-
-typealias ConnectorButtonTreatment = OkouActionTreatment
-
-@Composable
-fun ConnectorButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    treatment: ConnectorButtonTreatment = ConnectorButtonTreatment.Primary,
-) = OkouActionButton(label, onClick, modifier, enabled, treatment)

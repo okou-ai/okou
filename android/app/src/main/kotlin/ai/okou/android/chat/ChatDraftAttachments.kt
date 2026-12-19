@@ -652,13 +652,13 @@ internal fun attachmentSummary(type: String, size: Long?, filename: String = "")
     val label =
         stringResource(
             when {
-                type.isAttachmentVideo -> R.string.chat_attachment_type_video
+                type.isAttachmentVideo -> MediaR.string.artifact_video
                 type.isAttachmentAudio -> ArtifactsR.string.artifact_audio
                 type.isAttachmentImage -> R.string.chat_attachment_type_image
-                type.isAttachmentPdf -> R.string.chat_attachment_type_pdf
+                type.isAttachmentPdf -> ArtifactsR.string.artifact_pdf
                 isAttachmentArchive(type, filename) -> ArtifactsR.string.artifact_zip
                 type.startsWith("text/", ignoreCase = true) -> R.string.chat_attachment_type_text
-                else -> R.string.chat_attachment_type_file
+                else -> ArtifactsR.string.artifact_file
             },
         )
     return if (size == null) label
@@ -699,7 +699,7 @@ internal fun ChatAttachmentFilePreview(
     val saveDeniedMessage = stringResource(MediaR.string.artifact_save_denied)
     val saveFailedMessage = stringResource(MediaR.string.artifact_save_failed)
     val openNoAppMessage = stringResource(MediaR.string.artifact_open_no_app)
-    val openFailedMessage = stringResource(R.string.chat_attachment_open_failed)
+    val openFailedMessage = stringResource(MediaR.string.artifact_open_denied)
     val mediaType = normalizeExportMediaType(contentType, filename)
     val safeFilename = sanitizeAttachmentFilename(filename)
     val readyFile = (file as? LocalFileState.Ready)?.file?.takeUnless { tooLarge }
@@ -774,7 +774,7 @@ internal fun ChatAttachmentFilePreview(
                         },
                         enabled = actionsEnabled,
                     ) {
-                        Text(stringResource(R.string.chat_attachment_save))
+                        Text(stringResource(UiR.string.instructions_save))
                     }
                     TextButton(
                         onClick = {
@@ -813,7 +813,7 @@ internal fun ChatAttachmentFilePreview(
                         },
                         enabled = actionsEnabled,
                     ) {
-                        Text(stringResource(R.string.chat_attachment_open))
+                        Text(stringResource(MediaR.string.artifact_open_with))
                     }
                 }
                 TextButton(onClick = close) { Text(stringResource(UiR.string.updates_close)) }

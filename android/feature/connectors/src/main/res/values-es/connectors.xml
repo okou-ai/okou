@@ -129,7 +129,6 @@
     <string name="connector_access_scope">Las políticas de acceso se aplican a todos tus chats en este espacio de trabajo.</string>
     <string name="connector_access_policy">Política de acceso</string>
     <string name="connector_access_timed">Permitido · durante %1$s más</string>
-    <string name="connector_access_deny">Denegar</string>
     <string name="connector_access_allow_always">Permitir siempre</string>
     <string name="connector_access_allow_hour">Permitir durante 1 h</string>
     <string name="connector_access_allow_day">Permitir durante 24 h</string>
@@ -146,7 +145,6 @@
     <string name="connector_basic_auth_toggle">Codificar usuario y contraseña</string>
     <string name="connector_basic_auth_description">Introduce las credenciales para codificarlas en Base64 para autenticación HTTP Basic.</string>
     <string name="connector_basic_auth_username">Usuario</string>
-    <string name="connector_basic_auth_password">Contraseña</string>
     <string name="connector_basic_auth_username_colon_error">El nombre de usuario no puede contener dos puntos (:).</string>
     <string name="connector_custom_share">Compartir</string>
     <string name="connector_custom_delete">Eliminar</string>
@@ -165,7 +163,6 @@
     <string name="connector_custom_delete_failed">No se pudo eliminar este conector personalizado. Inténtalo de nuevo.</string>
     <string name="connector_custom_new">Nuevo</string>
     <string name="connector_custom_new_content_description">Nuevo conector personalizado</string>
-    <string name="connector_custom_edit">Editar</string>
     <string name="connector_custom_create_title">Nuevo conector personalizado</string>
     <string name="connector_custom_edit_title">Editar conector personalizado</string>
     <string name="connector_custom_create">Crear</string>

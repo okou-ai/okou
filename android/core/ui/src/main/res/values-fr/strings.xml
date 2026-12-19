@@ -61,4 +61,14 @@
     <string name="conversation_action_check_status">Vérifier le statut</string>
     <string name="chat_project_checking">Vérification…</string>
     <string name="settings_account_reconnect">Reconnexion nécessaire</string>
+    <string name="settings_timezone">Fuseau horaire</string>
+    <string name="access_duration_hour">1 heure</string>
+    <string name="access_duration_day">24 heures</string>
+    <string name="access_duration_week">7 jours</string>
+    <string name="access_duration_always">Toujours</string>
+    <string name="access_allow">Autoriser</string>
+    <string name="access_deny">Refuser</string>
+    <string name="action_edit">Modifier</string>
+    <string name="label_password">Mot de passe</string>
+    <string name="action_open">Ouvrir</string>
 </resources>

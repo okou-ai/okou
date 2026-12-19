@@ -121,7 +121,6 @@
     <string name="connector_access_scope">访问策略适用于你在此工作区的所有对话。</string>
     <string name="connector_access_policy">访问策略</string>
     <string name="connector_access_timed">允许 · 剩余 %1$s</string>
-    <string name="connector_access_deny">拒绝</string>
     <string name="connector_access_allow_always">始终允许</string>
     <string name="connector_access_allow_hour">允许 1 小时</string>
     <string name="connector_access_allow_day">允许 24 小时</string>
@@ -138,7 +137,6 @@
     <string name="connector_basic_auth_toggle">编码用户名和密码</string>
     <string name="connector_basic_auth_description">输入凭据，自动编码为 Base64 用于 HTTP Basic 认证。</string>
     <string name="connector_basic_auth_username">用户名</string>
-    <string name="connector_basic_auth_password">密码</string>
     <string name="connector_basic_auth_username_colon_error">用户名不能包含冒号 (:)。</string>
     <string name="connector_custom_share">分享</string>
     <string name="connector_custom_delete">删除</string>
@@ -157,7 +155,6 @@
     <string name="connector_custom_delete_failed">无法删除此自定义连接器，请重试。</string>
     <string name="connector_custom_new">新建</string>
     <string name="connector_custom_new_content_description">新建自定义连接器</string>
-    <string name="connector_custom_edit">编辑</string>
     <string name="connector_custom_create_title">新建自定义连接器</string>
     <string name="connector_custom_edit_title">编辑自定义连接器</string>
     <string name="connector_custom_create">创建</string>

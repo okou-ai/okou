@@ -13,14 +13,8 @@
     <string name="chat_attachment_failed">Échec de l’envoi</string>
     <string name="chat_attachment_reselect">Choisir à nouveau un fichier</string>
     <string name="chat_attachment_too_large">Le fichier dépasse 512 Mio</string>
-    <string name="chat_attachment_type_file">Fichier</string>
     <string name="chat_attachment_type_image">Image</string>
-    <string name="chat_attachment_type_video">Vidéo</string>
     <string name="chat_attachment_type_text">Texte</string>
     <string name="chat_attachment_type_size">%1$s · %2$s</string>
     <string name="chat_attachment_preview_unavailable">Aperçu indisponible</string>
-    <string name="chat_attachment_save">Enregistrer</string>
-    <string name="chat_attachment_open">Ouvrir avec</string>
-    <string name="chat_attachment_open_failed">Impossible d’ouvrir ce fichier.</string>
-    <string name="chat_attachment_type_pdf">PDF</string>
 </resources>

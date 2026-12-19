@@ -1,6 +1,8 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLayout
@@ -320,10 +322,10 @@ fun CustomConnectorAuthorizationSheet(
                     keepConfirmFocusWhilePending = !idle,
                     secondaryAction = {
                         if (browserVerification || browserReceipt) {
-                            ConnectorButton(
+                            OkouActionButton(
                                 stringResource(R.string.connector_open_provider),
                                 continueInBrowser,
-                                treatment = ConnectorButtonTreatment.Outline,
+                                treatment = OkouActionTreatment.Outline,
                                 enabled = canContinue,
                             )
                         }
@@ -476,7 +478,7 @@ private fun BasicAuthHelperSection(
                     testTag = "connector-basic-auth-username-$fieldKey",
                 )
                 ConnectorInput(
-                    label = stringResource(R.string.connector_basic_auth_password),
+                    label = stringResource(UiR.string.label_password),
                     state = draft.password,
                     readOnly = readOnly,
                     secret = true,

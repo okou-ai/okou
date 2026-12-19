@@ -13,6 +13,7 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.res.Configuration
 import android.graphics.Typeface
+import android.provider.Settings
 import android.text.Spanned
 import android.text.style.StyleSpan
 import android.view.View
@@ -21,6 +22,8 @@ import android.widget.FrameLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
+import java.time.Instant
+import java.util.TimeZone
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -471,6 +474,37 @@ class StatusChatsWidgetProviderTest {
 
         StatusChatsWidgetProvider.refreshAll(app, null)
         assertNotNull(shadowManager.getViewFor(widgetId))
+    }
+
+    @Test
+    fun formatWidgetRowTimeIncludesYearForPriorYearDatesAndClockTimeForToday() {
+        val setting = Settings.System.TIME_12_24
+        val previousHourCycle = Settings.System.getString(app.contentResolver, setting)
+        val previousZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            Settings.System.putString(app.contentResolver, setting, "24")
+            val now = Instant.parse("2025-12-17T12:00:00Z").toEpochMilli()
+            val today = Instant.parse("2025-12-17T09:15:00Z").toEpochMilli()
+            val sameYear = Instant.parse("2025-11-05T12:00:00Z").toEpochMilli()
+            val priorYear = Instant.parse("2024-12-20T12:00:00Z").toEpochMilli()
+
+            assertEquals("09:15", formatWidgetRowTime(app, today, now))
+            val sameYearLabel = formatWidgetRowTime(app, sameYear, now)
+            assertTrue("Expected month/day in $sameYearLabel", sameYearLabel.contains("Nov"))
+            assertFalse(
+                "Did not expect current year in $sameYearLabel",
+                sameYearLabel.contains("2025"),
+            )
+            val priorYearLabel = formatWidgetRowTime(app, priorYear, now)
+            assertTrue(
+                "Expected month/day and year in $priorYearLabel",
+                priorYearLabel.contains("Dec") && priorYearLabel.contains("2024"),
+            )
+        } finally {
+            Settings.System.putString(app.contentResolver, setting, previousHourCycle)
+            TimeZone.setDefault(previousZone)
+        }
     }
 
     private fun readWidgetCategory(xmlRes: Int): Int {

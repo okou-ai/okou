@@ -54,6 +54,7 @@ import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.input.InputMode
 
@@ -1500,32 +1501,48 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
     }
 
+    private inline fun prepareDirectorySelection(
+        returnFocus: DirectoryReturnFocus,
+        position: LazyListState,
+        rowKey: Any,
+        beforeClearDetails: () -> Unit = {},
+        clearDetails: () -> Unit,
+    ): DirectoryOpeningRow? {
+        state.activeHubSearch.cancelComposition()
+        returnFocus.cancel()
+        beforeClearDetails()
+        clearDetails()
+        val row = position.layoutInfo.visibleItemsInfo.firstOrNull { it.key == rowKey }
+        if (state.listWidth == null || platform.returnInputMode.inputMode != InputMode.Keyboard) {
+            platform.focus.clearFocus()
+        }
+        platform.keyboard?.hide()
+        return row?.let { DirectoryOpeningRow(it.index, it.offset) }
+    }
+
     fun selectArtifactItem(item: ArtifactItem, visit: ArtifactPreviewVisit?) {
         guardHubEdit {
             val activeHubSearch = state.activeHubSearch
             val hubVisit = state.artifactVisit
             val artifactPage = hubVisit.page
-            val artifactPosition = hubVisit.position
-            activeHubSearch.cancelComposition()
-            hubVisit.returnFocus.cancel()
-            val previousId = state.detailHubArtifactId
-            if (item.id != previousId) {
-                removeSavedArtifactPreview(previousId)
-            }
-            clearHubDetails(keepArtifact = true)
-            val row = artifactPosition.layoutInfo.visibleItemsInfo.firstOrNull { it.key == item.id }
-            artifactPage.openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
+            artifactPage.openingRow =
+                prepareDirectorySelection(
+                    returnFocus = hubVisit.returnFocus,
+                    position = hubVisit.position,
+                    rowKey = item.id,
+                    beforeClearDetails = {
+                        val previousId = state.detailHubArtifactId
+                        if (item.id != previousId) {
+                            removeSavedArtifactPreview(previousId)
+                        }
+                    },
+                    clearDetails = { clearHubDetails(keepArtifact = true) },
+                )
             artifactPage.catalogOpening =
                 ArtifactCatalogOpening(
                     ArtifactQuery(artifactPage.filter, activeHubSearch.keyword),
                     item.kind.previewMode(),
                 )
-            if (
-                state.listWidth == null || platform.returnInputMode.inputMode != InputMode.Keyboard
-            ) {
-                platform.focus.clearFocus()
-            }
-            platform.keyboard?.hide()
             chrome.hubChatReturn.clearPending()
             models.artifacts?.showArtifactVisit(visit)
             artifactPage.selectedId = item.id
@@ -1544,21 +1561,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun selectWorkflowItem(workflowId: String) {
         guardHubEdit {
-            val activeHubSearch = state.activeHubSearch
-            activeHubSearch.cancelComposition()
-            chrome.workflowReturnFocus.cancel()
-            clearHubDetails(keepWorkflow = true)
-            val row =
-                chrome.workflowDirectoryPosition.layoutInfo.visibleItemsInfo.firstOrNull {
-                    it.key == workflowId
-                }
-            chrome.workflowOpeningRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
-            if (
-                state.listWidth == null || platform.returnInputMode.inputMode != InputMode.Keyboard
-            ) {
-                platform.focus.clearFocus()
-            }
-            platform.keyboard?.hide()
+            chrome.workflowOpeningRow =
+                prepareDirectorySelection(
+                    returnFocus = chrome.workflowReturnFocus,
+                    position = chrome.workflowDirectoryPosition,
+                    rowKey = workflowId,
+                    clearDetails = { clearHubDetails(keepWorkflow = true) },
+                )
             replaceHubWorkflowOrigin()
             val route = state.workflowRoute
             if (workflowId != route.id) {
@@ -1611,21 +1620,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun selectConnectorItem(entry: ConnectorEntry) {
         guardHubEdit {
-            val activeHubSearch = state.activeHubSearch
-            activeHubSearch.cancelComposition()
-            chrome.connectorReturnFocus.cancel()
-            clearHubDetails(keepConnector = true)
-            val row =
-                chrome.connectorPosition.layoutInfo.visibleItemsInfo.firstOrNull {
-                    it.key == entry.target.rowKey
-                }
-            chrome.connectorOpeningRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
-            if (
-                state.listWidth == null || platform.returnInputMode.inputMode != InputMode.Keyboard
-            ) {
-                platform.focus.clearFocus()
-            }
-            platform.keyboard?.hide()
+            chrome.connectorOpeningRow =
+                prepareDirectorySelection(
+                    returnFocus = chrome.connectorReturnFocus,
+                    position = chrome.connectorPosition,
+                    rowKey = entry.target.rowKey,
+                    clearDetails = { clearHubDetails(keepConnector = true) },
+                )
             state.connectorDirectory.target = entry.target
             models.connectors?.select(entry.target, entry)
         }

@@ -123,9 +123,6 @@
     <string name="banking_revoke">撤銷</string>
     <string name="banking_revoke_title">撤銷銀行存取權限？</string>
     <string name="banking_revoke_body">Okou 將無法存取此工作區中所選的帳戶。銀行連接將保留。</string>
-    <string name="banking_hour">1 小時</string>
-    <string name="banking_day">24 小時</string>
-    <string name="banking_week">7 天</string>
     <string name="banking_month">30 天</string>
     <string name="browser_input_title">瀏覽器輸入請求</string>
     <string name="browser_input_enter">填寫資料</string>

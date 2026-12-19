@@ -111,7 +111,7 @@ class ConnectorCardFooterTest {
     fun applyingPhaseSwapsButtonLabelWithoutDuplicateStatusNote() =
         withKeyboardFooter(
             "footer-applying",
-            R.string.chat_connector_allow,
+            UiR.string.access_allow,
             appliesInline = true,
         ) { phase, _ ->
             val allowButton = button("Allow")

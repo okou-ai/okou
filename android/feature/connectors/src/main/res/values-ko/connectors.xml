@@ -121,7 +121,6 @@
     <string name="connector_access_scope">액세스 정책은 이 워크스페이스의 모든 채팅에 적용됩니다.</string>
     <string name="connector_access_policy">액세스 정책</string>
     <string name="connector_access_timed">허용 · %1$s 남음</string>
-    <string name="connector_access_deny">거부</string>
     <string name="connector_access_allow_always">항상 허용</string>
     <string name="connector_access_allow_hour">1시간 동안 허용</string>
     <string name="connector_access_allow_day">24시간 동안 허용</string>
@@ -138,7 +137,6 @@
     <string name="connector_basic_auth_toggle">사용자 이름 및 비밀번호 인코딩</string>
     <string name="connector_basic_auth_description">자격 증명을 입력하면 HTTP Basic 인증용 Base64로 인코딩됩니다.</string>
     <string name="connector_basic_auth_username">사용자 이름</string>
-    <string name="connector_basic_auth_password">비밀번호</string>
     <string name="connector_basic_auth_username_colon_error">사용자 이름에는 콜론(:)을 포함할 수 없습니다.</string>
     <string name="connector_custom_share">공유</string>
     <string name="connector_custom_delete">삭제</string>
@@ -157,7 +155,6 @@
     <string name="connector_custom_delete_failed">이 사용자 지정 커넥터를 삭제하지 못했습니다. 다시 시도하세요.</string>
     <string name="connector_custom_new">새로 만들기</string>
     <string name="connector_custom_new_content_description">새 사용자 지정 커넥터</string>
-    <string name="connector_custom_edit">편집</string>
     <string name="connector_custom_create_title">새 사용자 지정 커넥터</string>
     <string name="connector_custom_edit_title">사용자 지정 커넥터 편집</string>
     <string name="connector_custom_create">만들기</string>

@@ -61,4 +61,14 @@
     <string name="conversation_action_check_status">状態を確認</string>
     <string name="chat_project_checking">確認中…</string>
     <string name="settings_account_reconnect">再接続が必要</string>
+    <string name="settings_timezone">タイムゾーン</string>
+    <string name="access_duration_hour">1 時間</string>
+    <string name="access_duration_day">24 時間</string>
+    <string name="access_duration_week">7 日間</string>
+    <string name="access_duration_always">常に</string>
+    <string name="access_allow">許可</string>
+    <string name="access_deny">拒否</string>
+    <string name="action_edit">編集</string>
+    <string name="label_password">パスワード</string>
+    <string name="action_open">開く</string>
 </resources>

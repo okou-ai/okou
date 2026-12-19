@@ -66,13 +66,11 @@
     <string name="artifact_pdf_unavailable">PDF nicht verfügbar</string>
     <string name="artifact_pdf_password_title">Passwort erforderlich</string>
     <string name="artifact_pdf_password_message">Geben Sie das Passwort ein, um dieses PDF zu öffnen.</string>
-    <string name="artifact_pdf_password_label">Passwort</string>
     <string name="artifact_pdf_password_incorrect">Falsches Passwort. Versuchen Sie es erneut.</string>
     <string name="artifact_pdf_password_unlock">Entsperren</string>
     <string name="artifact_pdf_password_locked">Dieses PDF ist passwortgeschützt</string>
     <string name="artifact_pdf_password_unsupported">Passwortgeschützte PDFs werden auf diesem Gerät nicht unterstützt</string>
     <string name="artifact_pdf_link_title">Link öffnen?</string>
-    <string name="artifact_pdf_link_open">Öffnen</string>
     <string name="artifact_pdf_link_unsupported">Dieser Link konnte nicht geöffnet werden.</string>
     <string name="artifact_zip">Archiv</string>
     <plurals name="artifact_zip_file_count">

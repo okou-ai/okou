@@ -91,7 +91,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             compose.onNodeWithContentDescription(fileName).performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
             compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
-            val openLabel = app.getString(R.string.chat_attachment_open)
+            val openLabel = app.getString(MediaR.string.artifact_open_with)
             compose.onNodeWithText(openLabel).assertDoesNotExist()
             val moreControl =
                 hasContentDescription(app.getString(UiR.string.chat_more_actions)) and
@@ -294,8 +294,8 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             val titleBounds = title.screenBounds()
             val buttons =
                 listOf(
-                        R.string.chat_attachment_save,
-                        R.string.chat_attachment_open,
+                        UiR.string.instructions_save,
+                        MediaR.string.artifact_open_with,
                         UiR.string.updates_close,
                     )
                     .map { compose.onNodeWithText(app.getString(it)).assertIsDisplayed() }

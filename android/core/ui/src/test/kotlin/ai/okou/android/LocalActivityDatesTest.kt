@@ -1,18 +1,30 @@
 package ai.okou.android
 
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "en-rUS")
 class LocalActivityDatesTest {
+    @get:Rule val compose = createComposeRule()
+
     @Test
     fun bothOccurrencesOfLocalMidnightBelongToTheSameDay() {
         val previousDate = millis("2024-11-03T03:59:59.999Z")
@@ -72,6 +84,77 @@ class LocalActivityDatesTest {
         assertEquals("10:00", dates.clockTime(old))
         assertEquals("Dec 28, 2023", dates.timestamp(old))
         assertEquals("Jan 1, 2025", dates.timestamp(futureYear))
+    }
+
+    @Test
+    fun formatClockTimeAndShortDateTimeHonorHourCycleAndExplicitZone() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val setting = Settings.System.TIME_12_24
+        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
+        val instant = millis("2026-02-02T18:30:00Z")
+        val utc = TimeZone.getTimeZone("UTC")
+        val pacific = TimeZone.getTimeZone("America/Los_Angeles")
+        try {
+            Settings.System.putString(context.contentResolver, setting, "24")
+            assertEquals("18:30", formatClockTime(context, instant, utc))
+            assertEquals("10:30", formatClockTime(context, instant, pacific))
+            val utc24 = formatShortDateTime(context, Locale.US, instant, utc)
+            assertTrue("Expected 24h UTC time in $utc24", utc24.contains("18:30"))
+            assertTrue("Expected year in $utc24", utc24.contains("2026"))
+
+            Settings.System.putString(context.contentResolver, setting, "12")
+            val utc12 = formatClockTime(context, instant, utc)
+            assertTrue(
+                "Expected 12h UTC time in $utc12",
+                utc12.contains("6:30") && utc12.contains("PM"),
+            )
+            val pacific12 = formatShortDateTime(context, Locale.US, instant, pacific)
+            assertTrue(
+                "Expected 12h Pacific time in $pacific12",
+                pacific12.contains("10:30") && pacific12.contains("AM"),
+            )
+        } finally {
+            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
+        }
+    }
+
+    @Test
+    fun rememberShortDateTimeRefreshesOnTimeZoneAndHourCycleChanges() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val setting = Settings.System.TIME_12_24
+        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
+        val previousZone = TimeZone.getDefault()
+        val instant = millis("2026-02-02T18:30:00Z")
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            Settings.System.putString(context.contentResolver, setting, "24")
+            compose.setContent { Text(rememberShortDateTime(instant)) }
+            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
+
+            compose.runOnIdle {
+                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
+            }
+            compose.waitUntil(3_000) {
+                runCatching {
+                        compose.onNodeWithText("10:30", substring = true).assertExists()
+                        true
+                    }
+                    .getOrDefault(false)
+            }
+
+            compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
+            compose.waitUntil(3_000) {
+                runCatching {
+                        compose.onNodeWithText("AM", substring = true).assertExists()
+                        true
+                    }
+                    .getOrDefault(false)
+            }
+        } finally {
+            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
+            TimeZone.setDefault(previousZone)
+        }
     }
 
     private fun millis(iso: String) = Instant.parse(iso).toEpochMilli()

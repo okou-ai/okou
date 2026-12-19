@@ -84,11 +84,12 @@ class SavedStateAuditTest(unittest.TestCase):
 // androidx.compose.runtime.saveable.rememberSaveable
 val documentation = "androidx.compose.runtime.saveable.rememberSaveable"
 val multiline = """androidx.compose.runtime.saveable.Saver"""
+val trailingQuote = """ends with quote""""
 import androidx.compose.runtime.saveable.rememberSaveable
 '''
         errors = self.scan(source)
         self.assertEqual(1, len(errors))
-        self.assertIn("Screen.kt:5:", errors[0])
+        self.assertIn("Screen.kt:6:", errors[0])
 
     def test_framework_scroll_and_approved_metadata_helpers_remain_available(self):
         self.assertEqual(

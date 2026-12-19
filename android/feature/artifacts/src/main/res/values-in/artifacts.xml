@@ -66,13 +66,11 @@
     <string name="artifact_pdf_unavailable">PDF tidak tersedia</string>
     <string name="artifact_pdf_password_title">Kata sandi diperlukan</string>
     <string name="artifact_pdf_password_message">Masukkan kata sandi untuk membuka PDF ini.</string>
-    <string name="artifact_pdf_password_label">Kata sandi</string>
     <string name="artifact_pdf_password_incorrect">Kata sandi salah. Coba lagi.</string>
     <string name="artifact_pdf_password_unlock">Buka kunci</string>
     <string name="artifact_pdf_password_locked">PDF ini dilindungi kata sandi</string>
     <string name="artifact_pdf_password_unsupported">PDF yang dilindungi kata sandi tidak didukung di perangkat ini</string>
     <string name="artifact_pdf_link_title">Buka tautan?</string>
-    <string name="artifact_pdf_link_open">Buka</string>
     <string name="artifact_pdf_link_unsupported">Tautan ini tidak dapat dibuka.</string>
     <string name="artifact_zip">Arsip</string>
     <plurals name="artifact_zip_file_count">

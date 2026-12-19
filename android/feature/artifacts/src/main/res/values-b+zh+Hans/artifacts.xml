@@ -66,13 +66,11 @@
     <string name="artifact_pdf_unavailable">PDF 不可用</string>
     <string name="artifact_pdf_password_title">需要密码</string>
     <string name="artifact_pdf_password_message">输入密码以打开此 PDF。</string>
-    <string name="artifact_pdf_password_label">密码</string>
     <string name="artifact_pdf_password_incorrect">密码不正确，请重试。</string>
     <string name="artifact_pdf_password_unlock">解锁</string>
     <string name="artifact_pdf_password_locked">此 PDF 受密码保护</string>
     <string name="artifact_pdf_password_unsupported">此设备暂不支持打开受密码保护的 PDF</string>
     <string name="artifact_pdf_link_title">打开链接？</string>
-    <string name="artifact_pdf_link_open">打开</string>
     <string name="artifact_pdf_link_unsupported">无法打开此链接。</string>
     <string name="artifact_zip">压缩包</string>
     <plurals name="artifact_zip_file_count">

@@ -346,7 +346,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
             openAttachment("archive.mp4")
             waitExists(hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet)
             val videoSummary =
-                attachmentSummary(R.string.chat_attachment_type_video, MaxChatAttachmentBytes + 1L)
+                attachmentSummary(MediaR.string.artifact_video, MaxChatAttachmentBytes + 1L)
             assertSheetItems(listOf(videoSummary, "Close"), listOf("Save", "Open with"))
             tag("artifact_image_toolbar").assertDoesNotExist()
         }
@@ -383,7 +383,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
                 failGate.complete(Unit)
             },
         ) {
-            val fileSummary = attachmentSummary(R.string.chat_attachment_type_file, 64L)
+            val fileSummary = attachmentSummary(ArtifactsR.string.artifact_file, 64L)
             val panelDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
             fun openLoadingSheet(name: String, started: AtomicReference<File?>): Dialog {
                 openAttachment(name)
