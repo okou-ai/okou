@@ -41,6 +41,7 @@ dependencies {
     implementation(libs.coroutines.android)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":core:network")))
+    testImplementation(testFixtures(project(":core:ui")))
     testImplementation(libs.activity.compose)
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.coroutines.test)
