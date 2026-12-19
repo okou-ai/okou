@@ -11,13 +11,17 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from http.client import HTTPException
 from pathlib import Path
+from typing import NamedTuple
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 REPO = "okou-ai/okou"
+ORIGIN = f"https://github.com/{REPO}.git"
+MAX_PREDECESSORS = 2
 NAME = "sea-mini-1"
 WORKER = "ios-simulator.yml"
 TEST_STEP = "Build app and run isolated simulator tests"
@@ -57,11 +61,46 @@ def github(path, token, *, post=None, timeout=4):
         return json.load(response)
 
 
+class QueueEntry(NamedTuple):
+    number: int
+    base: str
+    head: str
+    actor: str
+
+    @property
+    def ref(self):
+        return f"refs/heads/gh-readonly-queue/main/pr-{self.number}-{self.base}"
+
+
+def parse_entry(ref, head, actor):
+    match = re.fullmatch(
+        rf"refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-({SHA})", ref
+    )
+    if not match or not re.fullmatch(SHA, head):
+        return None
+    return QueueEntry(int(match[1]), match[2], head, actor)
+
+
+def run_entry(run, head):
+    if (
+        run["repository"]["full_name"] != REPO
+        or run["head_repository"]["full_name"] != REPO
+        or run["event"] != "merge_group"
+        or run["path"] != ".github/workflows/ios.yml"
+        or run["run_attempt"] != 1
+        or run["head_sha"] != head
+    ):
+        return None
+    return parse_entry(
+        "refs/heads/" + run["head_branch"], head, str(run["actor"]["id"])
+    )
+
+
 def worker_parent(event):
     """Trust only the pinned dispatch on main and the actual parent run."""
     parent = event["inputs"]["parent"]
     head = event["inputs"]["commit"]
-    base = os.environ["GITHUB_SHA"]
+    main = os.environ["GITHUB_SHA"]
     directory = Path(__file__).resolve().parent
     if (
         os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"
@@ -69,29 +108,20 @@ def worker_parent(event):
         or os.environ["GITHUB_ACTOR_ID"] != "41898282"
         or not re.fullmatch(r"[1-9][0-9]*", parent)
         or not re.fullmatch(SHA, head)
-        or not re.fullmatch(SHA, base)
+        or not re.fullmatch(SHA, main)
     ):
         return None
     worker_pin = (directory / "worker-blob").read_text().strip()
     if (
         not re.fullmatch(SHA, worker_pin)
-        or github(f"contents/.github/workflows/{WORKER}?ref={base}", None)["sha"]
+        or github(f"contents/.github/workflows/{WORKER}?ref={main}", None)["sha"]
         != worker_pin
     ):
         return None
     run = github(f"actions/runs/{parent}", None)
-    if (
-        str(run["id"]) != parent
-        or run["repository"]["full_name"] != REPO
-        or run["head_repository"]["full_name"] != REPO
-        or run["event"] != "merge_group"
-        or run["path"] != ".github/workflows/ios.yml"
-        or run["status"] != "in_progress"
-        or run["run_attempt"] != 1
-        or run["head_sha"] != head
-    ):
+    if str(run["id"]) != parent or run["status"] != "in_progress":
         return None
-    return base, head, "refs/heads/" + run["head_branch"], str(run["actor"]["id"])
+    return run_entry(run, head)
 
 
 def queue_entry(event, token):
@@ -115,12 +145,25 @@ def queue_entry(event, token):
         or os.environ["GITHUB_REF"] != group["head_ref"]
     ):
         return None
-    return (
-        group["base_sha"],
-        group["head_sha"],
-        group["head_ref"],
-        os.environ.get("GITHUB_ACTOR_ID"),
+    entry = parse_entry(
+        group["head_ref"], group["head_sha"], os.environ.get("GITHUB_ACTOR_ID")
     )
+    return entry if entry and entry.base == group["base_sha"] else None
+
+
+def predecessor(head, token):
+    # The queue service supplies the PR number and actor, never a commit message.
+    page = github(
+        f"actions/workflows/ios.yml/runs?event=merge_group&head_sha={head}", token
+    )
+    if page["total_count"] != 1 or len(page["workflow_runs"]) != 1:
+        return None
+    run = page["workflow_runs"][0]
+    if run["status"] not in ("queued", "in_progress") and not (
+        run["status"] == "completed" and run["conclusion"] == "success"
+    ):
+        return None
+    return run_entry(run, head)
 
 
 def team_member(user, team, token):
@@ -166,36 +209,12 @@ def native_job():
     return os.environ.get("GITHUB_JOB") == "select-native"
 
 
-def eligible(event, token):
-    entry = queue_entry(event, token)
-    if not entry:
-        return False
-    base, head, ref, actor = entry
-    if not re.fullmatch(SHA, base) or not re.fullmatch(SHA, head):
-        return False
-    match = re.fullmatch(
-        rf"refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-{base}", ref
-    )
-    if not match:
-        return False
-    number = int(match[1])
-    if token is None:
-        directory = Path(__file__).resolve().parent
-        team = (directory / "member-ids").read_text().split()
-        pin = (directory / "workflow-blob").read_text().strip()
-    else:
-        team = os.environ["IOS_SIMULATOR_TEAM_IDS"].split()
-        pin = os.environ["IOS_SIMULATOR_WORKFLOW_BLOB"]
-    # An outside collaborator may have write access to a same-repository branch.
-    # GitHub supplies the actor ID independently of the candidate checkout.
-    if actor not in team or not re.fullmatch(SHA, pin):
-        return False
-    # GitHub can use an earlier unmerged queue entry as the sole parent.
-    if github("git/ref/heads/main", token)["object"]["sha"] != base:
-        return False
-    pr = github(f"pulls/{number}", token)
+def trusted_pr(entry, team, token):
+    if entry.actor not in team:
+        return None
+    pr = github(f"pulls/{entry.number}", token)
     if not (
-        pr["number"] == number
+        pr["number"] == entry.number
         and pr["state"] == "open"
         and pr["draft"] is False
         and pr["base"]["ref"] == "main"
@@ -203,55 +222,213 @@ def eligible(event, token):
         and pr["head"]["repo"]["full_name"] == REPO
         and re.fullmatch(SHA, pr["head"]["sha"])
         and team_member(pr["user"], team, token)
-        and no_blocking_reviews(number, token)
+        and no_blocking_reviews(entry.number, token)
+    ):
+        return None
+    return pr
+
+
+def allowed_path(path, *, native, preceding=False):
+    if preceding and not path.startswith(("turbo/", "android/")):
+        return False
+    # The worker checkout may use a case-insensitive volume.
+    path = path.casefold()
+    if path.startswith(
+        (".github/", "ios/scripts/", "ios/okou.xcodeproj/", "ops/ios-simulator-runner/")
     ):
         return False
-    commit = github(f"commits/{head}?per_page=100", token)
-    if not (
-        commit["sha"] == head
-        and [p["sha"] for p in commit["parents"]] == [base]
+    return not native or not (
+        path.startswith("ios/config/")
+        or path.endswith((".xcconfig", ".gitattributes", ".gitmodules"))
+        or re.fullmatch(r"package(?:@swift-.*)?\.swift", Path(path).name)
+    )
+
+
+def simulator_files(entry, pr, token):
+    # Simulator-only mode keeps its original single-page, exact-blob checks.
+    commit = github(f"commits/{entry.head}?per_page=100", token)
+    return (
+        commit["sha"] == entry.head
+        and [p["sha"] for p in commit["parents"]] == [entry.base]
         and 0 < len(commit["files"]) == pr["changed_files"] < 100
         and all(
-            not path.startswith(
-                (
-                    ".github/",
-                    "ios/scripts/",
-                    "ios/Okou.xcodeproj/",
-                    "ops/ios-simulator-runner/",
-                )
-            )
+            allowed_path(path, native=False)
             for file in commit["files"]
             for path in (file["filename"], file.get("previous_filename", ""))
         )
-    ):
-        return False
-    # Package manifests and Xcode configuration can run code during a build.
-    # The installed guard independently checks both sides of every rename.
-    native = (
-        native_job()
-        if token is not None
-        else event["inputs"].get("native") in ("true", True)
-    )
-    if native and any(
-        path.startswith("ios/Config/")
-        or path.endswith((".xcconfig", ".gitattributes", ".gitmodules"))
-        or re.fullmatch(r"Package(?:@swift-.*)?\.swift", Path(path).name)
-        for file in commit["files"]
-        for path in (file["filename"], file.get("previous_filename", ""))
-    ):
-        return False
-    # Bind the current PR tip to the exact files that will run on the Mac.
-    files = github(f"pulls/{number}/files?per_page=100", token)
-    if file_identity(files) != file_identity(commit["files"]):
-        return False
-    workflow = github(f"contents/.github/workflows/ios.yml?ref={head}", token)
-    return (
-        workflow["sha"] == pin
-        and github(f"pulls/{number}", token)["head"]["sha"] == pr["head"]["sha"]
+        and file_identity(github(f"pulls/{entry.number}/files?per_page=100", token))
+        == file_identity(commit["files"])
+        and github(f"pulls/{entry.number}", token)["head"]["sha"] == pr["head"]["sha"]
     )
 
 
-def job_for(child, base, token, timeout=4):
+def native_paths(pr, token, preceding):
+    # GitHub caps this endpoint at 3,000 files. Never infer safety from a prefix.
+    count = pr["changed_files"]
+    if not 0 < count <= 3000:
+        return None
+    names = set()
+    paths = set()
+    for offset in range(0, count, 100):
+        url = f"pulls/{pr['number']}/files?per_page=100"
+        if offset:
+            url += f"&page={offset // 100 + 1}"
+        files = github(url, token)
+        if not isinstance(files, list) or len(files) != min(100, count - offset):
+            return None
+        for file in files:
+            name = file["filename"]
+            if name in names:
+                return None
+            names.add(name)
+            paths.add(name)
+            if "previous_filename" in file:
+                paths.add(file["previous_filename"])
+    if all(allowed_path(p, native=True, preceding=preceding) for p in paths):
+        return paths
+    return None
+
+
+def native_chain(entry, main, team, token):
+    """Trace the target back to the exact revision running the trusted policy."""
+    chain = []
+    while entry:
+        if any(previous.number == entry.number for previous, _, _ in chain):
+            return None
+        pr = trusted_pr(entry, team, token)
+        if not pr or not (paths := native_paths(pr, token, preceding=bool(chain))):
+            return None
+        chain.append((entry, pr["head"]["sha"], paths))
+        if entry.base == main:
+            return chain
+        if len(chain) > MAX_PREDECESSORS:
+            return None
+        entry = predecessor(entry.base, token)
+    return None
+
+
+def matches_squash(git, entry, tip, paths):
+    base, head = entry.base, entry.head
+    if git("rev-list", "--parents", "-n1", head).split() != [head, base]:
+        return False
+    # A clean merge may change a blob touched on both branches. Compare
+    # both path sets, then the complete tree including modes and deletes.
+    for before, after in ((git("merge-base", base, tip).strip(), tip), (base, head)):
+        diff = git(
+            "diff-tree",
+            "-r",
+            "--no-commit-id",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            before,
+            after,
+        )
+        if set(diff.split("\0")[:-1]) != paths:
+            return False
+    return git("merge-tree", "--write-tree", base, tip) == git(
+        "rev-parse", f"{head}^{{tree}}"
+    )
+
+
+def verify_squashes(main, chain):
+    """Rebuild each squash in an isolated, credential-free bare repository."""
+    deadline = time.monotonic() + 30
+    with tempfile.TemporaryDirectory() as directory:
+
+        def git(*args):
+            return subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "http.followRedirects=false",
+                    *args,
+                ],
+                cwd=directory,
+                env={
+                    "PATH": os.defpath,
+                    "HOME": directory,
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": "/dev/null",
+                    "GIT_TERMINAL_PROMPT": "0",
+                },
+                stdin=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                timeout=deadline - time.monotonic(),
+                check=True,
+            ).stdout.decode()
+
+        refs = {"refs/heads/main": main}
+        for entry, tip, _ in chain:
+            refs[entry.ref] = entry.head
+            refs[f"refs/pull/{entry.number}/head"] = tip
+        git("init", "--bare", "--template=", "-q")
+        git("remote", "add", "origin", ORIGIN)
+        git(
+            "fetch",
+            "-q",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--depth=128",
+            "--filter=blob:none",
+            "origin",
+            *refs.values(),
+        )
+        for entry, tip, paths in reversed(chain):
+            if not matches_squash(git, entry, tip, paths):
+                return False
+        # Reject stale PR heads, removed queue refs and main advancing mid-proof.
+        return set(git("ls-remote", "--refs", "origin", *refs).splitlines()) == {
+            f"{sha}\t{ref}" for ref, sha in refs.items()
+        }
+
+
+def eligible(event, token):
+    entry = queue_entry(event, token)
+    if not entry:
+        return False
+    if token is None:
+        directory = Path(__file__).resolve().parent
+        team = (directory / "member-ids").read_text().split()
+        pin = (directory / "workflow-blob").read_text().strip()
+        main = os.environ["GITHUB_SHA"]
+        native = event["inputs"].get("native") in ("true", True)
+    else:
+        team = os.environ["IOS_SIMULATOR_TEAM_IDS"].split()
+        pin = os.environ["IOS_SIMULATOR_WORKFLOW_BLOB"]
+        main = os.environ["IOS_SIMULATOR_MAIN_SHA"]
+        native = native_job()
+    if (
+        not re.fullmatch(SHA, main)
+        or not re.fullmatch(SHA, pin)
+        or github("git/ref/heads/main", token)["object"]["sha"] != main
+        or github(f"contents/.github/workflows/ios.yml?ref={entry.head}", token)["sha"]
+        != pin
+    ):
+        return False
+    if not native:
+        if entry.base != main:
+            return False
+        pr = trusted_pr(entry, team, token)
+        return bool(pr and simulator_files(entry, pr, token))
+
+    chain = native_chain(entry, main, team, token)
+    if not chain:
+        return False
+    try:
+        if not verify_squashes(main, chain):
+            return False
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"Could not verify queue trees ({type(exc).__name__})")
+        return False
+    print(f"Verified {len(chain)} queue entries against main {main}")
+    return True
+
+
+def job_for(child, main, token, timeout=4):
     try:
         page = github(
             f"actions/runs/{child}/attempts/1/jobs?per_page=100", token, timeout=timeout
@@ -269,7 +446,7 @@ def job_for(child, base, token, timeout=4):
         or job["name"] != "build-test-mini"
         or str(job["run_id"]) != child
         or job["run_attempt"] != 1
-        or job["head_sha"] != base
+        or job["head_sha"] != main
     ):
         raise ValueError("Unexpected worker job")
     if job["status"] in ("queued", "waiting", "pending", "requested"):
@@ -288,6 +465,7 @@ def offer(event, token):
     if not eligible(event, token):
         return None
     group = event["merge_group"]
+    main = os.environ["IOS_SIMULATOR_MAIN_SHA"]
     deadline = time.monotonic() + 20
     result = github(
         f"actions/workflows/{WORKER}/dispatches",
@@ -310,7 +488,7 @@ def offer(event, token):
     )
     try:
         while (remaining := deadline - time.monotonic()) > 0:
-            job = job_for(child, group["base_sha"], token, timeout=min(4, remaining))
+            job = job_for(child, main, token, timeout=min(4, remaining))
             if job and job["status"] == "in_progress" and time.monotonic() < deadline:
                 return child
             if job and job["status"] == "completed":
@@ -454,13 +632,13 @@ def outcome(job, token):
     raise RuntimeError("Worker failed without a verified infrastructure failure")
 
 
-def finish(event, token):
+def finish(token):
     child = os.environ["IOS_SIMULATOR_RUN"]
     if not re.fullmatch(r"[1-9][0-9]*", child):
         raise ValueError("Missing worker run")
     deadline = time.monotonic() + 26 * 60
     while time.monotonic() < deadline:
-        job = job_for(child, event["merge_group"]["base_sha"], token)
+        job = job_for(child, os.environ["IOS_SIMULATOR_MAIN_SHA"], token)
         if job and job["status"] == "completed":
             return outcome(job, token)
         time.sleep(5)
@@ -487,7 +665,7 @@ def main():
         return
     if sys.argv[1:] == ["--finish"]:
         # Once a grant exists, errors must block publication.
-        result = f"route={finish(event, token)}"
+        result = f"route={finish(token)}"
     elif len(sys.argv) == 1:
         try:
             child = offer(event, token)

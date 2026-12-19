@@ -15,14 +15,13 @@ unrelated sessions off the machine. Review
 before activation. The labels alone do not enforce access control.
 
 1. Only the Linux selector receives Actions write access for dispatch and
-   cancellation. It checks out the selector from protected main. The merge
-   group's base must match live main, since an earlier unmerged queue entry
-   can otherwise be its sole parent. First attempts of single-PR squashes
-   qualify when the open, non-draft PR and its queue actor belong to the
-   team. The same-repository author must retain write or admin access.
-   No approval is required. Outstanding change requests, changed workflow
-   pins, release resolution, stacks, ambiguous files, changes to CI or the
-   Xcode project, and uncertain eligibility keep the job hosted.
+   cancellation. It checks out the selector from protected main and pins the
+   worker to that revision. Every queue entry must be a first-attempt squash
+   for an open, non-draft PR from this repository. Both author and queue actor
+   must be listed team members. Linux also checks current author write or
+   admin access. No approval is required. Outstanding change requests,
+   changed workflow pins, release resolution, changes to CI or the Xcode
+   project, and uncertain eligibility keep the job hosted.
 2. The selector dispatches the [worker](../../.github/workflows/ios-simulator.yml)
    on main once. It has 20 seconds to observe the matching job in progress
    on runner 21. Only that run receives a grant via a uniquely named artifact
@@ -54,6 +53,28 @@ before activation. The labels alone do not enforce access control.
    accept exactly one producer for each required result. Storage credentials,
    signing and releases stay on GitHub. A fresh manual rerun uses hosted capacity.
 
+## Queue verification
+
+Simulator-only mode still requires a single PR directly on live main with
+fewer than 100 files and exact matching file records. Full native mode can
+include up to two earlier squashes between main and the target. Each earlier
+squash must match a unique iOS merge group run for that SHA and touch only
+`turbo/` or `android/`. The team, review and protected path checks apply to
+every PR, including both sides of renames.
+
+Linux and the installed Mac guard independently page through each PR's files
+(up to GitHub's 3,000-file limit) and verify the chain in a temporary bare
+repository. They fetch public objects without credentials or a checkout,
+check each sole parent and both path sets, and require a clean
+`git merge-tree --write-tree` result identical to the queued tree. This
+allows upstream edits to different lines of the same file. Both sides
+recheck live main, queue refs and PR tips. Missing history within the
+128-commit fetch, a Git timeout, or stale refs prevent authorization.
+
+The 20-second pickup window starts at dispatch after Linux verification.
+The worker job runs on the verified main revision. The grant, checkout and
+published results remain bound to the exact queue SHA.
+
 ## Full native mode
 
 With `IOS_MINI_NATIVE=true`, `select-native` offers the complete build before
@@ -69,7 +90,8 @@ Debug and Release have separate build roots. The runner's private cache at
 `~/Library/Caches/okou-ios-native` holds one generation of locked source
 checkouts and Xcode compiler caches. A new job claims that slot inside
 `RUNNER_TEMP` on the same volume. It must match the toolchain and lockfile
-and come from an ancestor of the queue base visible in the bounded checkout.
+and come from protected main or one of its ancestors visible in the bounded
+checkout. An unmerged predecessor cannot supply the cache.
 Otherwise the job starts cold. SwiftPM records absolute paths to binary
 dependencies, so changing the checkout or temporary directory forces fresh
 dependency resolution. Each run recreates products and test outputs.
@@ -100,7 +122,9 @@ of the installed policy outside the active directory.
 Verify the file digests after transfer. Keep the membership snapshot outside
 the repository and update both copies after membership changes. Repository
 writers can include outside collaborators. The author and actor checks
-cannot attest to every push to a shared branch. The Mac needs its existing
+cannot attest to every push to a shared branch. Check that the hook's
+`/usr/bin/git` supports `merge-tree --write-tree` (Git 2.38+) and can fetch
+the public repository over HTTPS without credentials. The Mac needs its existing
 GUI LaunchAgent, Python 3.12 and zstd under `~/.local/opt/okou-ios-ci/bin`,
 Xcode 27.1 and one idle iPhone 18 Pro on iOS 27.0. Match the Xcode build
 and both SDK builds to hosted evidence in the Linux importer when upgrading

@@ -107,6 +107,7 @@ mkdir "$build/DerivedData/Build"
 
     def commit(self, subject):
         self.git("commit", "-qam", subject, "--allow-empty")
+        self.env["GITHUB_SHA"] = self.env.get("QUEUE_SHA", "")
         self.env["QUEUE_SHA"] = self.git("rev-parse", "HEAD")
 
     def launch(self, name, tools="test", **settings):
@@ -142,6 +143,16 @@ mkdir "$build/DerivedData/Build"
         self.assertIn("restored: False", self.trial("unmerged"))
         self.commit("new toolchain")
         self.assertIn("restored: False", self.trial("other", tools="different"))
+
+    def test_a_preceding_unmerged_pr_cannot_seed_the_next_build(self):
+        main = self.env["QUEUE_SHA"]
+        self.commit("queued")
+        self.trial("first")
+        (self.root / "first").rename(self.root / "finished")
+        self.commit("next in queue")
+        output = self.trial("first", GITHUB_SHA=main)
+        self.assertNotIn("Restored local Xcode compilation caches", output)
+        self.assertIn("restored: False", output)
 
     def test_moving_to_another_temp_root_re_resolves_absolute_binary_paths(self):
         self.trial("first")
