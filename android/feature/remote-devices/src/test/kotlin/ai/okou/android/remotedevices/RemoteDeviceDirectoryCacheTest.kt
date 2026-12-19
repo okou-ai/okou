@@ -107,9 +107,41 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertEquals(2, h.service.listCalls)
         assertTrue(h.model.uiState.value.directoryRefreshing)
 
+        gate.complete(listOf(device))
+        runCurrent()
+        assertEquals(listOf("host-1", "host-1"), h.service.hostCalls)
+
+        val pauseGate = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { pauseGate.await() }
+        h.model.foregroundChanged(false)
+        h.model.foregroundChanged(true)
+        runCurrent()
+        assertTrue(h.model.uiState.value.directoryRefreshing)
+
         h.model.foregroundChanged(false)
         runCurrent()
         assertFalse(h.model.uiState.value.directoryRefreshing)
+    }
+
+    @Test
+    fun freshCacheReentryProbesEachOwnedHostOnceAfterDirectoryRefresh() = runHarness { h ->
+        val device = ownedDevice(hostIds = listOf("host-1"))
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(listOf("host-1"), h.service.hostCalls)
+
+        h.model.setOpen(open = false)
+        h.clock += 2.minutes
+        val gate = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { gate.await() }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(listOf("host-1"), h.service.hostCalls)
+
+        gate.complete(listOf(device))
+        runCurrent()
+        assertEquals(listOf("host-1", "host-1"), h.service.hostCalls)
     }
 
     @Test

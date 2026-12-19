@@ -19,6 +19,7 @@ import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.remotedevices.RemoteDeviceHostPresence
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.RemoteDevicePolicyChoice
+import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
 import ai.okou.android.remotedevices.RemoteDeviceReleasesInfo
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience
 import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
@@ -27,6 +28,7 @@ import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.remotedevices.formatRemoteDeviceDuration
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
@@ -36,10 +38,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import java.io.IOException
 import java.util.Locale
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +72,7 @@ class WorkspaceComputersScreenTest {
                         CloudComputersMemberUsage("user-1", "You", 2),
                     ),
             ),
+        private val usageHandler: (suspend () -> CloudComputersUsage)? = null,
         private val releases: RemoteDeviceReleasesInfo =
             RemoteDeviceReleasesInfo(desktop = "2.0.0"),
         private val members: List<WorkspaceMemberSummary> =
@@ -82,7 +89,8 @@ class WorkspaceComputersScreenTest {
 
         override suspend fun orgMembers(): List<WorkspaceMemberSummary> = members
 
-        override suspend fun cloudComputersUsage(): CloudComputersUsage = usage
+        override suspend fun cloudComputersUsage(): CloudComputersUsage =
+            usageHandler?.invoke() ?: usage
 
         override suspend fun setServiceAccess(
             deviceId: String,
@@ -148,10 +156,14 @@ class WorkspaceComputersScreenTest {
                 sharedWithMe = true,
             )
 
-    private fun buildModel(service: RemoteDeviceDirectoryService) =
+    private fun buildModel(
+        service: RemoteDeviceDirectoryService,
+        realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
+    ) =
         RemoteDeviceDirectoryModel(
             service = service,
             authorized = { true },
+            realtimeInvalidations = realtimeInvalidations,
             onSessionFailure = {},
         )
 
@@ -360,6 +372,75 @@ class WorkspaceComputersScreenTest {
         compose.onNodeWithTag("cloud-concurrency-bar").assertDoesNotExist()
         compose.onNodeWithTag("cloud-busy-callout").assertDoesNotExist()
         compose.onNodeWithTag("cloud-manage-limit").assertDoesNotExist()
+    }
+
+    @Test
+    fun startupRecoveryHidesCloudComputersSection() {
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = null,
+                    currentUserId = "user-1",
+                    isWorkspaceAdmin = true,
+                    startupRecovery = { Text("Workspace startup recovery") },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Workspace startup recovery").assertIsDisplayed()
+        compose.onNodeWithTag("cloud-computers-section").assertDoesNotExist()
+        compose.onNodeWithTag("cloud-manage-limit").assertDoesNotExist()
+    }
+
+    @Test
+    fun transientCloudRefreshFailurePreservesManageLimitAndSurfacesNotice() {
+        var cloudAttempts = 0
+        val invalidations =
+            MutableSharedFlow<RemoteDeviceRealtimeInvalidation>(extraBufferCapacity = 4)
+        val model =
+            buildModel(
+                service =
+                    StubDirectoryService(
+                        devices = listOf(ownedDevice()),
+                        usageHandler = {
+                            cloudAttempts++
+                            if (cloudAttempts == 1) {
+                                CloudComputersUsage(
+                                    limit = 4,
+                                    active = 1,
+                                    available = 3,
+                                    memberUsage =
+                                        listOf(CloudComputersMemberUsage("user-1", "You", 1)),
+                                )
+                            } else {
+                                throw IOException("transient failure")
+                            }
+                        },
+                    ),
+                realtimeInvalidations = invalidations,
+            )
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    currentUserId = "user-1",
+                    isWorkspaceAdmin = true,
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("cloud-manage-limit").assertIsDisplayed()
+
+        compose.runOnIdle {
+            invalidations.tryEmit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("cloud-manage-limit").assertIsDisplayed()
+        compose.onNodeWithText("Couldn’t load cloud computer status").assertIsDisplayed()
     }
 
     @Test

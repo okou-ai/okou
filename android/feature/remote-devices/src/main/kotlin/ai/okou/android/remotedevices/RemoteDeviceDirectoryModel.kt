@@ -207,7 +207,9 @@ class RemoteDeviceDirectoryModel(
         }
         if (nowCatalogActive && !wasCatalogActive) {
             refreshCloudUsage()
-            refreshOwnedHostPresences(mutableState.value.devices.orEmpty())
+            if (wasActive) {
+                refreshOwnedHostPresences(mutableState.value.devices.orEmpty())
+            }
         }
     }
 
@@ -226,7 +228,6 @@ class RemoteDeviceDirectoryModel(
                 refreshCloudUsage()
             }
             refreshReleasesIfNeeded()
-            refreshOwnedHostPresences(mutableState.value.devices.orEmpty())
         }
     }
 

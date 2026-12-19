@@ -29,6 +29,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadFeedbackAfter
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -66,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -175,13 +177,25 @@ fun ComputersCatalogBody(
     modifier: Modifier = Modifier,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
-    var browserUnavailable by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
-    val directory = retainSearchResultsWhileComposing(state, hasPendingInput)
+    val resumed = rememberDestinationResumed()
+    SideEffect {
+        if (resumed) {
+            announcements.retain(
+                listOfNotNull(state.directoryFailureRound, state.cloudFailureRound),
+            )
+        }
+    }
+    var browserUnavailable by remember(scope, query) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
+    val directory =
+        key(scope, query, state.directoryFailure == RemoteDeviceReadFailure.Unavailable) {
+            retainSearchResultsWhileComposing(state, hasPendingInput)
+        }
     val sections =
         remember(directory.devices, scope, query) {
             computersCatalogSections(directory, scope, query)
         }
-    val showCloudCard = scope == ComputersDirectoryScope.All && query.isEmpty()
+    val showCloudCard =
+        scope == ComputersDirectoryScope.All && query.isEmpty() && startupRecovery == null
     val visibleDevices =
         remember(sections) {
             if (sections == null) emptyList() else sections.mine + sections.shared
@@ -208,7 +222,6 @@ fun ComputersCatalogBody(
         showCloudCard &&
             directory.cloudUsage == null &&
             !directory.cloudFailed &&
-            startupRecovery == null &&
             rememberContentPresentationSkeleton(
                 directory.cloudStartedAt,
                 preparing = waitingForWorkspace,
@@ -238,6 +251,9 @@ fun ComputersCatalogBody(
                         directory.directoryFailure != RemoteDeviceReadFailure.Unavailable
                 }
                 ?.let { PaneReadNotice(it, R.string.computers_refresh_failed) },
+            directory.cloudFailureRound
+                ?.takeIf { showCloudCard && directory.cloudUsage != null }
+                ?.let { PaneReadNotice(it, R.string.computers_cloud_load_failed) },
         )
 
     val restoreFocus = remember { FocusRequester() }
@@ -526,7 +542,7 @@ private fun CloudComputersSection(
     val others = usage?.othersActiveFor(currentUserId) ?: 0
     val hasFiniteLimit = usage != null && usage.limit > 0
     val available = usage?.available?.takeIf { it >= 0 }
-    val showManageLimit = isWorkspaceAdmin && !failed && usage?.limit != 0
+    val showManageLimit = isWorkspaceAdmin && hasFiniteLimit
 
     Column(
         Modifier.fillMaxWidth().padding(top = 8.dp).testTag("cloud-computers-section"),
