@@ -554,6 +554,9 @@ private fun ArtifactPreviewSequenceContent(
                                     val restoringDocument =
                                         actions?.restoring == true ||
                                             model.previewStore.hasPendingZipReturn(entry.source) ||
+                                            model.previewStore.hasPendingSqliteReturn(
+                                                entry.source,
+                                            ) ||
                                             (allowDocumentOverlay &&
                                                 (model.previewStore.hasPendingDocumentReturn(
                                                     entry.source,
@@ -620,6 +623,12 @@ private fun ArtifactPreviewSequenceContent(
                                         it.targetArtifactId == entry.source &&
                                         it.targetOverlayId == null
                                 }
+                            val pendingSqliteReturn =
+                                model.previewStore.sqliteReturnFocus?.takeIf {
+                                    active &&
+                                        it.targetArtifactId == entry.source &&
+                                        it.targetOverlayId == null
+                                }
                             ArtifactPreview(
                                 source = previewSource,
                                 position = position,
@@ -657,6 +666,26 @@ private fun ArtifactPreviewSequenceContent(
                                 onConsumeZipReturnFocus = {
                                     if (pendingZipReturn != null) {
                                         model.previewStore.consumeZipReturnFocus(pendingZipReturn)
+                                    }
+                                },
+                                onOpenSqliteObject = { databaseName, schemaObject ->
+                                    if (
+                                        model.previewStore.openRootSqliteTableOverlay(
+                                            artifactId = entry.source,
+                                            databaseName = databaseName,
+                                            schemaObject = schemaObject,
+                                            initiallyExpanded = expanded.value,
+                                        )
+                                    ) {
+                                        export.leavePreview()
+                                    }
+                                },
+                                sqliteReturnFocusKey = pendingSqliteReturn?.objectKey,
+                                onConsumeSqliteReturnFocus = {
+                                    if (pendingSqliteReturn != null) {
+                                        model.previewStore.consumeSqliteReturnFocus(
+                                            pendingSqliteReturn,
+                                        )
                                     }
                                 },
                                 onOpenWith = toolbarOpenWith.takeIf { active },

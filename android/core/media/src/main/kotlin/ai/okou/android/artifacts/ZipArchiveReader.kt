@@ -176,6 +176,7 @@ enum class ZipEntryKind {
     Audio,
     Document,
     Zip,
+    Database,
     Other,
 }
 
@@ -286,6 +287,7 @@ object ZipArchiveReader {
 
     fun classifyEntry(filename: String): ZipEntryKind {
         if (archiveFormatForFilename(filename) != null) return ZipEntryKind.Zip
+        if (sqliteMimeTypeForFilename(filename) != null) return ZipEntryKind.Database
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isEmpty() || ext == filename.lowercase(Locale.ROOT)) {
             return if (filename.lowercase(Locale.ROOT) in extensionlessDocumentNames) {
@@ -310,6 +312,9 @@ object ZipArchiveReader {
         archiveMimeTypeForFilename(filename)?.let {
             return it
         }
+        sqliteMimeTypeForFilename(filename)?.let {
+            return it
+        }
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isNotEmpty() && ext != filename.lowercase(Locale.ROOT)) {
             archiveDocumentMimeTypeForExtension(ext)?.let {
@@ -332,6 +337,7 @@ object ZipArchiveReader {
             ZipEntryKind.Document -> MAX_ZIP_TEXT_BYTES
             ZipEntryKind.Image -> MAX_IMAGE_BYTES
             ZipEntryKind.Zip -> MAX_ZIP_BYTES
+            ZipEntryKind.Database -> MAX_SQLITE_BYTES
             ZipEntryKind.Pdf,
             ZipEntryKind.Video,
             ZipEntryKind.Audio,

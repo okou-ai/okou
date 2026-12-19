@@ -100,15 +100,18 @@ internal fun ArtifactDocumentHost(
     val interactive = LocalDestinationInteractive.current
     val overlay = retainLivePageContent(interactive, model.previewStore.documentOverlay)
     val zipStack = retainLivePageContent(interactive, model.previewStore.zipEntryStack)
+    val sqliteOverlay = retainLivePageContent(interactive, model.previewStore.sqliteTableOverlay)
     val backStack: List<Any> = buildList {
         add(RootDocumentPage)
         if (overlay != null) add(overlay)
         addAll(zipStack)
+        if (sqliteOverlay != null) add(sqliteOverlay)
     }
     val rootReading = rememberArtifactPageHolder()
     val topZip = zipStack.lastOrNull()
     val backHandler: (() -> Unit)? =
         when {
+            sqliteOverlay != null -> ({ model.previewStore.popSqliteTableOverlay(sqliteOverlay) })
             topZip != null -> ({ model.previewStore.popZipOverlay(topZip) })
             overlay != null -> ({ model.previewStore.closeDocumentOverlay(overlay) })
             else -> null
@@ -120,6 +123,7 @@ internal fun ArtifactDocumentHost(
             when (page) {
                 is ArtifactDocumentOverlay -> "doc:${page.overlayId}"
                 is ZipEntryOverlay -> "zip:${page.overlayId}"
+                is SqliteTableOverlay -> "sqlite:${page.overlayId}"
                 else -> RootDocumentPage
             }
         },
@@ -149,6 +153,27 @@ internal fun ArtifactDocumentHost(
             artifactPreviewTransition(direction, image)
         },
     ) { entry ->
+        if (entry is SqliteTableOverlay) {
+            val preview by
+                remember(model, entry.openerArtifactId) {
+                        model.observePreview(entry.openerArtifactId)
+                    }
+                    .collectAsStateWithLifecycle()
+            val liveCanExport =
+                entry.canExport &&
+                    preview?.let {
+                        !it.problem.isImageUnavailable &&
+                            it.access?.previewOnly != true &&
+                            it.access?.save != null
+                    } != false
+            SqliteTableDetailScreen(
+                overlay = entry,
+                wide = wide,
+                onBack = { model.previewStore.popSqliteTableOverlay(entry) },
+                canExport = liveCanExport,
+            )
+            return@OkouNavDisplay
+        }
         if (entry is ZipEntryOverlay) {
             val preview by
                 remember(model, entry.openerArtifactId) {
@@ -175,8 +200,20 @@ internal fun ArtifactDocumentHost(
                         initiallyExpanded = expanded,
                     )
                 },
+                onOpenSqliteObject = { name, file, schemaObject, canExport, expanded ->
+                    model.previewStore.openZipSqliteTableOverlay(
+                        parent = entry,
+                        databaseName = name,
+                        databaseFile = file,
+                        schemaObject = schemaObject,
+                        canExport = canExport,
+                        initiallyExpanded = expanded,
+                    )
+                },
                 returnFocus = model.previewStore.zipReturnFocus,
                 onConsumeReturnFocus = model.previewStore::consumeZipReturnFocus,
+                sqliteReturnFocus = model.previewStore.sqliteReturnFocus,
+                onConsumeSqliteReturnFocus = model.previewStore::consumeSqliteReturnFocus,
                 canExportArchive = {
                     val live = latestPreview
                     live != null &&
@@ -184,7 +221,10 @@ internal fun ArtifactDocumentHost(
                         live.access?.previewOnly != true &&
                         live.access?.save != null
                 },
-                isCurrentOverlay = { model.previewStore.zipEntryStack.lastOrNull() === entry },
+                isCurrentOverlay = {
+                    model.previewStore.zipEntryStack.lastOrNull() === entry &&
+                        model.previewStore.sqliteTableOverlay == null
+                },
             )
             return@OkouNavDisplay
         }

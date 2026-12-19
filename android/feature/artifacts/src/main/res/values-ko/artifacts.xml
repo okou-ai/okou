@@ -93,4 +93,39 @@
     <string name="artifact_table_truncated_of_total">전체 %2$s 중 처음 %1$s행만 표시 중입니다.</string>
     <string name="artifact_table_truncated_exportable">처음 %1$s행만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
     <string name="artifact_table_truncated">처음 %1$s행만 표시 중입니다.</string>
+    <string name="artifact_database">SQLite 데이터베이스</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="other">테이블 %d개</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="other">뷰 %d개</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="other">%d열</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="other">%1$s행</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+행</string>
+    <string name="artifact_sqlite_column_count_capped">%1$s+열</string>
+    <string name="artifact_sqlite_empty">이 데이터베이스에는 테이블이나 뷰가 없습니다</string>
+    <string name="artifact_sqlite_too_large">32MB를 초과하는 데이터베이스는 미리 볼 수 없습니다</string>
+    <string name="artifact_sqlite_invalid">이 데이터베이스를 열 수 없습니다</string>
+    <string name="artifact_sqlite_table_load_failed">이 테이블을 불러올 수 없습니다</string>
+    <string name="artifact_sqlite_table_empty">이 테이블에는 행이 없습니다</string>
+    <string name="artifact_sqlite_tables_section">테이블</string>
+    <string name="artifact_sqlite_views_section">뷰</string>
+    <string name="artifact_sqlite_unsupported_section">지원되지 않음</string>
+    <string name="artifact_sqlite_view_label">뷰</string>
+    <string name="artifact_sqlite_virtual_label">가상 테이블 · 지원되지 않음</string>
+    <string name="artifact_sqlite_schema_action">테이블 스키마</string>
+    <string name="artifact_sqlite_schema_title">스키마</string>
+    <string name="artifact_sqlite_schema_empty">열 세부 정보가 없습니다</string>
+    <string name="artifact_sqlite_primary_key">기본 키</string>
+    <string name="artifact_sqlite_back">데이터베이스로 돌아가기</string>
+    <string name="artifact_sqlite_truncated_objects">처음 %1$s개 항목만 표시 중입니다.</string>
+    <string name="artifact_sqlite_truncated_columns">처음 %1$s열만 표시 중입니다.</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">처음 %1$s열만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">처음 %1$s행 및 %2$s열만 표시 중입니다.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">처음 %1$s행 및 %2$s열만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
 </resources>

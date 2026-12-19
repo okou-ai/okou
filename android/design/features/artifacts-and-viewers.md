@@ -37,7 +37,7 @@ sites without an embedded web view.
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Full-screen vs. panel   | Content previews open full screen on phones (`< 840dp`) and in the detail pane on wide windows (`>= 840dp`, with `fullscreen` / `fullscreen_exit` expand/collapse). Action-confirmation flows (Mail review, Share preview) and unpreviewable ephemeral local files stay in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
 | Spatial & canvas media  | Images, videos, video avatars, PDFs, and hosted HTML presentations use the `64dp` media viewer toolbar with **0dp stage padding** below the bar.                                                      |
-| Linear reading content  | Markdown, plain text, CSV/TSV, JSON, code, configuration, and archive listings center a reading column up to `768dp` (`20dp` phone / `32dp` wide horizontal insets, `16dp` top, `24dp` bottom).       |
+| Linear reading content  | Markdown, plain text, CSV/TSV, JSON, code, configuration, archive listings, and SQLite database overviews center a reading column up to `768dp` (`20dp` phone / `32dp` wide horizontal insets, `16dp` top, `24dp` bottom). |
 | Light media & fallbacks | Audio, published website covers, `.pptx` presentations, and unsupported file fallbacks use the centered reading frame with structured metadata and shared controls.                                   |
 | System bars             | Always keep status and navigation bars visible within safe insets (no immersive hiding).                                                                                                              |
 
@@ -190,6 +190,48 @@ entries stream on demand without caching an intermediate decoded file on disk.
   immediately when swiping away, popping Back, closing, or losing
   access—restoring scroll position and row focus on Back.
 
+### SQLite databases
+
+Inspect read-only SQLite 3 database files (`.sqlite`, `.sqlite3`, `.db`, and
+`application/vnd.sqlite3` / `application/x-sqlite3`) on-device across remote
+artifacts, Markdown-linked artifacts, chat attachments, local draft and Mail
+attachments, and archive entries under the `SQLite database` type label. Enforce
+a `32 MiB` file ceiling, validate the 16-byte SQLite 3 header before opening
+(demoting non-SQLite `.db` files back to generic `File` / unsupported preview
+without mislabeling them as databases), and open exclusively in read-only
+immutable mode without creating WAL or SHM sidecar files or executing view
+queries during schema discovery.
+
+- **Database overview:** Centered reading frame (`768dp` max width) with
+  `database` header icon, `SQLite database` type label, and single-line
+  `bodyMedium` `OnSurfaceVariant` summary (table count, view count when present,
+  and file size). Group items under `titleSmall` `OnSurfaceVariant` headings in
+  segmented list cards (`Tables` with `table_chart`, `Views` with `visibility`,
+  and disabled `Unsupported` virtual tables with `block`, `38%` `OnSurface`,
+  `Virtual table · Unsupported` subtitle, and no chevron), capped at `200`
+  objects with an inline truncation notice when exceeded. Show column count and
+  bounded row count (`1,000+ rows` cap) on table rows and column count + `View`
+  on view rows. Show centered status states (`This database has no tables or
+  views`, `Databases over 32 MB can’t be previewed`, `Couldn’t open this
+  database`) with no manual retry button while preserving permitted export and
+  `Open with` actions.
+- **Table and view detail:** Tapping a table or view opens a full-bleed (`0dp`
+  stage padding) 2D scrolling data-table overlay using the detail top bar (table
+  or view name, column/row subtitle, wide-pane `fullscreen`/`fullscreen_exit`,
+  `info` `Table schema` action, and `content_copy` `Copy table` TSV action with
+  bottom Snackbar confirmation). Tapping `Table schema` opens the shared
+  adaptive panel titled `Schema` listing columns (`TYPE · Primary key` when
+  present) and restores focus to the `Table schema` button on dismiss. Cap
+  rendered pages at `64` columns, up to `500` rows within a `4,000`-cell budget,
+  and `1,024`-character cell text previews, displaying a concise inline
+  `bodyMedium` `OnSurfaceVariant` truncation notice above the grid when bounded
+  (omitting save/open guidance when export is not permitted). Pin the
+  `SurfaceContainerHigh` SemiBold column header row above vertically scrolling
+  alternating `Background`/`SurfaceContainerLow` rows with `1dp`
+  `OutlineVariant` dividers, synchronized horizontal scrolling, selectable text,
+  italic `OnSurfaceVariant` `NULL`, `[BLOB, <size>]`, and tabular numerals.
+  Restore focus and scroll position to the tapped overview row on Back.
+
 ## Media viewers
 
 All media viewers reuse the application-owned
@@ -304,7 +346,8 @@ presentation).
   framing across phones and wide two-pane expand/collapse.
 - Verify continuous browsing across mixed media/documents/tables, horizontal
   boundary gesture handoff, recursive archive (`.zip`/`.tar`/`.tar.gz`/`.tgz`)
-  drill-down and cleanup, and Markdown single-level overlay chaining.
+  drill-down and cleanup, SQLite database overview/table detail/schema panel/TSV
+  copy/non-SQLite `.db` demotion, and Markdown single-level overlay chaining.
 - Verify image zoom/TalkBack custom actions, video paused-on-entry vs.
   immediate inline Play, playback speed menu (`0.5x–2x`), player-level mute
   (including pre-play toggle, per-item persistence across pager swipes, and

@@ -65,5 +65,6 @@ dependencies {
     testImplementation(libs.lifecycle.viewmodel.compose)
     testImplementation(libs.mockwebserver)
     testImplementation(libs.robolectric)
+    testImplementation(libs.sqlite.host)
     testImplementation(libs.test.core.ktx)
 }

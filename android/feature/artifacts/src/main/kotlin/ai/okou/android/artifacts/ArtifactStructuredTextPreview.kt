@@ -55,7 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val StructuredTableHorizontalPadding = 12.dp
-private val StructuredTableCellPadding =
+internal val StructuredTableCellPadding =
     PaddingValues(horizontal = StructuredTableHorizontalPadding, vertical = 8.dp)
 private val StructuredTableMinimumColumnWidth = 64.dp
 private val StructuredTableMaximumColumnWidth = 240.dp
@@ -266,7 +266,7 @@ private fun ArtifactCodePreview(
 }
 
 @Composable
-private fun rememberStructuredCopyAction(
+internal fun rememberStructuredCopyAction(
     text: () -> String,
     @StringRes copiedMessage: Int,
     @StringRes failedMessage: Int,
@@ -292,7 +292,7 @@ private fun rememberStructuredCopyAction(
 }
 
 @Composable
-private fun structuredTableColumnWidths(rows: List<List<String>>, available: Dp): List<Dp> {
+internal fun structuredTableColumnWidths(rows: List<List<String>>, available: Dp): List<Dp> {
     val measurer = rememberTextMeasurer()
     val body = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current

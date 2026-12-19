@@ -93,4 +93,39 @@
     <string name="artifact_table_truncated_of_total">Menampilkan %1$s baris pertama dari %2$s.</string>
     <string name="artifact_table_truncated_exportable">Menampilkan %1$s baris pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
     <string name="artifact_table_truncated">Menampilkan %1$s baris pertama.</string>
+    <string name="artifact_database">Database SQLite</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="other">%d tabel</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="other">%d tampilan</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="other">%d kolom</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="other">%1$s baris</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ baris</string>
+    <string name="artifact_sqlite_column_count_capped">%1$s+ kolom</string>
+    <string name="artifact_sqlite_empty">Database ini tidak memiliki tabel atau tampilan</string>
+    <string name="artifact_sqlite_too_large">Database di atas 32 MB tidak dapat dipratinjau</string>
+    <string name="artifact_sqlite_invalid">Database ini tidak dapat dibuka</string>
+    <string name="artifact_sqlite_table_load_failed">Tabel ini tidak dapat dimuat</string>
+    <string name="artifact_sqlite_table_empty">Tabel ini tidak memiliki baris</string>
+    <string name="artifact_sqlite_tables_section">Tabel</string>
+    <string name="artifact_sqlite_views_section">Tampilan</string>
+    <string name="artifact_sqlite_unsupported_section">Tidak didukung</string>
+    <string name="artifact_sqlite_view_label">Tampilan</string>
+    <string name="artifact_sqlite_virtual_label">Tabel virtual · Tidak didukung</string>
+    <string name="artifact_sqlite_schema_action">Skema tabel</string>
+    <string name="artifact_sqlite_schema_title">Skema</string>
+    <string name="artifact_sqlite_schema_empty">Detail kolom tidak tersedia</string>
+    <string name="artifact_sqlite_primary_key">Kunci utama</string>
+    <string name="artifact_sqlite_back">Kembali ke database</string>
+    <string name="artifact_sqlite_truncated_objects">Menampilkan %1$s item pertama.</string>
+    <string name="artifact_sqlite_truncated_columns">Menampilkan %1$s kolom pertama.</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">Menampilkan %1$s kolom pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">Menampilkan %1$s baris dan %2$s kolom pertama.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Menampilkan %1$s baris dan %2$s kolom pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
 </resources>
