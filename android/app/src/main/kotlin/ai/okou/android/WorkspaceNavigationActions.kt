@@ -34,6 +34,7 @@ import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.CustomConnectorEditorState
+import ai.okou.android.connectors.toConnectorEntry
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactsDestination
 import ai.okou.android.state.ConnectorDirectoryScope

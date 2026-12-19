@@ -19,6 +19,7 @@ import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.CustomConnectorIconResult
+import ai.okou.android.connectors.toConnectorEntry
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.DirectoryOpeningRow

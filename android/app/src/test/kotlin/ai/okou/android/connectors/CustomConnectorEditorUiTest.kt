@@ -258,7 +258,8 @@ class CustomConnectorEditorUiTest {
                 .performScrollTo()
                 .performTextReplacement("read")
 
-            val expectedRedirect = customConnectorOAuthRedirectUrl(BuildConfig.WEB_ORIGIN)
+            val expectedRedirect =
+                "${BuildConfig.WEB_ORIGIN.trimEnd('/')}/connectors/custom/callback"
             compose
                 .onNodeWithTag("custom-connector-oauth-redirect-url")
                 .performScrollTo()
