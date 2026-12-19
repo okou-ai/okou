@@ -2,6 +2,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isJSONRPCRequest } from "@modelcontextprotocol/client";
 import { prepareContentBundle } from "@okouai/core/content-bundle";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 import { testContext } from "../../../test/cli-context";
@@ -80,6 +81,14 @@ it("rejects tampered bytes before writing any files", async () => {
   expect(await readdir(root)).toEqual([]);
 });
 
+function skillRollout(enabled: boolean) {
+  return http.get("https://api.okou.ai/api/feature-switches/enabled", () => {
+    return HttpResponse.json({
+      enabled: enabled ? [FeatureSwitchKey.OnDemandConnectorSkills] : [],
+    });
+  });
+}
+
 function missingSkill() {
   return http.get(endpoint, () => {
     return HttpResponse.json(
@@ -102,6 +111,7 @@ it("writes a private MCP guide with CLI usage and permitted tool summaries witho
   const methods: string[] = [];
   cli.use(
     missingSkill(),
+    skillRollout(true),
     stubRunMcpConnectors([connector], "https://api.okou.ai"),
     http.post(connector.endpoint, async ({ request }) => {
       const rpc: unknown = await request.json();
@@ -150,6 +160,7 @@ it("preserves the missing skill error when only an MCP display name matches", as
   vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
   cli.use(
     missingSkill(),
+    skillRollout(true),
     stubRunMcpConnectors(
       [runMcpConnector({ displayName: "github" })],
       "https://api.okou.ai",
@@ -158,4 +169,23 @@ it("preserves the missing skill error when only an MCP display name matches", as
   const result = await cli.runCli(["connector", "skill", "github"]);
   expect(result.code).toBe(1);
   expect(result.stderr).toContain("404: Skill unavailable");
+});
+
+it("keeps skill lookup unavailable without contacting MCP when on-demand skills are disabled", async () => {
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+  const connector = runMcpConnector();
+  const requests: string[] = [];
+  cli.use(
+    missingSkill(),
+    skillRollout(false),
+    stubRunMcpConnectors([connector], "https://api.okou.ai"),
+    http.post(connector.endpoint, ({ request }) => {
+      requests.push(request.url);
+      return HttpResponse.error();
+    }),
+  );
+  const result = await cli.runCli(["connector", "skill", connector.slug]);
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain("404: Skill unavailable");
+  expect(requests).toEqual([]);
 });

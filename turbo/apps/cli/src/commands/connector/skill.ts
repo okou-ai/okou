@@ -8,9 +8,13 @@ import {
 import { Command } from "commander";
 import { ApiRequestError } from "../../lib/api/core/client-factory";
 import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
-import { getConnectorSkill } from "../../lib/api/domains/connectors";
+import {
+  getConnectorSkill,
+  onDemandConnectorSkillsEnabled,
+} from "../../lib/api/domains/connectors";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { downloadArchive } from "../../lib/download-archive";
+import { generateMcpSkill } from "../mcp/skill";
 
 async function skillFiles(slug: string): Promise<readonly ContentBundleFile[]> {
   let download;
@@ -25,7 +29,8 @@ async function skillFiles(slug: string): Promise<readonly ContentBundleFile[]> {
     ) {
       throw error;
     }
-    const { generateMcpSkill } = await import("../mcp/skill");
+    // The skill endpoint also returns NOT_FOUND when the rollout is disabled.
+    if (!(await onDemandConnectorSkillsEnabled())) throw error;
     const skill = await generateMcpSkill(slug);
     if (!skill) throw error;
     return [{ path: "SKILL.md", content: Buffer.from(skill) }];
