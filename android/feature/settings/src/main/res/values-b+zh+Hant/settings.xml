@@ -40,7 +40,6 @@
     <string name="settings_accounts_web_manage">在 Web 管理模型帳號</string>
     <string name="settings_accounts_web_reconnect">在 Web 重新連接</string>
     <string name="settings_model_account_fallback">帳號 %1$d</string>
-    <string name="settings_account_reconnect">需要重新連接</string>
     <string name="settings_account_switching">正在切換…</string>
     <string name="settings_account_switch_failed">未能切換模型帳號</string>
     <string name="settings_account_reset_title">重設用量？</string>

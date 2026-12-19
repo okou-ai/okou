@@ -20,6 +20,7 @@ import ai.okou.android.chat.cameraCapturesRoot
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberChatCameraCapture
+import ai.okou.android.core.ui.R as UiR
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -870,7 +871,7 @@ class ChatCameraAttachmentRootTest {
                 tag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
                 dismissConnectorSheet()
                 tag("message_input").performClick().performTextInput("Lock composer while sending")
-                desc(forYouApp.getString(R.string.composer_send)).performClick()
+                desc(forYouApp.getString(UiR.string.composer_send)).performClick()
                 waitUntilIdle { submitted.count == 0L }
                 tag("chat-options-button").assertIsDisplayed().assertIsNotEnabled()
                 tag("chat-options-camera").assertDoesNotExist()

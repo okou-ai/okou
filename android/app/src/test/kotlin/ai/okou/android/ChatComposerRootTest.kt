@@ -17,6 +17,7 @@ import ai.okou.android.chat.PendingText
 import ai.okou.android.chat.RunControlPhase
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.plainText
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.preferences.MemberPreferences
 import android.content.Intent
 import android.os.Looper
@@ -960,7 +961,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         awaitDurable { it.canSend(ComposerTarget()) }
         input().assertTextContains(early)
         sendButton().assertIsEnabled()
-        text(app.getString(R.string.retry)).gone()
+        text(app.getString(UiR.string.retry)).gone()
         val chats = readySession(checkNotNull(activity)).chats
         clickBack()
         // Returning to the list restores the reads used by history warming.
@@ -988,7 +989,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             input.assertTextContains(prompt)
             mic.gone()
             assertEquals(emptyWidth, input.bounds().width)
-            text(app.getString(R.string.retry)).gone()
+            text(app.getString(UiR.string.retry)).gone()
             send.assertIsEnabled().performClick()
             awaitConversation { app.fixture.inputs.size == 1 }
             assertEquals(prompt, app.fixture.inputs.values.single().str("prompt"))

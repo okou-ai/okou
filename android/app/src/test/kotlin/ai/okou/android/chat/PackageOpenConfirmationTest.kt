@@ -4,8 +4,6 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.MailDraftBatch
-import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
@@ -370,7 +368,7 @@ internal class PackageOpenConfirmationTest {
 
                 override suspend fun send(id: String): MailDraft = error("Unused in test")
 
-                override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+                override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
                     error("Unused in test")
 
                 override suspend fun delete(id: String) = Unit
@@ -405,6 +403,7 @@ internal class PackageOpenConfirmationTest {
                             model = model,
                             id = "10000000-0000-4000-8000-000000000099",
                             part = attachment,
+                            attachmentHost = AppMailAttachmentHost,
                             close = {},
                         )
                     }

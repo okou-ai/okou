@@ -21,6 +21,8 @@ import ai.okou.android.artifacts.messageArtifactIdentity
 import ai.okou.android.artifacts.messageArtifactLink
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
+import ai.okou.android.connectors.ConnectorBrandIcon
+import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -915,12 +917,23 @@ private fun HistoryMarkdownContent(
                                 imageScope.messageBlock,
                                 Modifier.conversationFrame(),
                             )
-                        is ConversationActionBlock.Mail ->
+                        is ConversationActionBlock.Mail -> {
+                            val cardFocusKey = "$focusPrefix/${insert.start}"
+                            val action = conversationLink(insert.block.originalUrl)
                             MailReviewCard(
-                                insert.block,
-                                "$focusPrefix/${insert.start}",
-                                links,
-                                Modifier.conversationFrame(),
+                                review = insert.block.review,
+                                model = LocalConversationActionCards.current?.mailDrafts,
+                                canOpen = action != null && links?.canOpen(action) == true,
+                                onOpen = {
+                                    if (action != null) links?.open(action, cardFocusKey)
+                                },
+                                focusKey = cardFocusKey,
+                                restoreFocusKey = links?.restoreKey,
+                                onFocusRestored = { links?.restored() },
+                                modifier = Modifier.conversationFrame(),
+                                renderProviderMark = { mark, size ->
+                                    (mark as? ConnectorBrandIcon)?.let { ConnectorMark(it, size) }
+                                },
                             ) {
                                 ConversationLinkText(
                                     text.subSequence(insert.start, insert.end),
@@ -930,6 +943,7 @@ private fun HistoryMarkdownContent(
                                     alignment = alignment,
                                 )
                             }
+                        }
                     }
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"

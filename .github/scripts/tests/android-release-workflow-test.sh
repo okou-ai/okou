@@ -605,6 +605,7 @@ assert core_count_step['run'] == (
     'android/core/api-artifacts/build/test-results/test '
     'android/core/api-common/build/test-results/test '
     'android/core/api-connectors/build/test-results/test '
+    'android/core/api-mail/build/test-results/test '
     'android/core/api-push/build/test-results/test '
     'android/core/api-remote-devices/build/test-results/test '
     'android/core/api-settings/build/test-results/test '
@@ -618,6 +619,7 @@ assert core_count_step['run'] == (
     'android/core/ui/build/test-results/testDebugUnitTest '
     'android/feature/artifacts/build/test-results/testDebugUnitTest '
     'android/feature/connectors/build/test-results/testDebugUnitTest '
+    'android/feature/mail/build/test-results/testDebugUnitTest '
     'android/feature/remote-devices/build/test-results/testDebugUnitTest '
     'android/feature/settings/build/test-results/testDebugUnitTest '
     'android/feature/workflows/build/test-results/testDebugUnitTest'
@@ -771,19 +773,19 @@ fi
     script_checks = ['scripts/gradle.test.py', 'scripts/generate-open-source-licenses.test.py']
     build_tasks = [
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:api-artifacts:test',
-        ':core:api-common:test', ':core:api-connectors:test', ':core:api-push:test',
+        ':core:api-common:test', ':core:api-connectors:test', ':core:api-mail:test', ':core:api-push:test',
         ':core:api-remote-devices:test', ':core:api-settings:test', ':core:api-workflows:test',
         ':core:auth:testDebugUnitTest',
         ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:network:test',
         ':core:push:testDebugUnitTest', ':core:realtime:testDebugUnitTest', ':core:ui:testDebugUnitTest',
         ':feature:artifacts:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
-        ':feature:remote-devices:testDebugUnitTest', ':feature:settings:testDebugUnitTest',
-        ':feature:workflows:testDebugUnitTest',
+        ':feature:mail:testDebugUnitTest', ':feature:remote-devices:testDebugUnitTest',
+        ':feature:settings:testDebugUnitTest', ':feature:workflows:testDebugUnitTest',
     ]
     module_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
         ':core:media:lintDebug', ':core:push:lintDebug', ':core:realtime:lintDebug', ':core:ui:lintDebug',
-        ':feature:artifacts:lintDebug', ':feature:connectors:lintDebug',
+        ':feature:artifacts:lintDebug', ':feature:connectors:lintDebug', ':feature:mail:lintDebug',
         ':feature:remote-devices:lintDebug', ':feature:settings:lintDebug',
         ':feature:workflows:lintDebug',
     ]

@@ -792,7 +792,7 @@ class PendingWorkspaceRootTest {
         await { sessionState().let { it.stage == SessionStage.Unavailable && !it.working } }
         compose.openChatListSettings()
         text(str(R.string.auth_unavailable)).performScrollTo().assertIsDisplayed()
-        text(str(R.string.retry)).assertDoesNotExist()
+        text(str(UiR.string.retry)).assertDoesNotExist()
         desc("Back").performClick()
         text(CACHED_CHAT).assertExists()
     }

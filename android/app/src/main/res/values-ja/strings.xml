@@ -7,7 +7,6 @@
     <string name="controls_stop">実行中の作業を停止</string>
     <string name="controls_stop_failed">タスクを停止できませんでした。</string>
     <string name="settings">設定</string>
-    <string name="retry">再試行</string>
     <string name="auth_preparing_workspace">ワークスペースを準備しています…</string>
     <string name="auth_choose_workspace">ワークスペースを選択</string>
     <string name="auth_no_workspace">アクセスできるワークスペースがありません</string>
@@ -37,7 +36,6 @@
     <string name="composer_new_project">このプロジェクトで新しいチャット</string>
     <string name="composer_message">メッセージ</string>
     <string name="composer_empty_prompt">何をお手伝いしましょうか？</string>
-    <string name="composer_send">送信</string>
     <string name="composer_send_to">送信先</string>
     <string name="composer_use_project_name">この名前を使用</string>
     <string name="composer_project_target_unavailable">このプロジェクトは利用できません。別の送信先を選択してください。</string>
@@ -102,7 +100,6 @@
     <string name="conversation_browser_session_loading">ブラウザの詳細を読み込み中…</string>
     <string name="banking_title">個人銀行へのアクセス</string>
     <string name="banking_scope">読み取り専用 · 自動実行はオフ</string>
-    <string name="conversation_action_check_status">状態を確認</string>
     <string name="banking_connect">銀行を接続</string>
     <string name="banking_review">口座を選択</string>
     <string name="banking_manage">管理</string>

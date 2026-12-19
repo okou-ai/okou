@@ -6,6 +6,7 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -324,7 +325,7 @@ class VoiceGestureTest {
                 hasDraft = true
             }
             advance(32)
-            val send = desc(R.string.composer_send)
+            val send = desc(UiR.string.composer_send)
             assertEquals(start, send.bounds())
             popupMic.assertExists()
 
@@ -371,7 +372,7 @@ class VoiceGestureTest {
 
         // Drive the gesture from the rendered labels, independently of the hit-test model.
         val textCenter = text(R.string.voice_text).screenCenter()
-        val sendCenter = text(R.string.composer_send).screenCenter()
+        val sendCenter = text(UiR.string.composer_send).screenCenter()
         shown(R.string.voice_recording)
         assertTrue(textCenter.x > origin.x)
         assertTrue(sendCenter.x > origin.x)
@@ -399,7 +400,7 @@ class VoiceGestureTest {
         mic.touchDown()
         advance(1000)
         assertCenterNear(tag("voice_overlay_mic"), origin)
-        assertTrue(text(R.string.composer_send).screenCenter().x > origin.x)
+        assertTrue(text(UiR.string.composer_send).screenCenter().x > origin.x)
         mic.touchUp()
         assertHoldState(VoiceAction.Draft)
     }
@@ -460,7 +461,7 @@ class VoiceGestureTest {
     fun directionReleasesToTextWithoutMessageTargets() {
         val mic = holdMic(mode = VoiceMode.Dictation)
         shown(R.string.voice_release_text)
-        absent(R.string.voice_text, R.string.composer_send)
+        absent(R.string.voice_text, UiR.string.composer_send)
         mic.touchUp()
         assertHoldState(VoiceAction.Text)
     }
@@ -468,7 +469,7 @@ class VoiceGestureTest {
     @Test
     fun pendingMessageKeepsToTextAndDisarmsTheSendArea() {
         val mic = holdMic(mode = VoiceMode.Draft)
-        absent(R.string.composer_send)
+        absent(UiR.string.composer_send)
         mic.dragBy(-132, -28)
         shown(R.string.voice_release_text)
         mic.dragBy(-28, -132, release = true)
@@ -504,9 +505,9 @@ class VoiceGestureTest {
             }
         }
         val micLabel = str(R.string.voice_record)
-        val sendLabel = str(R.string.composer_send)
+        val sendLabel = str(UiR.string.composer_send)
         val mic = desc(R.string.voice_record)
-        val send = desc(R.string.composer_send)
+        val send = desc(UiR.string.composer_send)
         val bounds = mic.bounds()
         fun frame(node: SemanticsNodeInteraction) = node.captureToImage().asAndroidBitmap()
         val original = frame(mic)
@@ -588,7 +589,7 @@ class VoiceGestureTest {
                 Box(Modifier.fillMaxSize()) { VoiceOverlay(hold) }
             }
         }
-        shown(R.string.voice_text, R.string.composer_send, R.string.voice_release_draft)
+        shown(R.string.voice_text, UiR.string.composer_send, R.string.voice_release_draft)
         compose.onNodeWithText("08 / 60 s").assertIsDisplayed()
         val targets = onIdle { checkNotNull(capture.targets) }
         onIdle {
@@ -619,7 +620,7 @@ class VoiceGestureTest {
                 ComposerActionButton({ null }, null, enabled = false, onSend = {})
             }
         }
-        val pixels = desc(R.string.composer_send).captureToImage().toPixelMap()
+        val pixels = desc(UiR.string.composer_send).captureToImage().toPixelMap()
         val actual = pixels[pixels.width / 2, with(compose.density) { 8.dp.roundToPx() }]
         assertTrue(
             "Expected M3 default disabled container $expectedContainer, saw $actual",

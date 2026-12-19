@@ -83,7 +83,7 @@ class ForYouFeedbackRootTest : ForYouRootFixture() {
         assertEquals(1, fixture.feedback.size)
         if (!failure.isDisplayed()) failure.performScrollTo()
         failure.assertIsDisplayed()
-        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
         if (cancelBounds == null) {
             if (!cancel.isDisplayed()) cancel.performScrollTo()
             cancel.assertIsDisplayed()

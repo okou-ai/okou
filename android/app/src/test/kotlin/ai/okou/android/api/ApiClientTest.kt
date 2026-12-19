@@ -1,23 +1,14 @@
 package ai.okou.android.api
 
 import ai.okou.android.api.generated.OrganizationRole
-import ai.okou.android.chat.CanonicalMailDraftService
-import ai.okou.android.chat.MailDraftProvider
 import ai.okou.android.requireRequest
-import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.Dispatcher
@@ -83,132 +74,6 @@ class ApiClientTest {
     }
 
     private suspend fun ApiClient.writePost() = markAllRead()
-
-    @Test
-    fun mailBindingsUseAuthenticatedPathsAndBoundChunkedPartResponses() = runTest {
-        val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
-        val part = "message/part 1"
-        val route = "/api/mail/drafts/$id"
-        val tokens =
-            object : WorkspaceTokenProvider {
-                var renewals = 0
-
-                override suspend fun token() = "workspace-token"
-
-                override suspend fun renew(rejectedToken: String): String {
-                    renewals++
-                    return "replacement"
-                }
-            }
-        client(tokens).use { api ->
-            val service = CanonicalMailDraftService(api)
-            val gmailDraft =
-                """{"mailDraftId":"$id","mailDraft":{"from":"sender@example.com","to":["rec@example.com"],"cc":[],"bcc":[],"subject":"Preview","body":"Contents","status":"draft","detailAvailable":true,"attachments":[{"filename":"notes.txt","contentType":"text/plain","size":12,"partId":"1"}],"provider":"gmail","gmailMessageId":"original-message"}}"""
-            enqueue(
-                response(
-                    """{"mailDraftId":"$id","mailDraft":{"from":"sender@example.com","to":["rec@example.com"],"cc":[],"bcc":[],"subject":"Preview","body":"Contents","status":"draft","detailAvailable":true,"attachments":[],"provider":"outlook"}}""",
-                ),
-                response(gmailDraft),
-                response(gmailDraft.replace("original-message", "replaced-message")),
-                MockResponse().setChunkedBody("part", 2),
-                MockResponse().setChunkedBody("over limit", 2),
-                status(401),
-                status(204),
-                status(401),
-                MockResponse().setChunkedBody("download", 2),
-            )
-            assertEquals(MailDraftProvider.OUTLOOK, service.get(id).provider)
-            val original = service.get(id)
-            val replacement = service.get(id)
-            assertEquals(original.attachments, replacement.attachments)
-            assertNotEquals(original, replacement)
-            assertArrayEquals("part".encodeToByteArray(), service.part(id, part, 4))
-            failure<ApiFailure.IncompatibleResponse> { service.part(id, part, 4) }
-            assertEquals(401, failure<ApiFailure.Http> { service.send(id) }.status)
-            assertEquals(0, tokens.renewals)
-            service.delete(id)
-            val file = File.createTempFile("okou-mail-test", ".part")
-            try {
-                service.downloadPart(id, part, file, 8)
-                assertEquals("download", file.readText())
-            } finally {
-                file.delete()
-            }
-            assertEquals(1, tokens.renewals)
-            val requests = List(9) { server.requireRequest() }
-            assertEquals(
-                listOf("GET", "GET", "GET", "GET", "GET", "POST", "DELETE", "GET", "GET"),
-                requests.map { it.method },
-            )
-            assertEquals(List(3) { route }, requests.take(3).map { it.path })
-            assertEquals(
-                listOf("api", "mail", "drafts", id, "attachments", part),
-                requests[3].requestUrl?.pathSegments,
-            )
-            assertEquals("$route/send", requests[5].path)
-            assertEquals(route, requests[6].path)
-            assertEquals(requests[3].path, requests.last().path)
-            assertTrue(
-                requests.dropLast(1).all {
-                    it.getHeader("Authorization") == "Bearer workspace-token"
-                },
-            )
-            assertEquals("Bearer replacement", requests.last().getHeader("Authorization"))
-        }
-    }
-
-    @Test
-    fun mailBatchReadsOrderedStatusesFromTheCanonicalRoute() = runTest {
-        val batchId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23113"
-        val first = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
-        val second = "aa9b63e4-1b2c-41c3-8b45-3fc523c23112"
-        enqueue(
-            response(
-                """{"title":"Launch","drafts":[{"mailDraftId":"$second","provider":"gmail","status":"sent"},{"mailDraftId":"$first","provider":null,"status":null}]}""",
-            ),
-        )
-        client().use { api ->
-            val batch = CanonicalMailDraftService(api).getBatch(batchId)
-            assertEquals("Launch", batch.title)
-            assertEquals(listOf(second, first), batch.drafts.map { it.mailDraftId })
-            assertEquals(listOf("SENT", null), batch.drafts.map { it.status?.name })
-            assertRequest("GET", "/api/mail/batches/$batchId")
-        }
-    }
-
-    @Test
-    fun closingAMailPartReadWhileItsBodyIsIncompleteReleasesTheDownload() = runTest {
-        enqueue(response("partial").setHeader("Content-Length", "1024"))
-        val directory = Files.createTempDirectory("okou-mail-preview")
-        val target = Files.createFile(directory.resolve("draft.part"))
-        try {
-            target.fileSystem.newWatchService().use { writes ->
-                directory.register(writes, ENTRY_MODIFY)
-                client().use { api ->
-                    val download = async {
-                        api.copyMailDraftPart(
-                            "aa9b63e4-1b2c-41c3-8b45-3fc523c23111",
-                            "part",
-                            target.toFile(),
-                            1_024,
-                        )
-                    }
-                    withContext(Dispatchers.IO) {
-                        withTimeout(5.seconds) {
-                            while (Files.size(target) == 0L) {
-                                check(runInterruptible { writes.take() }.reset())
-                            }
-                        }
-                        withTimeout(4.seconds) { download.cancelAndJoin() }
-                    }
-                    assertTrue(download.isCancelled)
-                }
-            }
-        } finally {
-            Files.deleteIfExists(target)
-            Files.deleteIfExists(directory)
-        }
-    }
 
     @Test
     fun projectCommandsSendANullableMembershipAndADeleteBody() = runTest {

@@ -240,7 +240,7 @@ class CanonicalWorkspaceSession(
     override val browserSessions = ai.okou.android.chat.BrowserSessionService(api)
     override val bankingActions = ai.okou.android.chat.BankingActionService(api)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
-        ai.okou.android.chat.CanonicalMailDraftService(api)
+        ai.okou.android.chat.CanonicalMailDraftService(transport)
     override val remoteDevices: RemoteDeviceActionService =
         CanonicalRemoteDeviceActionService(transport, api::reverify)
 

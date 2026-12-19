@@ -40,7 +40,6 @@
     <string name="settings_accounts_web_manage">웹에서 모델 계정 관리</string>
     <string name="settings_accounts_web_reconnect">웹에서 다시 연결</string>
     <string name="settings_model_account_fallback">계정 %1$d</string>
-    <string name="settings_account_reconnect">다시 연결해야 함</string>
     <string name="settings_account_switching">전환 중…</string>
     <string name="settings_account_switch_failed">모델 계정을 전환하지 못했습니다.</string>
     <string name="settings_account_reset_title">사용량을 초기화할까요?</string>

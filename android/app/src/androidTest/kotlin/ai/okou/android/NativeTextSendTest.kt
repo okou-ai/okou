@@ -79,7 +79,9 @@ class NativeTextSendTest {
                     .click()
             }
             val send =
-                By.pkg(app.packageName).desc(app.getString(R.string.composer_send)).clickable(true)
+                By.pkg(app.packageName)
+                    .desc(app.getString(UiR.string.composer_send))
+                    .clickable(true)
             fun editor() =
                 checkNotNull(
                     device.wait(

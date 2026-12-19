@@ -1,7 +1,6 @@
 package ai.okou.android.state
 
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.artifacts.ArtifactFilter
@@ -25,6 +24,7 @@ import ai.okou.android.chat.SearchWorkflowHit
 import ai.okou.android.chat.WorkspaceSearchResults
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.core.ui.R as UiR
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -205,7 +205,7 @@ class SavedUiStateTest {
         }
         compose.onNodeWithText("Release notes").assertIsDisplayed()
         unavailableNotice.assertIsDisplayed()
-        val retry = compose.onNodeWithText(compose.activity.getString(R.string.retry))
+        val retry = compose.onNodeWithText(compose.activity.getString(UiR.string.retry))
         retry.assertDoesNotExist()
         compose.onNodeWithTag("search_type_Messages").performClick()
         val unavailable = compose.onNodeWithText("Couldn’t load")

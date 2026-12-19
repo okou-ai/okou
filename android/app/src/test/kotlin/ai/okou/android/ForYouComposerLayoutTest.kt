@@ -135,7 +135,7 @@ class ForYouComposerLayoutTest {
         val forYou = frame(R.string.voice_record)
         compose.onNodeWithContentDescription(app.getString(R.string.voice_record)).assertIsEnabled()
         compose
-            .onNodeWithContentDescription(app.getString(R.string.composer_send))
+            .onNodeWithContentDescription(app.getString(UiR.string.composer_send))
             .assertDoesNotExist()
         assertEquals(existingChat.left, newChat.left)
         assertEquals(existingChat.right, newChat.right)

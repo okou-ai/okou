@@ -230,7 +230,11 @@ internal fun ConversationRoute(
                 val url = (link as? ConversationLink.Web)?.url ?: return null
                 // Resolve the action against the model even if this composition has not caught up
                 // yet.
-                return mailModel?.reviewLink(url.toString())
+                return mailModel?.reviewLink(
+                    url.toString(),
+                    BuildConfig.WEB_ORIGIN,
+                    BuildConfig.API_ORIGIN,
+                )
             }
             val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
@@ -1698,8 +1702,9 @@ internal fun ConversationRoute(
                             }
                         }
                         MailReviewPanel(
-                            mailModel,
-                            review,
+                            model = mailModel,
+                            review = review,
+                            attachmentHost = AppMailAttachmentHost,
                             onUnavailable = {
                                 if (onLink == null || link == null || source == null) dismiss()
                                 else {
@@ -1707,21 +1712,23 @@ internal fun ConversationRoute(
                                     onLink(link, source)
                                 }
                             },
-                            onQuoteSelection =
-                                onQuoteSelection
-                                    ?.takeIf { shareVisit == null }
-                                    ?.let { quote ->
-                                        { selection ->
-                                            quote(selection).also { accepted ->
-                                                if (accepted) {
-                                                    actionCards.closeMailReview(
-                                                        activeMail,
-                                                        returnFocus = false,
-                                                    )
+                            selectionModifier =
+                                mailSelectionQuoteModifier(
+                                    onQuoteSelection
+                                        ?.takeIf { shareVisit == null }
+                                        ?.let { quote ->
+                                            { selection ->
+                                                quote(selection).also { accepted ->
+                                                    if (accepted) {
+                                                        actionCards.closeMailReview(
+                                                            activeMail,
+                                                            returnFocus = false,
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        }
-                                    },
+                                        },
+                                ),
                             dismiss = dismiss,
                         )
                     }

@@ -315,7 +315,7 @@ fun ModelPickerContent(
                                 !choice.canSelect ->
                                     stringResource(R.string.settings_model_plan_restricted)
                                 choice.reconnectRequired ->
-                                    stringResource(R.string.settings_account_reconnect)
+                                    stringResource(UiR.string.settings_account_reconnect)
                                 else -> null
                             },
                         modifier = rowFocus(choice.id, choice.canSelect),
