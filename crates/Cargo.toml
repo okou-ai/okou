@@ -151,7 +151,7 @@ sha2 = { version = "0.11", default-features = false }
 sigstore-verify = { version = "0.18", default-features = false }
 struson = { version = "0.8", default-features = false }
 subtle = { version = "2.6", default-features = false }
-sysinfo = { version = "0.39", default-features = false }
+sysinfo = { version = "0.40", default-features = false }
 tar = { version = "0.4", default-features = false }
 tempfile = { version = "3", default-features = false }
 thiserror = { version = "2", default-features = false }
