@@ -1173,6 +1173,42 @@ private fun CustomConnectorOAuthSection(
                 else -> null
             }
         }
+    val resourceValidation =
+        rememberBlurValidation(session.oauthResource) {
+            if (
+                session.oauthResource.text.toString().trim().length >
+                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
+            ) {
+                paramTooLong
+            } else null
+        }
+    val audienceValidation =
+        rememberBlurValidation(session.oauthAudience) {
+            if (
+                session.oauthAudience.text.toString().trim().length >
+                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
+            ) {
+                paramTooLong
+            } else null
+        }
+    val accessTypeValidation =
+        rememberBlurValidation(session.oauthAccessType) {
+            if (
+                session.oauthAccessType.text.toString().trim().length >
+                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
+            ) {
+                paramTooLong
+            } else null
+        }
+    val promptValidation =
+        rememberBlurValidation(session.oauthPrompt) {
+            if (
+                session.oauthPrompt.text.toString().trim().length >
+                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
+            ) {
+                paramTooLong
+            } else null
+        }
 
     Column(verticalArrangement = Arrangement.spacedBy(OkouFormLayout.GroupGap)) {
         Text(
@@ -1504,42 +1540,6 @@ private fun CustomConnectorOAuthSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    val resourceValidation =
-                        rememberBlurValidation(session.oauthResource) {
-                            if (
-                                session.oauthResource.text.toString().trim().length >
-                                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
-                            ) {
-                                paramTooLong
-                            } else null
-                        }
-                    val audienceValidation =
-                        rememberBlurValidation(session.oauthAudience) {
-                            if (
-                                session.oauthAudience.text.toString().trim().length >
-                                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
-                            ) {
-                                paramTooLong
-                            } else null
-                        }
-                    val accessTypeValidation =
-                        rememberBlurValidation(session.oauthAccessType) {
-                            if (
-                                session.oauthAccessType.text.toString().trim().length >
-                                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
-                            ) {
-                                paramTooLong
-                            } else null
-                        }
-                    val promptValidation =
-                        rememberBlurValidation(session.oauthPrompt) {
-                            if (
-                                session.oauthPrompt.text.toString().trim().length >
-                                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
-                            ) {
-                                paramTooLong
-                            } else null
-                        }
                     OkouOutlinedTextField(
                         state = session.oauthResource,
                         label = stringResource(R.string.connector_custom_oauth_resource),

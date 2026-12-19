@@ -680,6 +680,39 @@ class CustomConnectorEditorUiTest {
             assertTrue(toggleBounds.width >= 48.dp)
             assertTrue(toggleBounds.height >= 48.dp)
 
+            // Over-limit optional OAuth param error persists across collapsing/re-expanding.
+            optionsToggle.performClick()
+            compose
+                .onNode(hasTestTag("custom-connector-oauth-resource") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("x".repeat(2049))
+            compose
+                .onNode(hasTestTag("custom-connector-oauth-audience") and hasSetTextAction())
+                .performScrollTo()
+                .performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Must be 2048 characters or fewer."),
+                10_000,
+            )
+            optionsToggle.performScrollTo().performClick()
+            compose.waitUntilDoesNotExist(
+                hasTestTag("custom-connector-oauth-resource"),
+                10_000,
+            )
+            optionsToggle.performScrollTo().performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Must be 2048 characters or fewer."),
+                10_000,
+            )
+            compose
+                .onNode(hasTestTag("custom-connector-oauth-resource") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("")
+            compose.waitUntilDoesNotExist(
+                hasText("Must be 2048 characters or fewer."),
+                10_000,
+            )
+
             compose
                 .onNode(hasTestTag("custom-connector-oauth-client-secret") and hasSetTextAction())
                 .performScrollTo()
