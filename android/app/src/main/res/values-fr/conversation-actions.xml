@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">Accès au navigateur cloud</string>
-    <string name="conversation_browser_description">Autorisez cette conversation à utiliser le navigateur cloud.</string>
-    <string name="conversation_browser_allow">Autoriser le navigateur cloud</string>
-    <string name="conversation_browser_read_failed">Impossible de vérifier cette demande d’accès.</string>
-    <string name="conversation_browser_approving">Vérification de l’accès au navigateur cloud…</string>
-    <string name="conversation_browser_allow_failed">Impossible d’autoriser l’accès au navigateur cloud.</string>
-    <string name="conversation_browser_allowed">Accès au navigateur cloud autorisé</string>
     <string name="conversation_reset_title">Réinitialiser l’utilisation de Codex</string>
     <string name="conversation_reset_reconnect">Reconnectez ce compte Codex pour réinitialiser l’utilisation.</string>
     <string name="conversation_reset_unsupported">La réinitialisation de l’utilisation est indisponible pour ce compte.</string>

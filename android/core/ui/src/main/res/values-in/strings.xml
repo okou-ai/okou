@@ -71,4 +71,5 @@
     <string name="okou_action_edit">Edit</string>
     <string name="okou_label_password">Kata sandi</string>
     <string name="okou_action_open">Buka</string>
+    <string name="chat_connector_followup_failed">Pesan lanjutan tidak dapat dikirim.</string>
 </resources>

@@ -5,8 +5,8 @@ import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
-import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
+import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorTarget
@@ -344,11 +344,10 @@ class ConversationConnectorAuthorizationTest {
                                 browserUserActions =
                                     BrowserUserActionModel(
                                         api.service,
-                                        api.composer.service,
+                                        ChatActionContinuation(api.composer.service, history),
                                         {},
                                         { throw it },
                                         scope,
-                                        history = history,
                                     ),
                             )
                         }

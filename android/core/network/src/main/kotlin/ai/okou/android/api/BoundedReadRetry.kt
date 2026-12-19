@@ -25,6 +25,9 @@ fun Throwable.isAccessDeniedFailure(): Boolean =
 fun Throwable.isWorkspaceSessionFailure(): Boolean =
     isUnauthenticatedFailure() || this is ApiFailure.UpdateRequired
 
+fun ApiFailure.targetUnavailable(): Boolean =
+    this is ApiFailure.Http && status in setOf(403, 404, 410)
+
 fun Throwable.retryAfterSeconds(): Long? =
     when (this) {
         is ApiFailure.Http -> retryAfterSeconds

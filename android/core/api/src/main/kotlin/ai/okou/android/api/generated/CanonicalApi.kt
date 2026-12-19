@@ -21,40 +21,6 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface CanonicalApi {
-    @GET("/api/browser/user-actions/{requestToken}")
-    suspend fun `browserUserAction`(
-        @Header("Authorization") token: String,
-        @Path("requestToken") `pathRequestToken`: String,
-    ): Response<BrowserUserActionResponse>
-
-    @POST("/api/browser/user-actions/{requestToken}/preflight")
-    suspend fun `preflightBrowserUserAction`(
-        @Header("Authorization") token: String,
-        @Path("requestToken") `pathRequestToken`: String,
-        @Body body: BrowserUserActionEmptyRequest,
-    ): Response<BrowserUserActionResponse>
-
-    @POST("/api/browser/user-actions/{requestToken}/files/prepare")
-    suspend fun `prepareBrowserUserActionFileUpload`(
-        @Header("Authorization") token: String,
-        @Path("requestToken") `pathRequestToken`: String,
-        @Body body: BrowserUserActionFileUploadPrepareRequest,
-    ): Response<BrowserUserActionFileUploadPrepareResponse>
-
-    @POST("/api/browser/user-actions/{requestToken}/apply")
-    suspend fun `applyBrowserUserAction`(
-        @Header("Authorization") token: String,
-        @Path("requestToken") `pathRequestToken`: String,
-        @Body body: BrowserUserActionApplyRequest,
-    ): Response<BrowserUserActionResponse>
-
-    @POST("/api/browser/user-actions/{requestToken}/cancel")
-    suspend fun `cancelBrowserUserAction`(
-        @Header("Authorization") token: String,
-        @Path("requestToken") `pathRequestToken`: String,
-        @Body body: BrowserUserActionEmptyRequest,
-    ): Response<BrowserUserActionResponse>
-
     @GET("/api/banking/access-requests/current")
     suspend fun `bankingStatus`(
         @Header("Authorization") token: String,
@@ -90,26 +56,6 @@ interface CanonicalApi {
         @Header("Authorization") token: String,
         @Body body: McpToolAnswerRequest,
     ): Response<McpToolCallback>
-
-    @GET("/api/chat-threads/{threadId}/browser")
-    suspend fun `browserSessionWire`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<BrowserSessionResponse>
-
-    @GET("/api/browser/authorization-requests/{requestToken}")
-    suspend fun `browserAuthorizationRequest`(
-        @Header("Authorization") token: String,
-        @Path("requestToken") `pathRequestToken`: String,
-    ): Response<BrowserAuthorizationRequest>
-
-    @POST("/api/browser/authorization-requests/{requestToken}/apply")
-    suspend fun `applyBrowserAuthorizationRequest`(
-        @Header("Authorization") token: String,
-        @Path("requestToken") `pathRequestToken`: String,
-        @Body body: ApplyBrowserAuthorizationRequest,
-    ): Response<BrowserAuthorizationResult>
 
     @POST("/api/chat-threads/{threadId}/shared-threads/visibility")
     suspend fun `createConversationShare`(
@@ -549,30 +495,6 @@ interface CanonicalApi {
         @Path("id") `pathId`: String,
         @Body body: ReorderPinnedThreadRequest,
     ): Response<Unit>
-}
-
-suspend fun CanonicalApi.`browserSession`(
-    token: String,
-    `pathThreadId`: String,
-    query: BrowserSessionQuery,
-): Response<BrowserSessionResponse> =
-    `browserSessionWire`(token, `pathThreadId`, query.toQueryParameters())
-
-fun BrowserSessionQuery.toQueryParameters(): Map<String, String> {
-    val value = Json.encodeToJsonElement(BrowserSessionQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("viewer") } &&
-                    (!value.containsKey("viewer") ||
-                        value["viewer"].let { field ->
-                            (field is JsonPrimitive && field.isString && field.content == "native")
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid BrowserSessionQuery"
-    }
-    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
 suspend fun CanonicalApi.`forYouSummary`(

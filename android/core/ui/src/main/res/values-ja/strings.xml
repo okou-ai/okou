@@ -71,4 +71,5 @@
     <string name="okou_action_edit">編集</string>
     <string name="okou_label_password">パスワード</string>
     <string name="okou_action_open">開く</string>
+    <string name="chat_connector_followup_failed">フォローアップを送信できませんでした。</string>
 </resources>

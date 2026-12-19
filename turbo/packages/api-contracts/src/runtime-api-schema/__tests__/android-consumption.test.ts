@@ -3,6 +3,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import {
   generatedKotlinArtifactsRelativeDirectory,
+  generatedKotlinBrowserRelativeDirectory,
   generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
   generatedKotlinMailRelativeDirectory,
@@ -91,6 +92,11 @@ describe("Android generated consumption CLI", () => {
       `${generatedKotlinArtifactsRelativeDirectory}/ArtifactsApi.kt`,
       '@GET("/api/artifacts/catalog")',
       '@POST("/api/artifacts/catalog")',
+    ],
+    [
+      `${generatedKotlinBrowserRelativeDirectory}/BrowserApi.kt`,
+      '@GET("/api/browser/user-actions/{requestToken}")',
+      '@POST("/api/browser/user-actions/{requestToken}")',
     ],
     [
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,

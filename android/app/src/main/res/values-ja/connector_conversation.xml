@@ -10,7 +10,6 @@
     <string name="chat_connector_apply_failed">リクエストを保存できませんでした。</string>
     <string name="chat_connector_saved">リクエストを保存しました</string>
     <string name="chat_connector_saving">リクエストを保存中…</string>
-    <string name="chat_connector_followup_failed">フォローアップを送信できませんでした。</string>
     <string name="chat_connector_already_allowed">許可済み</string>
     <string name="chat_connector_already_denied">拒否済み</string>
     <string name="chat_connector_grant_expires">アクセスの有効期限：%1$s</string>

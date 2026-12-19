@@ -71,4 +71,5 @@
     <string name="okou_action_edit">Bearbeiten</string>
     <string name="okou_label_password">Passwort</string>
     <string name="okou_action_open">Öffnen</string>
+    <string name="chat_connector_followup_failed">Die Folgenachricht konnte nicht gesendet werden.</string>
 </resources>

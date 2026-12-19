@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
@@ -586,14 +587,13 @@ private constructor(
                             )
                         },
                     browserAuthorizations =
-                        owner.conversationActions?.let { service ->
+                        owner.browserAuthorizations?.let { service ->
                             BrowserAuthorizationModel(
                                 service,
-                                owner,
+                                ChatActionContinuation(owner, history),
                                 chats::refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
-                                history = history,
                             )
                         },
                     codexResets =
@@ -638,6 +638,7 @@ private constructor(
                                 onSessionFailure,
                                 scope = scope,
                                 images = owner.artifacts.images,
+                                allowLoopbackCleartext = BuildConfig.DEBUG,
                             )
                         },
                     bankingActions =
@@ -656,11 +657,10 @@ private constructor(
                         owner.browserUserActions?.let { service ->
                             BrowserUserActionModel(
                                 service,
-                                owner,
+                                ChatActionContinuation(owner, history),
                                 chats::refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
-                                history = history,
                             )
                         },
                     elicitationActions =

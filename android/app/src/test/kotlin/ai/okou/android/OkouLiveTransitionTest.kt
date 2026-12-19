@@ -8,6 +8,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.foryou.*
 import ai.okou.android.state.*
 import ai.okou.android.updates.AppUpdateSettings
@@ -324,7 +325,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             }
         }
         compose
-            .onNodeWithText(compose.activity.getString(R.string.browser_input_choose_date))
+            .onNodeWithText(compose.activity.getString(BrowserR.string.browser_input_choose_date))
             .performClick()
         compose.runOnIdle { scope.launch { snackbar.showSnackbar("Saved") } }
         compose.waitForIdle()

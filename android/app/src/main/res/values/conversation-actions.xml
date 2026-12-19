@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">Cloud Browser access</string>
-    <string name="conversation_browser_description">Allow this conversation to use Cloud Browser.</string>
-    <string name="conversation_browser_allow">Allow Cloud Browser</string>
-    <string name="conversation_browser_read_failed">Couldn’t check this Cloud Browser request.</string>
-    <string name="conversation_browser_approving">Checking Cloud Browser access…</string>
-    <string name="conversation_browser_allow_failed">Couldn’t allow Cloud Browser access.</string>
-    <string name="conversation_browser_allowed">Cloud Browser access allowed</string>
     <string name="conversation_reset_title">Reset Codex usage</string>
     <string name="conversation_reset_reconnect">Reconnect this Codex account to reset usage.</string>
     <string name="conversation_reset_unsupported">Usage resets are unavailable for this account.</string>

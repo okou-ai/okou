@@ -5,6 +5,7 @@ import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.okouAnimateContentSize
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -229,7 +230,8 @@ private fun ElicitationTextField(
         }
     val hint =
         when (format) {
-            ElicitationStringFormat.Date -> stringResource(R.string.browser_input_date_format)
+            ElicitationStringFormat.Date ->
+                stringResource(BrowserR.string.browser_input_date_format)
             ElicitationStringFormat.DateTime ->
                 stringResource(R.string.elicitation_date_time_format)
             else -> null

@@ -886,10 +886,14 @@ private fun HistoryMarkdownContent(
                                 imageScope.messageBlock,
                                 Modifier.conversationFrame(),
                             )
+                        is ConversationActionBlock.BrowserAuthorization ->
+                            BrowserAuthorizationCard(
+                                insert.block.request,
+                                LocalConversationActionCards.current?.browserAuthorizations,
+                                Modifier.conversationFrame(),
+                            )
                         is ConversationActionBlock.WorkspaceAction ->
                             when (val request = insert.block.request) {
-                                is ConversationWorkspaceRequest.Browser ->
-                                    BrowserAuthorizationCard(request, Modifier.conversationFrame())
                                 is ConversationWorkspaceRequest.Reset ->
                                     CodexResetCard(request, Modifier.conversationFrame())
                             }
@@ -899,14 +903,19 @@ private fun HistoryMarkdownContent(
                                 Modifier.conversationFrame(),
                             )
                         is ConversationActionBlock.BrowserSession ->
-                            BrowserSessionCard(insert.block, Modifier.conversationFrame())
+                            BrowserSessionCard(
+                                insert.block.originalUrl,
+                                insert.block.threadId,
+                                LocalConversationActionCards.current?.browserSessions,
+                                Modifier.conversationFrame(),
+                            )
                         is ConversationActionBlock.Elicitation ->
                             ElicitationActionCard(
                                 insert.block.request,
                                 Modifier.conversationFrame(),
                             )
                         is ConversationActionBlock.BrowserUserAction ->
-                            BrowserUserActionCard(
+                            BrowserUserActionConversationCard(
                                 insert.block.request,
                                 Modifier.conversationFrame(),
                             )

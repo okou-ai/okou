@@ -3,10 +3,10 @@ package ai.okou.android.chat
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.generated.*
-import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
-import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
-import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
+import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
+import ai.okou.android.chat.BrowserUserActionInputType as InputType
+import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.settings.ModelAccountFramework
@@ -79,9 +79,9 @@ class ConversationActionCardsTest {
         val codexService = codexResetService { codexReads++ }
         val browserAuthService =
             object : BrowserAuthorizationService {
-                override suspend fun browserRequest(token: String): BrowserAuthorizationRequest {
+                override suspend fun browserRequest(token: String): BrowserAuthorizationSnapshot {
                     browserAuthReads++
-                    return BrowserAuthorizationRequest(
+                    return BrowserAuthorizationSnapshot(
                         id = browserId,
                         chatThreadId = threadId,
                         expiresAt = "2026-12-08T01:00:00Z",
@@ -115,7 +115,7 @@ class ConversationActionCardsTest {
                     browserAuthorizations =
                         BrowserAuthorizationModel(
                             browserAuthService,
-                            TestChatComposerService(),
+                            ChatActionContinuation(TestChatComposerService()),
                             {},
                             { throw it },
                             scope = scope,
@@ -140,7 +140,7 @@ class ConversationActionCardsTest {
         checkNotNull(cards.codexResets)
             .activate(ConversationWorkspaceRequest.Reset("account-1", "op-1"))
         checkNotNull(cards.browserAuthorizations)
-            .activate(ConversationWorkspaceRequest.Browser("browser-token", threadId, null))
+            .activate(BrowserAuthorizationTarget("browser-token", threadId, null))
         checkNotNull(cards.conversationHandoffs)
             .activate(
                 ConversationHandoff.Spend(
@@ -574,7 +574,7 @@ class ConversationActionCardsTest {
                     browserUserActions =
                         BrowserUserActionModel(
                             browserApi.service,
-                            browserApi.composer.service,
+                            ChatActionContinuation(browserApi.composer.service),
                             {},
                             { throw it },
                             scope = scope,

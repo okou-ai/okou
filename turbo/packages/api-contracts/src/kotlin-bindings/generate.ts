@@ -65,6 +65,8 @@ import { kotlinFixtureJson } from "./fixtures";
 
 export const generatedKotlinArtifactsRelativeDirectory =
   "android/core/api-artifacts/src/main/kotlin/ai/okou/android/api/generated/artifacts";
+export const generatedKotlinBrowserRelativeDirectory =
+  "android/core/api-browser/src/main/kotlin/ai/okou/android/api/generated/browser";
 export const generatedKotlinCommonRelativeDirectory =
   "android/core/api-common/src/main/kotlin/ai/okou/android/api/generated";
 export const generatedKotlinRelativeDirectory =
@@ -107,6 +109,14 @@ export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
     modelsFile: "ArtifactsModels.kt",
     apiFile: "ArtifactsApi.kt",
     interfaceName: "ArtifactsApi",
+  },
+  {
+    domain: "browser",
+    directory: generatedKotlinBrowserRelativeDirectory,
+    packageName: `${defaultKotlinPackage}.browser`,
+    modelsFile: "BrowserModels.kt",
+    apiFile: "BrowserApi.kt",
+    interfaceName: "BrowserApi",
   },
   {
     domain: "connectors",

@@ -150,6 +150,9 @@ interface WorkspaceSession :
     val mailDrafts: ai.okou.android.chat.MailDraftService?
         get() = null
 
+    val browserAuthorizations: ai.okou.android.chat.BrowserAuthorizationService?
+        get() = null
+
     val browserSessions: ai.okou.android.chat.BrowserSessionService?
         get() = null
 
@@ -250,7 +253,6 @@ class CanonicalWorkspaceSession(
             readSubscription = settingsService::personalSubscription,
             resetSubscription = settingsService::resetSubscription,
         )
-    override val browserSessions = ai.okou.android.chat.BrowserSessionService(api)
     override val bankingActions = ai.okou.android.chat.BankingActionService(api)
     override val memberConfirmations = ai.okou.android.chat.MemberConfirmationService(api)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
@@ -297,14 +299,24 @@ class CanonicalWorkspaceSession(
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
     override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)
-    override val browserUserActions =
-        ai.okou.android.chat.BrowserUserActionService(
-            api,
+    private val browserServices =
+        ai.okou.android.chat.CanonicalBrowserServices(
+            transport,
             transfers,
             ai.okou.android.chat.BrowserInputFileSource(
                 resolver = { imageContext().contentResolver },
             ),
+            allowLoopbackCleartext = BuildConfig.DEBUG,
         )
+    override val browserAuthorizations: ai.okou.android.chat.BrowserAuthorizationService
+        get() = browserServices.authorizations
+
+    override val browserSessions: ai.okou.android.chat.BrowserSessionService
+        get() = browserServices.sessions
+
+    override val browserUserActions: ai.okou.android.chat.BrowserUserActionService
+        get() = browserServices.userActions
+
     private val artifactWorkspaceResources =
         object : ArtifactWorkspaceResources {
             override suspend fun relatedChats(

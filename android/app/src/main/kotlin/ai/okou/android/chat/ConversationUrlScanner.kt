@@ -49,6 +49,11 @@ internal sealed interface ConversationActionBlock {
         val request: ConversationWorkspaceRequest,
     ) : ConversationActionBlock
 
+    data class BrowserAuthorization(
+        override val originalUrl: String,
+        val request: BrowserAuthorizationTarget,
+    ) : ConversationActionBlock
+
     data class Mail(
         override val originalUrl: String,
         val review: MailReviewLink,
@@ -280,9 +285,9 @@ internal fun classifyConversationActionUrl(
                 !isValidOptionalCallback(searchUrl, context)
         )
             return invalid
-        return ConversationActionBlock.WorkspaceAction(
+        return ConversationActionBlock.BrowserAuthorization(
             value,
-            ConversationWorkspaceRequest.Browser(
+            BrowserAuthorizationTarget(
                 token,
                 context.threadId,
                 searchUrl.queryParameter("callbackPrompt"),
