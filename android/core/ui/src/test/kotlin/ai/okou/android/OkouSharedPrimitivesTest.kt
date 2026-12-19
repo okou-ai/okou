@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
@@ -386,7 +387,7 @@ class OkouSharedPrimitivesTest {
                                     enabled = !pending.value,
                                     treatment = OkouActionTreatment.Primary,
                                     layoutLabels = listOf("Save", "Saving…"),
-                                    retainDisabledFocus = pending.value,
+                                    pending = pending.value,
                                 )
                             }
                             Box(Modifier.padding(4.dp).testTag("outline_action_host")) {
@@ -664,7 +665,7 @@ class OkouSharedPrimitivesTest {
                                 modifier = Modifier.testTag("icon_action_btn"),
                                 enabled = !pending.value,
                                 treatment = OkouActionTreatment.Text,
-                                retainDisabledFocus = pending.value,
+                                pending = pending.value,
                                 leadingIcon = {
                                     Icon(
                                         painterResource(UiR.drawable.okou_ic_add),
@@ -800,6 +801,49 @@ class OkouSharedPrimitivesTest {
             "SettingsRow press ripple must stay clipped inside its 12dp rounded corners",
             topLeftBefore,
             pressed[0, 0].toArgb(),
+        )
+    }
+
+    @Test
+    fun okouThemeDrawsDefaultKeyboardFocusOutlineForPlainMaterialButton() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Surface {
+                        Box(Modifier.padding(8.dp).testTag("plain_icon_button_host")) {
+                            IconButton(
+                                onClick = {},
+                                modifier = Modifier.testTag("plain_icon_button"),
+                            ) {
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_add),
+                                    contentDescription = "Add",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val host = compose.onNodeWithTag("plain_icon_button_host")
+        val button = compose.onNodeWithTag("plain_icon_button")
+        val before = host.captureToImage().toPixelMap()
+        button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        assertTrue(
+            "OkouTheme should draw a default onSurface keyboard focus outline on plain Material buttons",
+            hasAddedColorPixels(
+                before,
+                host.captureToImage().toPixelMap(),
+                colors.onSurface.toArgb(),
+            ),
         )
     }
 

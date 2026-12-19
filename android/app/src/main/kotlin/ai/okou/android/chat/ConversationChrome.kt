@@ -9,7 +9,6 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryTitleStyle
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -112,9 +110,9 @@ internal fun ConversationToolbarActions(
                     menu = true
                 },
                 modifier =
-                    Modifier.focusRequester(focus)
-                        .onFocusChanged { keyboardFocused = it.isFocused }
-                        .workspaceSearchFocusOutline(CircleShape),
+                    Modifier.focusRequester(focus).onFocusChanged {
+                        keyboardFocused = it.isFocused
+                    },
             )
             val readingActions =
                 if (!menu) emptyList()

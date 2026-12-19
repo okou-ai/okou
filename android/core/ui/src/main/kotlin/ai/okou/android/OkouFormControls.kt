@@ -5,14 +5,22 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -28,13 +36,13 @@ import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -42,10 +50,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.TextFieldLabelScope
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +64,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -62,6 +74,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -157,32 +170,35 @@ fun OkouOutlinedSelectionField(
                     else -> colors.onSurfaceVariant
                 },
         )
-        OutlinedButton(
-            onClick,
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = OutlinedTextFieldDefaults.MinHeight)
-                .onFocusChanged { focused = it.isFocused }
-                .semantics { contentDescription = label },
-            enabled = enabled,
-            shape = OutlinedTextFieldDefaults.shape,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
-            border =
-                when {
-                    !enabled -> BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.12f))
-                    isError -> BorderStroke(if (focused) 2.dp else 1.dp, colors.error)
-                    focused -> BorderStroke(2.dp, colors.primary)
-                    else -> BorderStroke(1.dp, colors.outline)
-                },
-            contentPadding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel(),
-        ) {
-            Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.size(8.dp))
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
-                tint = if (enabled) colors.onSurfaceVariant else LocalContentColor.current,
-            )
+        // Field focus uses its 2dp primary/error outline border, matching OutlinedTextField.
+        WithButtonFocusOutline(Color.Transparent) {
+            OutlinedButton(
+                onClick,
+                modifier
+                    .fillMaxWidth()
+                    .heightIn(min = OutlinedTextFieldDefaults.MinHeight)
+                    .onFocusChanged { focused = it.isFocused }
+                    .semantics { contentDescription = label },
+                enabled = enabled,
+                shape = OutlinedTextFieldDefaults.shape,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+                border =
+                    when {
+                        !enabled -> BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.12f))
+                        isError -> BorderStroke(if (focused) 2.dp else 1.dp, colors.error)
+                        focused -> BorderStroke(2.dp, colors.primary)
+                        else -> BorderStroke(1.dp, colors.outline)
+                    },
+                contentPadding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel(),
+            ) {
+                Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.size(8.dp))
+                Icon(
+                    painterResource(icon),
+                    contentDescription = null,
+                    tint = if (enabled) colors.onSurfaceVariant else LocalContentColor.current,
+                )
+            }
         }
     }
 }
@@ -473,12 +489,11 @@ fun OkouActionButton(
     enabled: Boolean = true,
     treatment: OkouActionTreatment = OkouActionTreatment.Primary,
     layoutLabels: List<String> = emptyList(),
-    retainDisabledFocus: Boolean = false,
+    pending: Boolean = false,
     contentPadding: PaddingValues? = null,
     destructive: Boolean = false,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
-    val pending = !enabled && retainDisabledFocus
     val resolvedContentPadding =
         contentPadding
             ?: when {
@@ -488,32 +503,6 @@ fun OkouActionButton(
                 treatment == OkouActionTreatment.Text -> ButtonDefaults.TextButtonContentPadding
                 else -> ButtonDefaults.ContentPadding
             }
-    val themeColors = MaterialTheme.colorScheme
-    val shape =
-        when (treatment) {
-            OkouActionTreatment.Text -> ButtonDefaults.textShape
-            OkouActionTreatment.Outline -> ButtonDefaults.outlinedShape
-            OkouActionTreatment.Primary -> ButtonDefaults.shape
-        }
-    val focusOutlineColor =
-        if (enabled && treatment == OkouActionTreatment.Primary) themeColors.onPrimary
-        else themeColors.onSurface
-    val availability =
-        modifier
-            .actionButtonFocusOutline(
-                shape,
-                focusOutlineColor,
-                insetForTouchTarget = treatment != OkouActionTreatment.Text,
-            )
-            .then(
-                if (pending)
-                    Modifier.semantics {
-                        disabled()
-                        liveRegion = LiveRegionMode.Polite
-                    }
-                else Modifier,
-            )
-    val activate = { if (enabled) onClick() }
     val style = MaterialTheme.typography.labelLarge
     val text: @Composable () -> Unit = {
         if (layoutLabels.isEmpty()) Text(label, style = style, textAlign = TextAlign.Center)
@@ -530,74 +519,133 @@ fun OkouActionButton(
                 Text(label, style = style, textAlign = TextAlign.Center)
             }
     }
-    val buttonContent: @Composable RowScope.() -> Unit = {
+    OkouActionSurface(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        treatment = treatment,
+        pending = pending,
+        announcePending = pending,
+        contentPadding = resolvedContentPadding,
+        destructive = destructive,
+    ) {
         if (leadingIcon != null) {
             leadingIcon()
             Spacer(Modifier.size(ButtonDefaults.IconSpacing))
         }
         text()
     }
-    WithActionButtonRipple(suppressRipple = pending) {
+}
+
+/**
+ * Shared Material 3 button pill surface that keeps focus indication attached on the same
+ * [MutableInteractionSource] while suppressing hover/press ripples during [pending] writes.
+ */
+@Composable
+fun OkouActionSurface(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    treatment: OkouActionTreatment = OkouActionTreatment.Primary,
+    pending: Boolean = false,
+    announcePending: Boolean = pending,
+    contentPadding: PaddingValues =
+        if (treatment == OkouActionTreatment.Text) ButtonDefaults.TextButtonContentPadding
+        else ButtonDefaults.ContentPadding,
+    destructive: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val active = enabled && !pending
+    val themeColors = MaterialTheme.colorScheme
+    val shape =
         when (treatment) {
-            OkouActionTreatment.Text -> {
-                val colors =
-                    if (destructive) {
-                        ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
+            OkouActionTreatment.Text -> ButtonDefaults.textShape
+            OkouActionTreatment.Outline -> ButtonDefaults.outlinedShape
+            OkouActionTreatment.Primary -> ButtonDefaults.shape
+        }
+    val colors =
+        when (treatment) {
+            OkouActionTreatment.Text ->
+                if (destructive) ButtonDefaults.textButtonColors(contentColor = themeColors.error)
+                else ButtonDefaults.textButtonColors()
+            OkouActionTreatment.Outline ->
+                if (destructive) {
+                    ButtonDefaults.outlinedButtonColors(contentColor = themeColors.error)
+                } else ButtonDefaults.outlinedButtonColors()
+            OkouActionTreatment.Primary -> ButtonDefaults.buttonColors()
+        }
+    val containerColor = if (active) colors.containerColor else colors.disabledContainerColor
+    val contentColor = if (active) colors.contentColor else colors.disabledContentColor
+    val border =
+        if (treatment == OkouActionTreatment.Outline) {
+            ButtonDefaults.outlinedButtonBorder(enabled = active)
+        } else null
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val shadowElevation =
+        if (active && treatment == OkouActionTreatment.Primary && hovered) 1.dp else 0.dp
+    val focusOutlineColor =
+        if (active && treatment == OkouActionTreatment.Primary) themeColors.onPrimary
+        else themeColors.onSurface
+    val focusIndication =
+        remember(shape) {
+            ripple(
+                focusRingShape = shape,
+                enablePressIndication = false,
+                enableFocusIndication = true,
+                enableHoverIndication = false,
+                enableDragIndication = false,
+            )
+        }
+    val stateLayerIndication =
+        remember(shape) {
+            ripple(
+                focusRingShape = shape,
+                enableFocusIndication = false,
+            )
+        }
+    val pendingSemantics =
+        if (pending) {
+            Modifier.semantics {
+                disabled()
+                if (announcePending) liveRegion = LiveRegionMode.Polite
+            }
+        } else Modifier
+    WithButtonFocusOutline(focusOutlineColor) {
+        CompositionLocalProvider(
+            LocalContentColor provides contentColor,
+            LocalTextStyle provides MaterialTheme.typography.labelLarge,
+        ) {
+            Row(
+                modifier =
+                    modifier
+                        .minimumInteractiveComponentSize()
+                        .then(
+                            if (shadowElevation > 0.dp) {
+                                Modifier.shadow(shadowElevation, shape, clip = false)
+                            } else Modifier,
                         )
-                    } else ButtonDefaults.textButtonColors()
-                TextButton(
-                    activate,
-                    availability,
-                    enabled = enabled || pending,
-                    colors =
-                        if (pending) colors.copy(contentColor = colors.disabledContentColor)
-                        else colors,
-                    contentPadding = resolvedContentPadding,
-                    content = buttonContent,
-                )
-            }
-            OkouActionTreatment.Outline -> {
-                val colors =
-                    if (destructive) {
-                        ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
+                        .then(if (border != null) Modifier.border(border, shape) else Modifier)
+                        .background(containerColor, shape)
+                        .clip(shape)
+                        .indication(interactionSource, focusIndication)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = if (pending) null else stateLayerIndication,
+                            enabled = active || pending,
+                            role = Role.Button,
+                            onClick = { if (active) onClick() },
                         )
-                    } else ButtonDefaults.outlinedButtonColors()
-                OutlinedButton(
-                    onClick = activate,
-                    modifier = availability,
-                    enabled = enabled || pending,
-                    colors =
-                        if (pending)
-                            colors.copy(
-                                containerColor = colors.disabledContainerColor,
-                                contentColor = colors.disabledContentColor,
-                            )
-                        else colors,
-                    border = ButtonDefaults.outlinedButtonBorder(enabled = enabled),
-                    contentPadding = resolvedContentPadding,
-                    content = buttonContent,
-                )
-            }
-            OkouActionTreatment.Primary -> {
-                val defaults = ButtonDefaults.buttonColors()
-                Button(
-                    onClick = activate,
-                    modifier = availability,
-                    enabled = enabled || pending,
-                    colors =
-                        if (pending)
-                            defaults.copy(
-                                containerColor = defaults.disabledContainerColor,
-                                contentColor = defaults.disabledContentColor,
-                            )
-                        else defaults,
-                    elevation = if (pending) null else ButtonDefaults.buttonElevation(),
-                    contentPadding = resolvedContentPadding,
-                    content = buttonContent,
-                )
-            }
+                        .then(pendingSemantics)
+                        .defaultMinSize(
+                            minWidth = ButtonDefaults.MinWidth,
+                            minHeight = ButtonDefaults.MinHeight,
+                        )
+                        .padding(contentPadding),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
         }
     }
 }
@@ -613,7 +661,7 @@ fun OkouFormActions(
     cancelEnabled: Boolean = true,
     confirmLayoutLabels: List<String> = emptyList(),
     confirmMinWidth: Dp = 0.dp,
-    keepConfirmFocusWhilePending: Boolean = false,
+    confirmPending: Boolean = false,
     secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     FlowRow(
@@ -635,7 +683,7 @@ fun OkouFormActions(
                 modifier = Modifier.widthIn(min = confirmMinWidth),
                 enabled = confirmEnabled,
                 layoutLabels = confirmLayoutLabels,
-                retainDisabledFocus = keepConfirmFocusWhilePending,
+                pending = confirmPending,
             )
         }
     }
@@ -754,8 +802,7 @@ private fun OkouFieldChoiceRow(
             disabledContentColor = disabledColor,
             disabledSupportingContentColor = disabledColor,
         )
-    val rowModifier =
-        modifier.fillMaxWidth().updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
+    val rowModifier = modifier.fillMaxWidth()
     if (onChange != null) {
         ListItem(
             checked = selected,

@@ -128,7 +128,7 @@ internal fun ElicitationActionCard(
                         modifier = Modifier.focusRequester(focus.requester),
                         enabled = actionsEnabled,
                         layoutLabels = listOf(notifyLabel, submittingLabel),
-                        retainDisabledFocus = notifyPending,
+                        pending = notifyPending,
                     )
                 }
             } else {
@@ -154,7 +154,7 @@ internal fun ElicitationActionCard(
                         enabled = actionsEnabled && (choice == null || answer.isNotEmpty()),
                         layoutLabels =
                             if (opensSheet) emptyList() else listOf(primaryLabel, submittingLabel),
-                        retainDisabledFocus = submitPending,
+                        pending = submitPending,
                     )
                     OkouActionButton(
                         label = if (declinePending) submittingLabel else declineLabel,
@@ -162,7 +162,7 @@ internal fun ElicitationActionCard(
                         enabled = actionsEnabled,
                         treatment = OkouActionTreatment.Outline,
                         layoutLabels = listOf(declineLabel, submittingLabel),
-                        retainDisabledFocus = declinePending,
+                        pending = declinePending,
                     )
                     OkouActionButton(
                         label = if (cancelPending) submittingLabel else cancelLabel,
@@ -170,7 +170,7 @@ internal fun ElicitationActionCard(
                         enabled = actionsEnabled,
                         treatment = OkouActionTreatment.Text,
                         layoutLabels = listOf(cancelLabel, submittingLabel),
-                        retainDisabledFocus = cancelPending,
+                        pending = cancelPending,
                     )
                 }
             }
@@ -205,7 +205,7 @@ private fun MemberConfirmationPreviewCard(
                     onClick = onViewDetails,
                     enabled = !loading,
                     layoutLabels = listOf(viewDetailsLabel, loadingLabel),
-                    retainDisabledFocus = loading,
+                    pending = loading,
                 )
             }
         }

@@ -342,7 +342,7 @@ internal fun rememberCustomConnectorAuthorizationSheetSpec(
                             add(stringResource(R.string.connector_verify_authorization))
                             if (isOAuth) add(stringResource(R.string.connector_open_provider))
                         },
-                    keepConfirmFocusWhilePending = !idle,
+                    confirmPending = !idle,
                     secondaryAction = {
                         if (browserVerification || browserReceipt) {
                             OkouActionButton(

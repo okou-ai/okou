@@ -555,7 +555,7 @@ internal fun WorkflowEditor(
                     onClick = { if (model.canEdit(editing)) model.save(editing.draft) },
                     enabled = saveEnabled,
                     layoutLabels = listOf(saveLabel, savingLabel),
-                    retainDisabledFocus = state.writing,
+                    pending = state.writing,
                     modifier =
                         Modifier.focusRequester(saveFocus)
                             .onFocusChanged { saveFocused.value = it.isFocused }

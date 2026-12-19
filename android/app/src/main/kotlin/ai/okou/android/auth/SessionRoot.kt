@@ -25,6 +25,7 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.LocalConversationActionCards
@@ -109,6 +110,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -1097,23 +1099,25 @@ private fun WorkspaceAvatar(
             )
         },
     ) { modifier, open ->
-        IconButton(
-            onClick = open,
-            enabled = enabled,
-            modifier =
-                Modifier.focusRequester(destinationFocus)
-                    .then(modifier)
-                    .size(size)
-                    .updateFocusOutline(
-                        CircleShape,
-                        MaterialTheme.colorScheme.onSurface,
-                        outlineInset = (-2).dp,
-                    )
-                    .semantics {
-                        contentDescription = workspace?.name?.let { "$label, $it" } ?: label
-                    },
-        ) {
-            WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, size)
+        WithButtonFocusOutline(Color.Transparent) {
+            IconButton(
+                onClick = open,
+                enabled = enabled,
+                modifier =
+                    Modifier.focusRequester(destinationFocus)
+                        .then(modifier)
+                        .size(size)
+                        .updateFocusOutline(
+                            CircleShape,
+                            MaterialTheme.colorScheme.onSurface,
+                            outlineInset = (-2).dp,
+                        )
+                        .semantics {
+                            contentDescription = workspace?.name?.let { "$label, $it" } ?: label
+                        },
+            ) {
+                WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, size)
+            }
         }
     }
     LaunchedWhenInteractive(restoreFocus, enabled) {

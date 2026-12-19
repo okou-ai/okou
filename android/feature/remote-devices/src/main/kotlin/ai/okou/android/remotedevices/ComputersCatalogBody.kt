@@ -33,7 +33,6 @@ import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,7 +59,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -672,7 +670,6 @@ private fun CloudComputersCard(
                             onClick = onManageLimit,
                             modifier =
                                 Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                    .workspaceSearchFocusOutline(ButtonDefaults.textShape)
                                     .testTag("cloud-manage-limit"),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {

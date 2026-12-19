@@ -32,7 +32,6 @@ import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.rememberConnectorPermissionsOpen
-import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceToolListItemShapes
@@ -1417,11 +1416,7 @@ fun ConnectorNavigationRow(
         )
     ListItem(
         onClick = onClick,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .semantics { role = Role.Button }
-                .updateFocusOutline(shapes.focusedShape, colors.contentColor, keyboardOnly = true),
+        modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
         enabled = enabled,
         leadingContent = leadingContent,
         supportingContent = supportingContent,

@@ -336,7 +336,7 @@ internal fun ConnectorCardFooter(
                             !sendingFollowup &&
                             enabled),
                 layoutLabels = layoutLabels,
-                retainDisabledFocus = applyingInline || sendingFollowup,
+                pending = applyingInline || sendingFollowup,
             )
         }
     }

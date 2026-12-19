@@ -5,7 +5,6 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.core.ui.R as UiR
@@ -191,23 +190,20 @@ internal fun ChatConnectorOptionsButton(
         }
     }
 
-    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-        IconButton(
-            onClick = { openOptions(directModel = false) },
-            enabled = editAvailable && (canPickAttachments || canBrowseWorkflows || modelEnabled),
-            colors =
-                IconButtonDefaults.iconButtonColors(
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            modifier =
-                Modifier.focusRequester(buttonFocus).size(48.dp).testTag("chat-options-button"),
-        ) {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_add),
-                stringResource(R.string.chat_options_title),
-                modifier = Modifier.size(24.dp),
-            )
-        }
+    IconButton(
+        onClick = { openOptions(directModel = false) },
+        enabled = editAvailable && (canPickAttachments || canBrowseWorkflows || modelEnabled),
+        colors =
+            IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        modifier = Modifier.focusRequester(buttonFocus).size(48.dp).testTag("chat-options-button"),
+    ) {
+        Icon(
+            painterResource(UiR.drawable.okou_ic_add),
+            stringResource(R.string.chat_options_title),
+            modifier = Modifier.size(24.dp),
+        )
     }
     if (!open || dismissOptionsToken > 0 || dismissChatOptions) return
 

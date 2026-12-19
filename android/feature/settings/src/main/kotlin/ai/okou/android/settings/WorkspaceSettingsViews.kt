@@ -889,7 +889,7 @@ private fun ModelAccountResetSection(
             enabled = enabled,
             treatment = OkouActionTreatment.Text,
             layoutLabels = listOf(resetLabelText, resettingLabelText),
-            retainDisabledFocus = resetting,
+            pending = resetting,
             modifier =
                 Modifier.focusRequester(resetButtonFocus)
                     .onFocusChanged { onResetFocusChanged(it.isFocused) }

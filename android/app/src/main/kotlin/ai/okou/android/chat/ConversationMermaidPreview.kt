@@ -20,7 +20,6 @@ import ai.okou.android.artifacts.shareOriginalFile
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.state.rememberImageViewerExpanded
-import ai.okou.android.updateFocusOutline
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -31,7 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -93,8 +92,12 @@ internal fun ConversationMermaidPreview(
             Modifier.clip(shape)
                 .focusProperties { canFocus = interactive }
                 .then(restoration)
-                .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
-                .clickable(onClickLabel = openLabel, role = Role.Button) {
+                .clickable(
+                    interactionSource = null,
+                    indication = ripple(focusRingShape = shape),
+                    onClickLabel = openLabel,
+                    role = Role.Button,
+                ) {
                     if (!latestInteractive) return@clickable
                     val page =
                         ArtifactPreviewEntry(

@@ -42,10 +42,10 @@ import ai.okou.android.remotedevices.remoteDeviceSummaryText
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
+import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchEmptyBottomPadding
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -1169,7 +1169,11 @@ private fun SearchResults(
         LazyColumn(
             Modifier.fillMaxSize()
                 .focusRequester(resultFocus)
-                .workspaceSearchFocusOutline(RectangleShape)
+                .updateFocusOutline(
+                    RectangleShape,
+                    MaterialTheme.colorScheme.onSurface,
+                    keyboardOnly = true,
+                )
                 .focusable()
                 .testTag("chat_search_results"),
             state = search.position,

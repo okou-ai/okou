@@ -8,7 +8,6 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.artifacts.AnimatedImageBadge
 import ai.okou.android.artifacts.ArtifactOpenResult
 import ai.okou.android.artifacts.ArtifactSaveResult
@@ -502,27 +501,25 @@ private fun ChatDraftAttachmentCard(
                     }
                 }
             }
-            WithButtonFocusOutline(colors.onSurface) {
-                IconButton(
-                    onClick = remove,
-                    enabled = editAvailable,
-                    modifier =
-                        Modifier.align(Alignment.TopEnd)
-                            .minimumInteractiveComponentSize()
-                            .size(removeBadgeSize),
+            IconButton(
+                onClick = remove,
+                enabled = editAvailable,
+                modifier =
+                    Modifier.align(Alignment.TopEnd)
+                        .minimumInteractiveComponentSize()
+                        .size(removeBadgeSize),
+            ) {
+                Box(
+                    Modifier.size(removeBadgeSize)
+                        .background(colors.surfaceContainerLow, CircleShape)
+                        .border(1.dp, colors.outlineVariant, CircleShape),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier.size(removeBadgeSize)
-                            .background(colors.surfaceContainerLow, CircleShape)
-                            .border(1.dp, colors.outlineVariant, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(UiR.drawable.okou_ic_close),
-                            removeLabel,
-                            Modifier.size(16.dp),
-                        )
-                    }
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_close),
+                        removeLabel,
+                        Modifier.size(16.dp),
+                    )
                 }
             }
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))
@@ -623,18 +620,16 @@ private fun ChatDraftAttachmentCard(
                         )
                     }
                 }
-                WithButtonFocusOutline(colors.onSurface) {
-                    IconButton(
-                        onClick = remove,
-                        enabled = editAvailable,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            painterResource(UiR.drawable.okou_ic_close),
-                            removeLabel,
-                            Modifier.size(20.dp),
-                        )
-                    }
+                IconButton(
+                    onClick = remove,
+                    enabled = editAvailable,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_close),
+                        removeLabel,
+                        Modifier.size(20.dp),
+                    )
                 }
             }
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))

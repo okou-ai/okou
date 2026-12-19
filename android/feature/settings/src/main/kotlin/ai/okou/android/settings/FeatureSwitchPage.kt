@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ContentEmpty
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFilterChip
@@ -12,7 +11,6 @@ import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
@@ -34,21 +32,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -62,21 +56,12 @@ fun FeatureSwitchToolbar(
     enabled: Boolean,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    val inputMode = LocalInputModeManager.current
-    val moreFocus = remember(model) { FocusRequester() }
     var confirm by remember(model) { mutableStateOf(false) }
-    var restoreMoreFocus by remember(model) { mutableStateOf(false) }
-    var menuDismissToken by remember(model) { mutableIntStateOf(0) }
     val canChange = enabled && state.catalog.value != null && state.pending == null
-    LaunchedWhenInteractive(restoreMoreFocus, confirm) {
-        if (!restoreMoreFocus || confirm) return@LaunchedWhenInteractive
-        restoreMoreFocus = false
-        if (inputMode.inputMode == InputMode.Keyboard) moreFocus.requestFocus()
-    }
     Box {
         key(model) {
             SettingsMenuTrigger(
-                dismissToken = menuDismissToken,
+                holdFocusReturn = confirm,
                 menu = { expanded, dismiss ->
                     WorkspaceMenu(
                         expanded = expanded,
@@ -88,8 +73,6 @@ fun FeatureSwitchToolbar(
                                         stringResource(R.string.settings_feature_switches_reset),
                                         enabled = canChange,
                                     ) {
-                                        restoreMoreFocus = inputMode.inputMode == InputMode.Keyboard
-                                        menuDismissToken++
                                         dismiss()
                                         confirm = true
                                     },
@@ -98,13 +81,11 @@ fun FeatureSwitchToolbar(
                     )
                 },
             ) { trigger, open ->
-                WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                    IconButton(onClick = open, modifier = trigger.focusRequester(moreFocus)) {
-                        Icon(
-                            painterResource(UiR.drawable.okou_ic_more_horiz),
-                            stringResource(UiR.string.chat_more_actions),
-                        )
-                    }
+                IconButton(onClick = open, modifier = trigger) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_more_horiz),
+                        stringResource(UiR.string.chat_more_actions),
+                    )
                 }
             }
         }

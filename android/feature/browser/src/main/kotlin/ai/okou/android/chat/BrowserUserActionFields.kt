@@ -5,7 +5,6 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedTextField
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.chat.BrowserUserActionField as Field
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
@@ -226,19 +225,17 @@ private fun BrowserTextField(
             modifier = modifier,
             enabled = enabled,
             trailingIcon = {
-                WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                    IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
-                        Icon(
-                            painterResource(
-                                if (shown) UiR.drawable.okou_ic_visibility_off
-                                else UiR.drawable.okou_ic_visibility,
-                            ),
-                            stringResource(
-                                if (shown) UiR.string.browser_input_hide_password
-                                else UiR.string.browser_input_show_password,
-                            ),
-                        )
-                    }
+                IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
+                    Icon(
+                        painterResource(
+                            if (shown) UiR.drawable.okou_ic_visibility_off
+                            else UiR.drawable.okou_ic_visibility,
+                        ),
+                        stringResource(
+                            if (shown) UiR.string.browser_input_hide_password
+                            else UiR.string.browser_input_show_password,
+                        ),
+                    )
                 }
             },
             supportingText = issue,
@@ -461,24 +458,22 @@ private fun BrowserColorControls(
 ) {
     val current = field.control.colorValue ?: return
     val value = state.text.toString().lowercase(Locale.ROOT)
-    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            for (swatch in browserSwatches) {
-                val description = stringResource(BrowserR.string.browser_input_color_choice, swatch)
-                IconToggleButton(
-                    checked = value == swatch,
-                    onCheckedChange = {
-                        state.setTextAndPlaceCursorAtEnd(swatch)
-                        change(BrowserFieldEdit.Text(swatch))
-                    },
-                    enabled = enabled,
-                    modifier = Modifier.semantics { contentDescription = description },
-                ) {
-                    BrowserSwatch(swatch, selected = value == swatch)
-                }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (swatch in browserSwatches) {
+            val description = stringResource(BrowserR.string.browser_input_color_choice, swatch)
+            IconToggleButton(
+                checked = value == swatch,
+                onCheckedChange = {
+                    state.setTextAndPlaceCursorAtEnd(swatch)
+                    change(BrowserFieldEdit.Text(swatch))
+                },
+                enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = description },
+            ) {
+                BrowserSwatch(swatch, selected = value == swatch)
             }
         }
     }

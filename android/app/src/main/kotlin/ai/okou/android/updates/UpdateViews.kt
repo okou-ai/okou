@@ -10,6 +10,7 @@ import ai.okou.android.R
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -191,48 +192,43 @@ internal fun UpdateToolbarButton(action: UpdateToolbarAction, height: Dp) {
     val detailsLabel = stringResource(R.string.updates_title)
     val inputMode = LocalInputModeManager.current
     val maxTextSize = with(LocalDensity.current) { 16.dp.toSp() }
-    FilledIconButton(
-        onClick = {
-            if (
-                action.installsPackage ||
-                    (action.opensDetails && inputMode.inputMode == InputMode.Keyboard)
-            )
-                focus.rememberTrigger()
-            action.activate?.invoke()
-        },
-        enabled = action.activate != null,
-        modifier =
-            Modifier.size(width = 48.dp, height = height)
-                .then(focus.modifier)
-                .updateFocusOutline(
-                    shape,
-                    if (action.activate != null) colors.onPrimary else colors.onSurface,
-                    keyboardOnly = true,
+    WithButtonFocusOutline(if (action.activate != null) colors.onPrimary else colors.onSurface) {
+        FilledIconButton(
+            onClick = {
+                if (
+                    action.installsPackage ||
+                        (action.opensDetails && inputMode.inputMode == InputMode.Keyboard)
                 )
-                .semantics {
+                    focus.rememberTrigger()
+                action.activate?.invoke()
+            },
+            enabled = action.activate != null,
+            modifier =
+                Modifier.size(width = 48.dp, height = height).then(focus.modifier).semantics {
                     contentDescription = action.label
                     if (action.opensDetails) onClick(label = detailsLabel, action = null)
                 },
-        shape = shape,
-    ) {
-        if (action.progress == null) {
-            Icon(
-                painterResource(action.icon),
-                contentDescription = null,
-                Modifier.size(24.dp),
-            )
-        } else {
-            Text(
-                action.progress,
-                style =
-                    MaterialTheme.typography.labelMedium.copy(
-                        fontSize = minOf(12f, maxTextSize.value).sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                maxLines = 1,
-            )
+            shape = shape,
+        ) {
+            if (action.progress == null) {
+                Icon(
+                    painterResource(action.icon),
+                    contentDescription = null,
+                    Modifier.size(24.dp),
+                )
+            } else {
+                Text(
+                    action.progress,
+                    style =
+                        MaterialTheme.typography.labelMedium.copy(
+                            fontSize = minOf(12f, maxTextSize.value).sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

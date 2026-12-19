@@ -103,7 +103,7 @@ internal fun RenameListItemSheet(
                 confirmEnabled = form.canSave,
                 cancelEnabled = !saving,
                 confirmLayoutLabels = listOf(saveLabel, savingLabel),
-                keepConfirmFocusWhilePending = saving,
+                confirmPending = saving,
             )
         },
     ) {
@@ -182,7 +182,7 @@ internal fun CreateProjectSheet(
                     confirmEnabled = confirmEnabled,
                     confirmLayoutLabels = listOf(idleLabel, creatingLabel, checkingLabel),
                     confirmMinWidth = 89.dp,
-                    keepConfirmFocusWhilePending = busy,
+                    confirmPending = busy,
                 )
             }
         },

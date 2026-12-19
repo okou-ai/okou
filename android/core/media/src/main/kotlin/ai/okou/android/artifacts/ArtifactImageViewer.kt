@@ -19,7 +19,6 @@ import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
-import ai.okou.android.updateFocusOutline
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Animatable
 import androidx.annotation.DrawableRes
@@ -35,7 +34,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -563,14 +561,7 @@ fun ViewerOverflowMenu(
                 overflowActions.onOpen()
                 expanded = true
             },
-            modifier =
-                Modifier.focusRequester(focus)
-                    .onFocusChanged { focused = it.isFocused }
-                    .updateFocusOutline(
-                        CircleShape,
-                        MaterialTheme.colorScheme.onSurface,
-                        keyboardOnly = true,
-                    ),
+            modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         ) {
             Icon(
                 painterResource(R.drawable.ic_more_vert),
@@ -605,12 +596,7 @@ private fun ImageViewerButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier =
-            modifier.updateFocusOutline(
-                CircleShape,
-                MaterialTheme.colorScheme.onSurface,
-                keyboardOnly = true,
-            ),
+        modifier = modifier,
     ) {
         Icon(
             painterResource(icon),

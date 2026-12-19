@@ -9,7 +9,6 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouLinearProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouAnimateContentSize
@@ -440,13 +439,11 @@ private fun VoiceUploadFailure(
 
 @Composable
 private fun VoiceButton(icon: Int, label: Int, enabled: Boolean = true, onClick: () -> Unit) {
-    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-        IconButton(
-            onClick = onClick,
-            enabled = enabled && LocalDestinationInteractive.current,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(painterResource(icon), stringResource(label))
-        }
+    IconButton(
+        onClick = onClick,
+        enabled = enabled && LocalDestinationInteractive.current,
+        modifier = Modifier.size(48.dp),
+    ) {
+        Icon(painterResource(icon), stringResource(label))
     }
 }

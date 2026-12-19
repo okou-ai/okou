@@ -17,13 +17,13 @@ import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.ShareLinkTextInset
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.shareLinkScopeLabel
-import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.annotation.StringRes
@@ -44,6 +44,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -97,29 +98,33 @@ internal fun ConversationShareChoice(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .heightIn(min = 48.dp)
-            .updateFocusOutline(
-                MaterialTheme.shapes.medium,
-                if (selected) colors.onSecondaryContainer else colors.onSurface,
-                keyboardOnly = true,
-            )
-            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
-            .testTag("conversation_share_choice_${message.id}"),
-        color = if (selected) colors.secondaryContainer else colors.background,
-        contentColor = if (selected) colors.onSecondaryContainer else colors.onBackground,
-        shape = MaterialTheme.shapes.medium,
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val shape = MaterialTheme.shapes.medium
+    WithButtonFocusOutline(if (selected) colors.onSecondaryContainer else colors.onSurface) {
+        Surface(
+            modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .heightIn(min = 48.dp)
+                .toggleable(
+                    value = selected,
+                    interactionSource = null,
+                    indication = ripple(focusRingShape = shape),
+                    role = Role.Checkbox,
+                    onValueChange = { onClick() },
+                )
+                .testTag("conversation_share_choice_${message.id}"),
+            color = if (selected) colors.secondaryContainer else colors.background,
+            contentColor = if (selected) colors.onSecondaryContainer else colors.onBackground,
+            shape = shape,
         ) {
-            Checkbox(checked = selected, onCheckedChange = null)
-            ConversationShareMessage(message, Modifier.weight(1f), selected = selected)
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Checkbox(checked = selected, onCheckedChange = null)
+                ConversationShareMessage(message, Modifier.weight(1f), selected = selected)
+            }
         }
     }
 }
