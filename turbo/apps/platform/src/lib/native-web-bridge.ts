@@ -86,33 +86,33 @@ type WebKitMessageHandler = NonNullable<
 >;
 
 type NativeWebTransport =
-  | { readonly kind: "android"; readonly host: WebMessageBridge }
-  | { readonly kind: "apple"; readonly host: WebKitMessageHandler };
+  | { readonly kind: "webMessage"; readonly host: WebMessageBridge }
+  | { readonly kind: "webKit"; readonly host: WebKitMessageHandler };
 
 function detectNativeWebTransport(): NativeWebTransport | null {
   if (typeof window === "undefined") {
     return null;
   }
-  const androidHost = window.__okouNativeWeb;
+  const webMessageBridge = window.__okouNativeWeb;
   if (
-    androidHost &&
-    typeof androidHost.postMessage === "function" &&
-    typeof androidHost.addEventListener === "function" &&
-    typeof androidHost.removeEventListener === "function"
+    webMessageBridge &&
+    typeof webMessageBridge.postMessage === "function" &&
+    typeof webMessageBridge.addEventListener === "function" &&
+    typeof webMessageBridge.removeEventListener === "function"
   ) {
-    return { kind: "android", host: androidHost };
+    return { kind: "webMessage", host: webMessageBridge };
   }
-  const appleHost = window.webkit?.messageHandlers?.__okouNativeWeb;
-  if (appleHost && typeof appleHost.postMessage === "function") {
-    return { kind: "apple", host: appleHost };
+  const webKitHandler = window.webkit?.messageHandlers?.__okouNativeWeb;
+  if (webKitHandler && typeof webKitHandler.postMessage === "function") {
+    return { kind: "webKit", host: webKitHandler };
   }
   return null;
 }
 
 /**
  * Returns true when running inside an embedded native WebView that injected
- * either the Android (`window.__okouNativeWeb`) or Apple
- * (`window.webkit.messageHandlers.__okouNativeWeb`) bridge host.
+ * either a WebMessageListener bridge (`window.__okouNativeWeb`) or a WebKit
+ * message handler (`window.webkit.messageHandlers.__okouNativeWeb`).
  */
 export function isNativeWebEmbedded(): boolean {
   return detectNativeWebTransport() !== null;
@@ -127,7 +127,7 @@ export function notifyNativeWebHost(notification: NativeWebNotification): void {
   if (!transport) {
     return;
   }
-  if (transport.kind === "android") {
+  if (transport.kind === "webMessage") {
     transport.host.postMessage(JSON.stringify(notification));
     return;
   }
@@ -205,7 +205,7 @@ function parseBridgeReply<T>(
   return parsed.data;
 }
 
-async function sendAndroidRequest(
+async function sendWebMessageRequest(
   host: WebMessageBridge,
   id: string,
   payload: NativeWebRequestPayload,
@@ -246,8 +246,8 @@ async function sendAndroidRequest(
 
 /**
  * Create a Store-scoped client for the injected native WebView session bridge.
- * Supports both Android EventTarget (`window.__okouNativeWeb`) and Apple Promise
- * (`window.webkit.messageHandlers.__okouNativeWeb`) transports.
+ * Supports both WebMessageListener (`window.__okouNativeWeb`) and WebKit
+ * Promise (`window.webkit.messageHandlers.__okouNativeWeb`) transports.
  */
 export function createNativeWebBridge(
   timeoutMs = DEFAULT_BRIDGE_TIMEOUT_MS,
@@ -268,8 +268,8 @@ export function createNativeWebBridge(
     const id = String(nextRequestId);
 
     const rawReply =
-      transport.kind === "android"
-        ? await sendAndroidRequest(transport.host, id, payload, signal)
+      transport.kind === "webMessage"
+        ? await sendWebMessageRequest(transport.host, id, payload, signal)
         : await awaitWithAbort(
             Promise.resolve(transport.host.postMessage({ ...payload, id })),
             signal,

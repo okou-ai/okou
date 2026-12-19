@@ -26,17 +26,17 @@ export function sampleNativeSession(): NativeWebSessionData {
   };
 }
 
-export interface FakeAndroidNativeHost {
+export interface FakeWebMessageBridge {
   readonly sent: unknown[];
   readonly listenerCount: () => number;
   readonly emitRaw: (data: unknown) => void;
   readonly emitJson: (payload: unknown) => void;
 }
 
-export function installAndroidNativeHost(
+export function installWebMessageBridge(
   signal: AbortSignal,
   onPostMessage?: (parsed: Record<string, unknown>, raw: string) => void,
-): FakeAndroidNativeHost {
+): FakeWebMessageBridge {
   const listeners = new Set<(event: MessageEvent<unknown>) => void>();
   const sent: unknown[] = [];
 
@@ -89,7 +89,7 @@ export function installAndroidNativeHost(
   };
 }
 
-export function installAppleNativeHost(
+export function installWebKitMessageHandler(
   signal: AbortSignal,
   handler: (message: unknown) => Promise<unknown>,
 ): { readonly sent: unknown[] } {

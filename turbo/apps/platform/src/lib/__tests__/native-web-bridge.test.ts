@@ -6,30 +6,30 @@ import {
 } from "../native-web-bridge.ts";
 import { testContext } from "../../signals/__tests__/test-helpers.ts";
 import {
-  installAndroidNativeHost,
-  installAppleNativeHost,
+  installWebKitMessageHandler,
+  installWebMessageBridge,
   sampleNativeSession,
 } from "./native-web-bridge-test-helpers.ts";
 
 const context = testContext();
 
-test("isNativeWebEmbedded detects absent, Android, and Apple hosts", () => {
+test("isNativeWebEmbedded detects absent, WebMessage, and WebKit bridges", () => {
   expect(isNativeWebEmbedded()).toBeFalsy();
 
-  installAndroidNativeHost(context.signal);
+  installWebMessageBridge(context.signal);
   expect(isNativeWebEmbedded()).toBeTruthy();
 
   Reflect.deleteProperty(window, "__okouNativeWeb");
   expect(isNativeWebEmbedded()).toBeFalsy();
 
-  installAppleNativeHost(context.signal, () => {
+  installWebKitMessageHandler(context.signal, () => {
     return Promise.resolve({ ok: true, data: {} });
   });
   expect(isNativeWebEmbedded()).toBeTruthy();
 });
 
-test("Android transport correlates out-of-order concurrent requests and removes listeners on settle", async () => {
-  const host = installAndroidNativeHost(context.signal);
+test("WebMessage transport correlates out-of-order concurrent requests and removes listeners on settle", async () => {
+  const host = installWebMessageBridge(context.signal);
   const bridge = createNativeWebBridge();
 
   expect(host.listenerCount()).toBe(0);
@@ -72,8 +72,8 @@ test("Android transport correlates out-of-order concurrent requests and removes 
   expect(host.listenerCount()).toBe(0);
 });
 
-test("Android transport rejects invalid envelopes, invalid payloads, timeouts, and sync throws while cleaning up listeners", async () => {
-  const host = installAndroidNativeHost(context.signal);
+test("WebMessage transport rejects invalid envelopes, invalid payloads, timeouts, and sync throws while cleaning up listeners", async () => {
+  const host = installWebMessageBridge(context.signal);
   const bridge = createNativeWebBridge(20);
 
   const badEnvelope = bridge.getSession(context.signal);
@@ -103,7 +103,7 @@ test("Android transport rejects invalid envelopes, invalid payloads, timeouts, a
   await expect(timedOut).rejects.toMatchObject({ name: "TimeoutError" });
   expect(host.listenerCount()).toBe(0);
 
-  const throwingHost = installAndroidNativeHost(context.signal, () => {
+  const throwingHost = installWebMessageBridge(context.signal, () => {
     throw new Error("WebView IPC unavailable");
   });
   await expect(bridge.getSession(context.signal)).rejects.toThrow(
@@ -112,7 +112,7 @@ test("Android transport rejects invalid envelopes, invalid payloads, timeouts, a
   expect(throwingHost.listenerCount()).toBe(0);
 });
 
-test("Apple Promise transport supports object and JSON replies, error envelopes, and fire-and-forget notifications", async () => {
+test("WebKit Promise transport supports object and JSON replies, error envelopes, and fire-and-forget notifications", async () => {
   const replySpy = vi.fn<(message: unknown) => Promise<unknown>>(
     (message: unknown) => {
       const request = message as { readonly type: string };
@@ -121,7 +121,7 @@ test("Apple Promise transport supports object and JSON replies, error envelopes,
       }
       if (request.type === "getToken") {
         return Promise.resolve(
-          JSON.stringify({ ok: true, data: { token: "apple_jwt_1" } }),
+          JSON.stringify({ ok: true, data: { token: "webkit_jwt_1" } }),
         );
       }
       if (request.type === "reverify") {
@@ -130,7 +130,7 @@ test("Apple Promise transport supports object and JSON replies, error envelopes,
       return Promise.reject(new Error("Host ignored notification"));
     },
   );
-  const { sent } = installAppleNativeHost(context.signal, replySpy);
+  const { sent } = installWebKitMessageHandler(context.signal, replySpy);
   const bridge = createNativeWebBridge();
 
   await expect(bridge.getSession(context.signal)).resolves.toStrictEqual(
@@ -138,10 +138,10 @@ test("Apple Promise transport supports object and JSON replies, error envelopes,
   );
   await expect(
     bridge.getToken(
-      { forceRefresh: true, organizationId: "org_apple" },
+      { forceRefresh: true, organizationId: "org_webkit" },
       context.signal,
     ),
-  ).resolves.toBe("apple_jwt_1");
+  ).resolves.toBe("webkit_jwt_1");
   await expect(bridge.reverify(context.signal)).rejects.toThrow(
     "Biometric unavailable",
   );
@@ -155,7 +155,7 @@ test("Apple Promise transport supports object and JSON replies, error envelopes,
       id: "2",
       type: "getToken",
       forceRefresh: true,
-      organizationId: "org_apple",
+      organizationId: "org_webkit",
     },
     { id: "3", type: "reverify" },
     { type: "close", reason: "settings_dismissed" },

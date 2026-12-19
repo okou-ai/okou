@@ -22,8 +22,8 @@ import {
   startPage,
 } from "../../__tests__/page-helper.ts";
 import {
-  installAndroidNativeHost,
-  installAppleNativeHost,
+  installWebKitMessageHandler,
+  installWebMessageBridge,
   sampleNativeSession,
 } from "../../lib/__tests__/native-web-bridge-test-helpers.ts";
 import type { NativeWebSessionData } from "../../lib/native-web-bridge.ts";
@@ -47,7 +47,7 @@ interface NativeBridgeMessage {
 }
 
 interface NativeHostOptions {
-  readonly transport: "android" | "apple";
+  readonly transport: "webMessage" | "webKit";
   readonly session?: NativeWebSessionData;
   readonly sessionError?: string;
   readonly tokenForRequest?: (request: NativeBridgeMessage) => string | null;
@@ -92,8 +92,8 @@ function installNativeHost(options: NativeHostOptions): {
     return { ok: false, error: `Unsupported type: ${message.type}` };
   };
 
-  if (options.transport === "android") {
-    const host = installAndroidNativeHost(context.signal, (parsed) => {
+  if (options.transport === "webMessage") {
+    const host = installWebMessageBridge(context.signal, (parsed) => {
       const message = parsed as unknown as NativeBridgeMessage;
       const reply = handleMessage(message);
       if (!reply || !message.id) {
@@ -104,7 +104,7 @@ function installNativeHost(options: NativeHostOptions): {
       });
     });
   } else {
-    installAppleNativeHost(context.signal, (raw) => {
+    installWebKitMessageHandler(context.signal, (raw) => {
       const message = raw as NativeBridgeMessage;
       const reply = handleMessage(message);
       return Promise.resolve(reply ? { id: message.id, ...reply } : null);
@@ -135,7 +135,7 @@ function approvalPayload(): McpElicitationPayload {
   };
 }
 
-test.each(["android", "apple"] as const)(
+test.each(["webMessage", "webKit"] as const)(
   "embedded %s WebView authenticates /browsers/:threadId via native bridge Bearer tokens",
   async (transport) => {
     const nativeToken = `native-jwt-${transport}`;
@@ -179,7 +179,7 @@ test("embedded /elicitation MemberConfirmation delegates reverification to nativ
   let reverifyAttempts = 0;
   let currentToken = "native-jwt-initial";
   const host = installNativeHost({
-    transport: "android",
+    transport: "webMessage",
     reverify: () => {
       reverifyAttempts += 1;
       return reverifyAttempts > 1;
@@ -270,7 +270,7 @@ test("embedded /elicitation MemberConfirmation delegates reverification to nativ
 });
 
 test("embedded /?settings=model skips onboarding redirect and notifies close on dismiss", async () => {
-  const host = installNativeHost({ transport: "android" });
+  const host = installNativeHost({ transport: "webMessage" });
   context.mocks.data.onboardingStatus({
     needsOnboarding: true,
     onboardingComplete: false,
@@ -298,7 +298,7 @@ test("embedded /?settings=model skips onboarding redirect and notifies close on 
 });
 
 test("embedded workspace rename notifies workspaceUpdated and workspace exit notifies workspace_exited without redirecting", async () => {
-  const host = installNativeHost({ transport: "android" });
+  const host = installNativeHost({ transport: "webMessage" });
   const workspace = {
     id: "org_native_embedded",
     name: "Native Workspace",
@@ -348,7 +348,7 @@ test("embedded workspace rename notifies workspaceUpdated and workspace exit not
 
 test("embedded WebView surfaces AuthV1LoadError when native getSession fails", async () => {
   installNativeHost({
-    transport: "android",
+    transport: "webMessage",
     sessionError: "Native session unavailable",
   });
   context.mocks.http.get("https://api.instatus.com/issues", () => {

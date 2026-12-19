@@ -103,9 +103,9 @@ test("clerk-bootstrap-005 Each shell uses its own host for sign-in", async () =>
   }
 });
 
-test.each(["android", "apple"] as const)(
+test.each(["webMessage", "webKit"] as const)(
   "clerk-bootstrap-006 Embedded %s native WebView skips Clerk core and UI bootstrap",
-  (platform) => {
+  (transport) => {
     const page = new DOMParser().parseFromString(
       html
         .replaceAll("%VITE_CLERK_PUBLISHABLE_KEY_PROD%", "fixture-production")
@@ -136,7 +136,7 @@ test.each(["android", "apple"] as const)(
     > & {
       Clerk: typeof provider;
     } =
-      platform === "android"
+      transport === "webMessage"
         ? {
             Clerk: provider,
             __okouNativeWeb: {
