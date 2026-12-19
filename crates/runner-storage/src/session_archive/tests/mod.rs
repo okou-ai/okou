@@ -1,5 +1,7 @@
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{Cursor, Seek, SeekFrom, Write};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{FileExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -460,6 +462,39 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
         .unwrap_err(),
         SessionArchiveError::Invalid(_)
     ));
+
+    // 5b. Non-UTF-8 directory entries still count against `MAX_CODEX_SCAN_ENTRIES`
+    let flood_src = work.path().join("flood-codex");
+    let flood_day = flood_src.join(".codex/sessions/2026/12/18");
+    fs::create_dir_all(&flood_day).unwrap();
+    write_file(
+        &flood_src,
+        &format!(".codex/sessions/2026/12/18/rollout-2026-12-18T10-00-00-{nodash}.jsonl"),
+        &rollout,
+    );
+    let mut link_target = PathBuf::new();
+    for i in 0..16_385usize {
+        if i % 1000 == 0 {
+            link_target = flood_src.join(format!("seed-{i}"));
+            File::create(&link_target).unwrap();
+        }
+        let mut raw = vec![0xFFu8, b'_'];
+        raw.extend_from_slice(i.to_string().as_bytes());
+        fs::hard_link(&link_target, flood_day.join(OsString::from_vec(raw))).unwrap();
+    }
+    let flood_img = work.path().join("flood-codex.ext4");
+    build_ext4_image(&flood_src, &flood_img, size);
+    let flood_err = export_ext4_session_archive(
+        &flood_img,
+        &SessionSource::Codex(CODEX_PLAIN_ID.to_owned()),
+        &scratch,
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&flood_err, SessionArchiveError::Invalid(msg) if msg.contains("scan limit exceeded")),
+        "unexpected Codex scan-limit error: {flood_err:?}"
+    );
 
     // 6. Oversized sparse session file rejected without filling scratch
     let sparse_src = work.path().join("sparse-src");
