@@ -979,9 +979,7 @@ class ConnectorModel(
                         ConnectorProblem.ConnectorUnavailable
                     }
                     (error is ApiFailure.Http && error.status == 403) ||
-                        (error is ApiFailure &&
-                            error.hasUncertainResponse() &&
-                            !error.connectionFailed()) -> {
+                        error.hasUncertainResponse() -> {
                         refreshCustomDefinitionAfterFailure(target)
                         ConnectorProblem.Failed
                     }
@@ -1009,8 +1007,7 @@ class ConnectorModel(
             target = target,
             result = ConnectorResult.CustomDeleted,
             onFailure = { error ->
-                val uncertain =
-                    error is ApiFailure && error.hasUncertainResponse() && !error.connectionFailed()
+                val uncertain = error.hasUncertainResponse()
                 when {
                     (error is ApiFailure.Http && error.status == 403) || uncertain -> {
                         refreshCustomDefinitionAfterFailure(target, refreshAccounts = uncertain)
