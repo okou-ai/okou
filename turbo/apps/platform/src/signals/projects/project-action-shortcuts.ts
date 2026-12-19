@@ -21,7 +21,7 @@ export const setupProjectActionShortcuts$ = command(
         shouldHandleShortcutPress(event) && targetProject(event) !== undefined
       );
     };
-    return setupGlobalShortcut(
+    setupGlobalShortcut(
       {
         [GLOBAL_KEYBOARD_SHORTCUTS.rename.binding]: {
           allowInEditableTarget: true,

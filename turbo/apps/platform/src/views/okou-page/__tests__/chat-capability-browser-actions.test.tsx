@@ -410,10 +410,12 @@ function managedBrowser(initial: "active" | "suspended" = "active") {
         session.status === "active" ? { ...viewer, browser: session } : null,
     };
   }
+  let openRequests = 0;
   context.mocks.api(browserContract.get, ({ respond }) => {
     return respond(200, acquisition());
   });
   context.mocks.api(browserContract.open, ({ respond }) => {
+    openRequests += 1;
     return respond(200, acquisition());
   });
   context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
@@ -422,6 +424,9 @@ function managedBrowser(initial: "active" | "suspended" = "active") {
   return {
     tid,
     cdp,
+    get openRequests() {
+      return openRequests;
+    },
     open: (panel: boolean) => {
       return setupPage({
         context,
@@ -554,6 +559,10 @@ test("chat-capability-browser-actions-005 the example page follows its live, sto
   expect(
     panel.getByRole("img", { name: "Live browser view" }),
   ).toBeInTheDocument();
+  expect(browser.openRequests).toBe(1);
+  // Clicking an already-selected live card keeps the viewer without restarting.
+  click(card);
+  expect(browser.openRequests).toBe(1);
   browser.pause();
   browser.announce();
   await checkPreview("Stopped", "research-paused.png");

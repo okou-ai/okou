@@ -1341,6 +1341,10 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
       set(noticeState$, kind ? { kind } : null);
     },
   );
+  const editAddress$ = command(({ set }, value: string) => {
+    set(notifyAddressSubmit$, null);
+    set(model.editAddress$, value);
+  });
   const canSubmitAddress$ = computed((get) => {
     const lease = get(context.installed$);
     return (
@@ -1409,6 +1413,7 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
   );
   return {
     navigate$,
+    editAddress$,
     canSubmitAddress$,
     addressSubmitNotice$,
     notifyAddressSubmit$,
@@ -1838,7 +1843,6 @@ export function createBrowserRuntime(
     proxyType$: graph.native.proxyType$,
     tabLayout$: model.tabLayout$,
     rejectFavicon$: model.rejectFavicon$,
-    editAddress$: model.editAddress$,
     resetAddress$: model.resetAddress$,
     beginAddressEdit$: model.beginAddressEdit$,
     blurAddress$: model.blurAddress$,
