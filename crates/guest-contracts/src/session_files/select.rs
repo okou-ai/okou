@@ -41,6 +41,16 @@ fn relative(path: &str) -> io::Result<&Path> {
         .map_err(|_| invalid())
 }
 
+fn claude_projects_relative_dir() -> io::Result<PathBuf> {
+    Ok(relative(CANONICAL_CLAUDE_CONFIG_DIR)?
+        .join("projects")
+        .join(CANONICAL_WORKING_DIR.replace('/', "-")))
+}
+
+fn pi_sessions_relative_dir() -> io::Result<&'static Path> {
+    relative(CANONICAL_PI_SESSION_DIR)
+}
+
 /// Canonical `/home/user`-relative Codex sessions root directory.
 pub fn codex_sessions_relative_dir() -> io::Result<PathBuf> {
     Ok(relative(CANONICAL_CODEX_HOME_DIR)?.join("sessions"))
@@ -52,14 +62,10 @@ pub fn canonical_session_relative_path(source: &SessionSource) -> io::Result<Opt
     let id = source.id()?;
     match source {
         SessionSource::ClaudeCode(_) => Ok(Some(
-            relative(CANONICAL_CLAUDE_CONFIG_DIR)?
-                .join("projects")
-                .join(CANONICAL_WORKING_DIR.replace('/', "-"))
-                .join(format!("{id}.jsonl")),
+            claude_projects_relative_dir()?.join(format!("{id}.jsonl")),
         )),
         SessionSource::Pi { file, .. } => Ok(Some(
-            relative(CANONICAL_PI_SESSION_DIR)?
-                .join(pi_session_file_name(file).ok_or_else(invalid)?),
+            pi_sessions_relative_dir()?.join(pi_session_file_name(file).ok_or_else(invalid)?),
         )),
         SessionSource::Antigravity(_) => {
             if !uuid::Uuid::try_parse(id).is_ok_and(|parsed| parsed.to_string() == id) {
@@ -105,10 +111,7 @@ pub fn parse_canonical_session_path(rel: &str) -> io::Result<ParsedSessionPath> 
         return Err(invalid());
     }
 
-    let claude_prefix = relative(CANONICAL_CLAUDE_CONFIG_DIR)?
-        .join("projects")
-        .join(CANONICAL_WORKING_DIR.replace('/', "-"));
-    if let Ok(rest) = path.strip_prefix(&claude_prefix)
+    if let Ok(rest) = path.strip_prefix(claude_projects_relative_dir()?)
         && rest.components().count() == 1
         && let Some(leaf) = rest.file_name().and_then(|n| n.to_str())
         && let Some(id) = leaf.strip_suffix(".jsonl")
@@ -119,8 +122,7 @@ pub fn parse_canonical_session_path(rel: &str) -> io::Result<ParsedSessionPath> 
         )));
     }
 
-    let codex_prefix = codex_sessions_relative_dir()?;
-    if let Ok(rest) = path.strip_prefix(&codex_prefix) {
+    if let Ok(rest) = path.strip_prefix(codex_sessions_relative_dir()?) {
         let segs: Vec<&str> = rest
             .components()
             .filter_map(|c| match c {
@@ -140,8 +142,7 @@ pub fn parse_canonical_session_path(rel: &str) -> io::Result<ParsedSessionPath> 
         }
     }
 
-    let pi_prefix = relative(CANONICAL_PI_SESSION_DIR)?;
-    if let Ok(rest) = path.strip_prefix(pi_prefix)
+    if let Ok(rest) = path.strip_prefix(pi_sessions_relative_dir()?)
         && rest.components().count() == 1
         && let Some(leaf) = rest.file_name()
     {
@@ -151,8 +152,7 @@ pub fn parse_canonical_session_path(rel: &str) -> io::Result<ParsedSessionPath> 
         }
     }
 
-    let agy_prefix = Path::new(ANTIGRAVITY_CONVERSATIONS_REL);
-    if let Ok(rest) = path.strip_prefix(agy_prefix)
+    if let Ok(rest) = path.strip_prefix(ANTIGRAVITY_CONVERSATIONS_REL)
         && rest.components().count() == 1
         && let Some(leaf) = rest.file_name().and_then(|n| n.to_str())
         && let Some(id) = leaf.strip_suffix(".db")

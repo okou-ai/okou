@@ -10,10 +10,7 @@ use guest_contracts::session_files::parse_canonical_session_path;
 use guest_contracts::session_source::SessionSource;
 use sha2::{Digest, Sha256};
 
-use super::ext4::{
-    ensure_staged_tree_ownership, extract_ext4_session_files, run_mkfs_ext4,
-    seed_pristine_home_defaults,
-};
+use super::ext4::{ensure_staged_tree_ownership, run_mkfs_ext4, seed_pristine_home_defaults};
 use super::{
     HomeOwnerPolicy, MAX_SESSION_ARCHIVE_COMPRESSED_BYTES, MAX_SESSION_ARCHIVE_ZSTD_WINDOW_LOG,
     SessionArchiveError, SessionArchiveExport, SessionArchiveImport, SessionImportRequest,
@@ -22,22 +19,6 @@ use super::{
 
 const ZSTD_LEVEL: i32 = 3;
 const MAX_USTAR_OCTAL_VALUE: u64 = 0o77_777_777_777;
-
-/// Export one validated native Session directly from an inactive ext4 image into `.tar.zst`.
-pub fn export_ext4_session_archive<W: Write>(
-    image_path: &Path,
-    selected_session: &SessionSource,
-    scratch_dir: &Path,
-    writer: W,
-) -> Result<SessionArchiveExport, SessionArchiveError> {
-    let source_file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(image_path)?;
-    let extract_dir = create_scratch_dir(scratch_dir, ".session-extract-")?;
-    extract_ext4_session_files(source_file, selected_session, extract_dir.path())?;
-    pack_extracted_session_archive(extract_dir.path(), selected_session, scratch_dir, writer)
-}
 
 /// Validate an extracted Session directory via `SessionSource::copy_to` and stream into `.tar.zst`.
 pub fn pack_extracted_session_archive<W: Write>(

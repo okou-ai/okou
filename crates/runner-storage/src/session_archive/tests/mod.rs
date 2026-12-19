@@ -11,9 +11,9 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use super::{
-    DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError, SessionImportRequest,
-    export_ext4_session_archive, import_session_archive_to_ext4_image,
-    pack_extracted_session_archive,
+    DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError, SessionArchiveExport,
+    SessionImportRequest, create_scratch_dir, extract_ext4_session_files,
+    import_session_archive_to_ext4_image, pack_extracted_session_archive,
 };
 
 const CLAUDE_ID: &str = "claude-session-01";
@@ -26,6 +26,17 @@ const STAMP: &str = "2026-12-18T10:00:00.000Z";
 
 fn owner() -> HomeOwnerPolicy {
     HomeOwnerPolicy::current_process()
+}
+
+fn export_ext4_session_archive<W: Write>(
+    image_path: &Path,
+    selected: &SessionSource,
+    scratch_dir: &Path,
+    writer: W,
+) -> Result<SessionArchiveExport, SessionArchiveError> {
+    let extract_dir = create_scratch_dir(scratch_dir, ".session-extract-")?;
+    extract_ext4_session_files(File::open(image_path)?, selected, extract_dir.path())?;
+    pack_extracted_session_archive(extract_dir.path(), selected, scratch_dir, writer)
 }
 
 fn write_file(root: &Path, rel: &str, bytes: &[u8]) {

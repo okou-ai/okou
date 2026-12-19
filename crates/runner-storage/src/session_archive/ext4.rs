@@ -1,7 +1,7 @@
 //! Pure-Rust read-only ext4 Session extraction (`ext4-view`) and cold-Home `mkfs.ext4 -d` builder.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt, lchown};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
@@ -60,14 +60,19 @@ pub fn extract_ext4_session_files(
     let max_extract_bytes = image_len.min(DEFAULT_MAX_SESSION_BYTES);
     let fs = Ext4::load(Box::new(image_file)).map_err(map_ext4_read_error)?;
 
-    let rel = match canonical_session_relative_path(selected)
-        .map_err(|e| SessionArchiveError::Invalid(e.to_string()))?
-    {
-        Some(rel) => rel,
-        None => find_ext4_codex_rollout(&fs, selected)?,
+    let rel = match selected {
+        SessionSource::Codex(id) => find_ext4_codex_rollout(&fs, id)?,
+        _ => {
+            let rel = canonical_session_relative_path(selected)
+                .map_err(|e| SessionArchiveError::Invalid(e.to_string()))?
+                .ok_or_else(|| {
+                    SessionArchiveError::Invalid("missing canonical session path".into())
+                })?;
+            verify_ext4_ancestors_are_dirs(&fs, &rel)?;
+            rel
+        }
     };
 
-    verify_ext4_ancestors_are_dirs(&fs, &rel)?;
     copy_verified_ext4_regular_file(&fs, &rel, dest_root, true, max_extract_bytes)?;
 
     if matches!(selected, SessionSource::Antigravity(_)) {
@@ -183,15 +188,10 @@ pub(crate) async fn run_mkfs_ext4(
         }
     }
 
-    let built = tokio::fs::File::open(target_image).await?;
-    let actual_len = built.metadata().await?.len();
-    if actual_len != image_size_bytes {
-        return Err(io::Error::other(format!(
-            "mkfs.ext4 size mismatch: expected {image_size_bytes}, got {actual_len}"
-        ))
-        .into());
-    }
-    built.sync_all().await?;
+    tokio::fs::File::open(target_image)
+        .await?
+        .sync_all()
+        .await?;
     cleanup.0 = None;
     Ok(())
 }
@@ -206,15 +206,7 @@ impl Drop for UnlinkOnDrop {
     }
 }
 
-fn find_ext4_codex_rollout(
-    fs: &Ext4,
-    selected: &SessionSource,
-) -> Result<PathBuf, SessionArchiveError> {
-    let SessionSource::Codex(id) = selected else {
-        return Err(SessionArchiveError::Invalid(
-            "missing canonical session path".into(),
-        ));
-    };
+fn find_ext4_codex_rollout(fs: &Ext4, id: &str) -> Result<PathBuf, SessionArchiveError> {
     let target_id = CodexThreadId::parse(id)
         .ok_or_else(|| SessionArchiveError::Invalid("invalid Codex thread ID".into()))?
         .into_string();
@@ -367,19 +359,7 @@ fn copy_verified_ext4_regular_file(
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(&dest)?;
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut copied = 0u64;
-    loop {
-        let n = src.read_bytes(&mut buf).map_err(map_ext4_read_error)?;
-        if n == 0 {
-            break;
-        }
-        let chunk = buf
-            .get(..n)
-            .ok_or_else(|| io::Error::other("ext4 read slice"))?;
-        dst.write_all(chunk)?;
-        copied = copied.saturating_add(n as u64);
-    }
+    let copied = io::copy(&mut src, &mut dst)?;
     if copied != meta.len() {
         return Err(SessionArchiveError::Invalid(format!(
             "ext4 session file {} size mismatch: expected {}, read {copied}",

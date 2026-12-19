@@ -65,8 +65,8 @@ Safety ceilings:
    from the pinned ext4 descriptor via `ext4-view` into a private `0o700`
    directory under `scratch_dir`, revalidates the pinned image path, and
    releases the entry lock immediately.
-2. **Unlocked validation and streaming (`pack_extracted_session_archive` /
-   `export_ext4_session_archive`):**
+2. **Unlocked validation and streaming (`extract_ext4_session_files` +
+   `pack_extracted_session_archive`):**
    - Rejects ext4 images with `EXT4_ERROR_FS` or `INCOMPAT_RECOVER` set before
      `ext4-view` validates magic, geometry, and metadata CRC32C checksums;
      verifies canonical ancestor directories and regular target without
