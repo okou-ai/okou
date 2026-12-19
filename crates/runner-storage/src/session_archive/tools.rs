@@ -224,6 +224,7 @@ pub(crate) fn run_mkfs_ext4(
         staged_root.as_os_str(),
         OsStr::new("-E"),
         OsStr::new(&ext_opts),
+        OsStr::new("--"),
         target_image.as_os_str(),
     ];
     let out = run_tool_bounded("mkfs.ext4", &args, false, TOOL_TIMEOUT)?;
@@ -422,7 +423,12 @@ fn dump_verified_ext4_session_file_checked_ancestors(
     let cmd = format!("dump -p {fs_path} {dst_path}");
     let out = run_tool_bounded(
         "debugfs",
-        &[OsStr::new("-R"), OsStr::new(&cmd), ext4_img.as_os_str()],
+        &[
+            OsStr::new("-R"),
+            OsStr::new(&cmd),
+            OsStr::new("--"),
+            ext4_img.as_os_str(),
+        ],
         false,
         TOOL_TIMEOUT,
     )?;
@@ -497,7 +503,12 @@ fn debugfs_stat(
     let cmd = format!("stat {fs_path}");
     let out = run_tool_bounded(
         "debugfs",
-        &[OsStr::new("-R"), OsStr::new(&cmd), ext4_img.as_os_str()],
+        &[
+            OsStr::new("-R"),
+            OsStr::new(&cmd),
+            OsStr::new("--"),
+            ext4_img.as_os_str(),
+        ],
         true,
         TOOL_TIMEOUT,
     )?;
@@ -568,7 +579,12 @@ fn debugfs_ls_dir(ext4_img: &Path, rel: &Path) -> Result<Vec<(String, bool)>, Se
     let cmd = format!("ls -p {fs_path}");
     let out = run_tool_bounded(
         "debugfs",
-        &[OsStr::new("-R"), OsStr::new(&cmd), ext4_img.as_os_str()],
+        &[
+            OsStr::new("-R"),
+            OsStr::new(&cmd),
+            OsStr::new("--"),
+            ext4_img.as_os_str(),
+        ],
         true,
         TOOL_TIMEOUT,
     )?;

@@ -265,7 +265,7 @@ impl HomeImageCache {
             target.image_size_bytes,
         );
         let lock_path = self.entry_lock_path(&cache_key);
-        let _entry_lock = match runner_host::lock::try_acquire_or_busy(lock_path)
+        let entry_lock = match runner_host::lock::try_acquire_or_busy(lock_path)
             .await
             .map_err(LifecycleError::from)?
         {
@@ -328,6 +328,7 @@ impl HomeImageCache {
         let policy = target.policy;
 
         tokio::task::spawn_blocking(move || {
+            let _entry_lock = entry_lock;
             isolate_pinned_image_blocking(
                 &image_path,
                 expected_size,
@@ -422,28 +423,25 @@ impl HomeImageCache {
             .join(format!(".session-import-{}.ext4", uuid::Uuid::new_v4()));
         let staging_image_for_task = staging_image_path.clone();
 
-        let build_result = tokio::task::spawn_blocking(move || {
-            import_session_archive_to_ext4_image(reader, &staging_image_for_task, &import_request)
+        let (imported, mut staging_cleanup) = tokio::task::spawn_blocking(move || {
+            let staging_cleanup = RemoveFileOnDrop::new(staging_image_for_task.clone());
+            let summary = import_session_archive_to_ext4_image(
+                reader,
+                &staging_image_for_task,
+                &import_request,
+            )?;
+            Ok::<_, SessionArchiveError>((summary, staging_cleanup))
         })
         .await
         .map_err(|error| {
             HomeSnapshotError::Lifecycle(LifecycleError::Internal(format!(
                 "session archive import task failed: {error}"
             )))
-        })?;
-
-        let imported = match build_result {
-            Ok(summary) => summary,
-            Err(error) => {
-                let _ = tokio::fs::remove_file(&staging_image_path).await;
-                return Err(HomeSnapshotError::Archive(error));
-            }
-        };
-
-        let mut staging_cleanup = RemoveFileOnDrop::new(staging_image_path.clone());
+        })?
+        .map_err(HomeSnapshotError::Archive)?;
 
         // Acquire the entry lock briefly for atomic cache publication.
-        let _entry_lock =
+        let mut entry_lock =
             match runner_host::lock::try_acquire_or_busy(self.entry_lock_path(&cache_key))
                 .await
                 .map_err(LifecycleError::from)?
@@ -558,42 +556,48 @@ impl HomeImageCache {
                 let src_for_copy = staging_image_path.clone();
                 let dst_for_copy = entry_tmp.clone();
                 let copy_size = target.image_size_bytes;
-                let mut entry_tmp_cleanup = RemoveFileOnDrop::new(entry_tmp.clone());
-                tokio::task::spawn_blocking(move || {
-                    let src_file = OpenOptions::new()
-                        .read(true)
-                        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-                        .open(&src_for_copy)
-                        .map_err(|err| {
-                            HomeSnapshotError::Io(format!("open staged ext4 for copy: {err}"))
+                let (mut entry_tmp_cleanup, returned_lock) =
+                    tokio::task::spawn_blocking(move || {
+                        // Declare `entry_lock` before `entry_tmp_cleanup` so errors drop cleanup first,
+                        // and return `(entry_tmp_cleanup, entry_lock)` so a cancelled `JoinHandle`
+                        // drops tuple fields left-to-right (cleanup first, then lock).
+                        let entry_lock = entry_lock;
+                        let entry_tmp_cleanup = RemoveFileOnDrop::new(dst_for_copy.clone());
+                        let src_file = OpenOptions::new()
+                            .read(true)
+                            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                            .open(&src_for_copy)
+                            .map_err(|err| {
+                                HomeSnapshotError::Io(format!("open staged ext4 for copy: {err}"))
+                            })?;
+                        let mut dst_file = OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .mode(0o600)
+                            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                            .open(&dst_for_copy)
+                            .map_err(|err| {
+                                HomeSnapshotError::Io(format!("create entry tmp ext4: {err}"))
+                            })?;
+                        bounded_sparse_copy(
+                            &src_file,
+                            &mut dst_file,
+                            copy_size,
+                            copy_size,
+                            Duration::from_secs(120),
+                        )?;
+                        dst_file.sync_all().map_err(|err| {
+                            HomeSnapshotError::Io(format!("fsync entry tmp ext4: {err}"))
                         })?;
-                    let mut dst_file = OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .mode(0o600)
-                        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-                        .open(&dst_for_copy)
-                        .map_err(|err| {
-                            HomeSnapshotError::Io(format!("create entry tmp ext4: {err}"))
-                        })?;
-                    bounded_sparse_copy(
-                        &src_file,
-                        &mut dst_file,
-                        copy_size,
-                        copy_size,
-                        Duration::from_secs(120),
-                    )?;
-                    dst_file.sync_all().map_err(|err| {
-                        HomeSnapshotError::Io(format!("fsync entry tmp ext4: {err}"))
-                    })?;
-                    Ok::<(), HomeSnapshotError>(())
-                })
-                .await
-                .map_err(|err| {
-                    HomeSnapshotError::Lifecycle(LifecycleError::Internal(format!(
-                        "cross-device import copy task failed: {err}"
-                    )))
-                })??;
+                        Ok::<_, HomeSnapshotError>((entry_tmp_cleanup, entry_lock))
+                    })
+                    .await
+                    .map_err(|err| {
+                        HomeSnapshotError::Lifecycle(LifecycleError::Internal(format!(
+                            "cross-device import copy task failed: {err}"
+                        )))
+                    })??;
+                entry_lock = returned_lock;
                 move_noreplace(&entry_tmp, &candidate_path).map_err(|err| {
                     HomeSnapshotError::Io(format!(
                         "publish imported home image {}: {err}",
@@ -665,6 +669,7 @@ impl HomeImageCache {
             let _ = sync_directory(paths.entry_dir()).await;
         }
 
+        drop(entry_lock);
         Ok(imported)
     }
 }
