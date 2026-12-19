@@ -15,46 +15,33 @@
 //! Callers still own business error handling. This module owns the no-follow
 //! filesystem primitives and bounded recursive removal needed by those callers.
 
-#[cfg(target_os = "linux")]
 use std::ffi::{CString, OsStr, OsString};
-#[cfg(target_os = "linux")]
 use std::fs::{self, File, OpenOptions};
-#[cfg(target_os = "linux")]
 use std::io;
-#[cfg(target_os = "linux")]
 use std::mem::MaybeUninit;
-#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
-#[cfg(target_os = "linux")]
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-#[cfg(target_os = "linux")]
 use std::os::unix::fs::OpenOptionsExt;
-#[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "linux")]
 use rustix::fs::{AtFlags, RawDir, SeekFrom, StatxFlags};
 
-#[cfg(target_os = "linux")]
 const REMOVE_RAW_DIR_BUFFER_BYTES: usize = 4 * 1024;
-#[cfg(target_os = "linux")]
 const REMOVE_ENTRY_CHUNK_MAX_NAMES: usize = 256;
-#[cfg(target_os = "linux")]
 const REMOVE_ENTRY_CHUNK_MAX_NAME_BYTES: usize = REMOVE_RAW_DIR_BUFFER_BYTES;
-#[cfg(target_os = "linux")]
 const REMOVE_DIRECTORY_MAX_DEPTH: usize = 256;
 
-#[cfg(target_os = "linux")]
+/// Device, inode, and Linux mount identity for a pinned open descriptor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FileIdentity {
+pub struct FileIdentity {
     device: (u32, u32),
     inode: u64,
     mount_id: u64,
 }
 
-#[cfg(target_os = "linux")]
 impl FileIdentity {
-    pub(crate) fn ensure_same_mount(self, expected: Self) -> io::Result<()> {
+    /// Reject any filesystem or mount boundary crossing relative to `expected`.
+    pub fn ensure_same_mount(self, expected: Self) -> io::Result<()> {
         if self.device == expected.device && self.mount_id == expected.mount_id {
             Ok(())
         } else {
@@ -66,24 +53,25 @@ impl FileIdentity {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(crate) struct Dir(File);
+/// Pinned directory descriptor opened with `O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC`.
+pub struct Dir(File);
 
-#[cfg(target_os = "linux")]
-pub(crate) struct RemovalOutcome {
-    pub(crate) removed_entries: u64,
-    pub(crate) error: Option<io::Error>,
+/// Result of a cooperative recursive removal pass.
+pub struct RemovalOutcome {
+    /// Count of immediate entries removed before completion or error.
+    pub removed_entries: u64,
+    /// First fatal error encountered, if any.
+    pub error: Option<io::Error>,
 }
 
-#[cfg(target_os = "linux")]
 struct RemovalPolicy<'a> {
     filesystem: FileIdentity,
     protected: &'a [FileIdentity],
 }
 
-#[cfg(target_os = "linux")]
 impl Dir {
-    pub(crate) fn open(path: &Path) -> io::Result<Self> {
+    /// Open `path` directly as a directory without following a final symlink.
+    pub fn open(path: &Path) -> io::Result<Self> {
         OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
@@ -91,15 +79,18 @@ impl Dir {
             .map(Self)
     }
 
-    pub(crate) fn read_dir(&self) -> io::Result<fs::ReadDir> {
+    /// Iterate directory entries through `/proc/self/fd/{fd}` anchored on this descriptor.
+    pub fn read_dir(&self) -> io::Result<fs::ReadDir> {
         fs::read_dir(proc_fd_path(&self.0))
     }
 
-    pub(crate) fn try_clone(&self) -> io::Result<Self> {
+    /// Duplicate the underlying pinned directory descriptor.
+    pub fn try_clone(&self) -> io::Result<Self> {
         self.0.try_clone().map(Self)
     }
 
-    pub(crate) fn open_absolute(path: &Path) -> io::Result<Self> {
+    /// Traverse an absolute path component-by-component without following symlinks.
+    pub fn open_absolute(path: &Path) -> io::Result<Self> {
         if !path.is_absolute() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -127,11 +118,13 @@ impl Dir {
         Ok(current)
     }
 
-    pub(crate) fn identity(&self) -> io::Result<FileIdentity> {
+    /// Query device, inode, and mount identity for this directory descriptor.
+    pub fn identity(&self) -> io::Result<FileIdentity> {
         file_identity(&self.0)
     }
 
-    pub(crate) fn available_capacity(&self) -> io::Result<(u64, u64)> {
+    /// Query user-available bytes and inodes on the filesystem backing this descriptor.
+    pub fn available_capacity(&self) -> io::Result<(u64, u64)> {
         let stats = rustix::fs::fstatvfs(&self.0)?;
         Ok((
             stats.f_bavail.saturating_mul(stats.f_frsize),
@@ -139,7 +132,8 @@ impl Dir {
         ))
     }
 
-    pub(crate) fn open_child_dir(&self, name: &OsStr) -> io::Result<Self> {
+    /// Open a direct child directory without following symlinks.
+    pub fn open_child_dir(&self, name: &OsStr) -> io::Result<Self> {
         open_child(
             &self.0,
             name,
@@ -148,7 +142,8 @@ impl Dir {
         .map(Self)
     }
 
-    pub(crate) fn open_child_file(&self, name: &OsStr) -> io::Result<File> {
+    /// Open a direct child file read-only without following symlinks or blocking on FIFOs.
+    pub fn open_child_file(&self, name: &OsStr) -> io::Result<File> {
         open_child(
             &self.0,
             name,
@@ -156,7 +151,8 @@ impl Dir {
         )
     }
 
-    pub(crate) fn create_child_dir(&self, name: &OsStr) -> io::Result<Self> {
+    /// Create or open a direct child directory with mode `0700` without following symlinks.
+    pub fn create_child_dir(&self, name: &OsStr) -> io::Result<Self> {
         let child = child_name_c_string(name)?;
         match rustix::fs::mkdirat(&self.0, child.as_c_str(), rustix::fs::Mode::RWXU) {
             Ok(()) | Err(rustix::io::Errno::EXIST) => self.open_child_dir(name),
@@ -165,7 +161,7 @@ impl Dir {
     }
 
     /// Create a fresh regular file without following or truncating an existing leaf.
-    pub(crate) fn create_child_file(&self, name: &OsStr) -> io::Result<File> {
+    pub fn create_child_file(&self, name: &OsStr) -> io::Result<File> {
         use rustix::fs::{Mode, OFlags, openat};
 
         let name = child_name_c_string(name)?;
@@ -179,8 +175,8 @@ impl Dir {
         .map_err(Into::into)
     }
 
-    /// Resolve the link itself relative to a pinned, no-follow parent.
-    pub(crate) fn ensure_symlink(&self, name: &OsStr, target: &Path) -> io::Result<()> {
+    /// Create or verify a direct child symlink relative to this pinned directory.
+    pub fn ensure_symlink(&self, name: &OsStr, target: &Path) -> io::Result<()> {
         let path = proc_fd_path(&self.0).join(name);
         match std::os::unix::fs::symlink(target, &path) {
             Err(e)
@@ -192,14 +188,15 @@ impl Dir {
         }
     }
 
-    pub(crate) fn unlink_child_file(&self, name: &OsStr) -> io::Result<()> {
+    /// Unlink a direct non-directory child relative to this pinned directory.
+    pub fn unlink_child_file(&self, name: &OsStr) -> io::Result<()> {
         unlink_child(&self.0, name, AtFlags::empty())
     }
 
     /// Remove one direct child (recursively if a directory, or unlink if a file
     /// or symlink) without following symlinks or crossing mount boundaries.
     /// Missing entries return `Ok(false)`.
-    pub(crate) fn remove_child_entry_if_present(
+    pub fn remove_child_entry_if_present(
         &self,
         name: &OsStr,
         filesystem: FileIdentity,
@@ -222,7 +219,9 @@ impl Dir {
         Ok(removed > 0)
     }
 
-    pub(crate) fn remove_children_except(
+    /// Recursively remove all children except `excluded_names`, refusing mount crossings
+    /// or deletion of any `protected` directory identity.
+    pub fn remove_children_except(
         &self,
         excluded_names: &[OsString],
         filesystem: FileIdentity,
@@ -240,7 +239,7 @@ impl Dir {
 
     /// Stop cooperatively without unlinking an unfinished directory. Progress
     /// counts immediate children even if a later entry or stop check fails.
-    pub(crate) fn remove_children_except_while(
+    pub fn remove_children_except_while(
         &self,
         excluded_names: &[OsString],
         filesystem: FileIdentity,
@@ -442,12 +441,10 @@ impl Dir {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn proc_fd_path(file: &File) -> PathBuf {
     PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
 }
 
-#[cfg(target_os = "linux")]
 fn entry_chunk_budget_error() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
@@ -455,8 +452,8 @@ fn entry_chunk_budget_error() -> io::Error {
     )
 }
 
-#[cfg(target_os = "linux")]
-pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
+/// Read the device, inode, and Linux mount ID of an open file descriptor.
+pub fn file_identity(file: &File) -> io::Result<FileIdentity> {
     let mask = StatxFlags::INO | StatxFlags::MNT_ID;
     let stat = rustix::fs::statx(file, c"", AtFlags::EMPTY_PATH, mask)?;
     if !StatxFlags::from_bits_retain(stat.stx_mask).contains(mask) {
@@ -472,7 +469,6 @@ pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
     })
 }
 
-#[cfg(target_os = "linux")]
 fn open_child(parent: &File, name: &OsStr, flags: i32) -> io::Result<File> {
     let name = child_name_c_string(name)?;
     let fd = nix::fcntl::openat(
@@ -484,7 +480,6 @@ fn open_child(parent: &File, name: &OsStr, flags: i32) -> io::Result<File> {
     Ok(File::from(fd))
 }
 
-#[cfg(target_os = "linux")]
 fn child_name_c_string(name: &OsStr) -> io::Result<CString> {
     let bytes = name.as_bytes();
     if bytes.is_empty() || bytes == b"." || bytes == b".." || bytes.contains(&b'/') {
@@ -496,13 +491,11 @@ fn child_name_c_string(name: &OsStr) -> io::Result<CString> {
     CString::new(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
 }
 
-#[cfg(target_os = "linux")]
 fn unlink_child(parent: &File, name: &OsStr, flags: AtFlags) -> io::Result<()> {
     let name = child_name_c_string(name)?;
     rustix::fs::unlinkat(parent, name.as_c_str(), flags).map_err(Into::into)
 }
 
-#[cfg(target_os = "linux")]
 fn unlink_child_if_present(parent: &File, name: &OsStr, flags: AtFlags) -> io::Result<bool> {
     match unlink_child(parent, name, flags) {
         Ok(()) => Ok(true),
@@ -511,5 +504,5 @@ fn unlink_child_if_present(parent: &File, name: &OsStr, flags: AtFlags) -> io::R
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests;

@@ -1,7 +1,7 @@
 //! Validate JSONL without buffering a line, a tool result or an entire history.
 
 use super::invalid;
-use guest_contracts::codex_thread_id::canonical_codex_thread_id;
+use crate::codex_thread_id::canonical_codex_thread_id;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Read};

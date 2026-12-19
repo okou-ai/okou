@@ -142,7 +142,8 @@ pub mod finalization;
 pub mod heartbeat;
 pub mod http;
 pub mod metrics;
-mod nofollow_fs;
+#[cfg(target_os = "linux")]
+pub(crate) use guest_contracts::nofollow_fs;
 pub mod paths;
 mod provider_failure;
 pub mod reuse_preparation;

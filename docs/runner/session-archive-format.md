@@ -1,0 +1,84 @@
+# Offline Session Archive Format
+
+This document defines the single-file `.tar.zst` Session archive contract
+implemented in `crates/runner-storage/src/session_archive/` and integrated with
+`HomeImageCache` in `crates/runner-lifecycle/src/home_image_cache/archive.rs`.
+
+## 1. Design goals
+
+- **Version- and capacity-independent archives:** each private R2 object stores
+  only the validated native CLI Session file at its canonical
+  `/home/user`-relative path, keeping remote storage independent of
+  `HomeImageCache` `formatVersion` upgrades and configured Home disk sizes.
+- **No host loopback mounts or running source Guest:** offline export reads only
+  the selected canonical Session file (plus optional Antigravity SQLite
+  sidecars) directly from an inactive ext4 image descriptor via pure-Rust
+  read-only `ext4-view`, without `mount -o loop`.
+- **Trust boundary at Guest ext4:** source ext4 images are produced by untrusted
+  Guests and are strictly validated on export (superblock flags, `ext4-view`
+  metadata checksums, no symlink traversal, sparse-file size cap, and
+  `SessionSource::copy_to`).
+- **Guest-side restore without Host ext4 materialization:** cold-start restore
+  downloads the `.tar.zst` directly into a fresh Guest whose pristine
+  `/home/user` (with shell defaults and `workspace/` owned by `user:user`) is
+  already mounted by `guest-home-mount`, avoiding Host `mkfs.ext4 -d` or
+  `HomeImageCache` import coupling.
+- **Single-source identity binding:** producing Run identity (`source-run-id`),
+  object integrity (`x-amz-checksum-sha256`), and conditional ETag pinning
+  (`If-None-Match` / `If-Match`) live in the R2 object contract rather than a
+  duplicate container manifest.
+
+## 2. Container format (`application/zstd`)
+
+Each archive is a single zstd frame (level 3) wrapping a standard POSIX ustar
+tar stream (emitting a PAX `path` extension automatically when the path exceeds
+ustar limits) containing **exactly one regular file**:
+
+- **Single regular file entry (`0o600`, preserved `mtime`):** path matches one
+  of the four canonical Home-relative CLI Session layouts defined in
+  `guest_contracts::session_files`:
+  - Claude Code: `.claude/projects/-home-user-workspace/<session-id>.jsonl`
+  - Codex:
+    `.codex/sessions/<YYYY>/<MM>/<DD>/rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`
+  - Pi: `.pi/agent/sessions/--home-user-workspace--/<file>.jsonl`
+  - Antigravity: `.gemini/antigravity-cli/conversations/<uuid>.db` (SQLite WAL
+    consolidated into a standalone rollback-free database)
+
+Export safety ceilings:
+
+- Compressed archive limit: `5 GiB - 5 MiB` (R2 single-`PutObject` limit)
+- Extracted single Session file limit: `min(image_len, 4 GiB)` (guards against
+  hostile sparse files inside an untrusted ext4 image)
+
+## 3. Lock-scoped extraction and export
+
+1. **Short-lock extraction (`HomeImageCache::export_session_archive`):**
+   acquires the entry lock non-blockingly (`EntryBusy` if an active Run,
+   handoff, promotion, or GC holds it), validates canonical `metadata.json`
+   (`formatVersion == 4`) and pinned generation identity, reads only the
+   selected Session file (plus optional Antigravity `-wal`/`-journal`) directly
+   from the pinned ext4 descriptor via `ext4-view` into a private `0o700`
+   directory under `scratch_dir`, revalidates the pinned image path, and
+   releases the entry lock immediately.
+2. **Unlocked validation and streaming (`extract_ext4_session_files` +
+   `pack_extracted_session_archive`):**
+   - Rejects ext4 images with `EXT4_ERROR_FS` or `INCOMPAT_RECOVER` set before
+     `ext4-view` validates magic, geometry, and metadata CRC32C checksums;
+     verifies canonical ancestor directories and regular target without
+     following symlinks, rejects non-empty Antigravity rollback journals and
+     files exceeding `min(image_len, 4 GiB)` before copying to host scratch, and
+     preserves `mtime`.
+   - Validates and consolidates the Session via `SessionSource::copy_to`, then
+     streams the single file into the `.tar.zst` output while computing
+     `compressed_bytes` and `compressed_sha256`.
+
+## 4. Failure outcomes
+
+| Error variant                          | Meaning                                                                   | Published state                |
+| -------------------------------------- | ------------------------------------------------------------------------- | ------------------------------ |
+| `SessionArchiveError::Invalid`         | Corrupt/dirty ext4 image, invalid canonical path, or validation failure   | Temp files removed             |
+| `SessionArchiveError::LimitExceeded`   | Compressed archive exceeded R2 limit or ext4 file exceeded extraction cap | Temp files removed             |
+| `SessionArchiveError::Io`              | Host filesystem I/O error                                                 | Temp files removed             |
+| `HomeArchiveError::EntryBusy`          | Entry lock held by active Run, handoff, promotion, or GC                  | Existing cache entry untouched |
+| `HomeArchiveError::NotFound`           | Cached Home metadata or backing generation image does not exist           | Existing cache entry untouched |
+| `HomeArchiveError::GenerationMismatch` | Cached `imageGeneration` does not match expected `sourceRunId`            | Existing cache entry untouched |

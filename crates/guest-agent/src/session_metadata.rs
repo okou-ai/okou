@@ -1,33 +1,10 @@
 //! Session facts kept in memory, independent of writes to the Guest Home.
 use crate::env::Framework;
-use api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DIR;
 use guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id;
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+pub use guest_contracts::session_source::SessionSource;
+use guest_contracts::session_source::pi_session_file_name;
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
-
-/// Native file identity for a specific execution. Contains no history bytes.
-#[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub enum SessionSource {
-    /// Claude project session ID.
-    ClaudeCode(String),
-    /// Codex thread ID.
-    Codex(String),
-    /// Pi's SDK identity and the file it opened in the canonical workspace.
-    Pi { id: String, file: PathBuf },
-    /// Antigravity conversation ID.
-    Antigravity(String),
-}
-
-pub(crate) fn pi_session_file_name(file: &Path) -> Option<&OsStr> {
-    let name = file.file_name()?;
-    (name.len() <= 255
-        && file.extension() == Some(OsStr::new("jsonl"))
-        // Path equality ignores a trailing slash or `/.`, both of which require a directory.
-        && file.as_os_str() == Path::new(CANONICAL_PI_SESSION_DIR).join(name).as_os_str())
-    .then_some(name)
-}
 
 /// First valid CLI identifier reported during this execution.
 #[derive(Clone, Eq, PartialEq)]
