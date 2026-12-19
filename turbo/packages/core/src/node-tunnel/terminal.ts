@@ -8,13 +8,20 @@ import {
   literal,
   boolean,
   array,
-  uuid,
+  regex,
   string,
   discriminatedUnion,
 } from "zod/mini";
 import { secureDesktopStream } from "./browser";
 import type { NodeTunnelStream } from "./session";
 
+// The wire format accepts RFC 9562 UUIDs including Nil and Max. Keep the
+// pattern static because this schema also ships in the embedded iOS client.
+const terminalId = string().check(
+  regex(
+    /^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/u,
+  ),
+);
 const size = {
   cols: int().check(gte(2), lte(400)),
   rows: int().check(gte(2), lte(160)),
@@ -22,14 +29,14 @@ const size = {
 const event = discriminatedUnion("type", [
   object({
     type: literal("list"),
-    ids: array(uuid()),
-    titles: optional(record(uuid(), string())),
+    ids: array(terminalId),
+    titles: optional(record(terminalId, string())),
   }),
-  object({ type: literal("snapshot"), id: uuid(), ...size }),
+  object({ type: literal("snapshot"), id: terminalId, ...size }),
   object({ type: literal("size"), ...size }),
   object({ type: literal("output"), data: string() }),
   object({ type: literal("control"), control: boolean() }),
-  object({ type: literal("ended"), id: uuid() }),
+  object({ type: literal("ended"), id: terminalId }),
   object({ type: literal("detached") }),
   object({ type: literal("unavailable") }),
 ]);

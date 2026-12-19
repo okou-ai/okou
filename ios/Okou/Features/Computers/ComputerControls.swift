@@ -83,16 +83,20 @@ struct ComputerKeys: View {
     .font(.okou(.subheadline).weight(.medium))
     .padding(.horizontal, OkouSpace.sm)
     .background {
-      ComputerKeyboard { text in
-        if mode == .desktop {
-          if text == "\u{7F}" { input.send("key", "Backspace") } else { input.send("text", text) }
-        } else if control, let ascii = text.uppercased().utf8.first, (64...95).contains(ascii) {
-          input.send("text", String(UnicodeScalar(ascii - 64)))
-          control = false
-        } else {
-          input.send("text", text == "\n" ? "\r" : text)
-        }
-      }
+      ComputerKeyboard(send: sendInput)
+    }
+  }
+
+  private func sendInput(_ text: String) {
+    if mode == .desktop {
+      if text == "\u{7F}" { input.send("key", "Backspace") } else { input.send("text", text) }
+    } else if control, text.utf8.count == 1, let ascii = text.uppercased().utf8.first,
+      (64...95).contains(ascii)
+    {
+      input.send("text", String(UnicodeScalar(ascii - 64)))
+      control = false
+    } else {
+      input.send("text", text == "\n" ? "\r" : text)
     }
   }
 
