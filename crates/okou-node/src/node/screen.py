@@ -384,7 +384,7 @@ def pipeline(source, width, height):
         f"! {codec} ! appsink name=frames sync=false emit-signals=true max-buffers=1")
 
 
-def send_frames(pipe, cursor, grants=None):
+def send_frames(pipe, cursor, grants):
     def send(sink):
         sample = sink.emit("pull-sample")
         buffer = sample.get_buffer()
@@ -401,7 +401,7 @@ def send_frames(pipe, cursor, grants=None):
             return Gst.FlowReturn.ERROR
         # Only the encoder thread waits. The leaky queue keeps the newest
         # raw picture and GLib continues to process controls and disconnects.
-        if grants is not None and not grants.get():
+        if not grants.get():
             return Gst.FlowReturn.FLUSHING
         return Gst.FlowReturn.OK
 
@@ -506,10 +506,9 @@ def main():
     # Keep the X11 greeter socket and its five-byte header unchanged.
     embedded_only = 0x80 if wayland and cursor is None else 0
     sys.stdout.buffer.write(struct.pack(">HHB", width, height, 1 | embedded_only))
-    mode = commands.readline()
-    if not mode:
+    if commands.readline() != b"V\n":
         return
-    grants = SimpleQueue() if mode == b"V\n" else None
+    grants = SimpleQueue()
     send_frames(pipe, cursor, grants)
     encoder = pipe.get_by_name("encoder")
 
@@ -517,8 +516,6 @@ def main():
         kbps = encoder.get_factory().get_name() == "x264enc"
         encoder.set_property("bitrate", bps // 1000 if kbps else bps)
 
-    if mode == b"D\n":
-        bitrate(50000000 if width * height > 1920 * 1080 else 16000000)
     controls = Input(desktop, width, height)
     pending = bytearray()
 
@@ -533,15 +530,10 @@ def main():
             pending[:] = rest
             if line.startswith(b"B "):
                 bitrate(int(line[2:]))
-            elif line == b"G" and grants is not None:
+            elif line == b"G":
                 grants.put(True)
             elif line in (b"C 0", b"C 1") and cursor:
                 cursor.control(pipe, line == b"C 1")
-            elif line == b"I":
-                event = Gst.Structure.new_empty("GstForceKeyUnit")
-                event.set_value("all-headers", True)
-                encoder.get_static_pad("src").send_event(
-                    Gst.Event.new_custom(Gst.EventType.CUSTOM_UPSTREAM, event))
             else:
                 controls.apply(line)
         return True
@@ -558,8 +550,7 @@ def main():
             cursor.start(pipe)
         loop.run()
     finally:
-        if grants is not None:
-            grants.put(False)
+        grants.put(False)
         if wayland and cursor:
             cursor.stop()
         controls.release()

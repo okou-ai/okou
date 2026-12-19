@@ -99,6 +99,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(sdk = [32])
     fun fullCodeCopyUsesTheSharedFiveSecondTimeout() {
+        shadowOf(app)
+            .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         val source = itemLines()
         startChat(settled("```kt\n$source```"))
         awaitText("Showing 12 / 16 lines")

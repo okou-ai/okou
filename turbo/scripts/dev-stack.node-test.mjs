@@ -19,7 +19,7 @@ function probeLoopback(port, pathname) {
 }
 
 test(
-  "full development starts a local relay and delivers only core cron requests to the API",
+  "full development delivers only core cron requests to the API",
   { timeout: 30000 },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "okou-local-"));
@@ -75,7 +75,6 @@ test(
     const env=process.env;
     if (env.STRIPE_WEBHOOK_SECRET !== "whsec_example" ||
         env.FAL_WEBHOOK_BASE_URL !== "https://tunnel.example.test" ||
-        env.OKOU_PIPE_RELAY_URL !== "wss://tunnel.example.test" ||
         !env.CRON_SECRET) process.exit(1);
     require("node:http").createServer((req,res) => {
       if (req.headers.authorization !== "Bearer "+env.CRON_SECRET) res.writeHead(401);
@@ -134,13 +133,8 @@ test(
       "https://relay.example.test/endpoint",
     );
 
-    const response = await probeLoopback(8788, "/healthz");
-    assert.equal(response.status, 200);
-    assert.equal(await response.text(), "ok");
-
-    // The lean CI toolchain has workerd. The development image adds Caddy.
     await t.test(
-      "Caddy routes the relay and blocks public cron",
+      "Caddy serves readiness and blocks public cron",
       {
         skip: spawnSync("caddy", ["version"]).error?.code === "ENOENT",
       },
@@ -159,7 +153,6 @@ test(
         try {
           const ingressProbe = (path) => probeLoopback(3043, path);
           assert.equal((await ingressProbe("/_dev/ready")).status, 204);
-          assert.equal(await (await ingressProbe("/healthz")).text(), "ok");
           assert.equal((await ingressProbe("/health")).status, 401);
           assert.equal(
             (await ingressProbe("/api/cron/process-usage-events")).status,

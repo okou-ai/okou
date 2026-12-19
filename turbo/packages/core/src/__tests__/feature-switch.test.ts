@@ -21,11 +21,9 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
-    FeatureSwitchKey.OnDemandConnectorSkills,
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatForms,
-    FeatureSwitchKey.NodeTunnelV3,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,
@@ -53,6 +51,7 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.OnDemandConnectorSkills, "released"],
     [FeatureSwitchKey.RemoteBatchApproval, "released"],
     [FeatureSwitchKey.MailBatchSend, "released"],
     [FeatureSwitchKey.MailBounceStatus, "released"],
@@ -281,7 +280,6 @@ describe("getFeatureSwitchMetadata", () => {
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.NodeTunnelV3].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
   });
 });

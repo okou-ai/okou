@@ -4,7 +4,7 @@ import {
   type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
-import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
+
 import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
 import { command, computed, state, type Computed, type State } from "ccstate";
 import { accept } from "../lib/accept.ts";
@@ -43,26 +43,18 @@ const connect$ = command(
     }
     const issued = response.body;
     const client = { kind: "web" as const, version: __OKOU_APP_VERSION__ };
-    const session = issued.v3
-      ? (
-          await connectNodeTunnelV3({
-            connect: {
-              ticket: issued.authorization.ticket,
-              ticketExp: issued.authorization.ticketExp,
-              target: issued.v3.target,
-            },
-            client,
-            signal,
-            pureBrowserDialer: get(pureBrowserIrohDialer$),
-          })
-        ).session
-      : await openRelayTunnel({
-          grant: issued.grant,
+    const session = (
+      await connectNodeTunnelV3({
+        connect: {
           ticket: issued.authorization.ticket,
-          expectedNodeId: issued.authorization.nodeId,
-          client,
-          signal,
-        });
+          ticketExp: issued.authorization.ticketExp,
+          target: issued.v3.target,
+        },
+        client,
+        signal,
+        pureBrowserDialer: get(pureBrowserIrohDialer$),
+      })
+    ).session;
     const close = () => {
       return session.close("Run diagnostics stopped");
     };

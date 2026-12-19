@@ -5,14 +5,12 @@
     <string name="workflow_automations">自動化</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">日曆 ID</string>
-    <string name="workflow_cancel">取消</string>
     <string name="workflow_chat">聊天</string>
     <string name="workflow_chat_finished">聊天執行結束</string>
     <string name="workflow_connect_provider">連線 %1$s 後才能啟用。</string>
     <string name="workflow_create_uncertain">無法確認是否已新增。請離開編輯並查看現有規則。</string>
     <string name="workflow_daily">每天</string>
     <string name="workflow_daily_schedule">每天 %1$s</string>
-    <string name="workflow_edit">編輯</string>
     <string name="workflow_edit_automation">編輯自動化</string>
     <string name="workflow_edit_instructions">編輯說明</string>
     <string name="workflow_empty">還沒有工作流</string>
@@ -93,7 +91,6 @@
     <string name="workflow_rule_paused">已暫停</string>
     <string name="workflow_rule_stays_paused">儲存後保持暫停，可再啟用。</string>
     <string name="workflow_rule_timezone">時區 · %1$s</string>
-    <string name="workflow_save">儲存</string>
     <string name="workflow_schedule">排程</string>
     <string name="workflow_scope_filter">按工作流範圍篩選</string>
     <string name="workflow_select">選擇工作流查看詳細資料</string>
@@ -104,7 +101,6 @@
     <string name="workflow_show_all">查看全部</string>
     <string name="workflow_status_connection">%1$s · 需連線</string>
     <string name="workflow_time">時間</string>
-    <string name="workflow_timezone">時區</string>
     <string name="workflow_transcript">Google Meet 轉錄已完成</string>
     <string name="workflow_trigger">觸發方式</string>
     <string name="workflow_trigger_rules">觸發規則</string>

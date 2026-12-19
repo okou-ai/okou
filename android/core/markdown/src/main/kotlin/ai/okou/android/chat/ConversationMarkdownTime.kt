@@ -1,24 +1,13 @@
 package ai.okou.android.chat
 
-import android.content.BroadcastReceiver
+import ai.okou.android.rememberSystemTimeFormatRevision
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.database.ContentObserver
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LifecycleStartEffect
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -41,43 +30,7 @@ fun String.mayContainMarkdownTime(): Boolean = contains("<time", ignoreCase = tr
 fun rememberMarkdownTimeFormat(): MarkdownTimeFormat {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    var revision by remember { mutableIntStateOf(0) }
-    LifecycleStartEffect(context) {
-        val receiver =
-            object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    revision++
-                }
-            }
-        val hourCycleObserver =
-            object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) {
-                    revision++
-                }
-            }
-        val filter =
-            IntentFilter(Intent.ACTION_TIME_CHANGED).apply {
-                addAction(Intent.ACTION_TIMEZONE_CHANGED)
-            }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            filter,
-            // Both actions are protected broadcasts that only Android can send.
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        val resolver = context.contentResolver
-        resolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.TIME_12_24),
-            false,
-            hourCycleObserver,
-        )
-        revision++
-        onStopOrDispose {
-            resolver.unregisterContentObserver(hourCycleObserver)
-            context.unregisterReceiver(receiver)
-        }
-    }
+    val revision = rememberSystemTimeFormatRevision()
     return remember(context, locale, revision) { markdownTimeFormat(context, locale) }
 }
 

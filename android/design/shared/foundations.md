@@ -188,7 +188,8 @@ directional navigation). For vector bundling and license rules, see
 | Enter or exit fullscreen in a viewer or full-code panel                        | `fullscreen`, `fullscreen_exit`                                                              |
 | Open externally, Play, Pause, Mute/Unmute, Chat link, Voice input              | `open_in_new`, `play_arrow`, `pause`, `volume_up`, `volume_off`, `chat`, `mic`               |
 | Document, Website, Presentation, Video, Audio, Archive artifacts               | `description`, `language`, `slideshow`, `videocam`, `audio_file`, `folder_zip`               |
-| Workflow, Connector, Artifact                                                  | `account_tree`, `extension`, `description`                                                   |
+| Workflow, Connector, Computer, Artifact                                        | `account_tree`, `extension`, `computer`, `description`                                       |
+| Shared computer, Cloud Computers                                               | `group`, `cloud`                                                                             |
 | Workflow catalog triggers (schedule/calendar, chat, Gmail, other events)       | `event`, `chat_bubble`, `mail`, `bolt`                                                       |
 | For You, Send to existing chat, Acknowledge expiring credits                   | `volunteer_activism`, `chat_bubble`, `check_circle`                                          |
 | Already done, Unplanned, Later, Fewer similar, Dismiss (For You feedback)      | `check_circle`, `block`, `schedule`, `thumb_down`, `close`                                   |

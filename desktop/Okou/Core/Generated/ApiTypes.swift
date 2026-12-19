@@ -8,25 +8,22 @@ import Foundation
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let connectionGeneration: Int
   public let hostId: String
-  public let v3Channel: String?
+  public let v3Channel: String
   public let irohRelays: [String]?
   public let irohRelayToken: String?
-  public let rendezvous: Bool
 
   public init(
     connectionGeneration: Int,
     hostId: String,
-    v3Channel: String? = nil,
+    v3Channel: String,
     irohRelays: [String]? = nil,
-    irohRelayToken: String? = nil,
-    rendezvous: Bool
+    irohRelayToken: String? = nil
   ) {
     self.connectionGeneration = connectionGeneration
     self.hostId = hostId
     self.v3Channel = v3Channel
     self.irohRelays = irohRelays
     self.irohRelayToken = irohRelayToken
-    self.rendezvous = rendezvous
   }
 }
 
@@ -673,7 +670,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let supportsResources: Bool?
     public let supportsTunnelV3: Bool?
     public let tunnelV3Enabled: Bool?
-    public let desktopUpdateRequired: Bool?
     public let unifiedAccess: Bool?
     public let batchAccess: Bool?
     public let serviceSessions: Bool?
@@ -695,7 +691,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       supportsResources: Bool? = nil,
       supportsTunnelV3: Bool? = nil,
       tunnelV3Enabled: Bool? = nil,
-      desktopUpdateRequired: Bool? = nil,
       unifiedAccess: Bool? = nil,
       batchAccess: Bool? = nil,
       serviceSessions: Bool? = nil,
@@ -716,7 +711,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.supportsResources = supportsResources
       self.supportsTunnelV3 = supportsTunnelV3
       self.tunnelV3Enabled = tunnelV3Enabled
-      self.desktopUpdateRequired = desktopUpdateRequired
       self.unifiedAccess = unifiedAccess
       self.batchAccess = batchAccess
       self.serviceSessions = serviceSessions
@@ -739,7 +733,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case supportsResources = "supportsResources"
       case supportsTunnelV3 = "supportsTunnelV3"
       case tunnelV3Enabled = "tunnelV3Enabled"
-      case desktopUpdateRequired = "desktopUpdateRequired"
       case unifiedAccess = "unifiedAccess"
       case batchAccess = "batchAccess"
       case serviceSessions = "serviceSessions"
@@ -770,8 +763,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
       supportsTunnelV3 = try container.decodeIfPresent(Bool.self, forKey: .supportsTunnelV3)
       tunnelV3Enabled = try container.decodeIfPresent(Bool.self, forKey: .tunnelV3Enabled)
-      desktopUpdateRequired = try container.decodeIfPresent(
-        Bool.self, forKey: .desktopUpdateRequired)
       unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
       batchAccess = try container.decodeIfPresent(Bool.self, forKey: .batchAccess)
       serviceSessions = try container.decodeIfPresent(Bool.self, forKey: .serviceSessions)
@@ -795,7 +786,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(supportsResources, forKey: .supportsResources)
       try container.encodeIfPresent(supportsTunnelV3, forKey: .supportsTunnelV3)
       try container.encodeIfPresent(tunnelV3Enabled, forKey: .tunnelV3Enabled)
-      try container.encodeIfPresent(desktopUpdateRequired, forKey: .desktopUpdateRequired)
       try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
       try container.encodeIfPresent(batchAccess, forKey: .batchAccess)
       try container.encodeIfPresent(serviceSessions, forKey: .serviceSessions)

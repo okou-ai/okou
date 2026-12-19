@@ -52,8 +52,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Suggest relevant connected skills in the background and load them on demand.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
@@ -102,12 +101,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Let agents ask questions with inline forms in chat, including asynchronous Codex questions.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.InstantMode]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show a temporary status line after you send a plain text message. Uses DeepSeek via OpenRouter with the sent text and recent chat history.",
-    enabled: false,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
@@ -339,13 +332,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.NodeTunnelV3]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Use Tunnel v3 for encrypted connections to computers running a compatible version of Okou Desktop or Okou Node.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

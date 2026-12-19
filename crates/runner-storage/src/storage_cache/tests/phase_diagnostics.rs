@@ -433,8 +433,7 @@ async fn delayed_collection_preserves_the_measured_header_phase() {
     let sink = Arc::clone(&payloads);
     let ingest = api
         .mock_async(move |when, then| {
-            when.method(httpmock::Method::POST)
-                .path("/api/webhooks/run/telemetry");
+            when.method(httpmock::Method::POST).path("/observations");
             then.respond_with(move |request: &httpmock::HttpMockRequest| {
                 let payload = serde_json::from_slice(request.body_ref()).unwrap();
                 sink.lock().unwrap().push(payload);
@@ -494,7 +493,7 @@ async fn delayed_collection_preserves_the_measured_header_phase() {
     let payloads = payloads.lock().unwrap();
     let header_ops = payloads
         .iter()
-        .flat_map(|payload| payload["sandboxOperations"].as_array().unwrap())
+        .flat_map(|payload| payload.as_array().unwrap())
         .filter(|record| record["action_type"] == PHASES[0])
         .collect::<Vec<_>>();
     assert_eq!(header_ops.len(), 1);
@@ -510,7 +509,7 @@ async fn delayed_collection_preserves_the_measured_header_phase() {
     assert_eq!(header["success"], true);
     assert!(header.get("error").is_none());
     assert!(payloads.iter().all(|payload| {
-        payload["sandboxOperations"]
+        payload
             .as_array()
             .unwrap()
             .iter()
@@ -541,7 +540,7 @@ async fn flush_telemetry_payload(
 }
 
 fn mismatch_header(payload: &serde_json::Value) -> &serde_json::Value {
-    let operations = payload["sandboxOperations"].as_array().unwrap();
+    let operations = payload.as_array().unwrap();
     let diagnostics = operations
         .iter()
         .filter(|operation| operation.get("archive_size_mismatch").is_some())
@@ -868,7 +867,7 @@ async fn completed_mismatch_survives_cancellation_and_repeated_drain() {
     );
     assert_eq!(header["archive_size_mismatch"]["response_bytes"], "3");
     assert_eq!(
-        payload["sandboxOperations"]
+        payload
             .as_array()
             .unwrap()
             .iter()
@@ -967,7 +966,7 @@ async fn rejected_headers_and_body_report_the_failed_phase_without_later_phases(
         assert!(ops[..expected_phase].iter().all(|(_, success, error)| *success && error.is_none()));
         assert!(sandbox.write_files_calls().is_empty());
         let payload = flush_telemetry_payload(telemetry, receiver).await;
-        assert!(payload["sandboxOperations"].as_array().unwrap().iter()
+        assert!(payload.as_array().unwrap().iter()
             .all(|operation| operation.get("archive_size_mismatch").is_none()));
     }
 }

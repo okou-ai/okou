@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     // GUI apps inherit a 256-FD soft limit on macOS; raise it early so multiple
-    // pipe sessions and network connections do not hit EMFILE.
+    // tunnel sessions and network connections do not hit EMFILE.
     _ = CommandExecutor.raiseOpenFileLimit()
     let diagnosticRun =
       CommandLine.arguments.contains("--smoke-test")
@@ -327,6 +327,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       container.heightAnchor.constraint(equalToConstant: 22),
     ])
     let view = NSImageView(frame: container.bounds)
+    image.isTemplate = true
+    view.contentTintColor = .labelColor
     view.image = image
     view.imageScaling = .scaleProportionallyUpOrDown
     view.setAccessibilityElement(false)

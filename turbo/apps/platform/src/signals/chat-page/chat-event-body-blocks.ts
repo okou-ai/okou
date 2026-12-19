@@ -1,7 +1,7 @@
 import { isChatEventContentTextType } from "@okouai/api-contracts/contracts/chat-events";
 import { eventBodyPlan } from "./parse-body-blocks.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
-import { INSTANT_PREVIEW_ID, type ChatEvent } from "./chat-event-types.ts";
+import type { ChatEvent } from "./chat-event-types.ts";
 
 /** A provisional message can still complete a URL or close a code fence. */
 export function isTransientOutputMessage(event: ChatEvent): boolean {
@@ -15,10 +15,7 @@ export function isTransientOutputMessage(event: ChatEvent): boolean {
  * unchanged-content skip has to cost a lookup, not a card scan.
  */
 export function chatEventTreeContent(event: ChatEvent): string | null {
-  if (
-    event.id === INSTANT_PREVIEW_ID ||
-    !isChatEventContentTextType(event.eventType)
-  ) {
+  if (!isChatEventContentTextType(event.eventType)) {
     return null;
   }
   const content = event.content ?? "";

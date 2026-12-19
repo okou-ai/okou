@@ -2385,7 +2385,6 @@
       "viewLogs": "Ausführungsprotokolle anzeigen",
       "waitingIn": "Warten",
       "workedFor": "Ausgeführt in {{duration}}",
-      "working": "In Arbeit…",
       "workingFor": "Seit {{duration}} in Arbeit"
     },
     "sharing": {
@@ -5198,7 +5197,6 @@
   "remoteDesktop": {
     "automatic": "Automatisch",
     "browserRelay": "Hauptrelay des Browsers",
-    "buffer": "Jitterpuffer",
     "clipCopy": "Vom Remote-Gerät kopieren",
     "clipDisconnected": "Zwischenablage getrennt",
     "clipFailed": "Übertragung der Zwischenablage fehlgeschlagen",
@@ -5212,7 +5210,6 @@
     "connectionFailed": "Die Verbindung zum Desktop konnte nicht hergestellt werden. Versuche es erneut.",
     "control": "Übernehmen",
     "controlling": "Steuerung aktiv",
-    "decode": "Dekodierung",
     "denied": "Erlaube den Zugriff unter „Remotegeräte“ und versuche es erneut.",
     "disconnect": "Trennen",
     "disconnected": "Verbindung getrennt. Prüfe den Gerätezugriff vor dem erneuten Verbinden.",
@@ -5229,7 +5226,6 @@
     "pathRelay": "Relay des aktiven Pfads",
     "popout": "In neuem Tab öffnen",
     "received": "Empfangen",
-    "relay": "Relay",
     "release": "Freigeben",
     "resolution": "Aufnahmeauflösung",
     "resolutionFailed": "Verbindung mit der gewählten Auflösung fehlgeschlagen.",
@@ -5247,9 +5243,9 @@
     "watching": "Nur Ansicht"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
+    "accessImmediateHelp": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende Verbindungen können offen bleiben.",
     "accessOff": "Zugriff aus",
-    "accessScope": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
+    "accessScope": "Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende Verbindungen können offen bleiben.",
     "accessStillActive": "Zugriff noch aktiv",
     "accessUntil": "bis {{time}}",
     "addNode": "Node hinzufügen",
@@ -5319,7 +5315,7 @@
     "shared": "Geteilt",
     "shareDevice": "Gerät freigeben",
     "sharedWithMe": "Mit mir geteilt",
-    "sharingHelp": "Mitglieder können den Desktop sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Gerät erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
+    "sharingHelp": "Mitglieder können den Desktop sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Gerät erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende Verbindungen können offen bleiben.",
     "sharingScope": "Freigabe",
     "specificMembers": "Bestimmte Mitglieder",
     "stopAndAsk": "Beenden und nächstes Mal fragen",
@@ -5337,7 +5333,6 @@
     "usage": {
       "browser": "Browser",
       "computer": "Computer",
-      "computerEgress": "Internetzugang des Computers",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU-Auslastung",
       "direct": "Direkt",
@@ -5347,8 +5342,6 @@
       "memoryUsage": "Speicherauslastung",
       "memoryUsed": "Belegter Arbeitsspeicher",
       "network": "Netzwerk",
-      "relay": "Relay",
-      "relayNode": "Relay-Standort",
       "relayRegions": {
         "ap-cn2": "Asien-Pazifik CN2",
         "apac": "Asien-Pazifik",
@@ -5360,7 +5353,6 @@
         "wnam": "Nordamerika West"
       },
       "unavailable": "Ressourcen nicht verfügbar",
-      "unknownLocation": "Unbekannt",
       "upload": "↑ Upload"
     },
     "wholeOrganization": "Gesamte Organisation"

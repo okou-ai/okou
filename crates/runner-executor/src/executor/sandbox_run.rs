@@ -2026,6 +2026,9 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
     let previous_storage = start.prev_storage;
 
     let mut inputs = inputs;
+    inputs.controls.telemetry_rpc = guest_rpc
+        .as_ref()
+        .is_some_and(|run| run.telemetry_enabled());
     inputs.controls.prepared_guest_runtime = prepared_guest_runtime;
     let mut lifecycle = AgentRunLifecycle::new(process_cancel_timeouts);
     let result = run_in_sandbox_with_process_cancel_timeouts(

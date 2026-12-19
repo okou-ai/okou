@@ -145,7 +145,7 @@ fun TimezonePicker(
     fallbackFocus: FocusRequester? = null,
     awaitFallbackFocus: Boolean = false,
 ) {
-    val title = stringResource(R.string.settings_timezone)
+    val title = stringResource(UiR.string.settings_timezone)
     SettingsPickerRow(
         title,
         value = current?.let { timezoneLabel(it) },

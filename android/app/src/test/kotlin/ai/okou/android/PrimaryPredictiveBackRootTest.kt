@@ -34,6 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -44,6 +45,8 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     @Config(sdk = [32])
     fun chatActionsMenuTakesBackBeforeTheConversationMoves() {
+        shadowOf(app)
+            .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         startOnList()
         compose.onNodeWithText("Personal chat").performClick()
         val conversation = compose.onNodeWithTag("conversation")

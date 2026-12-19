@@ -43,12 +43,14 @@ import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouState
 import ai.okou.android.preferences.MemberPreferencesModel
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.OpenSourceLicensesVisit
 import ai.okou.android.settings.rememberOpenSourceLicensesVisit
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchHost
 import ai.okou.android.state.ChatSearchState
+import ai.okou.android.state.ComputersDirectoryState
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.ConversationFindHost
@@ -68,6 +70,7 @@ import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspacePageState
 import ai.okou.android.state.WorkspaceTarget
+import ai.okou.android.state.rememberComputersDirectory
 import ai.okou.android.state.rememberConnectorDirectory
 import ai.okou.android.state.rememberConversationCodeVisit
 import ai.okou.android.state.rememberConversationFindHost
@@ -154,6 +157,8 @@ internal data class WorkspaceModels(
     val actionOrgId: String?,
     val actionUserId: String?,
     val workspaceName: String?,
+    val computerLimit: Int? = null,
+    val isWorkspaceAdmin: Boolean = false,
     val renderContext: Context,
     val mermaidRenderer: ConversationMermaidRenderer,
 ) {
@@ -167,6 +172,7 @@ internal data class WorkspaceModels(
     val chatArtifacts: ArtifactCatalogModel? = dependencies.chatArtifacts
     val workspaceSearch: WorkspaceSearchModel? = dependencies.workspaceSearch
     val connectors: ConnectorModel? = dependencies.connectors
+    val computers: RemoteDeviceDirectoryModel? = dependencies.computers
     val workflows: WorkflowModel? = dependencies.workflows
     val defaultModel: DefaultModelSettings? = dependencies.defaultModel
     val memberPreferences: MemberPreferencesModel? = dependencies.memberPreferences
@@ -226,6 +232,7 @@ internal class WorkspaceChromeState(
     val workflowPageState: WorkspacePageState,
     val workflowDirectoryPosition: LazyListState,
     val connectorPosition: LazyListState,
+    val computersPosition: LazyListState,
     val resourcesPageState: WorkspacePageState,
     val inlineArtifactPageState: WorkspacePageState,
 ) {
@@ -261,6 +268,10 @@ internal class WorkspaceChromeState(
     var workflowOpeningRowState by mutableStateOf(mutableStateOf<DirectoryOpeningRow?>(null))
     var connectorReturnFocus by mutableStateOf(DirectoryReturnFocus())
     var connectorOpeningRowState by mutableStateOf(mutableStateOf<DirectoryOpeningRow?>(null))
+    var computersDirectoryAnnouncements by mutableStateOf(PaneReadAnnouncements())
+    var computersDetailAnnouncements by mutableStateOf(PaneReadAnnouncements())
+    var computersReturnFocus by mutableStateOf(DirectoryReturnFocus())
+    var computersOpeningRowState by mutableStateOf(mutableStateOf<DirectoryOpeningRow?>(null))
     var previousArtifactQueryState by mutableStateOf(mutableStateOf(ArtifactQuery()))
     var listUndoFocus by mutableStateOf(DirectoryReturnFocus())
     var restoreShareFocusState by mutableStateOf(mutableStateOf(false))
@@ -364,6 +375,12 @@ internal class WorkspaceChromeState(
             connectorOpeningRowState.value = value
         }
 
+    var computersOpeningRow: DirectoryOpeningRow?
+        get() = computersOpeningRowState.value
+        set(value) {
+            computersOpeningRowState.value = value
+        }
+
     var previousArtifactQuery: ArtifactQuery
         get() = previousArtifactQueryState.value
         set(value) {
@@ -390,6 +407,7 @@ internal class WorkspaceState(
     private val workflowConnectorVisitState: MutableState<WorkflowConnectorVisit?>,
     private val restoreForYouEntryState: MutableState<Boolean>,
     val connectorDirectory: ConnectorDirectoryState,
+    val computersDirectory: ComputersDirectoryState,
     val hubArtifacts: HubArtifactNavigation,
     val findHost: ConversationFindHost,
     val chrome: WorkspaceChromeState,
@@ -521,6 +539,7 @@ internal class WorkspaceState(
                 workflowRoute = workflowRoute,
                 artifactSelectedId = artifactPage.selectedId,
                 connectorDirectory = connectorDirectory,
+                computersDirectory = computersDirectory,
                 activeHubSearchType = activeHubSearch.type,
                 activeHubSearchKeyword = activeHubSearch.keyword,
                 showingDirectConnector = showingDirectConnector,
@@ -529,6 +548,7 @@ internal class WorkspaceState(
                 hasWorkflows = models.workflows != null,
                 hasArtifacts = models.artifacts != null,
                 hasConnectors = models.connectors != null,
+                hasComputers = models.computers != null,
                 hasListOwner = models.listOwner != null,
                 hubCreatingCustomConnector = connectorEditorCreating,
                 pendingCreatedCustomConnector = pendingCreatedCustomConnector,
@@ -746,6 +766,8 @@ internal fun rememberWorkspaceState(
     val workflowConnectorVisitState = rememberWorkflowConnectorVisit()
     val connectorDirectory = rememberConnectorDirectory()
     val connectorPosition = rememberLazyListState()
+    val computersDirectory = rememberComputersDirectory()
+    val computersPosition = rememberLazyListState()
     val workflowPageState = rememberWorkspacePageState()
     val workflowOriginState = rememberWorkspaceNavigation()
     val workflowRouteState = rememberWorkflowsRoute()
@@ -767,6 +789,8 @@ internal fun rememberWorkspaceState(
     val chatScoped = remember(models.chats) { WorkspaceChatScopedState() }
     val connectorScoped =
         remember(models.connectors) { WorkspaceConnectorScopedState(connectorDirectory.scope) }
+    val computersDirectoryAnnouncements = remember(models.computers) { PaneReadAnnouncements() }
+    val computersDetailAnnouncements = remember(models.computers) { PaneReadAnnouncements() }
     val unavailableTriggerLinksState =
         remember(models.chats, models.workflows) { mutableStateOf(emptySet<ConversationLink>()) }
     val artifactRefreshAnnouncements = remember(models.artifacts) { PaneReadAnnouncements() }
@@ -837,6 +861,7 @@ internal fun rememberWorkspaceState(
                 workflowPageState = workflowPageState,
                 workflowDirectoryPosition = workflowDirectoryPosition,
                 connectorPosition = connectorPosition,
+                computersPosition = computersPosition,
                 resourcesPageState = resourcesPageState,
                 inlineArtifactPageState = inlineArtifactPageState,
             )
@@ -862,6 +887,7 @@ internal fun rememberWorkspaceState(
             workflowConnectorVisitState = workflowConnectorVisitState,
             restoreForYouEntryState = restoreForYouEntryState,
             connectorDirectory = connectorDirectory,
+            computersDirectory = computersDirectory,
             hubArtifacts = hubArtifacts,
             findHost = findHost,
             chrome = chrome,
@@ -894,6 +920,8 @@ internal fun rememberWorkspaceState(
     state.platform.cancelNotificationRouting = cancelNotificationRouting
     state.chrome.chatScoped = chatScoped
     state.chrome.connectorScoped = connectorScoped
+    state.chrome.computersDirectoryAnnouncements = computersDirectoryAnnouncements
+    state.chrome.computersDetailAnnouncements = computersDetailAnnouncements
     state.chrome.unavailableTriggerLinksState = unavailableTriggerLinksState
     state.chrome.artifactRefreshAnnouncements = artifactRefreshAnnouncements
     state.chrome.hubChatReturn = hubChatReturn
@@ -934,6 +962,7 @@ internal fun WorkspaceDerivedStateHost(
     val activeHubSearch = state.activeHubSearch
     val workflowRoute = state.workflowRoute
     val artifactVisit = state.artifactVisit
+    val computersDirectory = state.computersDirectory
     state.chrome.workflowReturnFocus =
         rememberDirectoryReturnFocus(activeHubSearch.keyword, workflowRoute.scope)
     state.chrome.workflowOpeningRowState =
@@ -952,6 +981,10 @@ internal fun WorkspaceDerivedStateHost(
             hub.connectorBrowseFilter?.category,
             activeHubSearch.keyword,
         )
+    state.chrome.computersReturnFocus =
+        rememberDirectoryReturnFocus(computersDirectory.scope, activeHubSearch.keyword)
+    state.chrome.computersOpeningRowState =
+        rememberDirectoryOpeningRow(computersDirectory.scope, activeHubSearch.keyword)
     state.chrome.previousArtifactQueryState =
         remember(artifactVisit) {
             mutableStateOf(ArtifactQuery(artifactVisit.page.filter, activeHubSearch.keyword))
@@ -1097,6 +1130,7 @@ internal data class WorkspaceFrameSnapshot(
     val workflowPositions: List<LazyListState>,
     val workflowReturnFocus: DirectoryReturnFocus,
     val connectorReturnFocus: DirectoryReturnFocus,
+    val computersReturnFocus: DirectoryReturnFocus,
     val artifactSaveLauncher: ActivityResultLauncher<Intent>?,
     val listUndoFocus: DirectoryReturnFocus,
     val pendingComposerEntry: PendingComposerEntry?,
@@ -1162,6 +1196,7 @@ internal fun snapshotWorkspaceFrame(
         workflowPositions = state.chrome.workflowPositions,
         workflowReturnFocus = state.chrome.workflowReturnFocus,
         connectorReturnFocus = state.chrome.connectorReturnFocus,
+        computersReturnFocus = state.chrome.computersReturnFocus,
         artifactSaveLauncher = state.chrome.artifactSaveLauncher,
         listUndoFocus = state.chrome.listUndoFocus,
         pendingComposerEntry = state.pendingComposerEntry,

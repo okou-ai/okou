@@ -123,9 +123,6 @@
     <string name="banking_revoke">Cabut</string>
     <string name="banking_revoke_title">Cabut akses bank?</string>
     <string name="banking_revoke_body">Okou akan kehilangan akses ke rekening yang dipilih di ruang kerja ini. Koneksi bank tetap ada.</string>
-    <string name="banking_hour">1 jam</string>
-    <string name="banking_day">24 jam</string>
-    <string name="banking_week">7 hari</string>
     <string name="banking_month">30 hari</string>
     <string name="browser_input_title">Permintaan input browser</string>
     <string name="browser_input_enter">Masukkan data</string>
@@ -186,4 +183,8 @@
     <string name="elicitation_min_length">Minimal %1$s karakter.</string>
     <string name="elicitation_min_number">Minimal %1$s.</string>
     <string name="elicitation_select_at_least_one">Pilih setidaknya satu opsi.</string>
+    <string name="elicitation_view_details">Lihat detail</string>
+    <string name="elicitation_load_failed">Tidak dapat memuat permintaan ini.</string>
+    <string name="elicitation_notify_approval">Kirim persetujuan tersimpan ke obrolan</string>
+    <string name="elicitation_notify_refusal">Kirim penolakan tersimpan ke obrolan</string>
 </resources>

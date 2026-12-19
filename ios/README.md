@@ -375,9 +375,9 @@ On pull requests, merge groups, and manual dispatch, changes selected by
 `ios/scripts/ci-changed.sh` trigger Swift formatting, property-list validation,
 an app build, standalone ChatDomain/ChatData tests, and simulator tests with
 Xcode 27.1 and iOS 27.0 on iPhone 18 Pro. GitHub's `xcode-27` is the default.
-A single-PR main merge group can use the
+A main merge group can use the
 [optional simulator runner](../ops/ios-simulator-runner/README.md) for App
-tests when the PR author and queue actor are listed team members. No approving
+tests when each PR author and queue actor is a listed team member. No approving
 review is required. Forks and outstanding change requests stay hosted.
 GitHub runs the tests if the registered worker does not accept within
 20 seconds or reports a verified infrastructure failure. Build and test
@@ -397,8 +397,10 @@ locked resolution before compilation.
 
 With `IOS_MINI_NATIVE=true` the same trusted worker can take all three native
 tasks. It builds the App, runs both test suites and produces an unsigned
-Release archive. GitHub verifies the results before publication. The default
-uses the worker for simulator tests only.
+Release archive. Linux and the Mac independently verify the full Git tree
+for the PR and up to two preceding team PRs limited to `turbo/` and `android/`.
+GitHub verifies the results before publication. The default uses the worker
+for simulator tests only and requires a single PR directly on main.
 
 For hosted builds on an initial or full run with source changes, the
 package runner compiles the App for testing while the simulator

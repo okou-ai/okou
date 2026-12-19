@@ -29,16 +29,8 @@ export const swiftRouteBindings = [
     route: computerUseSessionHostsContract.register,
   },
   {
-    swiftName: "computerUseHostHeartbeat",
-    route: computerUseSessionHostsContract.heartbeat,
-  },
-  {
     swiftName: "computerUseHostState",
     route: computerUseSessionHostsContract.state,
-  },
-  {
-    swiftName: "computerUseHostRendezvous",
-    route: computerUseSessionHostsContract.rendezvous,
   },
   {
     swiftName: "computerUseHostV3Access",
@@ -53,19 +45,8 @@ export const swiftRouteBindings = [
     route: computerUseSessionHostsContract.realtimeToken,
   },
   {
-    swiftName: "computerUseHostConnectionEvent",
-    route: computerUseSessionHostsContract.connectionEvent,
-  },
-  {
     swiftName: "computerUseHostStop",
     route: computerUseSessionHostsContract.stop,
-  },
-  // Retain the installed 1.6.0 idle-shim route in the compatibility inventory
-  // until Release 3 raises the supported Desktop floor past 1.6.0; the current
-  // native runtime never polls commands/next.
-  {
-    swiftName: "computerUseHostCommandNext",
-    route: computerUseSessionHostsContract.next,
   },
   {
     swiftName: "computerUseHostWorkspaces",

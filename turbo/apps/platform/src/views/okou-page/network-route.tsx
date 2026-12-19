@@ -1,6 +1,6 @@
 import type { IrohSessionStats } from "@okouai/core/node-tunnel/session";
 import { Globe, Monitor } from "lucide-react";
-import type { ReactNode } from "react";
+
 import { useTranslation } from "react-i18next";
 
 const regions = [
@@ -50,10 +50,8 @@ function Segment() {
 
 export function NetworkRoute({
   network,
-  children,
 }: {
   readonly network: IrohSessionStats | undefined;
-  readonly children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const { homeRelay, computerRelay, pathRelay, direct } = network ?? {};
@@ -93,7 +91,7 @@ export function NetworkRoute({
       });
     }
     if (!network || !relays.size) {
-      return network ? "—" : (children ?? "—");
+      return "—";
     }
     return Array.from(relays, ([host, role], index) => {
       return (
@@ -116,7 +114,7 @@ export function NetworkRoute({
           })}
         </span>
         <Segment />
-        {route()}
+        {direct ? <span>{route()}</span> : route()}
         <Segment />
         {compact && (
           <Monitor size={16} aria-hidden className="shrink-0 @[19rem]:hidden" />

@@ -88,14 +88,6 @@ async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
     };
     let mut report = Report::default();
     report.line("OK", "Runtime", NODE_VERSION);
-    let worker = node.node_version();
-    if worker != NODE_VERSION {
-        report.line(
-            "INFO",
-            "Live worker",
-            &format!("{worker}. Restart the service when idle to update the resident host."),
-        );
-    }
     report.line(
         "INFO",
         "Host",

@@ -51,40 +51,34 @@ pub(super) fn services() -> Vec<&'static str> {
     CATALOG.iter().map(|service| service.scope).collect()
 }
 
-pub(super) fn parse_target(raw: &str) -> Option<Target<'_>> {
-    if let Some(address) = raw.strip_prefix("tcp://") {
-        let (host, digits) = address.rsplit_once(':')?;
-        let port = digits.parse::<u16>().ok()?;
-        if port == 0 || port.to_string() != digits {
+pub(super) fn parse_tcp(address: &str) -> Option<Target<'_>> {
+    let (host, digits) = address.rsplit_once(':')?;
+    let port = digits.parse::<u16>().ok()?;
+    if port == 0 || port.to_string() != digits {
+        return None;
+    }
+    // Accept only a host and port. Keep DNS resolution on the node,
+    // after the session has checked the ticket and client kind.
+    let host = if let Some(ip) = host.strip_prefix('[') {
+        let ip = ip.strip_suffix(']')?;
+        ip.parse::<std::net::Ipv6Addr>().ok()?;
+        ip
+    } else {
+        let name = host.strip_suffix('.').unwrap_or(host);
+        if name.len() > 253
+            || name.split('.').any(|label| {
+                label.is_empty()
+                    || label.len() > 63
+                    || !label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            })
+        {
             return None;
         }
-        // Accept only a host and port. Keep DNS resolution on the node,
-        // after the session has checked the ticket and client kind.
-        let host = if let Some(ip) = host.strip_prefix('[') {
-            let ip = ip.strip_suffix(']')?;
-            ip.parse::<std::net::Ipv6Addr>().ok()?;
-            ip
-        } else {
-            let name = host.strip_suffix('.').unwrap_or(host);
-            if name.len() > 253
-                || name.split('.').any(|label| {
-                    label.is_empty()
-                        || label.len() > 63
-                        || !label
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-                })
-            {
-                return None;
-            }
-            host
-        };
-        return Some(Target::Tcp { host, port });
-    }
-    CATALOG
-        .iter()
-        .find(|entry| entry.scope != SCOPE_TCP && entry.scope == raw)
-        .map(|entry| Target::Service(entry.scope))
+        host
+    };
+    Some(Target::Tcp { host, port })
 }
 
 pub(super) fn browser_allowed(scope: &str) -> Option<bool> {
@@ -98,23 +92,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_only_supported_targets() {
-        assert_eq!(parse_target("svc:fs"), Some(Target::Service(SCOPE_FS)));
+    fn parses_only_valid_tcp_addresses() {
         assert_eq!(
-            parse_target("tcp://127.0.0.1:5432"),
+            parse_tcp("127.0.0.1:5432"),
             Some(Target::Tcp {
                 host: "127.0.0.1",
                 port: 5432
             })
         );
-        assert_eq!(parse_target("tcp://127.0.0.1:0"), None);
+        assert_eq!(parse_tcp("127.0.0.1:0"), None);
         for (address, host) in [
             ("10.0.0.1", "10.0.0.1"),
             ("printer.local", "printer.local"),
             ("[2001:db8::1]", "2001:db8::1"),
         ] {
             assert_eq!(
-                parse_target(&format!("tcp://{address}:65535")),
+                parse_tcp(&format!("{address}:65535")),
                 Some(Target::Tcp { host, port: 65535 })
             );
         }
@@ -128,7 +121,7 @@ mod tests {
             "[host]:80",
             "a..b:80",
         ] {
-            assert_eq!(parse_target(&format!("tcp://{address}")), None, "{address}");
+            assert_eq!(parse_tcp(address), None, "{address}");
         }
     }
 }

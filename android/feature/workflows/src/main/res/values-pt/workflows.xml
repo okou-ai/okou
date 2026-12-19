@@ -5,14 +5,12 @@
     <string name="workflow_automations">Automações</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">ID da agenda</string>
-    <string name="workflow_cancel">Cancelar</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Execução do chat encerrada</string>
     <string name="workflow_connect_provider">Conecte %1$s para ativar esta regra.</string>
     <string name="workflow_create_uncertain">Não foi possível confirmar a criação. Feche o editor e verifique as regras antes de tentar novamente.</string>
     <string name="workflow_daily">Todos os dias</string>
     <string name="workflow_daily_schedule">Todos os dias às %1$s</string>
-    <string name="workflow_edit">Editar</string>
     <string name="workflow_edit_automation">Editar automação</string>
     <string name="workflow_edit_instructions">Editar instruções</string>
     <string name="workflow_empty">Ainda não há fluxos de trabalho</string>
@@ -93,7 +91,6 @@
     <string name="workflow_rule_paused">Pausada</string>
     <string name="workflow_rule_stays_paused">A regra fica pausada até você ativá-la.</string>
     <string name="workflow_rule_timezone">Fuso horário · %1$s</string>
-    <string name="workflow_save">Salvar</string>
     <string name="workflow_schedule">Agendamento</string>
     <string name="workflow_scope_filter">Filtrar por escopo do fluxo de trabalho</string>
     <string name="workflow_select">Selecione um fluxo de trabalho para ver os detalhes</string>
@@ -104,7 +101,6 @@
     <string name="workflow_show_all">Mostrar todos</string>
     <string name="workflow_status_connection">%1$s · Requer conexão</string>
     <string name="workflow_time">Hora</string>
-    <string name="workflow_timezone">Fuso horário</string>
     <string name="workflow_transcript">Transcrição do Google Meet disponível</string>
     <string name="workflow_trigger">Gatilho</string>
     <string name="workflow_trigger_rules">Regras de acionamento</string>

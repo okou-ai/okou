@@ -13,7 +13,6 @@ import {
 
 export interface RemoteExecOptions {
   readonly connectionId: string;
-  readonly v3?: boolean;
   readonly service?: "control" | "shared-control";
   readonly command: string;
   readonly cwd?: string;
@@ -109,8 +108,7 @@ export async function runDesktopRemoteExec(
     options.socketPath ??
     (await ensureRemoteDaemon(
       options.connectionId,
-      options.service,
-      options.v3,
+      options.service ?? "control",
     ));
 
   const stdoutPreview: Buffer[] = [];

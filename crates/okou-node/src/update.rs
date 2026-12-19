@@ -1,9 +1,9 @@
 //! Only the installed service follows the official release feed. A candidate
-//! must prove its provenance and answer a real worker probe before promotion.
+//! must prove its provenance, start its runtime and report the expected version
+//! before promotion.
 use crate::{
     config::{NODE_VERSION, config_path, home_dir},
     instance::{self, Instance, Status},
-    node::worker::Worker,
     service::{ServiceFile, service_file},
 };
 use semver::Version;
@@ -137,7 +137,7 @@ async fn stage(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> 
 }
 
 // Keep the resident executable available for rollback without copying it.
-// Never overwrite a separate manual installation made while a worker ran.
+// Never overwrite a separate manual installation made during an update.
 struct Rollback {
     dir: tempfile::TempDir,
     installed: u64,
@@ -224,10 +224,26 @@ pub async fn command(check: bool) -> io::Result<()> {
     Ok(())
 }
 
-async fn candidate(exe: &Path, version: &Version) -> io::Result<(tempfile::TempPath, Arc<Worker>)> {
+pub async fn check_candidate(path: &Path, expected: &str) -> io::Result<()> {
+    let output = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::process::Command::new(path)
+            .arg("probe-update")
+            .env_remove("OKOU_NODE_TOKEN")
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await??;
+    if !output.status.success() || output.stdout.trim_ascii() != expected.as_bytes() {
+        return Err(io::Error::other("Node update probe failed"));
+    }
+    Ok(())
+}
+
+async fn candidate(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> {
     let staged = stage(exe, version).await?;
-    let worker = Worker::start(&staged, &version.to_string()).await?;
-    Ok((staged, worker))
+    check_candidate(&staged, &version.to_string()).await?;
+    Ok(staged)
 }
 
 // Registration was refused before any work could start. The service
@@ -242,7 +258,7 @@ pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
         }
         if version > stable(NODE_VERSION)? {
             let inode = exe.metadata()?.ino();
-            let (staged, _worker) = candidate(exe, &version).await?;
+            let staged = candidate(exe, &version).await?;
             let _change = lifecycle_lock(&config_path()?)?;
             if exe.metadata()?.ino() == inode {
                 staged.persist(exe).map_err(|e| e.error)?;
@@ -302,7 +318,7 @@ pub async fn apply(generation: Option<u64>) -> io::Result<()> {
     {
         return Err(io::Error::other("Node installation changed during update"));
     }
-    let staged = candidate.map(|(file, _)| file);
+    let staged = candidate;
     let Some(previous) = previous else {
         // Do not take over foreground, embedded or externally supervised nodes.
         let _lock = service_lock(&exe)?.ok_or_else(|| {

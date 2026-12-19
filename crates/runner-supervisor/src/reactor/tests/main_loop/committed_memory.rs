@@ -94,12 +94,11 @@ async fn run_memory_lookup_case(lookup_response: Option<LookupResponse>) {
             } else if request_line.starts_with("GET /committed-memory.tar.gz ") {
                 assert!(matches!(lookup_response, Some(LookupResponse::Archive)));
                 http_response("200 OK", &archive_for_server)
-            } else if request_line.starts_with(&format!("PUT /api/runners/runs/{run_id}/startup "))
-            {
-                http_response("204 No Content", b"")
             } else {
-                assert!(request_line.starts_with("POST /api/webhooks/run/telemetry "));
-                json_response("200 OK", r#"{"success":true,"id":"ok"}"#)
+                assert!(
+                    request_line.starts_with(&format!("PUT /api/runners/runs/{run_id}/startup "))
+                );
+                http_response("204 No Content", b"")
             };
             socket.write_all(&response).await.unwrap();
         }

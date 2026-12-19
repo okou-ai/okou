@@ -75,7 +75,7 @@
     <string name="connector_open_provider">Open provider page</string>
     <string name="connector_return_browser">After authorizing, return to Okou to confirm the connection.</string>
     <string name="connector_verify_authorization">Check authorization</string>
-    <string name="connector_incomplete">The provider has not confirmed authorization yet.</string>
+    <string name="connector_incomplete">The provider hasn’t confirmed authorization yet.</string>
     <string name="connector_verify_pending">The outcome is still unconfirmed.</string>
     <string name="connector_verify_network">The outcome is still unconfirmed. Check your connection.</string>
     <string name="connector_authorization_unconfirmed">Authorization is unconfirmed. Check the service’s accounts before trying again.</string>
@@ -121,7 +121,6 @@
     <string name="connector_access_scope">Access policies apply to all your chats in this workspace.</string>
     <string name="connector_access_policy">Access policy</string>
     <string name="connector_access_timed">Allowed · %1$s remaining</string>
-    <string name="connector_access_deny">Deny</string>
     <string name="connector_access_allow_always">Allow always</string>
     <string name="connector_access_allow_hour">Allow for 1 hour</string>
     <string name="connector_access_allow_day">Allow for 24 hours</string>
@@ -146,7 +145,6 @@
     <string name="connector_basic_auth_toggle">Encode username and password</string>
     <string name="connector_basic_auth_description">Enter credentials to encode them as Base64 for HTTP Basic authentication.</string>
     <string name="connector_basic_auth_username">Username</string>
-    <string name="connector_basic_auth_password">Password</string>
     <string name="connector_basic_auth_username_colon_error">Username can’t contain a colon (:).</string>
     <string name="connector_custom_share">Share</string>
     <string name="connector_custom_delete">Delete</string>
@@ -174,7 +172,6 @@
     <string name="connector_custom_oauth_pkce_s256" translatable="false">S256</string>
     <string name="connector_custom_new">New</string>
     <string name="connector_custom_new_content_description">New custom connector</string>
-    <string name="connector_custom_edit">Edit</string>
     <string name="connector_custom_create_title">New custom connector</string>
     <string name="connector_custom_edit_title">Edit custom connector</string>
     <string name="connector_custom_create">Create</string>

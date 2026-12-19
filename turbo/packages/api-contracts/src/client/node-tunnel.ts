@@ -58,15 +58,6 @@ export const nodeTunnelContract: ClientDescriptor<
       409: true,
     },
   },
-  relayCity: {
-    method: "GET",
-    path: "/api/node-tunnel/relay-city",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-    },
-  },
   keys: {
     method: "GET",
     path: "/api/node-tunnel/keys",
@@ -74,22 +65,9 @@ export const nodeTunnelContract: ClientDescriptor<
       200: true,
     },
   },
-  delegate: {
+  authorizeStream: {
     method: "POST",
-    path: "/api/node-tunnel/delegate",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      503: true,
-    },
-  },
-  createTicket: {
-    method: "POST",
-    path: "/api/node-tunnel/tickets",
+    path: "/api/node-tunnel/v3/authorize-stream",
     statuses: {
       200: true,
       400: true,
@@ -103,45 +81,6 @@ export const nodeTunnelContract: ClientDescriptor<
   pairStream: {
     method: "POST",
     path: "/api/node-tunnel/pair-stream",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      503: true,
-    },
-  },
-  openTerminal: {
-    method: "POST",
-    path: "/api/node-tunnel/terminal",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      503: true,
-    },
-  },
-  openDesktop: {
-    method: "POST",
-    path: "/api/node-tunnel/desktop",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      503: true,
-    },
-  },
-  createPipe: {
-    method: "POST",
-    path: "/api/node-tunnel/pipes",
     statuses: {
       200: true,
       400: true,

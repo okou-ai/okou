@@ -25,6 +25,11 @@ enum class SettingsDestination {
 }
 
 @Composable
+fun rememberSettingsReturnFocus(): MutableState<SettingsDestination?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
+@Composable
 fun rememberLicenseDetailId(): MutableState<String?> = rememberSaveable { mutableStateOf(null) }
 
 @Composable

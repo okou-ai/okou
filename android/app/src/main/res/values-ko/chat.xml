@@ -49,7 +49,6 @@
     <string name="chat_move_pin_down">아래로 이동</string>
     <string name="chat_title_field">새 이름</string>
     <string name="chat_rename_confirm">이름 변경</string>
-    <string name="chat_rename_cancel">취소</string>
     <string name="chat_delete">채팅 삭제</string>
     <string name="chat_delete_rejected">채팅을 삭제할 수 없어요.</string>
     <string name="chat_delete_title">채팅을 삭제하시겠습니까?</string>
@@ -63,7 +62,6 @@
     <string name="chat_project_create_checking_status">프로젝트가 생성되었는지 확인하는 중</string>
     <string name="chat_project_create_failed">프로젝트를 만들지 못했습니다. 입력한 이름은 유지됩니다.</string>
     <string name="chat_project_name_too_long">프로젝트 이름은 %1$d자 이하여야 합니다</string>
-    <string name="chat_project_rename_save">저장</string>
     <string name="chat_project_rename_pending">프로젝트 이름 변경 중…</string>
     <string name="chat_move_project">채팅 이동</string>
     <string name="chat_project_outside">프로젝트 외부</string>

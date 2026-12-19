@@ -4,6 +4,7 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
 import ai.okou.android.WorkspaceFilterRow
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -58,8 +59,8 @@ import java.util.Locale
 val ModelUsageRange.labelRes: Int
     get() =
         when (this) {
-            ModelUsageRange.Today -> R.string.settings_model_usage_range_today
-            ModelUsageRange.Yesterday -> R.string.settings_model_usage_range_yesterday
+            ModelUsageRange.Today -> UiR.string.artifact_today
+            ModelUsageRange.Yesterday -> UiR.string.artifact_yesterday
             ModelUsageRange.Last24Hours -> R.string.settings_model_usage_range_24h
             ModelUsageRange.Last7Days -> R.string.settings_model_usage_range_7d
             ModelUsageRange.BillingPeriod -> R.string.settings_model_usage_range_billing_period

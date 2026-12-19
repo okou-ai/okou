@@ -232,14 +232,56 @@ class WorkspaceSearchDirectoryTest {
         workflows.assertIsDisplayed()
     }
 
+    @Test
+    fun fourDirectoryCardsFormTwoByTwoGridAndKeepBoundsWhenCountsArrive() {
+        val search = ChatSearchState()
+        var computerCount by mutableStateOf<Int?>(null)
+        compose.setContent {
+            OkouTheme(false) {
+                SearchWithDirectories(
+                    search,
+                    computersAvailable = true,
+                    computerCount = computerCount,
+                )
+            }
+        }
+        val workflows = compose.onNodeWithTag("search_directory_Workflows")
+        val connectors = compose.onNodeWithTag("search_directory_Connectors")
+        val artifacts = compose.onNodeWithTag("search_directory_Artifacts")
+        val computers = compose.onNodeWithTag("search_directory_Computers")
+        computers.assertIsDisplayed().assertTextContains("Cloud & devices")
+
+        val bounds =
+            listOf(workflows, connectors, artifacts, computers).map {
+                it.getUnclippedBoundsInRoot()
+            }
+        assertEquals(bounds[0].top, bounds[1].top)
+        assertTrue(bounds[0].right < bounds[1].left)
+        assertEquals(bounds[2].top, bounds[3].top)
+        assertTrue(bounds[2].right < bounds[3].left)
+        assertEquals(8.dp, bounds[2].top - bounds[0].bottom)
+        assertTrue(bounds.all { abs(it.width.value - bounds.first().width.value) <= 1f })
+
+        compose.runOnIdle { computerCount = 2 }
+        computers.assertTextContains("2 computers")
+        assertEquals(
+            bounds,
+            listOf(workflows, connectors, artifacts, computers).map {
+                it.getUnclippedBoundsInRoot()
+            },
+        )
+    }
+
     @Composable
     private fun SearchWithDirectories(
         search: ChatSearchState,
         chats: List<ConfirmedChat> = emptyList(),
         workflowCount: Int? = null,
         connectedCount: Int? = null,
+        computerCount: Int? = null,
         enabled: Boolean = true,
         artifactsAvailable: Boolean = true,
+        computersAvailable: Boolean = false,
         onSelectType: (WorkspaceSearchType) -> Boolean = { true },
     ) {
         WorkspaceSearchScreen(
@@ -253,8 +295,10 @@ class WorkspaceSearchDirectoryTest {
             onOpenWorkflow = {},
             onOpenArtifact = if (artifactsAvailable) { _, _ -> } else null,
             onOpenConnector = {},
+            onOpenComputer = if (computersAvailable) { _ -> } else null,
             workflowCount = workflowCount,
             connectedServiceCount = connectedCount,
+            computerCount = computerCount,
             typesEnabled = enabled,
             onSelectType = onSelectType,
         )

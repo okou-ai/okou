@@ -95,8 +95,6 @@
     <string name="settings_model_usage_scope">「%1$s」でのサブスクリプションのトークン使用量。</string>
     <string name="settings_refreshing_model_usage">モデル使用量を更新中</string>
     <string name="settings_model_usage_refresh_failed">モデル使用量を更新できませんでした。前回読み込んだ情報を表示しています。</string>
-    <string name="settings_model_usage_range_today">今日</string>
-    <string name="settings_model_usage_range_yesterday">昨日</string>
     <string name="settings_model_usage_range_24h">過去24時間</string>
     <string name="settings_model_usage_range_7d">過去7日間</string>
     <string name="settings_model_usage_range_billing_period">請求期間</string>
@@ -123,10 +121,10 @@
     <string name="settings_proactive_preparing">スケジュールを準備中…</string>
     <string name="settings_proactive_schedule_failed">設定を保存しました。スケジュールを確認してください。</string>
     <string name="settings_morning_brief">朝のブリーフィング</string>
-    <string name="settings_morning_brief_detail">選択したタイムゾーンの午前7時までに配信</string>
+    <string name="settings_morning_brief_detail">選択したタイムゾーンの午前7時までに配信。</string>
     <string name="settings_morning_brief_save_failed">「朝のブリーフィング」の設定変更を確認できませんでした。</string>
     <string name="settings_suggestions">提案</string>
-    <string name="settings_suggestions_detail">連携先のコンテンツを確認し、プロフィールを更新して提案します</string>
+    <string name="settings_suggestions_detail">連携先のコンテンツを確認し、プロフィールを更新して提案します。</string>
     <string name="settings_suggestions_partial">一部有効</string>
     <string name="settings_suggestions_hourly_only">現在はコンテンツの確認とプロフィールの更新のみ行います。</string>
     <string name="settings_suggestions_cards_only">現在は提案カードのみ配信します。</string>
@@ -235,5 +233,4 @@
     <string name="palette_golden_hour">Golden hour</string>
     <string name="preference_color_theme">カラーテーマ</string>
     <string name="preference_language">言語</string>
-    <string name="settings_timezone">タイムゾーン</string>
 </resources>

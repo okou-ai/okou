@@ -1,5 +1,5 @@
 #![cfg(test)]
-//! Node tunnel behavior over the Pipe relay and WebRTC.
+//! Node service behavior over loopback QUIC.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,20 +8,25 @@ use std::time::Duration;
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use futures_util::{SinkExt, StreamExt};
 use okou_node::directories::DirectoryBrowser;
 use okou_node::node::context::{NodeContext, NodeContextOptions, NodeKind, Workspace};
 use okou_node::node::exec_codec;
 use okou_node::node::frame::{self, Control, read_json, write_json};
+use okou_node::node::iroh::{
+    TUNNEL_V3_ALPN,
+    endpoint::{IrohEndpointConfig, build_endpoint, build_endpoint_addr, endpoint_direct_addrs},
+    identity::IrohIdentity,
+    server::spawn_server,
+    stream::IrohBiStream as Channel,
+};
 use okou_node::node::ticket::{TicketKeys, now_unix};
 use serde_json::{Value, json};
-use std::future::poll_fn;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, oneshot};
-use tokio_tungstenite::WebSocketStream;
-use tokio_tungstenite::tungstenite::Message;
-use tokio_util::compat::{Compat, FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
+use tokio::net::TcpListener;
+fn identity() -> &'static IrohIdentity {
+    static ID: std::sync::OnceLock<IrohIdentity> = std::sync::OnceLock::new();
+    ID.get_or_init(IrohIdentity::ephemeral)
+}
 
 const NODE_ID: &str = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 /// RFC 8032 test vector 1; the same key signs `fixtures/node-tunnel/tickets.json`.
@@ -39,22 +44,20 @@ fn key_pair() -> Ed25519KeyPair {
 }
 
 fn sign_ticket(aud: &str, scope: &[&str], exp: u64) -> String {
+    let service = if scope == ["tcp"] {
+        "svc:network"
+    } else {
+        "svc:control"
+    };
+    let operations: Vec<_> = scope.iter().map(|s| s.trim_start_matches("svc:")).collect();
     sign_payload(json!({
-        "iss": "okou-api", "aud": aud, "sub": "org_1:user_1", "scope": scope,
+        "iss": "okou-api", "aud": aud, "sub": "org_1:user_1", "scope": [service], "operations": operations,
         "iat": now_unix(), "exp": exp, "jti": uuid::Uuid::new_v4().to_string(),
     }))
 }
 
-/// A ticket the API issues without Remote Device approval (or a forged `link`).
-fn link_ticket(scope: &[&str], link: &str) -> String {
-    sign_payload(json!({
-        "iss": "okou-api", "aud": NODE_ID, "sub": "org_1:user_1", "scope": scope,
-        "iat": now_unix(), "exp": now_unix() + 300,
-        "jti": uuid::Uuid::new_v4().to_string(), "link": link,
-    }))
-}
-
-fn sign_payload(payload: Value) -> String {
+fn sign_payload(mut payload: Value) -> String {
+    payload["eid"] = json!(identity().endpoint_id_hex());
     let header = json!({ "alg": "EdDSA", "typ": "okou-node-ticket", "kid": "test" });
     let input = format!(
         "{}.{}",
@@ -94,7 +97,6 @@ async fn start_node_with_clock(
     keys: Arc<TicketKeys>,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
 ) -> Node {
-    // Give worker processes the same activity logging as in-process services.
     okou_node::configure_activity_log(true, false);
     let home = std::env::temp_dir();
     let ctx = NodeContext::with_clock(
@@ -116,89 +118,50 @@ async fn start_node_with_clock(
     Node { ctx }
 }
 
-type Channel = Compat<yamux::Stream>;
-
 struct Client {
-    requests: mpsc::Sender<oneshot::Sender<Channel>>,
+    _server: iroh::Endpoint,
+    _client: iroh::Endpoint,
+    _guard: tokio_util::sync::DropGuard,
+    conn: iroh::endpoint::Connection,
     control: Channel,
     active: Option<Channel>,
 }
-
 impl Client {
     async fn connect(node: &Node) -> Self {
-        let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let relay_port = relay.local_addr().unwrap().port();
-        let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
-        let ctx = node.ctx.clone();
-        tokio::spawn(async move {
-            let cancel = ctx.session_token();
-            okou_node::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
-        });
-        let mut ws = accept_relay(&relay).await;
-        ws.send(Message::Text(json!({"type":"paired"}).to_string().into()))
-            .await
-            .unwrap();
-        Self::paired(ws).await
-    }
-
-    async fn paired<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin + 'static>(
-        mut ws: WebSocketStream<S>,
-    ) -> Self {
-        let (io, mut socket) = tokio::io::duplex(65536);
-        tokio::spawn(async move {
-            let mut buffer = vec![0; 65536];
-            loop {
-                tokio::select! {
-                    message = ws.next() => match message {
-                        Some(Ok(Message::Binary(data))) => {
-                            if socket.write_all(&data).await.is_err() {
-                                break;
-                            }
-                        }
-                        Some(Ok(Message::Text(_) | Message::Ping(_) | Message::Pong(_))) => {}
-                        _ => break,
-                    },
-                    result = socket.read(&mut buffer) => match result {
-                        Ok(0) | Err(_) => break,
-                        Ok(count) => {
-                            let data = Message::Binary(buffer[..count].to_vec().into());
-                            if ws.send(data).await.is_err() {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            let _ = socket.shutdown().await;
-            let _ = tokio::io::copy(&mut socket, &mut tokio::io::sink()).await;
-        });
-        Self::over(io).await
-    }
-    async fn over(io: tokio::io::DuplexStream) -> Self {
-        let mut mux =
-            yamux::Connection::new(io.compat(), yamux::Config::default(), yamux::Mode::Client);
-        let control = poll_fn(|cx| mux.poll_new_outbound(cx))
-            .await
-            .unwrap()
-            .compat();
-        let (requests, mut incoming) = mpsc::channel::<oneshot::Sender<Channel>>(1);
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    _ = poll_fn(|cx| mux.poll_next_inbound(cx)) => break,
-                    request = incoming.recv() => {
-                        let Some(reply) = request else { break };
-                        let Ok(stream) = poll_fn(|cx| mux.poll_new_outbound(cx)).await else {
-                            break;
-                        };
-                        let _ = reply.send(stream.compat());
-                    }
-                }
-            }
-        });
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let config = IrohEndpointConfig {
+            bind_addr: Some(([127, 0, 0, 1], 0).into()),
+            accept_inbound: true,
+            ..Default::default()
+        };
+        let server = build_endpoint(identity(), &config).await.unwrap();
+        node.ctx
+            .update_state(|s| s.endpoint_id = Some(identity().endpoint_id_hex()));
+        let token = tokio_util::sync::CancellationToken::new();
+        spawn_server(server.clone(), node.ctx.clone(), token.clone());
+        let client = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                accept_inbound: false,
+                ..config
+            },
+        )
+        .await
+        .unwrap();
+        let addr = build_endpoint_addr(
+            identity().endpoint_id(),
+            &[],
+            &endpoint_direct_addrs(&server),
+        )
+        .unwrap();
+        let conn = client.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
+        let (send, recv) = conn.open_bi().await.unwrap();
         Self {
-            requests,
-            control,
+            _server: server,
+            _client: client,
+            _guard: token.drop_guard(),
+            conn,
+            control: Channel::new(send, recv),
             active: None,
         }
     }
@@ -206,7 +169,7 @@ impl Client {
     async fn hello(&mut self, ticket: &str, kind: &str) -> Control {
         self.exchange(Control::Hello {
             watch_relay: false,
-            versions: [2, 2],
+            versions: [3, 3],
             ticket: ticket.into(),
             client: frame::ClientInfo {
                 kind: kind.into(),
@@ -226,12 +189,16 @@ impl Client {
             .is_err()
     }
     async fn open(&mut self, target: &str) -> Control {
-        self.open_with(json!({"target":target})).await
+        let request = if let Some(address) = target.strip_prefix("tcp://") {
+            json!({"target":"svc:network","operation":"tcp","address":address})
+        } else {
+            json!({"target":"svc:control","operation":target.trim_start_matches("svc:")})
+        };
+        self.open_with(request).await
     }
     async fn open_with(&mut self, request: Value) -> Control {
-        let (sender, receiver) = oneshot::channel();
-        self.requests.send(sender).await.unwrap();
-        let mut stream = receiver.await.unwrap();
+        let (send, recv) = self.conn.open_bi().await.unwrap();
+        let mut stream = Channel::new(send, recv);
         write_json(&mut stream, &request).await.unwrap();
         let reply = read_json(&mut stream).await.unwrap();
         if reply == Control::Opened {
@@ -337,9 +304,9 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
             ..
         } => {
             assert_eq!(node_id, NODE_ID);
-            assert_eq!(version, 2);
+            assert_eq!(version, 3);
             assert_eq!(kind, "desktop");
-            assert_eq!(services, vec!["svc:meta", "svc:fs"]);
+            assert_eq!(services, vec!["svc:control"]);
         }
         other => panic!("expected welcome, got {other:?}"),
     }
@@ -376,18 +343,23 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
         rejection_code(&client.open("tcp://printer.invalid:1").await),
         "policy_denied"
     );
-    assert_eq!(rejection_code(&client.open("svc:unknown").await), "refused");
+    assert_eq!(
+        rejection_code(&client.open("svc:unknown").await),
+        "policy_denied"
+    );
 }
 
 #[tokio::test]
-async fn browser_clients_cannot_open_tcp_targets() {
+async fn browser_clients_cannot_open_tcp_or_exec() {
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
-    client.hello(&ticket(&["tcp", "svc:exec"]), "web").await;
+    client.hello(&ticket(&["tcp"]), "web").await;
     assert_eq!(
         rejection_code(&client.open("tcp://192.0.2.1:22").await),
         "policy_denied"
     );
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:exec"]), "web").await;
     assert_eq!(
         rejection_code(&client.open("svc:exec").await),
         "policy_denied"
@@ -616,18 +588,6 @@ async fn resetting_an_argv_exec_stream_ends_its_process_group_and_records_the_ca
 async fn resetting_an_argv_stream_with_stalled_stdin_cancels_only_that_exec() {
     let node = start_node().await;
     check_argv_reset(&node, STALLED_STDIN_FRAMES).await;
-}
-
-#[tokio::test]
-async fn resetting_an_argv_stream_with_stalled_stdin_reaches_the_worker() {
-    use okou_node::node::worker::Worker;
-    let node = start_node().await;
-    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_okou-node"));
-    node.ctx.set_worker(Some(
-        Worker::start(exe, env!("CARGO_PKG_VERSION")).await.unwrap(),
-    ));
-    // Also exhaust the receive window between the supervisor and worker.
-    check_argv_reset(&node, 256).await;
 }
 
 async fn check_argv_reset(node: &Node, frames: usize) {
@@ -914,7 +874,7 @@ async fn activity_records(count: usize, filter: impl Fn(&Value) -> bool) -> Vec<
 async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy_log() {
     let node = start_node().await;
     let thread_id = uuid::Uuid::new_v4().to_string();
-    let cli_ticket = ticket(&["svc:exec", "tcp"]);
+    let cli_ticket = ticket(&["svc:exec"]);
     let mut client = Client::connect(&node).await;
     client.hello(&cli_ticket, "cli").await;
 
@@ -947,6 +907,8 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
     assert_eq!(done["stderr"].as_str().unwrap().len(), 64 * 1024);
     assert_eq!(done["stderrTruncated"], true);
 
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["tcp"]), "cli").await;
     // Forward: distinct targets on the same port have separate records.
     let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let target_port = target.local_addr().unwrap().port();
@@ -957,14 +919,14 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
     });
     for host in ["127.0.0.1", "localhost", "localhost"] {
         let open = json!({
-            "target": format!("tcp://{host}:{target_port}"),
+            "target": "svc:network", "operation": "tcp", "address": format!("{host}:{target_port}"),
             "reason": "dev server",
             "threadId": thread_id,
             "threadTitle": "检查日志",
         });
         assert_eq!(client.open_with(open).await, Control::Opened);
     }
-    drop(client);
+    client.control.shutdown().await.unwrap();
     let forwards = activity_records(4, |record| {
         record["kind"] == "pipe" && record["threadId"] == thread_id.as_str()
     })
@@ -1080,7 +1042,7 @@ async fn goaway_rejects_new_streams_and_closes_after_open_streams_end() {
     client.hello(&ticket(&["tcp"]), "cli").await;
     let tcp_target = format!("tcp://127.0.0.1:{target_port}");
     assert_eq!(client.open(&tcp_target).await, Control::Opened);
-    let _socket = held.await.unwrap();
+    let socket = held.await.unwrap();
 
     node.ctx.send_goaway("upgrade");
     assert_eq!(
@@ -1094,105 +1056,13 @@ async fn goaway_rejects_new_streams_and_closes_after_open_streams_end() {
         "going_away"
     );
 
+    // Close the upstream TCP direction as well. A QUIC FIN is a half-close.
+    drop(socket);
     client.active.take();
     assert!(
         client.closed().await,
         "session closes once open streams end"
     );
-}
-
-/// Accepts one host connection on a fake relay and returns its server-side socket.
-async fn accept_relay(listener: &TcpListener) -> WebSocketStream<TcpStream> {
-    let (socket, _) = listener.accept().await.unwrap();
-    tokio_tungstenite::accept_async(socket).await.unwrap()
-}
-
-#[tokio::test]
-async fn relay_sessions_report_whether_revocation_or_shutdown_cut_them() {
-    for (revoke, expected) in [(true, "access_revoked"), (false, "shutdown")] {
-        let node = start_node().await;
-        let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let relay_port = relay.local_addr().unwrap().port();
-        let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
-        let ctx = node.ctx.clone();
-        let tunnel = tokio::spawn(async move {
-            let cancel = ctx.session_token();
-            okou_node::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
-        });
-        let mut ws = accept_relay(&relay).await;
-        ws.send(Message::Text(
-            json!({ "type": "paired" }).to_string().into(),
-        ))
-        .await
-        .unwrap();
-        let mut client = Client::paired(ws).await;
-        assert!(matches!(
-            client.hello(&ticket(&["svc:meta"]), "cli").await,
-            Control::Welcome { .. }
-        ));
-
-        if revoke {
-            node.ctx.revoke_all();
-        } else {
-            node.ctx.shutdown_token().cancel();
-        }
-        assert!(client.closed().await);
-        assert_eq!(tunnel.await.unwrap(), expected);
-    }
-}
-
-#[tokio::test]
-async fn restricted_tickets_cannot_open_or_renew_relay_sessions() {
-    let node = start_node().await;
-    let mut client = Client::connect(&node).await;
-    let unknown = client.hello(&link_ticket(&["svc:fs"], "lan"), "web").await;
-    assert!(
-        matches!(&unknown, Control::Error { code, .. } if code == "ticket_invalid"),
-        "{unknown:?}"
-    );
-
-    // Over the relay, the same ticket fails the handshake and a session opened
-    // with an approved ticket cannot re-authenticate to it.
-    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let relay_port = relay.local_addr().unwrap().port();
-    for (hello_ticket, reauth_ticket) in [
-        (link_ticket(&["svc:fs"], "loopback"), None),
-        (
-            ticket(&["svc:fs"]),
-            Some(link_ticket(&["svc:fs"], "loopback")),
-        ),
-    ] {
-        let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host");
-        let ctx = node.ctx.clone();
-        tokio::spawn(async move {
-            let cancel = ctx.session_token();
-            okou_node::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
-        });
-        let mut ws = accept_relay(&relay).await;
-        ws.send(Message::Text(
-            json!({ "type": "paired" }).to_string().into(),
-        ))
-        .await
-        .unwrap();
-        let mut relay_client = Client::paired(ws).await;
-        let reply = relay_client.hello(&hello_ticket, "web").await;
-        let Some(reauth_ticket) = reauth_ticket else {
-            assert!(
-                matches!(&reply, Control::Error { code, .. } if code == "ticket_invalid"),
-                "{reply:?}"
-            );
-            continue;
-        };
-        assert!(matches!(reply, Control::Welcome { .. }), "{reply:?}");
-        let reauth = Control::Reauth {
-            ticket: reauth_ticket,
-        };
-        let reply = relay_client.exchange(reauth).await;
-        assert!(
-            matches!(&reply, Control::Error { code, .. } if code == "ticket_invalid"),
-            "{reply:?}"
-        );
-    }
 }
 
 #[tokio::test]
@@ -1215,18 +1085,19 @@ async fn service_http(node: &Node, target: &str, request: &str) -> String {
 }
 
 #[tokio::test]
-async fn service_requests_need_a_ticket() {
+async fn service_requests_use_only_the_authorized_stream() {
     let node = start_node().await;
-    let missing = service_http(&node, "svc:meta", "GET /v1/meta HTTP/1.1\r\n\r\n").await;
-    assert!(missing.starts_with("HTTP/1.1 401"), "{missing}");
-    let meta_ticket = ticket(&["svc:fs"]);
-    let wrong_scope = service_http(
+    let meta = service_http(&node, "svc:meta", "GET /v1/meta HTTP/1.1\r\n\r\n").await;
+    assert!(meta.starts_with("HTTP/1.1 200"), "{meta}");
+    // An HTTP header cannot widen the stream's admitted scope.
+    let fs_ticket = ticket(&["svc:fs"]);
+    let cross_service = service_http(
         &node,
         "svc:meta",
-        &format!("GET /v1/meta HTTP/1.1\r\nAuthorization: Bearer {meta_ticket}\r\n\r\n"),
+        &format!("GET /v1/fs/list HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\n\r\n"),
     )
     .await;
-    assert!(wrong_scope.starts_with("HTTP/1.1 403"), "{wrong_scope}");
+    assert!(cross_service.starts_with("HTTP/1.1 404"), "{cross_service}");
 }
 
 #[tokio::test]
@@ -1272,7 +1143,14 @@ async fn expired_session_tickets_reject_new_streams_until_reauth() {
         .hello(&sign_ticket(NODE_ID, &["svc:meta"], short_exp), "web")
         .await;
     assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
+    assert_eq!(client.open("svc:meta").await, Control::Opened);
     clock.store(short_exp, Ordering::Release);
+    client
+        .stream()
+        .write_all(b"GET /v1/meta HTTP/1.1\r\n\r\n")
+        .await
+        .unwrap();
+    assert!(client.read().await.starts_with(b"HTTP/1.1 401"));
     assert_eq!(
         rejection_code(&client.open("svc:meta").await),
         "unauthorized"
@@ -1291,7 +1169,7 @@ async fn owner_grant_expiry_closes_the_session_even_after_ticket_renewal() {
     let mut client = Client::connect(&node).await;
     let end = now_unix() + 2;
     let grant = sign_payload(json!({
-        "iss": "okou-api", "aud": NODE_ID, "sub": "org_1:user_1", "scope": ["svc:meta"],
+        "iss": "okou-api", "aud": NODE_ID, "sub": "org_1:user_1", "scope": ["svc:control"], "operations": ["meta"],
         "iat": now_unix(), "exp": end, "access_exp": end, "jti": uuid::Uuid::new_v4().to_string(),
     }));
     client.hello(&grant, "cli").await;
@@ -1322,174 +1200,13 @@ async fn access_revocation_closes_every_session() {
 }
 
 #[tokio::test]
-async fn delegated_session_requires_its_own_pipe_and_exact_services() {
-    let node = start_node().await;
-    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let pipe_id = "x".repeat(43);
-    let wake = okou_node::pipe_host::parse_pipe_wake_payload(&json!({
-        "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":now_unix()+300,
-        "hostSig":"h".repeat(43),"relayUrl":format!("ws://127.0.0.1:{}",relay.local_addr().unwrap().port()),
-    })).unwrap();
-    let _host = tokio::spawn(okou_node::node::link_relay::run_woken_tunnel(
-        wake,
-        node.ctx.clone(),
-        node.ctx.session_token(),
-    ));
-    let mut ws = accept_relay(&relay).await;
-    ws.send(Message::Text(r#"{"type":"paired"}"#.into()))
-        .await
-        .unwrap();
-    let mut client = Client::paired(ws).await;
-    let jwt = link_ticket(&["tcp"], &format!("relay:delegate:{pipe_id}"));
-    assert!(matches!(
-        client.hello(&jwt, "cli").await,
-        Control::Welcome { .. }
-    ));
-    let other = link_ticket(&["svc:exec"], "relay:delegate:another");
-    assert!(
-        matches!(client.exchange(Control::Reauth{ticket:other}).await,Control::Error{code,..} if code=="ticket_invalid")
-    );
-    for target in ["svc:exec", "svc:meta", "svc:fs", "tcp://example.test:80"] {
-        assert!(
-            matches!(client.open(target).await,Control::Error{code,..} if code=="policy_denied"),
-            "{target}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn delegated_pipe_forwards_until_the_worker_revokes_the_host_link() {
-    use std::process::Stdio;
-    use tokio::{
-        io::{AsyncBufReadExt, BufReader},
-        process::Command,
-    };
-    let api = httpmock::MockServer::start_async().await;
-    let public_key = URL_SAFE_NO_PAD.encode(key_pair().public_key().as_ref());
-    api.mock_async(|when, then| {
-        when.method(httpmock::Method::GET)
-            .path("/api/node-tunnel/keys");
-        then.status(200)
-            .json_body(json!({"keys":[{"kid":"test","publicKey":public_key}]}));
-    })
-    .await;
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let relay = format!("ws://127.0.0.1:{}", listener.local_addr().unwrap().port());
-    let pipe_id = "p".repeat(43);
-    let exp = now_unix() + 300;
-    let grant = json!({
-        "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":exp,
-        "clientSig":"c".repeat(43),"relayUrl":relay,
-    });
-    let ticket = sign_payload(json!({
-        "iss":"okou-api","aud":NODE_ID,"sub":"org_1:user_1","scope":["tcp"],
-        "iat":now_unix(),"exp":exp,"access_exp":exp,"jti":"delegated",
-        "link":format!("relay:delegate:{pipe_id}"),"grant":grant,
-    }));
-    let mut host = Command::new(env!("CARGO_BIN_EXE_okou-node"))
-        .args([
-            "desktop",
-            "--app-version",
-            "1.8.0",
-            "--api-url",
-            &api.base_url(),
-            "--dev-node-id",
-            NODE_ID,
-        ])
-        .kill_on_drop(true)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
-    let wake = json!({"type":"devPipeWake","payload":{
-        "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":exp,
-        "hostSig":"h".repeat(43),"relayUrl":relay,
-    }});
-    host.stdin
-        .as_mut()
-        .unwrap()
-        .write_all(format!("{wake}\n").as_bytes())
-        .await
-        .unwrap();
-    let mut to_host = tokio::time::timeout(Duration::from_secs(5), accept_relay(&listener))
-        .await
-        .unwrap();
-    let mut client = Command::new(env!("CARGO_BIN_EXE_okou-node"))
-        .args([
-            "pipe",
-            "0",
-            "--connection-id",
-            NODE_ID,
-            "--target",
-            &format!("tcp://{}", target.local_addr().unwrap()),
-            "--api-url",
-            &api.base_url(),
-        ])
-        .kill_on_drop(true)
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    client
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(format!("{ticket}\n").as_bytes())
-        .await
-        .unwrap();
-    let mut to_client = tokio::time::timeout(Duration::from_secs(5), accept_relay(&listener))
-        .await
-        .unwrap();
-    for socket in [&mut to_host, &mut to_client] {
-        socket
-            .send(Message::Text(r#"{"type":"paired"}"#.into()))
-            .await
-            .unwrap();
-    }
-    let (revoke, mut revoked) = oneshot::channel();
-    let worker = tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                _=&mut revoked=>{
-                    to_host.send(Message::Text(r#"{"type":"closed","reason":"revoked"}"#.into())).await.unwrap();
-                    return (to_host,to_client);
-                },
-                Some(Ok(msg)) = to_host.next() => if msg.is_binary() {to_client.send(msg).await.unwrap()},
-                Some(Ok(msg)) = to_client.next() => if msg.is_binary() {to_host.send(msg).await.unwrap()},
-            }
-        }
-    });
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let mut lines = BufReader::new(client.stderr.take().unwrap()).lines();
-        let ready = lines.next_line().await.unwrap().unwrap();
-        let addr = ready.strip_suffix(" relay connected").expect(&ready);
-        let mut a = TcpStream::connect(addr).await.unwrap();
-        a.write_all(b"hello").await.unwrap();
-        let (mut b, _) = target.accept().await.unwrap();
-        let mut payload = [0; 5];
-        b.read_exact(&mut payload).await.unwrap();
-        assert_eq!(&payload, b"hello");
-        b.write_all(b"world").await.unwrap();
-        a.read_exact(&mut payload).await.unwrap();
-        assert_eq!(&payload, b"world");
-        revoke.send(()).unwrap();
-        let _sockets = worker.await.unwrap();
-        assert_eq!(b.read(&mut payload).await.unwrap(), 0);
-        assert!(host.try_wait().unwrap().is_none());
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
 async fn owner_resources_stay_live_when_an_agent_is_revoked() {
     let node = start_node().await;
     let mut owner = Client::connect(&node).await;
     let mut agent = Client::connect(&node).await;
     let signed = sign_payload(json!({
         "iss":"okou-api","aud":NODE_ID,"sub":"org_1:user_1:owner","owner":true,
-        "scope":["svc:resources"],"exp":now_unix()+300,"jti":"owner",
+        "scope":["svc:control"],"operations":["resources"],"exp":now_unix()+300,"jti":"owner",
     }));
     owner.hello(&signed, "web").await;
     // The client label is not proof of ownership.
@@ -1506,7 +1223,7 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
         response.push_str(&String::from_utf8(owner.read().await).unwrap());
     }
     let data: Value = serde_json::from_str(response.split_once("data: ").unwrap().1).unwrap();
-    assert_eq!(data["link"]["transport"], "Relay");
+    assert_eq!(data["link"]["transport"], "Iroh");
     assert!(data["cores"].as_u64().unwrap() > 0);
     assert!(data["memoryTotal"].as_u64().unwrap() > 0);
     node.ctx.revoke_agents();
@@ -1525,146 +1242,6 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
     assert!(after.starts_with("HTTP/1.1 200"));
     node.ctx.revoke_all();
     assert!(owner.closed().await);
-}
-
-#[tokio::test]
-async fn managed_resources_bind_the_owner_to_the_signed_relay_mask() {
-    let node = start_node().await;
-    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let relay_port = relay.local_addr().unwrap().port();
-    let ctx = node.ctx.clone();
-    let task = tokio::spawn(async move {
-        let url = format!(
-            "ws://127.0.0.1:{relay_port}/v1/pipes/test?role=host&sub=org_1:user_1&port=112"
-        );
-        let cancel = ctx.session_token();
-        okou_node::node::link_relay::run_relay_tunnel(&url, ctx, cancel).await
-    });
-    let mut ws = accept_relay(&relay).await;
-    ws.send(Message::Text(json!({"type":"paired"}).to_string().into()))
-        .await
-        .unwrap();
-    let mut owner = Client::paired(ws).await;
-    let make_ticket = |port: u16| {
-        sign_payload(json!({
-            "iss":"okou-api", "aud":NODE_ID,"sub":"org_1:user_1:owner","owner":true,
-            "scope":["svc:resources"],"exp":now_unix()+300,"jti":"owner",
-            "link":format!("relay:org_1:user_1:{port}")
-        }))
-    };
-    let signed = make_ticket(112);
-    assert!(matches!(
-        owner.hello(&signed, "web").await,
-        Control::Welcome { .. }
-    ));
-    for (port, expected) in [(48, "HTTP/1.1 403"), (112, "HTTP/1.1 200")] {
-        let response = owner
-            .http(
-                "svc:resources",
-                format!(
-                    "GET /v1/resources HTTP/1.1\r\nAuthorization: Bearer {}\r\n\r\n",
-                    make_ticket(port)
-                ),
-            )
-            .await;
-        assert!(response.starts_with(expected));
-        assert!(!response.contains("user_1"));
-        if port == 112 {
-            assert!(response.contains("\"transport\":\"Relay\""));
-        }
-    }
-    node.ctx.revoke_all();
-    assert_eq!(task.await.unwrap(), "access_revoked");
-}
-
-#[tokio::test]
-async fn managed_direct_sessions_bind_member_and_service_on_open_http_and_renewal() {
-    use okou_node::node::session::{self, LinkKind};
-    let node = start_node().await;
-    let (io, peer) = tokio::io::duplex(65536);
-    let binding = "relay:org_1:user_1:18";
-    let task = tokio::spawn(session::run(
-        peer,
-        node.ctx.clone(),
-        LinkKind::WebRtc {
-            managed: Some(binding.into()),
-        },
-    ));
-    let mut client = Client::over(io).await;
-    let signed = link_ticket(&["svc:meta"], binding);
-    assert!(matches!(
-        client.hello(&signed, "cli").await,
-        Control::Welcome { .. }
-    ));
-    for (link, status) in [
-        ("relay:org_1:user_2:18", "403"),
-        ("relay:org_1:user_1:17", "403"),
-        (binding, "200"),
-    ] {
-        let ticket = link_ticket(&["svc:meta"], link);
-        let result = client
-            .exchange(Control::Reauth {
-                ticket: ticket.clone(),
-            })
-            .await;
-        assert_eq!(matches!(result, Control::ReauthOk { .. }), link == binding);
-        let response = client
-            .http(
-                "svc:meta",
-                format!("GET /v1/meta HTTP/1.1\r\nAuthorization: Bearer {ticket}\r\n\r\n"),
-            )
-            .await;
-        assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
-    }
-    node.ctx.revoke_agents();
-    assert!(client.closed().await);
-    assert_eq!(task.await.unwrap(), "access_revoked");
-}
-
-#[tokio::test]
-async fn loopback_only_ticket_is_rejected_on_relay_and_webrtc_http_requests() {
-    use okou_node::node::session::{self, LinkKind};
-
-    let node = start_node().await;
-    let remote_ticket = ticket(&["svc:meta"]);
-    let loopback_ticket = link_ticket(&["svc:meta"], "loopback");
-
-    for kind in [
-        LinkKind::Relay {
-            managed: None,
-            colo: None,
-            country: None,
-        },
-        LinkKind::WebRtc { managed: None },
-    ] {
-        let (io, peer) = tokio::io::duplex(65536);
-        let task = tokio::spawn(session::run(peer, node.ctx.clone(), kind));
-        let mut client = Client::over(io).await;
-        assert!(matches!(
-            client.hello(&remote_ticket, "cli").await,
-            Control::Welcome { .. }
-        ));
-
-        let denied = client
-            .http(
-                "svc:meta",
-                format!("GET /v1/meta HTTP/1.1\r\nAuthorization: Bearer {loopback_ticket}\r\n\r\n"),
-            )
-            .await;
-        assert!(denied.starts_with("HTTP/1.1 403"), "{denied}");
-        assert!(denied.contains("policy_denied"), "{denied}");
-
-        let allowed = client
-            .http(
-                "svc:meta",
-                format!("GET /v1/meta HTTP/1.1\r\nAuthorization: Bearer {remote_ticket}\r\n\r\n"),
-            )
-            .await;
-        assert!(allowed.starts_with("HTTP/1.1 200"), "{allowed}");
-
-        drop(client);
-        let _ = task.await;
-    }
 }
 
 #[tokio::test]
@@ -1994,7 +1571,7 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     assert_eq!(stdout, b"pipelined-ok");
     assert_eq!(exit.unwrap().code, Some(0));
 
-    // Chunked POST /v1/exec upgrades and streams output over a Yamux tunnel stream.
+    // Chunked POST /v1/exec upgrades and streams output over a QUIC stream.
     let mut client = Client::connect(&node).await;
     client.hello(&exec_ticket, "cli").await;
     assert_eq!(client.open("svc:exec").await, Control::Opened);
@@ -2027,97 +1604,4 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
         serde_json::from_slice(&messages.last().unwrap().1).unwrap();
     assert_eq!(tunnel_stdout, b"tunnel-ok");
     assert_eq!(tunnel_exit.code, Some(0));
-}
-
-/// Exercise a real worker process per generation, reusing one authenticated
-/// connection for every new command while other streams are backpressured.
-#[tokio::test]
-async fn live_updates_preserve_exec_download_and_forward() {
-    use okou_node::node::worker::Worker;
-    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_okou-node"));
-    let version = env!("CARGO_PKG_VERSION");
-    let node = start_node().await;
-    let auth = ticket(&["svc:exec", "svc:fs", "tcp"]);
-    let mut commands = Client::connect(&node).await;
-    commands.hello(&auth, "cli").await;
-    let mut file = Client::connect(&node).await;
-    file.hello(&auth, "cli").await;
-    let mut forward = Client::connect(&node).await;
-    forward.hello(&auth, "cli").await;
-    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    assert_eq!(
-        forward
-            .open(&format!("tcp://{}", target.local_addr().unwrap()))
-            .await,
-        Control::Opened
-    );
-    let (mut socket, _) = target.accept().await.unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("large");
-    let data = vec![0xab; 4 * 1024 * 1024];
-    std::fs::write(&path, &data).unwrap();
-    node.ctx
-        .set_worker(Some(Worker::start(exe, version).await.unwrap()));
-    let mut long = Client::connect(&node).await;
-    long.hello(&auth, "cli").await;
-    let pending = start_exec(
-        &mut long,
-        &auth,
-        json!({"script":"read line; echo done:$line"}),
-    )
-    .await;
-    assert_eq!(file.open("svc:fs").await, Control::Opened);
-    file.stream()
-        .write_all(
-            format!(
-                "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {auth}\r\n\r\n",
-                path.display()
-            )
-            .as_bytes(),
-        )
-        .await
-        .unwrap();
-    let mut bytes = file.read().await;
-    let mut parents = std::collections::HashSet::new();
-    for n in 1..=3 {
-        node.ctx
-            .set_worker(Some(Worker::start(exe, version).await.unwrap()));
-        let rest = start_exec(&mut commands, &auth, json!({"script":"echo $PPID"})).await;
-        let messages = read_exec_messages(&mut commands, rest).await;
-        let stdout: Vec<_> = messages
-            .into_iter()
-            .filter(|(tag, _)| *tag == exec_codec::STDOUT)
-            .flat_map(|(_, data)| data)
-            .collect();
-        let pid = String::from_utf8(stdout)
-            .unwrap()
-            .trim()
-            .parse::<u32>()
-            .unwrap();
-        assert_ne!(pid, std::process::id());
-        assert!(parents.insert(pid));
-        socket.write_all(&[n]).await.unwrap();
-        assert_eq!(forward.read().await, [n]);
-    }
-    assert!(Worker::start(exe, "0.0.0").await.is_err());
-    long.stream()
-        .write_all(&exec_codec::encode(exec_codec::STDIN, b"ok\n"))
-        .await
-        .unwrap();
-    let result = read_exec_messages(&mut long, pending).await;
-    assert!(
-        result
-            .iter()
-            .any(|(t, p)| *t == exec_codec::STDOUT && p == b"done:ok\n")
-    );
-    tokio::time::timeout(
-        Duration::from_secs(10),
-        file.stream().read_to_end(&mut bytes),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    let (_, body) = bytes.split_at(bytes.windows(4).position(|b| b == b"\r\n\r\n").unwrap() + 4);
-    assert_eq!(body.len(), data.len());
-    assert!(body == data);
 }

@@ -7,13 +7,6 @@ import { userPreferences$ } from "./okou-page/settings/user-preferences.ts";
 // app locale or display time zone changes. Consumers only use side-effect-free
 // methods such as format, formatToParts, resolvedOptions, compare, and segment.
 
-export const regionNames$ = computed((get) => {
-  return new Intl.DisplayNames(get(locale$), {
-    type: "region",
-    fallback: "none",
-  });
-});
-
 /** IANA zone of the browser environment. */
 export const browserTimeZone$ = computed(() => {
   return new Intl.DateTimeFormat().resolvedOptions().timeZone;

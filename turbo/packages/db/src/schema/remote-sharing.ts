@@ -93,8 +93,8 @@ export const remoteMemberVersions = pgTable(
   },
 );
 
-// Keep the signed lifetime even after the connection is deleted so a failed
-// Worker revocation can be retried. No socket credentials are stored.
+// Schema only. The outgoing API can still write this table during promotion.
+// Drop it separately once those instances and their rollback window have drained.
 export const remotePipes = pgTable(
   "remote_pipes",
   {

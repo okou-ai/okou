@@ -93,14 +93,14 @@ public actor HostRuntime {
   private struct Connection: Sendable {
     let hostId: String
     let generation: Int
-    let rendezvous: Bool
+    let channel: String
     init?(registration: ComputerUseHostRegistration) {
-      guard registration.rendezvous || registration.v3Channel != nil,
+      guard !registration.v3Channel.isEmpty,
         UUID(uuidString: registration.hostId) != nil, registration.connectionGeneration > 0
       else { return nil }
       hostId = registration.hostId
       generation = registration.connectionGeneration
-      rendezvous = registration.rendezvous
+      channel = registration.v3Channel
     }
     func body(_ value: JSONValue) -> JSONValue {
       guard case .object(var fields) = value else { return value }
@@ -115,10 +115,8 @@ public actor HostRuntime {
   private var lastObservedState: JSONValue?
   private var pendingStateRefresh = false
   private var stateDiagnostics = HostRequestDiagnostics()
-  private var notificationReady = false
   private var presenceTask: Task<Void, Never>?
-  private var notificationTask: Task<Void, Never>?
-  private var notificationStops = 0
+  private var presenceStops = 0
   private var workspaceSyncTask: Task<Void, Never>?
   private var pendingWorkspaceSync = false
   private var accessSyncTask: Task<Bool, Never>?
@@ -185,11 +183,8 @@ public actor HostRuntime {
       refreshIrohProof
       ? await executor.node.freshIrohTransport()
       : await executor.node.irohTransport
-    var capabilities = await executor.supportedCapabilities(includeV2: connection?.rendezvous ?? true)
+    var capabilities = await executor.supportedCapabilities()
     if requestUpdate != nil { capabilities.append("node.update.v1") }
-    if capabilities.contains(NodeProcessManager.nodeTunnelCapability) {
-      capabilities.append("node.rendezvous.v1")
-    }
     if capabilities.contains(NodeProcessManager.nodeTunnelV3Capability) {
       capabilities.append("node.v3.presence.v1")
     }
@@ -232,7 +227,7 @@ public actor HostRuntime {
   }
   private func publish() async { await onChange(state) }
   public func start() async {
-    guard !running, stopTask == nil, notificationStops == 0 else { return }
+    guard !running, stopTask == nil, presenceStops == 0 else { return }
     generation += 1
     state.authorityFailure = nil
     let current = generation
@@ -270,14 +265,9 @@ public actor HostRuntime {
   }
   private func register(generation current: Int) async throws {
     let advertised = await body()
-    var registrationBody = advertised
-    // Each host generation keeps the transport selected at registration.
-    registrationBody["livenessMode"] = .string("presence")
-    registrationBody["presenceOnly"] = .bool(true)
-    registrationBody["rendezvous"] = .bool(await executor.node.supportsTunnelV2)
     try checkGeneration(current)
     let response = try await api.authenticatedRequest(
-      ApiRoutes.computerUseHostRegister, body: registrationBody, timeout: 10,
+      ApiRoutes.computerUseHostRegister, body: advertised, timeout: 10,
       tokenProvider: tokenProvider)
     guard running, current == generation else {
       if let lateConnection = parsedConnection(response) {
@@ -333,13 +323,11 @@ public actor HostRuntime {
     }
     self.connection = connection
     await executor.node.setHostId(connection.hostId)
-    if let channel = registration.v3Channel {
-      let requests = await executor.node.startPresence(channel)
-      presenceTask = Task {
-        for await message in requests {
-          guard !Task.isCancelled, generation == current, acceptingCommands else { return }
-          await handlePresenceRequest(message, generation: current, connection: connection)
-        }
+    let requests = await executor.node.startPresence(connection.channel)
+    presenceTask = Task {
+      for await message in requests {
+        guard !Task.isCancelled, generation == current, acceptingCommands else { return }
+        await handlePresenceRequest(message, generation: current, connection: connection)
       }
     }
     if let relays = registration.irohRelays, !relays.isEmpty {
@@ -347,7 +335,6 @@ public actor HostRuntime {
     }
     lastObservedState = advertisedFingerprint(advertised)
     state.hostId = connection.hostId
-    notificationReady = false
     state.status = "connecting"
     state.lastError = nil
     state.recoveryAttempt = 0
@@ -355,16 +342,6 @@ public actor HostRuntime {
     await publish()
     guard running, acceptingCommands, generation == current else { return }
     await refreshAdvertisement()
-    guard running, acceptingCommands, generation == current else { return }
-    if registration.rendezvous {
-      notificationTask = Task {
-        await self.nodeLoop(generation: current, connection: connection)
-      }
-    }
-    if presenceTask == nil {
-      requestWorkspaceSync(generation: current, connection: connection)
-      requestAccessSync(generation: current, connection: connection)
-    }
   }
   public func waitForUpdateWindow() async -> Bool {
     await executor.node.waitForUpdateWindow()
@@ -386,7 +363,7 @@ public actor HostRuntime {
     // Stop the node first: GOAWAY refuses new streams, and the sessions it
     // drains close as `shutdown` rather than `access_revoked`, so clients see
     // a stopping host instead of a revoked device.
-    await stopNotifications()
+    await stopPresence()
     await publish()
     if connection == nil {
       running = false
@@ -426,14 +403,12 @@ public actor HostRuntime {
     state.hostId = nil
     state.accessState = nil
     state.retryAt = nil
-    await executor.stop()
     await publish()
   }
   private func publishConnectionStatus() async {
     guard running, acceptingCommands else { return }
-    let online = notificationReady || presenceReady
-    state.status = online ? "online" : "error"
-    state.lastError = online ? nil : "Computer offline. Reconnect to go online."
+    state.status = presenceReady ? "online" : "error"
+    state.lastError = presenceReady ? nil : "Computer offline. Reconnect to go online."
     await publish()
   }
   private func requestStateRefresh(generation current: Int, connection: Connection) {
@@ -485,8 +460,8 @@ public actor HostRuntime {
     stateDiagnostics.finish(outcome: .authorityRejected)
     running = false
     acceptingCommands = false
-    await executor.stop()
-    await stopNotifications()
+    await executor.node.revokeAccess()
+    await stopPresence()
     state.status = "error"
     state.authorityFailure = .authentication
     state.lastError = failure.message
@@ -499,26 +474,20 @@ public actor HostRuntime {
       return false
     }
     stateDiagnostics.finish(outcome: .authorityRejected, terminalStatus: response.status)
-    if response.status == 426 {
-      acceptingCommands = false
-      await executor.terminateActivePipes()
-      await stopNotifications()
-      recordUpgradeRequirement(response)
-      await publish()
-      return true
-    }
-    running = false
+    let upgradeRequired = response.status == 426
+    if !upgradeRequired { running = false }
     acceptingCommands = false
-    await executor.stop()
-    await stopNotifications()
-    state.status = "error"
-    state.authorityFailure =
-      response.status == 401
-      ? .authentication : response.status == 403 ? .permissionDenied : .connectionInvalid
-    state.lastError =
-      response.status == 426
-      ? "This version of Okou must be updated."
-      : "Computer Use authority is no longer valid. Go offline and reconnect."
+    await executor.node.revokeAccess()
+    await stopPresence()
+    if upgradeRequired {
+      recordUpgradeRequirement(response)
+    } else {
+      state.status = "error"
+      state.authorityFailure =
+        response.status == 401
+        ? .authentication : response.status == 403 ? .permissionDenied : .connectionInvalid
+      state.lastError = "Computer Use authority is no longer valid. Go offline and reconnect."
+    }
     await publish()
     return true
   }
@@ -528,19 +497,13 @@ public actor HostRuntime {
       (try? response.decode(DesktopUpgradeRequired.self))?.minimumSupportedVersion
     state.lastError = "This version of Okou must be updated."
   }
-  private func stopNotifications() async {
-    notificationStops += 1
-    defer { notificationStops -= 1 }
+  private func stopPresence() async {
+    presenceStops += 1
+    defer { presenceStops -= 1 }
     presenceReady = false
     presenceTask?.cancel()
     presenceTask = nil
-    notificationTask?.cancel()
-    let task = notificationTask
-    notificationTask = nil
-    notificationReady = false
-    // The Rust child owns the control socket and can admit wakes independently.
     await executor.node.stop()
-    await task?.value
   }
   // Only these fixed routes may be invoked by the child. The Clerk credential stays here.
   private func handlePresenceRequest(
@@ -580,58 +543,8 @@ public actor HostRuntime {
     let result = try? await request(
       route, connection: connection, body: body, timeout: 10, generation: current)
     guard generation == current, acceptingCommands, !Task.isCancelled else { return }
+    if message["route"].string == "v3-access", let result, await rejectAuthority(result) { return }
     await executor.node.respondToNode(id, body: result?.status == 200 ? result?.body ?? .null : .null)
-  }
-
-  private func nodeLoop(generation current: Int, connection: Connection) async {
-    guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
-    do {
-      let response = try await request(
-        ApiRoutes.computerUseHostRendezvous(hostId: connection.hostId), connection: connection,
-        body: .object([:]), timeout: 10, generation: current)
-      try checkGeneration(current)
-      guard acceptingCommands, !Task.isCancelled else { return }
-      if [401, 403, 409, 426].contains(response.status) {
-        // Rejection stops the child. Do not wait on this loop from itself.
-        notificationTask = nil
-        _ = await rejectAuthority(response)
-        return
-      }
-      guard response.status == 200, let events = await executor.node.rendezvous(response.body) else {
-        throw DesktopFailure("network_error", "Node rendezvous unavailable")
-      }
-      for await event in events {
-        guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
-        switch event {
-        case "ready":
-          notificationReady = true
-          requestStateRefresh(generation: current, connection: connection)
-          if presenceTask == nil {
-            requestWorkspaceSync(generation: current, connection: connection)
-            requestAccessSync(generation: current, connection: connection)
-          }
-          await publishConnectionStatus()
-        case ApiConstants.computerUseUpdateRequestedEvent:
-          await requestUpdate?()
-        case ApiConstants.computerUseAccessChangedEvent:
-          requestAccessSync(generation: current, connection: connection)
-        case ApiConstants.computerUseWorkspacesChangedEvent:
-          requestWorkspaceSync(generation: current, connection: connection)
-        default: break
-        }
-      }
-    } catch is CancellationError { return }
-    catch {
-      guard running, acceptingCommands, generation == current else { return }
-      if (error as? DesktopFailure)?.code == "unauthenticated" {
-        notificationTask = nil
-        _ = await rejectAuthentication(error)
-        return
-      }
-    }
-    guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
-    notificationReady = false
-    await publishConnectionStatus()
   }
 
   private func requestWorkspaceSync(generation current: Int, connection: Connection) {
@@ -732,7 +645,7 @@ public actor HostRuntime {
   }
 
   public func refreshAccessState() async {
-    guard presenceTask == nil, let connection, running, acceptingCommands else { return }
+    guard let connection, running, acceptingCommands else { return }
     requestAccessSync(generation: generation, connection: connection)
   }
 

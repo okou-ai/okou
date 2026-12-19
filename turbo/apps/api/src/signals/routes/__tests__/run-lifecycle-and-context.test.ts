@@ -27,6 +27,7 @@ import { usageMembersRoutes } from "../usage-members";
 import { usageRecordRoutes } from "../usage-record";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { connectorWhisper } from "./helpers/connector-inner-voice";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createConnectorBddApi,
@@ -683,9 +684,14 @@ describe("run lifecycle and context", () => {
               sourceId: connectionId,
             }),
           );
-          expect(execution.appendSystemPrompt).toContain(
+          expect(execution.appendSystemPrompt).not.toContain(
             "okou mcp list --json",
           );
+          const hint = await connectorWhisper(context, {
+            authorization: `Bearer ${execution.sandboxToken}`,
+          });
+          expect(hint).toContain("okou mcp list --json");
+          expect(hint).not.toContain(fixture.slug);
           expect(execution.appendSystemPrompt).not.toContain(fixture.slug);
           expect(mergedEnv.AUTOMATIC_NONE_ACCESS_TOKEN).toBeUndefined();
           expect(mergedEnv.AUTOMATIC_NONE_REFRESH_TOKEN).toBeUndefined();
@@ -869,9 +875,14 @@ describe("run lifecycle and context", () => {
               sourceId: connectionId,
             }),
           );
-          expect(execution.appendSystemPrompt).toContain(
+          expect(execution.appendSystemPrompt).not.toContain(
             "okou mcp list --json",
           );
+          const hint = await connectorWhisper(context, {
+            authorization: `Bearer ${execution.sandboxToken}`,
+          });
+          expect(hint).toContain("okou mcp list --json");
+          expect(hint).not.toContain(fixture.slug);
           expect(execution.appendSystemPrompt).not.toContain(fixture.slug);
           expect(mergedEnv.AUTOMATIC_ACCESS_TOKEN).toBeUndefined();
           expect(mergedEnv.AUTOMATIC_REFRESH_TOKEN).toBeUndefined();

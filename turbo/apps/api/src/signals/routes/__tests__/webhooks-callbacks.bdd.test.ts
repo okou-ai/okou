@@ -28,7 +28,6 @@ import {
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
   webhookStripeContract,
-  webhookTelemetryContract,
   webhookUsageEventContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
@@ -281,10 +280,6 @@ describe("webhooks-callbacks.bdd", () => {
     context,
     routes: webhooksAgentHealthUsageTelemetryRoutes,
   })(webhookHeartbeatContract);
-  const webhooksAgentTelemetryApi = setupApp({
-    context,
-    routes: webhooksAgentHealthUsageTelemetryRoutes,
-  })(webhookTelemetryContract);
   const webhooksAgentUsageEventApi = setupApp({
     context,
     routes: webhooksAgentHealthUsageTelemetryRoutes,
@@ -2692,52 +2687,43 @@ describe("webhooks-callbacks.bdd", () => {
         model: CLAUDE_MODEL,
       });
 
-      const [noAuth, nonSandbox, mismatchedTelemetry, mismatchedUsage] =
-        await Promise.all([
-          accept(
-            webhooksAgentHeartbeatApi.send({
-              headers: {},
-              body: { runId: firstRun.runId },
-            }),
-            [401],
-          ),
-          accept(
-            webhooksAgentHeartbeatApi.send({
-              headers: { authorization: "Bearer not-a-sandbox-token" },
-              body: { runId: firstRun.runId },
-            }),
-            [401],
-          ),
-          accept(
-            webhooksAgentTelemetryApi.send({
-              headers: sandboxHeaders(secondRun.execution.sandboxToken),
-              body: { runId: firstRun.runId },
-            }),
-            [401],
-          ),
-          accept(
-            webhooksAgentUsageEventApi.send({
-              headers: sandboxHeaders(secondRun.execution.sandboxToken),
-              body: {
-                runId: firstRun.runId,
-                events: [
-                  {
-                    idempotencyKey: randomUUID(),
-                    kind: "model",
-                    provider: "anthropic",
-                    category: "input_tokens",
-                    quantity: 25,
-                  },
-                ],
-              },
-            }),
-            [401],
-          ),
-        ]);
+      const [noAuth, nonSandbox, mismatchedUsage] = await Promise.all([
+        accept(
+          webhooksAgentHeartbeatApi.send({
+            headers: {},
+            body: { runId: firstRun.runId },
+          }),
+          [401],
+        ),
+        accept(
+          webhooksAgentHeartbeatApi.send({
+            headers: { authorization: "Bearer not-a-sandbox-token" },
+            body: { runId: firstRun.runId },
+          }),
+          [401],
+        ),
+        accept(
+          webhooksAgentUsageEventApi.send({
+            headers: sandboxHeaders(secondRun.execution.sandboxToken),
+            body: {
+              runId: firstRun.runId,
+              events: [
+                {
+                  idempotencyKey: randomUUID(),
+                  kind: "model",
+                  provider: "anthropic",
+                  category: "input_tokens",
+                  quantity: 25,
+                },
+              ],
+            },
+          }),
+          [401],
+        ),
+      ]);
 
       expect(noAuth.body.error.code).toBe("UNAUTHORIZED");
       expect(nonSandbox.body.error.code).toBe("UNAUTHORIZED");
-      expect(mismatchedTelemetry.body.error.code).toBe("UNAUTHORIZED");
       expect(mismatchedUsage.body.error.code).toBe("UNAUTHORIZED");
     },
   );

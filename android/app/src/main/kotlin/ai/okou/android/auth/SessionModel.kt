@@ -41,6 +41,8 @@ import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.PushForegroundTracker
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
+import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
@@ -122,6 +124,9 @@ data class ReadyWorkspace(
     val connectors
         get() = entries.connectors
 
+    val computers
+        get() = entries.computers
+
     val search
         get() = entries.search
 }
@@ -133,6 +138,7 @@ internal constructor(
     val search: WorkspaceSearchModel,
     val workflows: WorkflowModel?,
     val connectors: ConnectorModel?,
+    val computers: RemoteDeviceDirectoryModel?,
     val settings: WorkspaceSettingsModel,
     val instructions: PersonalInstructionsModel,
 ) {
@@ -1122,6 +1128,9 @@ class SessionModel(
                         onConnectorChanged = { target, connectionId ->
                             entries.connectors?.invalidateExternalChange(target, connectionId)
                         },
+                        onRemoteDeviceChanged = {
+                            entries.computers?.onExternalChange()
+                        },
                         recovery = recovery,
                         composer = composer,
                     )
@@ -1733,12 +1742,50 @@ class SessionModel(
                     )
                 }
             }
+        val computers =
+            owner.remoteDeviceDirectory?.let { service ->
+                workspaceModel {
+                    RemoteDeviceDirectoryModel(
+                        service = service,
+                        authorized = { current(ticket, snapshot) },
+                        realtimeInvalidations =
+                            chats.chatChanges.mapNotNull { changes ->
+                                if (
+                                    !changes.resync &&
+                                        !changes.remoteDevices &&
+                                        !changes.runQueue &&
+                                        !changes.indicators &&
+                                        !changes.list
+                                ) {
+                                    null
+                                } else {
+                                    RemoteDeviceRealtimeInvalidation(
+                                        remoteDevices = changes.remoteDevices,
+                                        cloudUsage =
+                                            changes.runQueue || changes.indicators || changes.list,
+                                        resync = changes.resync,
+                                    )
+                                }
+                            },
+                        onDirectoryMutated = {
+                            val currentState = mutable.value
+                            val cards =
+                                currentState.ready?.actionCards
+                                    ?: (currentState.opening as? OpeningWorkspace.Authorized)
+                                        ?.actionCards
+                            cards?.remoteDeviceActions?.onDirectoryInvalidated()
+                        },
+                        onSessionFailure = { error -> workspaceFailure(ticket, snapshot, error) },
+                    )
+                }
+            }
         return WorkspaceEntryModels(
             artifacts,
             chatArtifacts,
             search,
             workflows,
             connectors,
+            computers,
             settings,
             instructions,
         )

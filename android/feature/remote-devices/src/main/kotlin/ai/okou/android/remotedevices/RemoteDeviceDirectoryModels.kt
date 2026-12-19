@@ -1,0 +1,286 @@
+package ai.okou.android.remotedevices
+
+import ai.okou.android.chat.RemoteDeviceAccessTarget
+import ai.okou.android.chat.RemoteDevicePolicyAction
+import ai.okou.android.chat.RemoteDevicePolicyService
+import ai.okou.android.chat.RemoteDeviceResourcePolicy
+import ai.okou.android.chat.RemoteDeviceServicePolicy
+import kotlin.time.Instant
+
+const val RemoteDeviceNameMaxLength = 120
+const val RemoteDeviceSharingMaxMembers = 100
+
+private val stableComputerVersionRegex = Regex("^\\d+\\.\\d+\\.\\d+$")
+
+enum class RemoteDeviceSoftwareProduct {
+    DESKTOP,
+    NODE,
+}
+
+data class RemoteDeviceSoftwareInfo(
+    val product: RemoteDeviceSoftwareProduct,
+    val version: String,
+    val supportsRemoteUpdate: Boolean,
+)
+
+data class RemoteDeviceConnectionInfo(
+    val id: String,
+    val displayName: String,
+    val lastSeenAt: String?,
+    val supportsTerminal: Boolean = false,
+    val supportsRemoteDesktop: Boolean = false,
+)
+
+sealed interface RemoteDeviceSharingAudience {
+    data object Private : RemoteDeviceSharingAudience
+
+    data object Organization : RemoteDeviceSharingAudience
+
+    data class Members(val userIds: List<String>) : RemoteDeviceSharingAudience
+}
+
+enum class RemoteDeviceDuration(val wireValue: String) {
+    HOUR_1("1h"),
+    HOURS_24("24h"),
+    DAYS_7("7d"),
+    DAYS_14("14d"),
+    DAYS_30("30d"),
+    ALWAYS("always");
+
+    companion object {
+        val defaultChoices: List<RemoteDeviceDuration> = listOf(HOUR_1, HOURS_24, DAYS_7, ALWAYS)
+    }
+}
+
+sealed interface RemoteDevicePolicyChoice {
+    data object Ask : RemoteDevicePolicyChoice
+
+    data class Allow(val duration: RemoteDeviceDuration) : RemoteDevicePolicyChoice
+
+    data object Deny : RemoteDevicePolicyChoice
+
+    data object StopNetwork : RemoteDevicePolicyChoice
+}
+
+sealed interface RemoteDeviceControlPolicy {
+    data class Allow(val expiresAt: Instant?) : RemoteDeviceControlPolicy
+
+    data object Partial : RemoteDeviceControlPolicy
+
+    data object Ask : RemoteDeviceControlPolicy
+
+    data object Deny : RemoteDeviceControlPolicy
+}
+
+data class RemoteDeviceItem(
+    val id: String,
+    val displayName: String,
+    val accessAllowed: Boolean,
+    val accessExpiresAt: String? = null,
+    val connections: List<RemoteDeviceConnectionInfo> = emptyList(),
+    val accessDurations: List<String>? = null,
+    val sharing: RemoteDeviceSharingAudience? = null,
+    val sharedWithMe: Boolean = false,
+    val managed: Boolean = false,
+    val ownerAccess: Boolean = false,
+    val unifiedAccess: Boolean = false,
+    val batchAccess: Boolean = false,
+    val serviceSessions: Boolean = false,
+    val services: List<RemoteDeviceServicePolicy>? = null,
+    val software: RemoteDeviceSoftwareInfo? = null,
+    val resourcePolicy: RemoteDeviceResourcePolicy? = null,
+) {
+    val canManage: Boolean
+        get() = !sharedWithMe
+
+    val canShare: Boolean
+        get() = canManage && sharing != null
+
+    val effectiveUnifiedAccess: Boolean
+        get() = unifiedAccess && !batchAccess
+
+    val primaryAccessTarget: RemoteDeviceAccessTarget
+        get() =
+            if (effectiveUnifiedAccess) RemoteDeviceAccessTarget.MAC
+            else RemoteDeviceAccessTarget.CONTROL
+
+    val availableDurations: List<RemoteDeviceDuration>
+        get() {
+            val allowed = accessDurations ?: return RemoteDeviceDuration.defaultChoices
+            return RemoteDeviceDuration.entries.filter { it.wireValue in allowed }
+        }
+
+    val latestConnectionSeenAt: String?
+        get() = latestRemoteDeviceTimestamp(connections.map { it.lastSeenAt })
+
+    fun controlPolicy(now: Instant): RemoteDeviceControlPolicy? {
+        val raw = services ?: return null
+        val controlItems = buildList {
+            for (policy in raw) {
+                if (policy.service != RemoteDevicePolicyService.FORWARD) {
+                    add(policy.action to parseRemoteDeviceInstant(policy.expiresAt))
+                }
+            }
+            resourcePolicy?.let { add(it.action to parseRemoteDeviceInstant(it.expiresAt)) }
+        }
+        if (controlItems.isEmpty()) return null
+        val effective = controlItems.map { (action, expiresAt) ->
+            val currentAction =
+                if (expiresAt != null && expiresAt <= now) RemoteDevicePolicyAction.ASK else action
+            currentAction to expiresAt
+        }
+        val active = effective.filter { it.first == RemoteDevicePolicyAction.ALLOW }
+        if (active.size != effective.size) {
+            if (active.isNotEmpty()) return RemoteDeviceControlPolicy.Partial
+            val denied = effective.any { it.first == RemoteDevicePolicyAction.DENY }
+            return if (denied) RemoteDeviceControlPolicy.Deny else RemoteDeviceControlPolicy.Ask
+        }
+        val earliestExpiry = active.mapNotNull { it.second }.minOrNull()
+        return RemoteDeviceControlPolicy.Allow(earliestExpiry)
+    }
+
+    fun isForwardAccessAllowed(now: Instant): Boolean {
+        val raw = services ?: return false
+        return raw.any { policy ->
+            policy.service == RemoteDevicePolicyService.FORWARD &&
+                policy.action == RemoteDevicePolicyAction.ALLOW &&
+                (policy.expiresAt == null ||
+                    (parseRemoteDeviceInstant(policy.expiresAt)?.let { it > now } == true))
+        }
+    }
+
+    fun hasActiveAccess(now: Instant): Boolean =
+        when (val policy = controlPolicy(now)) {
+            is RemoteDeviceControlPolicy.Allow -> true
+            is RemoteDeviceControlPolicy.Partial -> true
+            null ->
+                accessAllowed &&
+                    (accessExpiresAt == null ||
+                        (parseRemoteDeviceInstant(accessExpiresAt)?.let { it > now } == true))
+            else -> false
+        } || isForwardAccessAllowed(now)
+
+    fun matchesSearch(keyword: String): Boolean {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return true
+        return displayName.contains(trimmed, ignoreCase = true) ||
+            connections.any { it.displayName.contains(trimmed, ignoreCase = true) }
+    }
+
+    fun activeExpiries(now: Instant): List<Instant> = buildList {
+        services?.forEach { policy ->
+            if (policy.action == RemoteDevicePolicyAction.ALLOW) {
+                parseRemoteDeviceInstant(policy.expiresAt)?.takeIf { it > now }?.let(::add)
+            }
+        }
+        if (resourcePolicy?.action == RemoteDevicePolicyAction.ALLOW) {
+            parseRemoteDeviceInstant(resourcePolicy.expiresAt)?.takeIf { it > now }?.let(::add)
+        }
+        if (services == null && accessAllowed) {
+            parseRemoteDeviceInstant(accessExpiresAt)?.takeIf { it > now }?.let(::add)
+        }
+    }
+}
+
+data class RemoteDeviceReleasesInfo(
+    val desktop: String? = null,
+    val node: String? = null,
+) {
+    fun latestFor(product: RemoteDeviceSoftwareProduct): String? =
+        when (product) {
+            RemoteDeviceSoftwareProduct.DESKTOP -> desktop
+            RemoteDeviceSoftwareProduct.NODE -> node
+        }
+}
+
+enum class RemoteDeviceHostLiveState {
+    Checking,
+    Online,
+    Offline,
+    Unavailable,
+}
+
+data class RemoteDeviceHostPresence(
+    val state: RemoteDeviceHostLiveState,
+    val lastSeenAt: String? = null,
+)
+
+data class WorkspaceMemberSummary(
+    val userId: String,
+    val email: String,
+    val firstName: String?,
+    val lastName: String?,
+    val imageUrl: String,
+    val isAdmin: Boolean,
+) {
+    val displayName: String
+        get() =
+            listOfNotNull(firstName?.trim(), lastName?.trim())
+                .filter { it.isNotEmpty() }
+                .joinToString(" ")
+                .ifEmpty { email }
+}
+
+data class CloudComputersMemberUsage(
+    val userId: String,
+    val displayName: String,
+    val active: Int,
+)
+
+data class CloudComputersUsage(
+    val limit: Int,
+    val active: Int,
+    val available: Int,
+    val memberUsage: List<CloudComputersMemberUsage> = emptyList(),
+) {
+    fun activeFor(userId: String?): Int {
+        if (userId == null) return 0
+        return memberUsage.firstOrNull { it.userId == userId }?.active ?: 0
+    }
+
+    fun othersActiveFor(userId: String?): Int = (active - activeFor(userId)).coerceAtLeast(0)
+}
+
+fun hasComputerUpdate(version: String, latest: String?): Boolean {
+    if (latest == null) return false
+    if (
+        !stableComputerVersionRegex.matches(version) || !stableComputerVersionRegex.matches(latest)
+    ) {
+        return false
+    }
+    val installed = version.split('.').map { it.toLongOrNull() ?: return false }
+    val available = latest.split('.').map { it.toLongOrNull() ?: return false }
+    for (index in installed.indices) {
+        val next = available.getOrNull(index) ?: return false
+        if (next != installed[index]) {
+            return next > installed[index]
+        }
+    }
+    return false
+}
+
+fun isSharingAudienceExpanded(
+    before: RemoteDeviceSharingAudience,
+    after: RemoteDeviceSharingAudience,
+): Boolean {
+    if (before is RemoteDeviceSharingAudience.Organization) return false
+    return when (after) {
+        RemoteDeviceSharingAudience.Private -> false
+        RemoteDeviceSharingAudience.Organization -> true
+        is RemoteDeviceSharingAudience.Members -> {
+            val previousIds =
+                (before as? RemoteDeviceSharingAudience.Members)?.userIds.orEmpty().toSet()
+            after.userIds.any { it !in previousIds }
+        }
+    }
+}
+
+fun parseRemoteDeviceInstant(value: String?): Instant? = value?.let {
+    runCatching { Instant.parse(it) }.getOrNull()
+}
+
+fun latestRemoteDeviceTimestamp(values: Iterable<String?>): String? =
+    values
+        .mapNotNull { raw -> parseRemoteDeviceInstant(raw)?.let { instant -> instant to raw } }
+        .maxByOrNull { it.first }
+        ?.second

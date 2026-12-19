@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.138.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.138.0...guest-agent-v0.138.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* deliver connector Inner Voice hints without steering the agent ([#57805](https://github.com/okou-ai/okou/issues/57805)) ([a043b27](https://github.com/okou-ai/okou/commit/a043b274fbe1247177fa5942108c29ed377f57eb))
+
+
+### Refactoring
+
+* unify connector, budget and web image reminders under inner voice ([#57794](https://github.com/okou-ai/okou/issues/57794)) ([4102b98](https://github.com/okou-ai/okou/commit/4102b983fa404f1beea8dd09463305e03b13094b))
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
 ## [0.138.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.137.2...guest-agent-v0.138.0) (2026-12-18)
 
 

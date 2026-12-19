@@ -1,4 +1,4 @@
-import { secureDesktopStream } from "./browser";
+import { interactiveChannel, type InteractiveAccess } from "./browser";
 import type { NodeTunnelStream } from "./session";
 import { parseTerminalEvent } from "./terminal-event";
 
@@ -13,21 +13,17 @@ type Request =
 
 export async function terminalChannel(
   stream: NodeTunnelStream,
-  pairingKey: string,
+  access: InteractiveAccess,
 ) {
-  const secure = await secureDesktopStream(
-    stream,
-    pairingKey,
-    "okou-terminal-v1",
-  );
+  const channel = await interactiveChannel(stream, access, "okou-terminal-v1");
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   return {
     async receive() {
-      const length = new DataView((await secure.read(4)).buffer).getUint32(0);
+      const length = new DataView((await channel.read(4)).buffer).getUint32(0);
       if (length > 65536) throw new Error("Oversized terminal frame");
       return parseTerminalEvent(
-        JSON.parse(decoder.decode(await secure.read(length))),
+        JSON.parse(decoder.decode(await channel.read(length))),
       );
     },
     async send(request: Request) {
@@ -36,7 +32,7 @@ export async function terminalChannel(
       const frame = new Uint8Array(data.length + 4);
       new DataView(frame.buffer).setUint32(0, data.length);
       frame.set(data, 4);
-      await secure.write(frame);
+      await channel.write(frame);
     },
   };
 }

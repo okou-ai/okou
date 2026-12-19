@@ -1,0 +1,212 @@
+package ai.okou.android.remotedevices
+
+import ai.okou.android.chat.RemoteDeviceAccessTarget
+import ai.okou.android.chat.RemoteDevicePolicyAction
+import ai.okou.android.chat.RemoteDevicePolicyService
+import ai.okou.android.chat.RemoteDeviceResourcePolicy
+import ai.okou.android.chat.RemoteDeviceServicePolicy
+import kotlin.time.TestTimeSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal open class RemoteDeviceDirectoryFixture {
+    class FakeService : RemoteDeviceDirectoryService {
+        var listDevicesHandler: suspend () -> List<RemoteDeviceItem> = { emptyList() }
+        var releasesHandler: suspend () -> RemoteDeviceReleasesInfo = { RemoteDeviceReleasesInfo() }
+        var hostStatusHandler: suspend (String) -> RemoteDeviceHostPresence = {
+            RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00Z")
+        }
+        var orgMembersHandler: suspend () -> List<WorkspaceMemberSummary> = { emptyList() }
+        var cloudUsageHandler: suspend () -> CloudComputersUsage = {
+            CloudComputersUsage(limit = 4, active = 1, available = 3)
+        }
+        var setServiceAccessHandler:
+            suspend (String, RemoteDeviceAccessTarget, RemoteDevicePolicyChoice) -> Unit =
+            { _, _, _ ->
+            }
+        var setSharingHandler: suspend (String, RemoteDeviceSharingAudience, Boolean) -> Unit =
+            { _, _, _ ->
+            }
+        var renameHandler: suspend (String, String) -> String = { _, name -> name }
+        var deleteHandler: suspend (String) -> Unit = {}
+        var updateHandler: suspend (String, String) -> Unit = { _, _ -> }
+
+        var listCalls = 0
+        var releaseCalls = 0
+        val hostCalls = mutableListOf<String>()
+        var orgMemberCalls = 0
+        var cloudUsageCalls = 0
+        val policyCalls =
+            mutableListOf<Triple<String, RemoteDeviceAccessTarget, RemoteDevicePolicyChoice>>()
+        val sharingCalls = mutableListOf<Triple<String, RemoteDeviceSharingAudience, Boolean>>()
+        val renameCalls = mutableListOf<Pair<String, String>>()
+        val deleteCalls = mutableListOf<String>()
+        val updateCalls = mutableListOf<Pair<String, String>>()
+
+        override suspend fun listDevices(): List<RemoteDeviceItem> {
+            listCalls++
+            return listDevicesHandler()
+        }
+
+        override suspend fun releases(): RemoteDeviceReleasesInfo {
+            releaseCalls++
+            return releasesHandler()
+        }
+
+        override suspend fun hostPresence(hostId: String): RemoteDeviceHostPresence {
+            hostCalls += hostId
+            return hostStatusHandler(hostId)
+        }
+
+        override suspend fun orgMembers(): List<WorkspaceMemberSummary> {
+            orgMemberCalls++
+            return orgMembersHandler()
+        }
+
+        override suspend fun cloudComputersUsage(): CloudComputersUsage {
+            cloudUsageCalls++
+            return cloudUsageHandler()
+        }
+
+        override suspend fun setServiceAccess(
+            deviceId: String,
+            target: RemoteDeviceAccessTarget,
+            choice: RemoteDevicePolicyChoice,
+        ) {
+            policyCalls += Triple(deviceId, target, choice)
+            setServiceAccessHandler(deviceId, target, choice)
+        }
+
+        override suspend fun setSharing(
+            deviceId: String,
+            audience: RemoteDeviceSharingAudience,
+            requireReverification: Boolean,
+        ) {
+            sharingCalls += Triple(deviceId, audience, requireReverification)
+            setSharingHandler(deviceId, audience, requireReverification)
+        }
+
+        override suspend fun renameDevice(deviceId: String, displayName: String): String {
+            renameCalls += deviceId to displayName
+            return renameHandler(deviceId, displayName)
+        }
+
+        override suspend fun deleteDevice(deviceId: String) {
+            deleteCalls += deviceId
+            deleteHandler(deviceId)
+        }
+
+        override suspend fun updateDevice(deviceId: String, currentVersion: String) {
+            updateCalls += deviceId to currentVersion
+            updateHandler(deviceId, currentVersion)
+        }
+    }
+
+    class Harness(
+        val service: FakeService,
+        val clock: TestTimeSource,
+        val invalidations: MutableSharedFlow<RemoteDeviceRealtimeInvalidation>,
+        var authorized: Boolean = true,
+    ) {
+        var mutations = 0
+        val sessionFailures = mutableListOf<Exception>()
+        val model =
+            RemoteDeviceDirectoryModel(
+                service = service,
+                authorized = { authorized },
+                snapshotClock = clock,
+                realtimeInvalidations = invalidations,
+                onDirectoryMutated = { mutations++ },
+                onSessionFailure = { sessionFailures += it },
+            )
+    }
+
+    protected fun runHarness(block: suspend TestScope.(Harness) -> Unit) = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val harness =
+                Harness(
+                    service = FakeService(),
+                    clock = TestTimeSource(),
+                    invalidations = MutableSharedFlow(extraBufferCapacity = 16),
+                )
+            block(harness)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    protected fun ownedDevice(
+        id: String = "dev-1",
+        displayName: String = "Mac Studio",
+        hostIds: List<String> = listOf("host-1"),
+        accessDurations: List<String>? = null,
+        sharing: RemoteDeviceSharingAudience? = RemoteDeviceSharingAudience.Private,
+        unifiedAccess: Boolean = false,
+        batchAccess: Boolean = false,
+        services: List<RemoteDeviceServicePolicy>? =
+            listOf(
+                RemoteDeviceServicePolicy(
+                    RemoteDevicePolicyService.EXEC,
+                    RemoteDevicePolicyAction.ASK,
+                ),
+                RemoteDeviceServicePolicy(
+                    RemoteDevicePolicyService.FS,
+                    RemoteDevicePolicyAction.ASK,
+                ),
+                RemoteDeviceServicePolicy(
+                    RemoteDevicePolicyService.FORWARD,
+                    RemoteDevicePolicyAction.ASK,
+                ),
+            ),
+        resourcePolicy: RemoteDeviceResourcePolicy? =
+            RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK),
+        software: RemoteDeviceSoftwareInfo? =
+            RemoteDeviceSoftwareInfo(
+                product = RemoteDeviceSoftwareProduct.DESKTOP,
+                version = "1.2.0",
+                supportsRemoteUpdate = true,
+            ),
+    ): RemoteDeviceItem =
+        RemoteDeviceItem(
+            id = id,
+            displayName = displayName,
+            accessAllowed = false,
+            connections =
+                hostIds.mapIndexed { idx, hostId ->
+                    RemoteDeviceConnectionInfo(
+                        id = hostId,
+                        displayName = "$displayName Host ${idx + 1}",
+                        lastSeenAt = "2026-12-18T11:00:00Z",
+                    )
+                },
+            accessDurations = accessDurations,
+            sharing = sharing,
+            sharedWithMe = false,
+            unifiedAccess = unifiedAccess,
+            batchAccess = batchAccess,
+            services = services,
+            software = software,
+            resourcePolicy = resourcePolicy,
+        )
+
+    protected fun sharedDevice(
+        id: String = "dev-shared",
+        displayName: String = "Team Build Mac",
+    ): RemoteDeviceItem =
+        ownedDevice(
+                id = id,
+                displayName = displayName,
+                hostIds = listOf("host-shared"),
+                sharing = RemoteDeviceSharingAudience.Organization,
+            )
+            .copy(sharedWithMe = true)
+}

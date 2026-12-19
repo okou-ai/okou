@@ -139,9 +139,10 @@ visible; Back returns to the batch at the same scroll position and row focus
   values; `Sent email` heading for sent messages). Render selectable HTML body
   natively (visible links, numbered/bulleted lists, quotes, table cell
   separators and row breaks; omitting non-body markup and keeping remote images
-  inert). On non-deleted drafts and sent emails, add `Quote` (without `Fork`)
-  to Android's text-selection menu, closing review into the focused composer
-  note with mail quote metadata. Open HTTP(S) links in Custom Tabs, `mailto:`
+  inert). On non-deleted drafts and sent emails, place `Quote` (without `Fork`)
+  in Android's native text-selection menu immediately after `Copy`—ahead of
+  `Select all` and third-party text-processing actions—closing review into the
+  focused composer note with mail quote metadata. Open HTTP(S) links in Custom Tabs, `mailto:`
   in email, `tel:` in dialer (keeping embedded-credential or other-scheme links
   plain text; reporting launch failures in the panel Snackbar).
 - **Inline CID images & attachments:** Load authenticated inline draft images

@@ -4,10 +4,12 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouFormFooterAllowance
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -56,9 +58,9 @@ internal fun BankingAccessSheet(
         pinActions = true,
         fullScreenInShortWindow = true,
         animateSize = true,
-        actionStatusHeight = conversationFormFooterAllowance(),
+        actionStatusHeight = okouFormFooterAllowance(),
         actions = {
-            ConversationFormFooter(
+            OkouFormFooter(
                 statusLabels = bankingFormStatusLabels,
                 status = {
                     BankingStatusNote(
@@ -253,8 +255,8 @@ private val bankingFormStatusLabels =
 private val SaveBankingGrantRequestDuration.label
     get() =
         when (this) {
-            SaveBankingGrantRequestDuration.VALUE_1H -> R.string.banking_hour
-            SaveBankingGrantRequestDuration.VALUE_24H -> R.string.banking_day
-            SaveBankingGrantRequestDuration.VALUE_7D -> R.string.banking_week
+            SaveBankingGrantRequestDuration.VALUE_1H -> UiR.string.access_duration_hour
+            SaveBankingGrantRequestDuration.VALUE_24H -> UiR.string.access_duration_day
+            SaveBankingGrantRequestDuration.VALUE_7D -> UiR.string.access_duration_week
             SaveBankingGrantRequestDuration.VALUE_30D -> R.string.banking_month
         }

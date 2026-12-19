@@ -274,15 +274,24 @@ final class RemoteDeviceResources {
     return try await graph.get(computers).value
   }
 
-  func authorize(_ session: ChatComputer.Session, pair sessionID: UUID?) async throws -> Data {
+  enum Authorization: Sendable {
+    case connect
+    case stream(sessionID: UUID, streamGrants: Bool)
+  }
+
+  func authorize(_ session: ChatComputer.Session, request: Authorization) async throws -> Data {
     guard !closed, try graph.get(computersEnabled) else { throw CancellationError() }
     let snapshot = try await graph.get(computers).value
     try Task.checkCancellation()
     guard !closed, try graph.get(computersEnabled),
       snapshot.computers.contains(where: { $0.session(session.mode) == session })
     else { throw CancellationError() }
-    if let sessionID { return try await service.pair(session, sessionID: sessionID) }
-    return try await service.open(session)
+    switch request {
+    case .connect: return try await service.open(session)
+    case .stream(let sessionID, let streamGrants):
+      return try await service.authorizeStream(
+        session, sessionID: sessionID, streamGrants: streamGrants)
+    }
   }
 
   func apply(_ mutation: Mutation) async -> Bool {

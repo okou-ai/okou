@@ -21,7 +21,7 @@ interface SandboxPublication {
 const readySchema = object({ runId: uuid(), targets: array(string()) });
 
 // Keep the local registration open only for the lifetime of this service.
-// The Guest owns authentication, relay pairing and the Run's node process.
+// The Guest owns authentication, endpoint publication and the Run's node process.
 export async function publishSandbox(
   options: SandboxPublication,
   parent: AbortSignal,

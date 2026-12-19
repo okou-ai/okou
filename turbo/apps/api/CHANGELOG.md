@@ -11,6 +11,50 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.85.1](https://github.com/okou-ai/okou/compare/api-v3.85.0...api-v3.85.1) (2026-12-19)
+
+
+### Refactoring
+
+* unify connector, budget and web image reminders under inner voice ([#57794](https://github.com/okou-ai/okou/issues/57794)) ([4102b98](https://github.com/okou-ai/okou/commit/4102b983fa404f1beea8dd09463305e03b13094b))
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.79.1
+    * @okouai/core bumped to 8.1004.2
+    * @okouai/db bumped to 3.42.2
+    * @okouai/pi-agent-runtime bumped to 1.59.5
+
+## [3.85.0](https://github.com/okou-ai/okou/compare/api-v3.84.1...api-v3.85.0) (2026-12-19)
+
+
+### Features
+
+* **android,api:** support google authorizationclient native oauth ([#57669](https://github.com/okou-ai/okou/issues/57669)) ([d13aa42](https://github.com/okou-ai/okou/commit/d13aa42c92977235446b1b90687ba1d0e5a82871))
+
+
+### Bug Fixes
+
+* **api:** pin ios review build 325 and require testflight 0.105.0 ([#57774](https://github.com/okou-ai/okou/issues/57774)) ([60c2045](https://github.com/okou-ai/okou/commit/60c20450b3eb1c670f1fc3adcc36c288167279a7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.79.0
+    * @okouai/core bumped to 8.1004.1
+    * @okouai/db bumped to 3.42.1
+    * @okouai/pi-agent-runtime bumped to 1.59.4
+
 ## [3.84.1](https://github.com/okou-ai/okou/compare/api-v3.84.0...api-v3.84.1) (2026-12-19)
 
 

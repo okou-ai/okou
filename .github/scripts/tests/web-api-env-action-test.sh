@@ -719,7 +719,6 @@ assert_env_value "$production_api_env_file" OKOU_RELAY_ENV "production"
 assert_env_value "$production_api_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-production-fixture"
 assert_env_value "$production_api_env_file" OKOU_RELAY_CN2_US_URL "https://us-cn2.relay.okou.site"
 assert_env_value "$production_api_env_file" OKOU_RELAY_CN2_AP_URL "https://ap-cn2.relay.okou.site"
-assert_env_key_absent "$production_api_env_file" OKOU_TUNNEL_V3_ENABLED
 assert_env_value "$success_env_file" OKOU_RELAY_ENV "preview"
 assert_env_value "$success_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-preview-fixture"
 assert_env_value "$success_env_file" OKOU_RELAY_CN2_US_URL ""

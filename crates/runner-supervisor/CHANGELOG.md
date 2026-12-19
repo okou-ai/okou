@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.5...runner-supervisor-v0.35.6) (2026-12-19)
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
 ## [0.35.5](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.4...runner-supervisor-v0.35.5) (2026-12-18)
 
 ## [0.35.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.3...runner-supervisor-v0.35.4) (2026-12-18)

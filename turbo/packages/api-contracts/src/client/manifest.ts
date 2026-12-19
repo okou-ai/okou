@@ -167,7 +167,6 @@ export const clientDescriptorManifest = [
       "chatThreadDraftContract",
       "chatThreadEstimatesContract",
       "chatThreadEventsContract",
-      "chatThreadInstantContract",
       "chatThreadMarkAllReadContract",
       "chatThreadMarkReadContract",
       "chatThreadMarkUnreadContract",
@@ -701,7 +700,7 @@ export const clientDescriptorManifest = [
   {
     module: "runners",
     contracts: [
-      "runSecondaryContextContract",
+      "runInnerVoiceContract",
       "runnersBuiltinFirewallCatalogContract",
       "runnersCancellationContract",
       "runnersConnectorRuntimeSyncContract",

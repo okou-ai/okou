@@ -1,4 +1,7 @@
-import { secureDesktopStream } from "@okouai/core/node-tunnel/browser";
+import {
+  interactiveChannel,
+  type InteractiveAccess,
+} from "@okouai/core/node-tunnel/browser";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import {
   createDeferredPromise,
@@ -9,7 +12,7 @@ import {
 } from "../../signals/utils.ts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
-type Channel = Awaited<ReturnType<typeof secureDesktopStream>>;
+type Channel = Awaited<ReturnType<typeof interactiveChannel>>;
 export type ClipboardAction =
   { kind: "download"; name: string } | { kind: "copy" | "paste" };
 export class ClipboardSizeError extends Error {}
@@ -28,7 +31,7 @@ export interface ClipboardEvents {
 interface Options extends ClipboardEvents {
   session: NodeTunnelSession;
   ensureFresh?: (() => Promise<void>) | undefined;
-  pairingKey: string;
+  access: InteractiveAccess;
   canvas: HTMLCanvasElement;
   input: {
     clipboard(enabled: boolean): void;
@@ -552,15 +555,16 @@ class Transfer {
 }
 
 async function connect(options: Options, signal: AbortSignal) {
-  const { session, pairingKey } = options;
+  const { session, access } = options;
   await options.ensureFresh?.();
   signal.throwIfAborted();
-  const stream = await session.openStream("svc:screen", { signal });
-  const channel = await secureDesktopStream(
-    stream,
-    pairingKey,
-    "okou-clipboard-v1",
-  );
+  const stream = await session.openStream("svc:screen", {
+    signal,
+    ...(access.kind === "quic"
+      ? { authorization: { desktop: access.id } }
+      : {}),
+  });
+  const channel = await interactiveChannel(stream, access, "okou-clipboard-v1");
   signal.throwIfAborted();
   const transfer = new Transfer(options, channel, signal);
   transfer.listen();

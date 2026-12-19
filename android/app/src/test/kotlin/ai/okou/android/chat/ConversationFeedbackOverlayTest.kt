@@ -54,6 +54,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -72,6 +73,11 @@ class ConversationFeedbackOverlayTest {
     @Test
     @Config(sdk = [32, 35], qualifiers = "en-rUS-w400dp-h800dp")
     fun copyReplyWithoutACodeReaderUsesTheConversationSnackbar() {
+        if (Build.VERSION.SDK_INT == 32) {
+            val app = compose.activity.application
+            shadowOf(app)
+                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
         val thread = CHAT_PERSONAL
         val reply = "A plain reply with nothing to open."
         fixture.setHistoryEvents(thread, completedReplyEvents(thread, reply))

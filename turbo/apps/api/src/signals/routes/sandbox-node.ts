@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
+
 import { sandboxNodeSources } from "../services/run-execution-defaults";
 import { command } from "ccstate";
 import {
@@ -10,16 +10,12 @@ import {
   lte,
   inArray,
   isNotNull,
-  isNull,
   ne,
   or,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { chatEvents } from "@okouai/db/schema/chat-event";
-import {
-  nodeTunnelContract,
-  type IrohSandboxTransport,
-} from "@okouai/api-contracts/contracts/node-tunnel";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
 import {
   sandboxNodes as nodes,
@@ -35,18 +31,11 @@ import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import {
-  isTunnelV3Enabled,
   resolveIrohRelaySession$,
   verifySandboxIrohTransport,
 } from "../services/iroh-transport";
-import {
-  sandboxClientGrant,
-  createHostPipeGrant,
-  pipeRelayUrl,
-} from "../services/pipe-grant";
 
 const LEASE_SECONDS = 60;
-const RELAY_SECONDS = 300;
 const offerBody$ = bodyResultOf(nodeTunnelContract.offerSandbox);
 const releaseBody$ = bodyResultOf(nodeTunnelContract.releaseSandbox);
 const unavailable = () => {
@@ -101,42 +90,8 @@ type StoredSandboxIroh = NonNullable<
   ReturnType<typeof verifySandboxIrohTransport>
 >;
 
-function verifyOfferIrohTransport(
-  irohTransport: IrohSandboxTransport | null | undefined,
-  runId: string,
-  nodeId: string,
-  instantMs: number,
-):
-  | { readonly ok: true; readonly transport: StoredSandboxIroh | null }
-  | { readonly ok: false } {
-  if (!irohTransport) {
-    return { ok: true, transport: null };
-  }
-  const verified = verifySandboxIrohTransport(
-    irohTransport,
-    `sandbox:${runId.toLowerCase()}:${nodeId.toLowerCase()}`,
-    Math.floor(instantMs / 1000),
-  );
-  return verified ? { ok: true, transport: verified } : { ok: false };
-}
-
 type Principal = { readonly userId: string; readonly orgId: string };
 
-const sandboxV3Enabled$ = command(
-  async ({ set }, auth: Principal, signal: AbortSignal) => {
-    const flags = await set(
-      loadUserFeatureSwitchContext$,
-      auth.orgId,
-      auth.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    return isTunnelV3Enabled(flags);
-  },
-);
-
-// The conditional claim has already matched the caller's transport. Bind
-// authorization to that exact lease even if the publisher rotates now.
 const authorizeSandbox$ = command(
   async (
     { set },
@@ -151,17 +106,18 @@ const authorizeSandbox$ = command(
     signal: AbortSignal,
   ) => {
     const { nodeId, irohTransport: transport } = offer;
-    const relay = transport
-      ? await set(
-          resolveIrohRelaySession$,
-          {
-            userId: auth.userId,
-            orgId: auth.orgId,
-            targetRelayUrls: transport.relayUrls,
-          },
-          signal,
-        )
-      : null;
+    if (!transport) {
+      return unavailable();
+    }
+    const relay = await set(
+      resolveIrohRelaySession$,
+      {
+        userId: auth.userId,
+        orgId: auth.orgId,
+        targetRelayUrls: transport.relayUrls,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     const issuedAt = Math.floor(now() / 1000);
     if (offer.exp <= issuedAt) {
@@ -174,32 +130,17 @@ const authorizeSandbox$ = command(
         userId: auth.userId,
         maxTtlSeconds: offer.exp - issuedAt,
         scope,
-        ...(transport ? { endpointId: transport.endpointId } : {}),
+        endpointId: transport.endpointId,
       },
       issuedAt,
     );
-    const authorization = { ...ticket, nodeId, localPort: null };
-    if (!transport) {
-      return {
-        status: 200 as const,
-        body: {
-          authorization,
-          grant: sandboxClientGrant(
-            auth.orgId,
-            auth.userId,
-            offer.leaseId,
-            offer.exp,
-          ),
-        },
-      };
-    }
     if (!relay) {
       return irohRelayUnavailable;
     }
     return {
       status: 200 as const,
       body: {
-        authorization,
+        authorization: { ...ticket, nodeId },
         v3: {
           target: {
             nodeId,
@@ -222,62 +163,34 @@ function offeredPort(targets: readonly string[]) {
   return tcpTarget ? Number(tcpTarget.split(":").at(-1)) : undefined;
 }
 
-// Both kinds of publication use the existing lease storage. Only V2 has
-// a signed Pipe credential. V3 uses an opaque UUID for lease rotation.
 const offerTransport$ = command(
   async (
     { set },
     auth: { orgId: string; userId: string },
-    iroh: StoredSandboxIroh | null,
     instant: number,
     signal: AbortSignal,
   ) => {
-    if (iroh) {
-      const session = await set(
-        resolveIrohRelaySession$,
-        {
-          userId: auth.userId,
-          orgId: auth.orgId,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!session) {
-        return undefined;
-      }
-      const leaseId = randomUUID();
-      return {
-        id: leaseId,
-        exp: Math.floor(instant / 1000) + LEASE_SECONDS,
-        credentials: {
-          leaseId,
-          subject: auth.orgId + ":" + auth.userId,
-          irohRelays: [...session.relayUrls],
-          irohRelayToken: session.relayToken,
-        },
-      };
-    }
-    if (await set(sandboxV3Enabled$, auth, signal)) {
+    const session = await set(
+      resolveIrohRelaySession$,
+      {
+        userId: auth.userId,
+        orgId: auth.orgId,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!session) {
       return undefined;
     }
-    const grant = createHostPipeGrant({
-      maxTtlSeconds: RELAY_SECONDS,
-      orgId: auth.orgId,
-      userId: auth.userId,
-    });
+    const leaseId = randomUUID();
     return {
-      id: grant.pipeId,
-      exp: grant.exp,
+      id: leaseId,
+      exp: Math.floor(instant / 1000) + LEASE_SECONDS,
       credentials: {
-        grant: {
-          mode: "tunnel" as const,
-          pipeId: grant.pipeId,
-          port: grant.port,
-          sub: grant.sub,
-          hostSig: grant.hostSig,
-          exp: grant.exp,
-          relayUrl: pipeRelayUrl(),
-        },
+        leaseId,
+        subject: auth.orgId + ":" + auth.userId,
+        irohRelays: [...session.relayUrls],
+        irohRelayToken: session.relayToken,
       },
     };
   },
@@ -294,22 +207,21 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (auth.tokenType !== "agent" || !auth.runId) {
     return unavailable();
   }
-  const { nodeId, targets, previousPipeId, previousLeaseId, irohTransport } =
-    body.data;
-  if (irohTransport ? previousPipeId : previousLeaseId) {
-    return invalidSandboxIroh;
-  }
-  const previous = irohTransport ? previousLeaseId : previousPipeId;
+  const {
+    nodeId,
+    targets,
+    previousLeaseId: previous,
+    irohTransport,
+  } = body.data;
   const db = set(writeDb$);
   const runId = auth.runId;
   const instant = now();
-  const irohCheck = verifyOfferIrohTransport(
+  const verified = verifySandboxIrohTransport(
     irohTransport,
-    runId,
-    nodeId,
-    instant,
+    `sandbox:${runId.toLowerCase()}:${nodeId.toLowerCase()}`,
+    Math.floor(instant / 1000),
   );
-  if (!irohCheck.ok) {
+  if (!verified) {
     return invalidSandboxIroh;
   }
   const [assignment] = await db
@@ -324,15 +236,9 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
     return unavailable();
   }
   const tcpPort = offeredPort(targets);
-  const transport = await set(
-    offerTransport$,
-    auth,
-    irohCheck.transport,
-    instant,
-    signal,
-  );
+  const transport = await set(offerTransport$, auth, instant, signal);
   if (!transport) {
-    return irohCheck.transport ? irohRelayUnavailable : unavailable();
+    return irohRelayUnavailable;
   }
   const values = {
     nodeId,
@@ -340,7 +246,7 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
     runnerGeneration: assignment.generation,
     leaseId: transport.id,
     expiresAtSeconds: transport.exp,
-    irohTransport: irohCheck.transport,
+    irohTransport: verified,
     claimed: tcpPort === undefined,
     leaseUntil: new Date(instant + LEASE_SECONDS * 1000),
   };
@@ -439,17 +345,16 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     return unavailable();
   }
-  const useV3 = await set(sandboxV3Enabled$, auth, signal);
   signal.throwIfAborted();
   const db = set(writeDb$);
   const instant = now();
-  // One conditional write authorizes both live Runs and consumes the pending relay.
+  // One conditional write authorizes both live Runs and consumes the pending publication.
   const [offer] = await db
     .update(ports)
     .set({ claimed: true })
     .where(
       and(
-        useV3 ? isNotNull(ports.irohTransport) : isNull(ports.irohTransport),
+        isNotNull(ports.irohTransport),
         eq(ports.runId, runId),
         eq(ports.port, port),
         eq(ports.claimed, false),
@@ -509,7 +414,6 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (peer && (!auth.runId || auth.runId.toLowerCase() === runId)) {
     return unavailable();
   }
-  const useV3 = await set(sandboxV3Enabled$, auth, signal);
   signal.throwIfAborted();
   const db = set(writeDb$);
   const instant = now();
@@ -547,7 +451,7 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
     .from(pending)
     .where(
       and(
-        useV3 ? isNotNull(nodes.irohTransport) : isNull(nodes.irohTransport),
+        isNotNull(nodes.irohTransport),
         eq(nodes.runId, runId),
         eq(pending.runId, nodes.runId),
         eq(pending.leaseId, nodes.leaseId),

@@ -5,14 +5,12 @@
     <string name="workflow_automations">Automatizaciones</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">ID del calendario</string>
-    <string name="workflow_cancel">Cancelar</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Ejecución del chat finalizada</string>
     <string name="workflow_connect_provider">Conecta %1$s para activar esta regla.</string>
     <string name="workflow_create_uncertain">No se pudo confirmar la creación. Cierra el editor y revisa las reglas antes de volver a intentarlo.</string>
     <string name="workflow_daily">Cada día</string>
     <string name="workflow_daily_schedule">Cada día a las %1$s</string>
-    <string name="workflow_edit">Editar</string>
     <string name="workflow_edit_automation">Editar automatización</string>
     <string name="workflow_edit_instructions">Editar instrucciones</string>
     <string name="workflow_empty">Aún no hay flujos</string>
@@ -93,7 +91,6 @@
     <string name="workflow_rule_paused">En pausa</string>
     <string name="workflow_rule_stays_paused">La regla sigue en pausa hasta que la actives.</string>
     <string name="workflow_rule_timezone">Zona horaria · %1$s</string>
-    <string name="workflow_save">Guardar</string>
     <string name="workflow_schedule">Programación</string>
     <string name="workflow_scope_filter">Filtrar por alcance del flujo</string>
     <string name="workflow_select">Selecciona un flujo para ver sus detalles</string>
@@ -104,7 +101,6 @@
     <string name="workflow_show_all">Mostrar todos</string>
     <string name="workflow_status_connection">%1$s · Requiere conexión</string>
     <string name="workflow_time">Hora</string>
-    <string name="workflow_timezone">Zona horaria</string>
     <string name="workflow_transcript">Transcripción de Google Meet lista</string>
     <string name="workflow_trigger">Desencadenante</string>
     <string name="workflow_trigger_rules">Reglas de activación</string>

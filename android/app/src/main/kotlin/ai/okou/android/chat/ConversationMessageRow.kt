@@ -68,6 +68,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -768,14 +769,21 @@ private fun MessageBody(
     val canQuote = onQuoteSelection != null && selectableReply
     val canFork = onForkSelection != null && selectableReply && message.canFork()
     val selectionState = remember(message.id) { SelectionState() }
+    val context = LocalContext.current
+    val inputModeManager = LocalInputModeManager.current
+    val selectAllLabel =
+        if (canQuote || canFork) stringResource(android.R.string.selectAll) else null
     val quoteLabel = if (canQuote) stringResource(R.string.conversation_selection_quote) else null
     val forkLabel = if (canFork) stringResource(R.string.conversation_selection_fork) else null
     SelectionContainer(
         state = selectionState,
         modifier =
-            if (canQuote || canFork) {
+            if ((canQuote || canFork) && selectAllLabel != null) {
                 Modifier.conversationSelectionContextMenu(
                     selectionState = selectionState,
+                    context = context,
+                    selectAllLabel = selectAllLabel,
+                    inputModeManager = inputModeManager,
                     quoteLabel = quoteLabel,
                     forkLabel = forkLabel,
                     eventId = message.id,

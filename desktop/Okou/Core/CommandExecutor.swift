@@ -2,17 +2,11 @@ import Darwin
 import Foundation
 
 public actor CommandExecutor {
-  private static let legacyCapabilities = [
-    NodeProcessManager.nodeTunnelCapability,
-    "node.webrtc.v1",
-    "node.webrtc.trickle.v1",
-  ]
-  private static let services = [
+  public static let capabilities = [
     "node.resources.v1",
     "node.service.v1",
     "node.terminal.v1",
   ]
-  public static let capabilities = legacyCapabilities + services
   public let directories: DirectoryBrowser
   public let node: NodeProcessManager
   private let permissionsProvider: DesktopPermissions
@@ -42,19 +36,14 @@ public actor CommandExecutor {
   }
 
   /// Device authorization grants every capability; there is no separate shell switch.
-  public func supportedCapabilities(includeV2: Bool = true) async -> [String] {
+  public func supportedCapabilities() async -> [String] {
     guard node.isAvailable, await node.isReady else { return [] }
-    let supportsV2 = await node.supportsTunnelV2
-    var capabilities = includeV2 && supportsV2 ? Self.capabilities : Self.services
+    var capabilities = Self.capabilities
     if await node.nativeScreenEnabled { capabilities.append("node.screen.v2") }
-    if await node.supportsTunnelV3, await node.irohTransport != nil {
+    if await node.irohTransport != nil {
       capabilities.append(NodeProcessManager.nodeTunnelV3Capability)
     }
     return capabilities
-  }
-
-  public func terminateActivePipes() async {
-    await node.revokeAccess()
   }
 
   public func permissions() async -> JSONValue {
@@ -63,10 +52,6 @@ public actor CommandExecutor {
 
   public func requestPermission(screenRecording: Bool) async -> JSONValue {
     await permissionsProvider.request(screenRecording: screenRecording)
-  }
-
-  public func stop() async {
-    await terminateActivePipes()
   }
 }
 

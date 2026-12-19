@@ -300,9 +300,7 @@ VAPID_PRIVATE_KEY=op://Development/vapid/VAPID_PRIVATE_KEY
 # RUNNER_DEFAULT_GROUP is auto-configured by sync-env.sh; do not add here.
 OFFICIAL_RUNNER_SECRET=0000000000000000000000000000000000000000000000000000000000000000
 
-# Private development uses loopback. Public development supplies a fresh
-# cron secret and the tunnel's WSS origin at startup.
-OKOU_PIPE_RELAY_URL=ws://127.0.0.1:8788
+# Public development supplies a fresh cron secret at startup.
 CRON_SECRET=local-dev-cron-secret
 
 # Optional native push. Production credentials must never be used for sandbox.

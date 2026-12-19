@@ -75,7 +75,11 @@ class SettingsModalWindowAnimationsTest {
         compose.runOnIdle {
             val window = checkNotNull(dialogWindow)
             assertEquals(0, window.attributes.windowAnimations)
-            assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
+            if (fullScreen) {
+                assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
+            } else {
+                assertNotEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
+            }
         }
     }
 

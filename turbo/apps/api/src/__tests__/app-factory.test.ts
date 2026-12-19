@@ -273,27 +273,47 @@ describe("createApp", () => {
   });
 
   describe("iOS client compatibility", () => {
-    it("app-factory-047 force-upgrades iOS builds below the floor before GET /health route matching", async () => {
-      const request = setupRawAppRequest({ context, routes: healthRoutes });
+    it.each(["0.49.0", "0.104.0"])(
+      "app-factory-047 requires an update for TestFlight %s before matching GET /health",
+      async (version) => {
+        const request = setupRawAppRequest({ context, routes: healthRoutes });
 
-      const response = await request("/health", {
-        method: "GET",
-        headers: {
-          "x-client-type": "iOS",
-          "x-client-version": "0.49.0",
-          "x-client-distribution": "testflight",
-        },
-      });
+        const response = await request("/health", {
+          method: "GET",
+          headers: {
+            "x-client-type": "iOS",
+            "x-client-version": version,
+            "x-client-distribution": "testflight",
+          },
+        });
 
-      expect(response.status).toBe(426);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(response.body).toStrictEqual({
-        error: {
-          code: "IOS_UPDATE_REQUIRED",
-          message: "Update Okou in TestFlight to continue.",
-        },
-        minimumSupportedVersion: "0.75.0",
-      });
-    });
+        expect(response.status).toBe(426);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(response.body).toStrictEqual({
+          error: {
+            code: "IOS_UPDATE_REQUIRED",
+            message: "Update Okou in TestFlight to continue.",
+          },
+          minimumSupportedVersion: "0.105.0",
+        });
+      },
+    );
+
+    it.each([
+      ["testflight", "0.105.0"],
+      ["app-store", "0.104.0"],
+      ["unknown", "0.104.0"],
+    ])(
+      "allows iOS distribution %s at version %s",
+      async (distribution, version) => {
+        await expect(
+          checkHealth({
+            "x-client-type": "iOS",
+            "x-client-version": version,
+            "x-client-distribution": distribution,
+          }),
+        ).resolves.toMatchObject({ status: 200 });
+      },
+    );
   });
 });

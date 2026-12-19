@@ -189,7 +189,7 @@ fun RemoteDeviceApprovalCard(
                     stringResource(
                         if (!showDuration && duration == "1h")
                             RemoteDevicesR.string.conversation_action_allow_hour
-                        else RemoteDevicesR.string.chat_remote_allow,
+                        else UiR.string.access_allow,
                     )
                 val approvingLabel = stringResource(RemoteDevicesR.string.chat_remote_approving)
                 val continueLabel = stringResource(UiR.string.conversation_action_continue)
@@ -254,7 +254,7 @@ fun RemoteDeviceBatchSheet(
         stringResource(
             if (!showDuration && duration == "1h")
                 RemoteDevicesR.string.conversation_action_allow_hour
-            else RemoteDevicesR.string.chat_remote_allow,
+            else UiR.string.access_allow,
         )
     val approvingLabel = stringResource(RemoteDevicesR.string.chat_remote_approving)
     val continueLabel = stringResource(UiR.string.conversation_action_continue)
@@ -385,12 +385,12 @@ private fun RemoteDeviceService.labelRes(): Int =
 @StringRes
 private fun durationLabel(value: String): Int =
     when (value) {
-        "1h" -> RemoteDevicesR.string.chat_remote_hour
-        "24h" -> RemoteDevicesR.string.chat_remote_day
-        "7d" -> RemoteDevicesR.string.chat_remote_week
+        "1h" -> UiR.string.access_duration_hour
+        "24h" -> UiR.string.access_duration_day
+        "7d" -> UiR.string.access_duration_week
         "14d" -> RemoteDevicesR.string.chat_remote_fortnight
         "30d" -> RemoteDevicesR.string.chat_remote_month
-        "always" -> RemoteDevicesR.string.chat_remote_always
+        "always" -> UiR.string.access_duration_always
         else -> error("Unsupported access duration")
     }
 

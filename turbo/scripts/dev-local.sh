@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start the full development stack: Caddy, the App, and the API with its public
-# tunnel, webhook listeners, local Pipe relay and core cron jobs.
+# tunnel, webhook listeners and core cron jobs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export OKOU_DEV_CERT="$PWD/../.certs/dcu.pem"

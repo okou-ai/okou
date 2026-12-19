@@ -2366,7 +2366,6 @@
       "viewLogs": "查看运行日志",
       "waitingIn": "正在等待",
       "workedFor": "共工作 {{duration}}",
-      "working": "处理中…",
       "workingFor": "已工作 {{duration}}"
     },
     "sharing": {
@@ -5168,7 +5167,6 @@
   "remoteDesktop": {
     "automatic": "自动",
     "browserRelay": "浏览器主中继",
-    "buffer": "抖动缓冲",
     "clipCopy": "从远端复制",
     "clipDisconnected": "剪贴板连接已断开",
     "clipFailed": "剪贴板传输失败",
@@ -5182,7 +5180,6 @@
     "connectionFailed": "无法连接到远程桌面，请重试。",
     "control": "接管",
     "controlling": "控制中",
-    "decode": "解码",
     "denied": "请在远程设备中允许访问后重试。",
     "disconnect": "断开连接",
     "disconnected": "连接已断开。请检查设备授权后重新连接。",
@@ -5199,7 +5196,6 @@
     "pathRelay": "当前路径中继",
     "popout": "在新标签页打开",
     "received": "已接收",
-    "relay": "中继",
     "release": "停止控制",
     "resolution": "采集分辨率",
     "resolutionFailed": "无法以所选分辨率连接桌面。",
@@ -5217,9 +5213,9 @@
     "watching": "只读"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "accessOff": "访问已关闭",
-    "accessScope": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "accessScope": "撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "accessStillActive": "仍有访问权限",
     "accessUntil": "至 {{time}}",
     "addNode": "添加节点",
@@ -5288,7 +5284,7 @@
     "shared": "已分享",
     "shareDevice": "分享设备",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台设备上执行命令、访问文件和转发这台设备能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台设备上执行命令、访问文件和转发这台设备能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "sharingScope": "分享范围",
     "specificMembers": "指定成员",
     "stopAndAsk": "停止访问，以后每次先问我",
@@ -5306,7 +5302,6 @@
     "usage": {
       "browser": "浏览器",
       "computer": "Computer",
-      "computerEgress": "Computer 公网出口",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直连",
@@ -5316,8 +5311,6 @@
       "memoryUsage": "内存使用率",
       "memoryUsed": "已用内存",
       "network": "网络",
-      "relay": "中继",
-      "relayNode": "中继节点",
       "relayRegions": {
         "ap-cn2": "亚太 CN2",
         "apac": "亚太",
@@ -5329,7 +5322,6 @@
         "wnam": "北美西部"
       },
       "unavailable": "暂时无法获取资源信息",
-      "unknownLocation": "未知",
       "upload": "↑ 上行"
     },
     "wholeOrganization": "整个组织"

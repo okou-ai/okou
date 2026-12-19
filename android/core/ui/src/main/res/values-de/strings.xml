@@ -61,4 +61,14 @@
     <string name="conversation_action_check_status">Status prüfen</string>
     <string name="chat_project_checking">Wird geprüft…</string>
     <string name="settings_account_reconnect">Erneute Verbindung erforderlich</string>
+    <string name="settings_timezone">Zeitzone</string>
+    <string name="access_duration_hour">1 Stunde</string>
+    <string name="access_duration_day">24 Stunden</string>
+    <string name="access_duration_week">7 Tage</string>
+    <string name="access_duration_always">Immer</string>
+    <string name="access_allow">Erlauben</string>
+    <string name="access_deny">Ablehnen</string>
+    <string name="okou_action_edit">Bearbeiten</string>
+    <string name="okou_label_password">Passwort</string>
+    <string name="okou_action_open">Öffnen</string>
 </resources>

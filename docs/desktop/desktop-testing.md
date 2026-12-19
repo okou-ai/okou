@@ -44,6 +44,13 @@ Use the actual packaged app for these cases:
 - Online, offline, recovery, disabled, and error states show the expected controls.
 - Computer Use returns a target-window screenshot and indexed Accessibility
   state, and delivers input only to the selected app/window.
+- Open Settings in Dark Mode, then switch macOS to Light Mode and back with
+  the same window open. Check the toolbar wordmark, section headers, permission
+  labels, footnotes and enabled buttons against their backgrounds. Repeat with
+  the workspace sheet open and confirm the selected workspace stays visible.
+- In both appearances, check Status and select a Logs row with output. Switch
+  detail tabs and change appearance again. The selection must persist and
+  command text, output, errors and selection highlights must remain legible.
 - Closing the window retains the menu-bar host; reopening restores the window.
 - Stop, workspace changes, sign-out, quit, and updates drain work and report
   completion with the current Clerk session before retiring authority.

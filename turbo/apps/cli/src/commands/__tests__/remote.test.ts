@@ -13,6 +13,7 @@ import { server } from "../../mocks/server";
 import { capturedRunToken } from "../../test/fixtures/captured-run-token";
 import { createRemoteCommand, remoteCommand } from "../remote";
 
+import { daemonKey } from "../../lib/remote/daemon";
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
 const desktopConnectionId = "c0000000-0000-4000-8000-000000000002";
 const buildConnectionId = "c0000000-0000-4000-8000-000000000003";
@@ -20,6 +21,8 @@ const connections = [
   {
     id: desktopConnectionId,
     kind: "desktop",
+    serviceSessions: true,
+    supportsTunnelV3: true,
     displayName: "Work Mac",
     lastSeenAt: null,
     accessAllowed: false,
@@ -28,6 +31,8 @@ const connections = [
   {
     id: buildConnectionId,
     kind: "desktop",
+    serviceSessions: true,
+    supportsTunnelV3: true,
     displayName: "Build Mac",
     lastSeenAt: null,
     services: [{ service: "control", action: "ask", expiresAt: null }],
@@ -39,6 +44,8 @@ const devices = connections.map(({ id, kind, displayName, lastSeenAt }) => {
     displayName,
     accessAllowed: false,
     accessExpiresAt: null,
+    serviceSessions: true,
+    supportsTunnelV3: true,
     ...(id === buildConnectionId
       ? { services: [{ service: "exec", action: "ask", expiresAt: null }] }
       : {}),
@@ -167,63 +174,8 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     "exec",
     "upload",
     "download",
-    "delegate",
     "pipe",
   ]);
-});
-
-it.each([
-  { args: ["--service", "control", "--operations", "fs"], scopes: ["svc:fs"] },
-  { args: ["--service", "network", "--operations", "tcp"], scopes: ["tcp"] },
-  { args: ["--services", "svc:fs"], scopes: ["svc:fs"] },
-])(
-  "delegates only the selected operations for $args",
-  async ({ args, scopes }) => {
-    vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
-    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    server.use(
-      http.post(
-        "http://localhost:3000/api/node-tunnel/delegate",
-        async ({ request }) => {
-          expect(await request.json()).toEqual({
-            connectionId: desktopConnectionId,
-            services: scopes,
-          });
-          return HttpResponse.json({
-            ticket: "test.jwt.value",
-            ticketExp: 123,
-          });
-        },
-      ),
-    );
-    const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
-    await createRemoteCommand().parseAsync(
-      ["delegate", "--connection-id", desktopConnectionId, ...args],
-      { from: "user" },
-    );
-    expect(output).toHaveBeenCalledWith("test.jwt.value\n");
-  },
-);
-
-it.each([
-  ["--service", "control", "--operations", "tcp"],
-  ["--service", "network", "--operations", "fs"],
-  ["--services", "tcp", "svc:fs"],
-])("rejects delegation across permissions with %s %s", async (...args) => {
-  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(process, "exit").mockImplementation(() => {
-    throw new Error("exit");
-  });
-  await expect(
-    createRemoteCommand().parseAsync(
-      ["delegate", "--connection-id", desktopConnectionId, ...args],
-      { from: "user" },
-    ),
-  ).rejects.toThrow("exit");
-  expect(error.mock.calls.flat().join(" ")).toContain(
-    "Delegate Control and Network separately",
-  );
 });
 
 it("shows publish in remote help only for Runs with Sandbox publication", () => {
@@ -544,8 +496,9 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
 
   const tempDir = mkdtempSync(join(tmpdir(), "okou-remote-stdin-"));
   vi.stubEnv("TMPDIR", tempDir);
-  ensurePrivateDir(connectionDir(desktopConnectionId));
-  const sockPath = daemonSocketPath(desktopConnectionId);
+  const key = await daemonKey(desktopConnectionId, "control");
+  ensurePrivateDir(connectionDir(key));
+  const sockPath = daemonSocketPath(key);
 
   let receivedExec: {
     readonly command?: string;
@@ -1135,6 +1088,8 @@ it("shows each service once and keeps partial, expired and denied grants distinc
       {
         id: desktopConnectionId,
         kind: "desktop",
+        serviceSessions: true,
+        supportsTunnelV3: true,
         displayName: "Work Mac",
         lastSeenAt: null,
         services: [

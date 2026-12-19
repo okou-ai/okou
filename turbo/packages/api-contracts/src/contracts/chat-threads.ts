@@ -636,36 +636,6 @@ export const chatThreadRunEstimateSchema = object({
 });
 export type ChatThreadRunEstimate = zInfer<typeof chatThreadRunEstimateSchema>;
 
-export const chatThreadInstantContract = c.router({
-  preview: {
-    method: "POST",
-    path: "/api/chat-threads/:id/instant",
-    headers: authHeadersSchema,
-    pathParams: chatThreadIdPathParamsSchema,
-    body: object({
-      text: string().trim().min(1).max(4096),
-      firstMessage: boolean().optional(),
-      // Older Web builds send this flag while typing. Decline those requests.
-      streamEvents: literal(true).optional(),
-      inputId: uuid().optional(),
-    }).strict(),
-    responses: {
-      200: c.otherResponse({
-        contentType: "application/x-ndjson",
-        body: c.type<ReadableStream<Uint8Array>>(),
-      }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      409: apiErrorSchema,
-      429: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary: "Stream a temporary status line for a submitted Web message",
-  },
-});
-
 export const chatThreadEstimatesContract = c.router({
   read: {
     method: "POST",

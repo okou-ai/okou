@@ -3,7 +3,6 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, BufReader};
 use tokio::time::{Instant, timeout_at};
 use tracing::{error, info, warn};
@@ -17,31 +16,18 @@ mod line;
 
 use line::{BoundedLogLine, LineContent};
 
-/// Network log entry from the per-run JSONL file.
-///
-/// `NETWORK_LOG_FIELDS` — shared schema boundary is api-contracts; producers
-/// include mitmproxy plus Rust-side DNS/kmsg logging.
-/// Uses a transparent `serde_json::Value` wrapper so all fields pass through
-/// to Axiom without needing a struct field for each one. This avoids silently
-/// dropping fields added by any producer.
-#[derive(Serialize, Deserialize, Clone)]
-#[serde(transparent)]
-struct NetworkLog(serde_json::Value);
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+/// `[NETWORK_LOG_FIELDS]` Keep original JSONL fields through bounded file
+/// admission. The destination applies the capture policy and attribution.
 pub struct NetworkLogPayload {
-    pub run_id: String,
-    network_logs: Vec<NetworkLog>,
+    pub run_id: RunId,
+    pub entries: Vec<serde_json::Value>,
 }
 
-const NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES: usize = 10_000;
+pub const NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES: usize = 10_000;
 const NETWORK_LOG_UPLOAD_INITIAL_BATCH_CAPACITY: usize = 500;
 const NETWORK_LOG_UPLOAD_MAX_BATCH_BYTES: usize = 1024 * 1024;
 const NETWORK_LOG_UPLOAD_PAYLOAD_OVERHEAD_BYTES: usize = 64;
 const NETWORK_LOG_UPLOAD_ENTRY_OVERHEAD_BYTES: usize = 1;
-const NETWORK_LOG_UPLOAD_ERROR_BODY_MAX_BYTES: usize = 2048;
-const NETWORK_LOG_UPLOAD_ERROR_FIELD_MAX_CHARS: usize = 512;
 // Complement the per-request limits with finite per-run local, remote, and elapsed work.
 const NETWORK_LOG_UPLOAD_MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 const NETWORK_LOG_UPLOAD_MAX_BATCHES: usize = 64;
@@ -50,25 +36,6 @@ const NETWORK_LOG_UPLOAD_MAX_DURATION: Duration = Duration::from_secs(30);
 const NETWORK_LOG_UPLOAD_HEALTH_WINDOW: Duration = Duration::from_secs(5 * 60);
 const NETWORK_LOG_UPLOAD_HEALTH_MIN_FAILURES: usize = 3;
 const NETWORK_LOG_UPLOAD_HEALTH_FAILURE_PERCENT: usize = 20;
-
-#[derive(Default)]
-struct UploadRejectionDetails {
-    error_code: Option<String>,
-    error_message: Option<String>,
-    body_truncated: bool,
-    body_read_error: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct ApiErrorEnvelope {
-    error: ApiErrorDetails,
-}
-
-#[derive(Deserialize)]
-struct ApiErrorDetails {
-    code: Option<String>,
-    message: Option<String>,
-}
 
 #[derive(Clone, Copy)]
 enum UploadOutcome {
@@ -280,7 +247,6 @@ fn eligible_upload_outcome(
 enum BatchRequestState {
     InFlight,
     ConfirmedSuccess,
-    ConfirmedRejection,
     TransportFailure,
     OutcomeUnknown,
 }
@@ -290,7 +256,6 @@ impl BatchRequestState {
         match self {
             Self::InFlight => "in_flight",
             Self::ConfirmedSuccess => "confirmed_success",
-            Self::ConfirmedRejection => "confirmed_rejection",
             Self::TransportFailure => "transport_failure",
             Self::OutcomeUnknown => "outcome_unknown",
         }
@@ -331,16 +296,15 @@ struct NetworkLogUploadProgress {
 }
 
 /// Upload network logs from the per-run JSONL file.
-/// Reads the file at `path`, POSTs bounded batches to telemetry endpoint,
+/// Reads the file at `path`, sends bounded batches to Axiom,
 /// and keeps the local file for debugging/log GC. Delivery remains best-effort.
 pub async fn upload_network_logs(
-    http: &impl NetworkLogHttpClient,
+    http: &dyn NetworkLogHttpClient,
     run_id: RunId,
-    sandbox_token: &str,
     path: &Path,
 ) -> NetworkLogUploadSessionOutcome {
     let deadline = Instant::now() + NETWORK_LOG_UPLOAD_MAX_DURATION;
-    let mut uploader = NetworkLogBatchUploader::new(http, run_id, sandbox_token);
+    let mut uploader = NetworkLogBatchUploader::new(http, run_id);
     let outcome = match timeout_at(
         deadline,
         upload_network_logs_inner(path, deadline, &mut uploader),
@@ -543,19 +507,17 @@ async fn upload_network_logs_inner(
 struct NetworkLogBatchUploader<'a> {
     http: &'a dyn NetworkLogHttpClient,
     run_id: RunId,
-    sandbox_token: &'a str,
-    batch: Vec<NetworkLog>,
+    batch: Vec<serde_json::Value>,
     batch_bytes: usize,
     progress: NetworkLogUploadProgress,
     active_request: Option<ActiveBatchRequest>,
 }
 
 impl<'a> NetworkLogBatchUploader<'a> {
-    fn new(http: &'a dyn NetworkLogHttpClient, run_id: RunId, sandbox_token: &'a str) -> Self {
+    fn new(http: &'a dyn NetworkLogHttpClient, run_id: RunId) -> Self {
         Self {
             http,
             run_id,
-            sandbox_token,
             batch: Vec::with_capacity(NETWORK_LOG_UPLOAD_INITIAL_BATCH_CAPACITY),
             batch_bytes: empty_batch_estimated_bytes(&run_id),
             progress: NetworkLogUploadProgress::default(),
@@ -563,7 +525,7 @@ impl<'a> NetworkLogBatchUploader<'a> {
         }
     }
 
-    async fn push(&mut self, log: NetworkLog, entry_bytes: usize) -> BatchUploadOutcome {
+    async fn push(&mut self, log: serde_json::Value, entry_bytes: usize) -> BatchUploadOutcome {
         if self.is_oversized_entry(entry_bytes) {
             return self.skip_oversized_entry(entry_bytes).await;
         }
@@ -733,14 +695,11 @@ impl<'a> NetworkLogBatchUploader<'a> {
         self.progress.unconfirmed_estimated_bytes = batch_bytes;
 
         let payload = NetworkLogPayload {
-            run_id: self.run_id.to_string(),
-            network_logs: logs,
+            run_id: self.run_id,
+            entries: logs,
         };
 
-        let request = match self
-            .http
-            .prepare_network_log_upload(self.sandbox_token, &payload)
-        {
+        let request = match self.http.prepare_network_log_upload(payload) {
             Ok(request) => request,
             Err(e) => {
                 warn!(
@@ -772,8 +731,7 @@ impl<'a> NetworkLogBatchUploader<'a> {
         let result = request.send().await;
 
         let outcome = match result {
-            Ok(resp) if resp.status().is_success() => {
-                let status = resp.status();
+            Ok(status) => {
                 // File is kept locally for debugging; gc_job_logs deletes after 7 days.
                 self.progress.successful_batches =
                     self.progress.successful_batches.saturating_add(1);
@@ -797,32 +755,6 @@ impl<'a> NetworkLogBatchUploader<'a> {
                     "network log batch uploaded"
                 );
                 BatchUploadOutcome::Continue
-            }
-            Ok(resp) => {
-                let status = resp.status();
-                self.progress.unconfirmed_entries = 0;
-                self.progress.unconfirmed_estimated_bytes = 0;
-                self.active_request = Some(ActiveBatchRequest {
-                    batch_index,
-                    context: request_context.clone(),
-                    state: BatchRequestState::ConfirmedRejection,
-                });
-                let rejection = upload_rejection_details(resp).await;
-                warn!(
-                    run_id = %self.run_id,
-                    batch_index,
-                    status = %status,
-                    client_request_id = request_context.client_request_id.as_str(),
-                    client_session_id = request_context.client_session_id.as_str(),
-                    client_version = request_context.client_version.as_str(),
-                    request_state = BatchRequestState::ConfirmedRejection.as_str(),
-                    response_error_code = rejection.error_code.as_deref().unwrap_or(""),
-                    response_error_message = rejection.error_message.as_deref().unwrap_or(""),
-                    response_body_truncated = rejection.body_truncated,
-                    response_body_read_error = rejection.body_read_error.as_deref().unwrap_or(""),
-                    "network logs upload rejected"
-                );
-                BatchUploadOutcome::Failed(UploadFailure::Other)
             }
             Err(e) => {
                 let failure = match &e {
@@ -872,64 +804,6 @@ fn empty_batch_estimated_bytes(run_id: &RunId) -> usize {
 fn estimated_entry_bytes(line: &str) -> usize {
     line.len()
         .saturating_add(NETWORK_LOG_UPLOAD_ENTRY_OVERHEAD_BYTES)
-}
-
-async fn upload_rejection_details(mut resp: reqwest::Response) -> UploadRejectionDetails {
-    let mut body = Vec::new();
-    let mut body_truncated = false;
-
-    loop {
-        match resp.chunk().await {
-            Ok(Some(chunk)) => {
-                let remaining = NETWORK_LOG_UPLOAD_ERROR_BODY_MAX_BYTES.saturating_sub(body.len());
-                if chunk.len() > remaining {
-                    if let Some(prefix) = chunk.get(..remaining) {
-                        body.extend_from_slice(prefix);
-                    }
-                    body_truncated = true;
-                    break;
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok(None) => break,
-            Err(e) => {
-                return UploadRejectionDetails {
-                    body_read_error: Some(truncate_log_field(e.to_string())),
-                    ..Default::default()
-                };
-            }
-        }
-    }
-
-    parse_upload_rejection_body(&body, body_truncated)
-}
-
-fn parse_upload_rejection_body(body: &[u8], body_truncated: bool) -> UploadRejectionDetails {
-    let Ok(api_error) = serde_json::from_slice::<ApiErrorEnvelope>(body) else {
-        return UploadRejectionDetails {
-            body_truncated,
-            ..Default::default()
-        };
-    };
-
-    UploadRejectionDetails {
-        error_code: api_error.error.code.map(truncate_log_field),
-        error_message: api_error.error.message.map(truncate_log_field),
-        body_truncated,
-        body_read_error: None,
-    }
-}
-
-fn truncate_log_field(value: String) -> String {
-    let mut truncated = String::new();
-    for (index, ch) in value.chars().enumerate() {
-        if index == NETWORK_LOG_UPLOAD_ERROR_FIELD_MAX_CHARS {
-            truncated.push_str("...");
-            return truncated;
-        }
-        truncated.push(ch);
-    }
-    value
 }
 
 #[cfg(test)]

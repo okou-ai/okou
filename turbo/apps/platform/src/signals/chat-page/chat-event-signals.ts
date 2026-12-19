@@ -39,7 +39,6 @@ export interface SendInputChatEvent {
   readonly userMessage: UserMessageInputDocument;
   readonly selectedModel?: string | null;
   readonly runOptions?: ChatRunOptionsRequest;
-  readonly instant?: boolean;
   readonly realAgentInPreview?: boolean;
   readonly onOptimisticSend?: () => void;
 }
@@ -113,7 +112,6 @@ function createSendInputChatEvent({
           sendRawEvent$,
           {
             direction: input.suggestionDirection,
-            instant: input.instant ? "follow-up" : undefined,
             body: {
               prompt: input.prompt,
               threadId,

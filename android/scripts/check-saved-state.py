@@ -14,6 +14,7 @@ BOUNDARIES = frozenset(
         Path("core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt"),
         Path("feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt"),
+        Path("feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt"),
         Path("feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt"),
         Path("feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt"),
     }
@@ -52,7 +53,12 @@ def code_only(source: str) -> str:
                     i += 1
         elif source.startswith('"""', i):
             end = source.find('"""', i + 3)
-            i = len(source) if end < 0 else end + 3
+            if end < 0:
+                i = len(source)
+            else:
+                i = end + 3
+                while i < len(source) and source[i] == '"':
+                    i += 1
         elif source[i] in ('"', "'"):
             quote = source[i]
             i += 1

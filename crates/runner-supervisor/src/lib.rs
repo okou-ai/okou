@@ -27,6 +27,7 @@ use runner_lifecycle::{home_promotion, idle_reuse_preparation};
 #[cfg(test)]
 use runner_network::network_log_manager;
 use runner_network::{dns, kmsg_log, network_log_drain, network_logs, proxy};
+#[cfg(test)]
 use runner_provider::http;
 #[cfg(test)]
 use runner_storage::storage_cache;
@@ -43,7 +44,6 @@ pub mod idle_pressure;
 pub mod ingress;
 pub mod job_acceptance;
 pub mod job_lifecycle;
-mod network_log_http_adapter;
 pub mod orphan_reap;
 pub mod ownership;
 #[cfg(test)]

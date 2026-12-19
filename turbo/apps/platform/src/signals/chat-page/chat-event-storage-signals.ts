@@ -362,7 +362,6 @@ export function createChatEventStorageSignals({
       set(persistentChatEvents$, merged);
       set(reconcileOptimisticChatEvents$, {
         threadId,
-        incoming: events,
         serverIds,
         clearSessionOutputPreview,
       });

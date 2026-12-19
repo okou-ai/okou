@@ -20,7 +20,9 @@ function mockNetworkStats() {
   };
 }
 
-function makeMockBiStream(inboundChunks: Uint8Array[]): {
+function makeMockBiStream(
+  inboundChunks: (Uint8Array | Promise<Uint8Array>)[],
+): {
   readonly stream: WasmBiStreamLike;
   readonly written: Uint8Array[];
   readonly finished: { value: boolean };
@@ -166,7 +168,11 @@ describe("createIrohWasmDialer", () => {
   );
 
   it("keeps reading after local FIN and releases a reset stream once", async () => {
-    const bi = makeMockBiStream([new Uint8Array([42])]);
+    let send!: (chunk: Uint8Array) => void;
+    const reply = new Promise<Uint8Array>((resolve) => {
+      send = resolve;
+    });
+    const bi = makeMockBiStream([reply]);
     const conn = connection(bi.stream);
     const dialer = createIrohWasmDialer({
       loadWasm: () => {
@@ -180,9 +186,11 @@ describe("createIrohWasmDialer", () => {
       controllerParams(new AbortController().signal),
     );
     const channel = await link.open();
-    await channel.pipelinedWritable?.().close();
+    const body = channel.body();
+    await body.writable.close();
     expect(link.streamCount).toBe(1);
-    const reader = channel.body().readable.getReader();
+    send(new Uint8Array([42]));
+    const reader = body.readable.getReader();
     expect((await reader.read()).value).toEqual(new Uint8Array([42]));
     expect((await reader.read()).done).toBe(true);
     expect(link.streamCount).toBe(0);

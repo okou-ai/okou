@@ -1,0 +1,1142 @@
+package ai.okou.android.remotedevices
+
+import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.ContentReadFailure
+import ai.okou.android.ContentReadFeedback
+import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LocalActivityDates
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouSegmentedItem
+import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneFeedbackFailure
+import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PaneReadFeedbackHost
+import ai.okou.android.PaneReadNotice
+import ai.okou.android.PreserveReturnRowPosition
+import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceSearchGroupHeading
+import ai.okou.android.WorkspaceToolDirectoryRow
+import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
+import ai.okou.android.WorkspaceToolDirectorySkeletonLine
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.remotedevices.R
+import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberLocalActivityDates
+import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.state.ComputersDirectoryScope
+import ai.okou.android.workspaceHubListBottomPadding
+import ai.okou.android.workspaceSearchEmptyBottomPadding
+import ai.okou.android.workspaceSearchFocusOutline
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+const val CloudComputersItemKey = "cloud-computers"
+
+fun computerRowKey(id: String): String = "computer:$id"
+
+data class ActiveCloudChat(
+    val id: String,
+    val title: String,
+)
+
+data class ComputersCatalogSections(
+    val mine: List<RemoteDeviceItem>,
+    val shared: List<RemoteDeviceItem>,
+) {
+    val isEmpty: Boolean
+        get() = mine.isEmpty() && shared.isEmpty()
+
+    fun containsId(id: String): Boolean = mine.any { it.id == id } || shared.any { it.id == id }
+}
+
+fun computersCatalogSections(
+    state: RemoteDeviceDirectoryUiState,
+    scope: ComputersDirectoryScope,
+    query: String,
+): ComputersCatalogSections? {
+    val devices = state.devices ?: return null
+    val mine =
+        if (scope == ComputersDirectoryScope.SharedWithMe) emptyList()
+        else devices.filter { !it.sharedWithMe && it.matchesSearch(query) }
+    val shared =
+        if (scope == ComputersDirectoryScope.Mine) emptyList()
+        else devices.filter { it.sharedWithMe && it.matchesSearch(query) }
+    return ComputersCatalogSections(mine = mine, shared = shared)
+}
+
+internal fun computersReturnRowPosition(
+    sections: ComputersCatalogSections?,
+    showCloudCard: Boolean,
+    key: String,
+): RowPosition? {
+    if (sections == null) return null
+    var offset = if (showCloudCard) 1 else 0
+    if (sections.mine.isNotEmpty()) {
+        offset++ // section-mine heading
+        val mineIndex = sections.mine.indexOfFirst { computerRowKey(it.id) == key }
+        if (mineIndex >= 0) return RowPosition(key, offset + mineIndex)
+        offset += sections.mine.size
+    }
+    if (sections.shared.isNotEmpty()) {
+        offset++ // section-shared heading
+        val sharedIndex = sections.shared.indexOfFirst { computerRowKey(it.id) == key }
+        if (sharedIndex >= 0) return RowPosition(key, offset + sharedIndex)
+    }
+    return null
+}
+
+@Composable
+fun ComputersCatalogBody(
+    state: RemoteDeviceDirectoryUiState,
+    scope: ComputersDirectoryScope,
+    query: String,
+    hasPendingInput: Boolean,
+    currentUserId: String?,
+    computerLimit: Int?,
+    isWorkspaceAdmin: Boolean,
+    activeChats: List<ActiveCloudChat>,
+    runningIndicator: @Composable (Int) -> Unit,
+    position: LazyListState,
+    announcements: PaneReadAnnouncements,
+    selectedId: String?,
+    returnFocus: DirectoryReturnFocus,
+    fallbackFocus: FocusRequester,
+    filterFocus: FocusRequester,
+    rowStillPresent: (String) -> Boolean,
+    waitingForWorkspace: Boolean,
+    onClearQuery: () -> Unit,
+    onScope: (ComputersDirectoryScope) -> Unit,
+    onSelectDevice: (RemoteDeviceItem) -> Unit,
+    onOpenChat: (String) -> Unit,
+    onManageLimit: () -> Boolean,
+    modifier: Modifier = Modifier,
+    startupRecovery: (@Composable () -> Unit)? = null,
+) {
+    val resumed = rememberDestinationResumed()
+    SideEffect {
+        if (resumed) {
+            announcements.retain(
+                listOfNotNull(state.directoryFailureRound, state.cloudFailureRound),
+            )
+        }
+    }
+    var browserUnavailable by remember(scope, query) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
+    val directory =
+        key(scope, query, state.directoryFailure == RemoteDeviceReadFailure.Unavailable) {
+            retainSearchResultsWhileComposing(state, hasPendingInput)
+        }
+    val sections =
+        remember(directory.devices, scope, query) {
+            computersCatalogSections(directory, scope, query)
+        }
+    val showCloudCard =
+        scope == ComputersDirectoryScope.All && query.isEmpty() && startupRecovery == null
+    val visibleDevices =
+        remember(sections) {
+            if (sections == null) emptyList() else sections.mine + sections.shared
+        }
+    val expiries =
+        remember(visibleDevices) {
+            val anchor = Clock.System.now()
+            visibleDevices.flatMap { it.activeExpiries(anchor) }
+        }
+    val now = rememberRemoteDeviceExpiryClock(expiries)
+    val dates = rememberLocalActivityDates()
+
+    val showDirectorySkeleton =
+        sections == null &&
+            (directory.directoryFailure == null || directory.directoryRefreshing) &&
+            startupRecovery == null &&
+            key(scope, query) {
+                rememberContentPresentationSkeleton(
+                    directory.directoryStartedAt,
+                    preparing = waitingForWorkspace,
+                )
+            }
+    val showCloudSkeleton =
+        showCloudCard &&
+            directory.cloudUsage == null &&
+            !directory.cloudFailed &&
+            rememberContentPresentationSkeleton(
+                directory.cloudStartedAt,
+                preparing = waitingForWorkspace,
+            )
+
+    val notices =
+        listOfNotNull(
+            directory.directoryFailureRound
+                ?.takeIf {
+                    sections != null &&
+                        directory.directoryFailure != RemoteDeviceReadFailure.Unavailable
+                }
+                ?.let { PaneReadNotice(it, R.string.computers_refresh_failed) },
+            directory.cloudFailureRound
+                ?.takeIf { showCloudCard && directory.cloudUsage != null }
+                ?.let { PaneReadNotice(it, R.string.computers_cloud_refresh_failed) },
+        )
+
+    val restoreFocus = remember { FocusRequester() }
+    val returnRequest = returnFocus.pending
+    val restoreRow = returnRequest?.rowKey
+    val returnRow = restoreRow?.let { key ->
+        computersReturnRowPosition(sections, showCloudCard, key)
+    }
+    val canChooseAlternative =
+        returnRequest != null && returnRow == null && sections != null && !sections.isEmpty
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .restoreDirectoryFocus(
+                returnFocus,
+                sections != null || directory.directoryFailure != null,
+                position,
+                restoreFocus,
+                fallbackFocus,
+                rowEnabled = returnRow != null,
+                requestMissingRowAlternative = { request ->
+                    canChooseAlternative &&
+                        returnFocus.requestNearestVisibleRow(position, request.previousIndex)
+                },
+                revealRow = returnRow,
+                refreshInProgress = directory.directoryRefreshing,
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) directoryContent@{
+        if (
+            !showCloudCard &&
+                startupRecovery == null &&
+                sections == null &&
+                directory.directoryFailure != null &&
+                !directory.directoryRefreshing
+        ) {
+            val isUnavailable = directory.directoryFailure == RemoteDeviceReadFailure.Unavailable
+            val viewport = if (isUnavailable) Modifier else Modifier.weight(1f)
+            ComputersReadFailure(
+                failure = directory.directoryFailure,
+                modifier =
+                    viewport
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("computers-directory"),
+                layout = ContentIllustrationLayout.Viewport,
+            )
+            return@directoryContent
+        }
+
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val bottomPadding =
+                if (!showCloudCard && sections?.isEmpty == true) workspaceSearchEmptyBottomPadding
+                else workspaceHubListBottomPadding
+            val bodyHeight = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
+
+            @Composable
+            fun rowModifier(device: RemoteDeviceItem): Modifier {
+                val rowKey = computerRowKey(device.id)
+                return when {
+                    returnRow?.key == rowKey ->
+                        Modifier.then(PreserveReturnRowPosition)
+                            .focusRequester(restoreFocus)
+                            .onFocusChanged {
+                                if (
+                                    !it.hasFocus &&
+                                        returnRequest.refreshRow?.key == rowKey &&
+                                        rowStillPresent(device.id)
+                                ) {
+                                    returnFocus.finish(returnRequest)
+                                }
+                            }
+                    canChooseAlternative ->
+                        with(returnFocus) {
+                            PreserveReturnRowPosition.alternativeRow(rowKey)
+                        }
+                    else -> Modifier
+                }.testTag(rowKey)
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().testTag("computers-directory"),
+                state = position,
+                contentPadding = PaddingValues(bottom = bottomPadding),
+            ) {
+                if (showCloudCard) {
+                    item(key = CloudComputersItemKey) {
+                        CloudComputersSection(
+                            usage = directory.cloudUsage,
+                            failed = directory.cloudFailed,
+                            showSkeleton = showCloudSkeleton,
+                            currentUserId = currentUserId,
+                            isWorkspaceAdmin = isWorkspaceAdmin,
+                            activeChats = activeChats,
+                            runningIndicator = runningIndicator,
+                            onOpenChat = onOpenChat,
+                            onManageLimit = {
+                                if (!onManageLimit()) {
+                                    browserUnavailable =
+                                        FeedbackReceipt(UiR.string.browser_unavailable)
+                                }
+                            },
+                        )
+                    }
+                }
+
+                when {
+                    sections == null && startupRecovery != null -> {
+                        item(key = "computers-recovery") {
+                            Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
+                        }
+                    }
+                    sections == null &&
+                        directory.directoryFailure != null &&
+                        !directory.directoryRefreshing -> {
+                        item(key = "computers-failure") {
+                            ComputersReadFailure(
+                                failure = directory.directoryFailure,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                layout = ContentIllustrationLayout.Section,
+                            )
+                        }
+                    }
+                    sections == null -> {
+                        if (showDirectorySkeleton) {
+                            item(key = "computers-skeleton") {
+                                ComputersDirectorySkeleton(
+                                    topOffset = if (showCloudCard) 12.dp else 8.dp,
+                                )
+                            }
+                        }
+                    }
+                    sections.isEmpty -> {
+                        item(key = "computers-empty") {
+                            val emptyLayout =
+                                if (showCloudCard) ContentIllustrationLayout.Section
+                                else ContentIllustrationLayout.Viewport
+                            when {
+                                query.isNotEmpty() ->
+                                    ComputersDirectoryEmpty(
+                                        title = R.string.computers_empty_search,
+                                        viewportHeight = bodyHeight,
+                                        layout = emptyLayout,
+                                        action = UiR.string.chat_search_clear,
+                                        onAction = onClearQuery,
+                                    )
+                                scope == ComputersDirectoryScope.SharedWithMe ->
+                                    ComputersDirectoryEmpty(
+                                        title = R.string.computers_empty_shared,
+                                        viewportHeight = bodyHeight,
+                                        layout = emptyLayout,
+                                        action = R.string.computers_show_all,
+                                        onAction = {
+                                            onScope(ComputersDirectoryScope.All)
+                                            filterFocus.requestFocus()
+                                        },
+                                    )
+                                else ->
+                                    ComputersDirectoryEmpty(
+                                        title = R.string.computers_empty_mine,
+                                        viewportHeight = bodyHeight,
+                                        layout = emptyLayout,
+                                    )
+                            }
+                        }
+                    }
+                    else -> {
+                        if (sections.mine.isNotEmpty()) {
+                            item(key = "section-mine") {
+                                val quota =
+                                    computerLimit
+                                        ?.takeIf { query.isEmpty() }
+                                        ?.let { limit ->
+                                            stringResource(
+                                                R.string.computers_quota_value,
+                                                directory.myDevices.size,
+                                                limit,
+                                            )
+                                        }
+                                ComputersSectionHeading(
+                                    title = stringResource(R.string.computers_scope_mine),
+                                    trailingLabel = quota,
+                                    topPadding = if (showCloudCard) 12.dp else 8.dp,
+                                )
+                            }
+                            itemsIndexed(
+                                sections.mine,
+                                key = { _, it -> computerRowKey(it.id) },
+                            ) { index, device ->
+                                ComputerDirectoryRow(
+                                    device = device,
+                                    presence = directory.presenceFor(device),
+                                    hasUpdate = directory.hasAvailableUpdate(device),
+                                    updating = directory.isUpdating(device),
+                                    now = now,
+                                    dates = dates,
+                                    selected = selectedId == device.id,
+                                    segmented = SegmentedRowPosition(index, sections.mine.size),
+                                    modifier = rowModifier(device),
+                                    onClick = { onSelectDevice(device) },
+                                )
+                            }
+                        }
+                        if (sections.shared.isNotEmpty()) {
+                            item(key = "section-shared") {
+                                WorkspaceSearchGroupHeading(
+                                    stringResource(R.string.computers_scope_shared),
+                                    Modifier.padding(horizontal = 16.dp),
+                                    topPadding =
+                                        if (sections.mine.isEmpty() && !showCloudCard) 8.dp
+                                        else 12.dp,
+                                )
+                            }
+                            itemsIndexed(
+                                sections.shared,
+                                key = { _, it -> computerRowKey(it.id) },
+                            ) { index, device ->
+                                ComputerDirectoryRow(
+                                    device = device,
+                                    presence = null,
+                                    hasUpdate = false,
+                                    updating = false,
+                                    now = now,
+                                    dates = dates,
+                                    selected = selectedId == device.id,
+                                    segmented = SegmentedRowPosition(index, sections.shared.size),
+                                    modifier = rowModifier(device),
+                                    onClick = { onSelectDevice(device) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            key(scope, query) {
+                PaneReadFeedbackHost(
+                    notices = notices,
+                    announcements = announcements,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    retainOrders = null,
+                    extraErrors = { snackbar ->
+                        val receipt = browserUnavailable
+                        if (receipt == null) {
+                            emptyList()
+                        } else {
+                            val message = stringResource(receipt.value)
+                            listOf(
+                                PaneFeedbackError(receipt.order) {
+                                    PaneFeedbackFailure(snackbar, receipt, message) {
+                                        if (browserUnavailable === receipt) {
+                                            browserUnavailable = null
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CloudComputersSection(
+    usage: CloudComputersUsage?,
+    failed: Boolean,
+    showSkeleton: Boolean,
+    currentUserId: String?,
+    isWorkspaceAdmin: Boolean,
+    activeChats: List<ActiveCloudChat>,
+    runningIndicator: @Composable (Int) -> Unit,
+    onOpenChat: (String) -> Unit,
+    onManageLimit: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val mine = usage?.activeFor(currentUserId) ?: 0
+    val others = usage?.othersActiveFor(currentUserId) ?: 0
+    val hasFiniteLimit = usage != null && usage.limit > 0
+    val available = usage?.available?.takeIf { it >= 0 }
+    val showManageLimit = isWorkspaceAdmin && hasFiniteLimit
+
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp).testTag("cloud-computers-section"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = colors.surfaceContainerLow,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier =
+                                Modifier.padding(vertical = 4.dp).semantics(
+                                    mergeDescendants = true,
+                                ) {
+                                    heading()
+                                },
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_cloud),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = colors.primary,
+                            )
+                            Text(
+                                stringResource(R.string.computers_cloud_title),
+                                style =
+                                    typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.onSurface,
+                            )
+                        }
+                        if (showManageLimit) {
+                            TextButton(
+                                onClick = onManageLimit,
+                                modifier =
+                                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .workspaceSearchFocusOutline(ButtonDefaults.textShape)
+                                        .testTag("cloud-manage-limit"),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(stringResource(R.string.computers_cloud_manage_limit))
+                                    Icon(
+                                        painterResource(UiR.drawable.okou_ic_open_in_new),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.computers_cloud_description),
+                        style = typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+
+                when {
+                    usage != null -> {
+                        CloudConcurrencyKpis(
+                            mine = mine,
+                            others = others,
+                            available = available,
+                        )
+                        if (hasFiniteLimit) {
+                            CloudConcurrencyBar(
+                                mine = mine,
+                                others = others,
+                                available = usage.available.coerceAtLeast(0),
+                            )
+                        }
+                        Text(
+                            stringResource(R.string.computers_cloud_isolation_note),
+                            style = typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        if (hasFiniteLimit && usage.available == 0) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().testTag("cloud-busy-callout"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.surfaceContainerHigh,
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        painterResource(UiR.drawable.okou_ic_schedule),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        stringResource(R.string.computers_cloud_busy_notice),
+                                        style = typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    failed -> {
+                        ContentReadFeedback(
+                            R.string.computers_cloud_load_failed,
+                            Modifier.fillMaxWidth().testTag("cloud-load-failed"),
+                        )
+                    }
+                    showSkeleton -> {
+                        CloudConcurrencySkeleton()
+                    }
+                }
+            }
+        }
+
+        if (activeChats.isNotEmpty() || usage != null) {
+            ComputersSectionHeading(
+                title = stringResource(R.string.computers_cloud_active_chats),
+                trailingLabel = activeChats.size.toString(),
+                topPadding = 4.dp,
+            )
+            if (activeChats.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth()) {
+                    activeChats.forEachIndexed { index, chat ->
+                        OkouSegmentedItem(
+                            position = SegmentedRowPosition(index, activeChats.size),
+                            onClick = { onOpenChat(chat.id) },
+                            modifier = Modifier.testTag("cloud-active-chat-${chat.id}"),
+                            leadingContent = {
+                                Box(
+                                    Modifier.size(24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    runningIndicator(index)
+                                }
+                            },
+                            trailingContent = {
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_chevron_right),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            },
+                        ) {
+                            Text(
+                                chat.title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            } else if (mine == 0) {
+                Text(
+                    stringResource(R.string.computers_cloud_no_active_chats),
+                    Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    style = typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            if (usage != null && mine != activeChats.size) {
+                Text(
+                    stringResource(R.string.computers_cloud_scope_hint),
+                    Modifier.padding(horizontal = 24.dp, vertical = 2.dp)
+                        .testTag("cloud-scope-hint"),
+                    style = typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudConcurrencyKpis(
+    mine: Int,
+    others: Int,
+    available: Int?,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < 260.dp || fontScale > 1.3f
+        val metrics = buildList {
+            add(
+                Triple(
+                    stringResource(R.string.computers_cloud_working_for_you),
+                    mine,
+                    colors.primary,
+                ),
+            )
+            add(
+                Triple(
+                    stringResource(R.string.computers_cloud_other_members),
+                    others,
+                    colors.secondary,
+                ),
+            )
+            if (available != null) {
+                add(
+                    Triple(
+                        stringResource(R.string.computers_cloud_available_now),
+                        available,
+                        colors.onSurface,
+                    ),
+                )
+            }
+        }
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((label, count, accent) in metrics) {
+                    Row(
+                        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            label,
+                            Modifier.weight(1f),
+                            style = typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            count.toString(),
+                            style =
+                                typography.titleMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            color = accent,
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                for ((label, count, accent) in metrics) {
+                    Column(
+                        Modifier.weight(1f).semantics(mergeDescendants = true) {},
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            count.toString(),
+                            style =
+                                typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            color = accent,
+                        )
+                        Text(
+                            label,
+                            style = typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal data class CloudBarSegment(
+    val left: Float,
+    val width: Float,
+)
+
+internal fun layoutCloudConcurrencySegments(
+    totalWidth: Float,
+    gapPx: Float,
+    counts: List<Int>,
+    rtl: Boolean,
+): List<CloudBarSegment> {
+    if (totalWidth <= 0f || counts.isEmpty()) return emptyList()
+    val total = counts.sum()
+    if (total <= 0) return emptyList()
+    val totalGap = gapPx * (counts.size - 1)
+    val usableWidth = (totalWidth - totalGap).coerceAtLeast(0f)
+    var x = 0f
+    return buildList(counts.size) {
+        for ((index, count) in counts.withIndex()) {
+            val width =
+                if (index == counts.lastIndex) (totalWidth - x).coerceAtLeast(0f)
+                else usableWidth * (count.toFloat() / total.toFloat())
+            val left = if (rtl) (totalWidth - x - width).coerceAtLeast(0f) else x
+            add(CloudBarSegment(left = left, width = width))
+            x += width + gapPx
+        }
+    }
+}
+
+@Composable
+private fun CloudConcurrencyBar(
+    mine: Int,
+    others: Int,
+    available: Int,
+) {
+    val colors = MaterialTheme.colorScheme
+    Canvas(
+        modifier =
+            Modifier.fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(colors.surfaceVariant)
+                .testTag("cloud-concurrency-bar"),
+    ) {
+        val segments = buildList {
+            if (mine > 0) add(mine to colors.primary)
+            if (others > 0) add(others to colors.secondary)
+            if (available > 0) add(available to colors.surfaceVariant)
+        }
+        if (segments.isEmpty()) return@Canvas
+        val bounds =
+            layoutCloudConcurrencySegments(
+                totalWidth = size.width,
+                gapPx = 2.dp.toPx(),
+                counts = segments.map { it.first },
+                rtl = layoutDirection == LayoutDirection.Rtl,
+            )
+        for ((index, bound) in bounds.withIndex()) {
+            drawRect(
+                color = segments[index].second,
+                topLeft = Offset(bound.left, 0f),
+                size = Size(bound.width, size.height),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CloudConcurrencySkeleton() {
+    val label = stringResource(R.string.computers_cloud_loading)
+    Column(
+        Modifier.fillMaxWidth().semantics { contentDescription = label },
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            repeat(3) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OkouSkeletonBlock(Modifier.width(36.dp).height(22.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth().height(12.dp))
+                }
+            }
+        }
+        OkouSkeletonBlock(Modifier.fillMaxWidth().height(8.dp), cornerRadius = 4.dp)
+    }
+}
+
+@Composable
+private fun ComputersSectionHeading(
+    title: String,
+    trailingLabel: String?,
+    topPadding: Dp,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = topPadding, bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WorkspaceSearchGroupHeading(
+            title,
+            Modifier.weight(1f),
+            topPadding = 0.dp,
+            bottomPadding = 0.dp,
+        )
+        if (trailingLabel != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                trailingLabel,
+                style =
+                    MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = "tnum",
+                        textDirection = TextDirection.Ltr,
+                    ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ComputerDirectoryRow(
+    device: RemoteDeviceItem,
+    presence: RemoteDeviceHostPresence?,
+    hasUpdate: Boolean,
+    updating: Boolean,
+    now: Instant,
+    dates: LocalActivityDates,
+    selected: Boolean,
+    segmented: SegmentedRowPosition,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val dotColor =
+        if (device.sharedWithMe) null
+        else
+            when (presence?.state) {
+                RemoteDeviceHostLiveState.Online -> colors.primary
+                RemoteDeviceHostLiveState.Offline -> colors.onSurfaceVariant
+                else -> null
+            }
+    val summary = remoteDeviceSummaryText(device, presence, now, dates)
+    val showUpdateBadge = !device.sharedWithMe && (updating || hasUpdate)
+
+    WorkspaceToolDirectoryRow(
+        title = device.displayName,
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        segmented = segmented,
+        leading = {
+            Icon(
+                painterResource(
+                    if (device.sharedWithMe) R.drawable.ic_group else UiR.drawable.okou_ic_computer,
+                ),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        supportingContent =
+            if (summary.isNotEmpty() || showUpdateBadge) {
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (summary.isNotEmpty()) {
+                            RemoteDeviceStatusText(
+                                text = summary,
+                                dotColor = dotColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (showUpdateBadge) {
+                            Text(
+                                stringResource(
+                                    if (updating) R.string.computers_updating
+                                    else R.string.computers_update_available,
+                                ),
+                                color = if (updating) colors.onSurfaceVariant else colors.primary,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            } else null,
+    )
+}
+
+@Composable
+private fun ComputersDirectorySkeleton(topOffset: Dp) {
+    val label = stringResource(R.string.computers_loading)
+    val type = MaterialTheme.typography
+    val count = 3
+    Column(
+        Modifier.fillMaxWidth().padding(top = topOffset).semantics { contentDescription = label },
+    ) {
+        repeat(count) { index ->
+            WorkspaceToolDirectoryRowSkeleton(
+                modifier = Modifier.testTag("computers-directory-skeleton-row"),
+                segmented = SegmentedRowPosition(index, count),
+                supportingContent = {
+                    WorkspaceToolDirectorySkeletonLine(
+                        type.bodyMedium.lineHeight,
+                        Modifier.width(156.dp),
+                    )
+                },
+            ) {
+                WorkspaceToolDirectorySkeletonLine(
+                    type.bodyLarge.lineHeight,
+                    Modifier.width(108.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComputersReadFailure(
+    failure: RemoteDeviceReadFailure,
+    modifier: Modifier,
+    layout: ContentIllustrationLayout,
+) {
+    if (failure == RemoteDeviceReadFailure.Unavailable) {
+        ContentReadFeedback(
+            R.string.computers_load_failed,
+            modifier.padding(top = 24.dp),
+        )
+    } else {
+        ContentReadFailure(
+            R.string.computers_load_failed,
+            modifier,
+            failureLayout = layout,
+        )
+    }
+}
+
+@Composable
+private fun ComputersDirectoryEmpty(
+    title: Int,
+    viewportHeight: Dp,
+    layout: ContentIllustrationLayout,
+    action: Int? = null,
+    onAction: () -> Unit = {},
+) {
+    val recovery: (@Composable () -> Unit)? =
+        if (action == null) null
+        else {
+            {
+                OkouActionButton(
+                    label = stringResource(action),
+                    onClick = onAction,
+                    treatment = OkouActionTreatment.Text,
+                )
+            }
+        }
+    ContentEmpty(
+        message = title,
+        viewportHeight = viewportHeight,
+        modifier = Modifier.padding(horizontal = 16.dp),
+        illustrationLayout = layout,
+        action = recovery,
+    )
+}
+
+@Composable
+internal fun RemoteDeviceStatusText(
+    text: String,
+    dotColor: Color?,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
+    if (dotColor == null) {
+        Text(
+            text = text,
+            modifier = modifier,
+            style = style,
+            color = color,
+            maxLines = maxLines,
+            overflow = overflow,
+        )
+        return
+    }
+    val density = LocalDensity.current
+    val dotId = "status-dot"
+    val annotated =
+        remember(text) {
+            buildAnnotatedString {
+                appendInlineContent(dotId, "\u2060")
+                append(text)
+            }
+        }
+    val inlineContent =
+        remember(dotColor, density) {
+            val dotWidth = with(density) { 12.dp.toSp() }
+            val dotHeight = with(density) { 7.dp.toSp() }
+            mapOf(
+                dotId to
+                    InlineTextContent(
+                        Placeholder(
+                            width = dotWidth,
+                            height = dotHeight,
+                            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                        ),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                            Box(Modifier.size(7.dp).background(dotColor, CircleShape))
+                        }
+                    },
+            )
+        }
+    Text(
+        text = annotated,
+        inlineContent = inlineContent,
+        modifier = modifier,
+        style = style,
+        color = color,
+        maxLines = maxLines,
+        overflow = overflow,
+    )
+}

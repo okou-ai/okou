@@ -124,9 +124,6 @@
     <string name="banking_revoke">रद्द करें</string>
     <string name="banking_revoke_title">बैंकिंग ऐक्सेस रद्द करें?</string>
     <string name="banking_revoke_body">इस कार्यक्षेत्र में चुने गए खातों का ऐक्सेस Okou के पास नहीं रहेगा। बैंक कनेक्शन बना रहेगा।</string>
-    <string name="banking_hour">1 घंटा</string>
-    <string name="banking_day">24 घंटे</string>
-    <string name="banking_week">7 दिन</string>
     <string name="banking_month">30 दिन</string>
     <string name="browser_input_title">ब्राउज़र में जानकारी भरने का अनुरोध</string>
     <string name="browser_input_enter">जानकारी भरें</string>
@@ -187,4 +184,8 @@
     <string name="elicitation_min_length">कम से कम %1$s वर्ण होने चाहिए।</string>
     <string name="elicitation_min_number">कम से कम %1$s होना चाहिए।</string>
     <string name="elicitation_select_at_least_one">कम से कम एक विकल्प चुनें।</string>
+    <string name="elicitation_view_details">विवरण देखें</string>
+    <string name="elicitation_load_failed">यह अनुरोध लोड नहीं हो सका।</string>
+    <string name="elicitation_notify_approval">सेव की गई मंज़ूरी चैट में भेजें</string>
+    <string name="elicitation_notify_refusal">सेव की गई अस्वीकृति चैट में भेजें</string>
 </resources>

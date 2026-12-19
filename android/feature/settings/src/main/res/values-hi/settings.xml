@@ -95,8 +95,6 @@
     <string name="settings_model_usage_scope">“%1$s” में सब्सक्रिप्शन टोकन उपयोग।</string>
     <string name="settings_refreshing_model_usage">मॉडल उपयोग रीफ़्रेश हो रहा है</string>
     <string name="settings_model_usage_refresh_failed">मॉडल उपयोग रीफ़्रेश नहीं हो सका। पिछली लोड की गई जानकारी दिखाई जा रही है।</string>
-    <string name="settings_model_usage_range_today">आज</string>
-    <string name="settings_model_usage_range_yesterday">कल</string>
     <string name="settings_model_usage_range_24h">पिछले 24 घंटे</string>
     <string name="settings_model_usage_range_7d">पिछले 7 दिन</string>
     <string name="settings_model_usage_range_billing_period">बिलिंग अवधि</string>
@@ -123,10 +121,10 @@
     <string name="settings_proactive_preparing">शेड्यूल तैयार हो रहा है…</string>
     <string name="settings_proactive_schedule_failed">आपकी पसंद सेव हो गई है। शेड्यूल की जाँच करें।</string>
     <string name="settings_morning_brief">सुबह का सारांश</string>
-    <string name="settings_morning_brief_detail">चुने गए समय क्षेत्र में सुबह 7:00 बजे से पहले मिलता है</string>
+    <string name="settings_morning_brief_detail">चुने गए समय क्षेत्र में सुबह 7:00 बजे से पहले मिलता है।</string>
     <string name="settings_morning_brief_save_failed">“सुबह का सारांश” की सेटिंग में बदलाव की पुष्टि नहीं हो पाई।</string>
     <string name="settings_suggestions">सुझाव</string>
-    <string name="settings_suggestions_detail">जुड़ी सामग्री जाँचें, प्रोफ़ाइल अपडेट करें और सुझाव दें</string>
+    <string name="settings_suggestions_detail">जुड़ी सामग्री जाँचें, प्रोफ़ाइल अपडेट करें और सुझाव दें।</string>
     <string name="settings_suggestions_partial">आंशिक रूप से चालू</string>
     <string name="settings_suggestions_hourly_only">फ़िलहाल केवल सामग्री की जाँच और प्रोफ़ाइल का अपडेट होता है।</string>
     <string name="settings_suggestions_cards_only">फ़िलहाल केवल सुझाव कार्ड मिलते हैं।</string>
@@ -235,5 +233,4 @@
     <string name="palette_golden_hour">Golden hour</string>
     <string name="preference_color_theme">कलर थीम</string>
     <string name="preference_language">भाषा</string>
-    <string name="settings_timezone">समय क्षेत्र</string>
 </resources>

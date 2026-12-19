@@ -378,7 +378,7 @@ async fn next_event(view: &mut Option<View>) -> Option<Event> {
     }
 }
 
-async fn interact(io: tokio::io::DuplexStream, hub: &Hub) -> io::Result<()> {
+async fn interact(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) -> io::Result<()> {
     let viewer = Uuid::new_v4();
     let (mut reader, mut out) = tokio::io::split(io);
     let mut view: Option<View> = None;
@@ -464,9 +464,12 @@ async fn interact(io: tokio::io::DuplexStream, hub: &Hub) -> io::Result<()> {
 
 pub(super) async fn serve(
     stream: impl AsyncRead + AsyncWrite + Unpin,
-    secret: [u8; 32],
+    auth: super::desktop::InteractiveAuth,
     hub: &Hub,
 ) -> io::Result<()> {
+    let super::desktop::InteractiveAuth::Paired(secret) = auth else {
+        return interact(stream, hub).await;
+    };
     let (link, io) = tokio::io::duplex(65536);
     tokio::select! {
         result=super::desktop::terminal_link(stream,secret,link)=>result,

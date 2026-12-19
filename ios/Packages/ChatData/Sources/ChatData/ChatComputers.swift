@@ -115,7 +115,7 @@ extension ChatRemoteDevices {
   }
 
   /// The renderer receives only the selected host's short-lived Control ticket.
-  /// Desktop and Terminal each require a separate, single-use pairing.
+  /// Desktop and Terminal each require separate, single-use authorization.
   public func open(_ session: ChatComputer.Session) async throws -> Data {
     struct Open: Encodable {
       let connectionId: String
@@ -131,18 +131,28 @@ extension ChatRemoteDevices {
     ).data
   }
 
-  public func pair(_ session: ChatComputer.Session, sessionID: UUID) async throws -> Data {
-    struct Pair: Encodable {
+  public func authorizeStream(
+    _ session: ChatComputer.Session, sessionID: UUID, streamGrants: Bool
+  ) async throws -> Data {
+    struct Request: Encodable {
       let connectionId: String
       let sessionId: String
       let operation: String
-      let transport = "iroh"
+      let transport: String?
     }
-    let body = Pair(
+    let request = Request(
       connectionId: session.connectionID.uuidString.lowercased(),
-      sessionId: sessionID.uuidString.lowercased(), operation: session.mode.rawValue)
+      sessionId: sessionID.uuidString.lowercased(), operation: session.mode.rawValue,
+      transport: streamGrants ? nil : "iroh")
+    let body = try JSONEncoder().encode(request)
+    // Negotiate once from the authenticated welcome. A refusal ends the attempt.
+    if streamGrants {
+      return try await client.data(
+        "/api/node-tunnel/v3/authorize-stream", method: "POST", body: body
+      ).data
+    }
     return try await client.data(
-      "/api/node-tunnel/pair-stream", method: "POST", body: JSONEncoder().encode(body)
+      "/api/node-tunnel/pair-stream", method: "POST", body: body
     ).data
   }
 }

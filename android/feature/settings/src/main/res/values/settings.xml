@@ -100,8 +100,6 @@
     <string name="settings_model_usage_scope">Subscription token usage in “%1$s”.</string>
     <string name="settings_refreshing_model_usage">Refreshing model usage</string>
     <string name="settings_model_usage_refresh_failed">Couldn’t refresh model usage. Showing the last loaded usage.</string>
-    <string name="settings_model_usage_range_today">Today</string>
-    <string name="settings_model_usage_range_yesterday">Yesterday</string>
     <string name="settings_model_usage_range_24h">Last 24 hours</string>
     <string name="settings_model_usage_range_7d">Last 7 days</string>
     <string name="settings_model_usage_range_billing_period">Billing period</string>
@@ -128,10 +126,10 @@
     <string name="settings_proactive_preparing">Preparing the schedule…</string>
     <string name="settings_proactive_schedule_failed">Your choice was saved. The schedule needs attention.</string>
     <string name="settings_morning_brief">Morning Brief</string>
-    <string name="settings_morning_brief_detail">Delivered before 7:00 AM in your selected time zone</string>
+    <string name="settings_morning_brief_detail">Delivered before 7:00 AM in your selected time zone.</string>
     <string name="settings_morning_brief_save_failed">Couldn’t confirm the change to Morning Brief.</string>
     <string name="settings_suggestions">Suggestions</string>
-    <string name="settings_suggestions_detail">Check connected content, update your profile, and offer suggestions</string>
+    <string name="settings_suggestions_detail">Check connected content, update your profile, and offer suggestions.</string>
     <string name="settings_suggestions_partial">Partially enabled</string>
     <string name="settings_suggestions_hourly_only">Currently only checks content and updates your profile.</string>
     <string name="settings_suggestions_cards_only">Currently only delivers suggestion cards.</string>
@@ -241,5 +239,4 @@
     <string name="palette_golden_hour">Golden hour</string>
     <string name="preference_color_theme">Color theme</string>
     <string name="preference_language">Language</string>
-    <string name="settings_timezone">Time zone</string>
 </resources>

@@ -16,6 +16,7 @@ import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.state.ComputersDirectoryState
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.ConversationLinkReturn
@@ -189,11 +190,13 @@ internal fun resolveSelectedHubDetail(
     hubSelectedConnectorTarget: ConnectorTarget?,
     hubSelectedArtifactId: String?,
     hubCreatingCustomConnector: Boolean = false,
+    hubSelectedComputerId: String? = null,
 ): HubDetailKind? =
     when {
         hubSelectedWorkflowId != null -> HubDetailKind.Workflow
         hubSelectedConnectorTarget != null || hubCreatingCustomConnector -> HubDetailKind.Connector
         hubSelectedArtifactId != null -> HubDetailKind.Artifact
+        hubSelectedComputerId != null -> HubDetailKind.Computer
         else -> null
     }
 
@@ -209,6 +212,7 @@ internal fun resolveActiveHubDetailKind(
             wide && searchType == WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
             wide && searchType == WorkspaceSearchType.Connectors -> HubDetailKind.Connector
             wide && searchType == WorkspaceSearchType.Artifacts -> HubDetailKind.Artifact
+            wide && searchType == WorkspaceSearchType.Computers -> HubDetailKind.Computer
             else -> null
         }
 
@@ -469,6 +473,7 @@ internal enum class WorkspaceFallbackBackStep {
     CloseCodeReader,
     CloseHubArtifactDetail,
     CloseHubConnectorDetail,
+    CloseHubComputerDetail,
     CloseSearch,
     Back,
 }
@@ -485,6 +490,8 @@ internal fun resolveFallbackBackStep(
             WorkspaceFallbackBackStep.CloseHubArtifactDetail
         searchActive && selectedHubDetail == HubDetailKind.Connector ->
             WorkspaceFallbackBackStep.CloseHubConnectorDetail
+        searchActive && selectedHubDetail == HubDetailKind.Computer ->
+            WorkspaceFallbackBackStep.CloseHubComputerDetail
         searchOwnsFallbackBack -> WorkspaceFallbackBackStep.CloseSearch
         else -> WorkspaceFallbackBackStep.Back
     }
@@ -1050,10 +1057,12 @@ internal data class WorkspaceHubVisibility(
     val searchWorkflowsAvailable: Boolean,
     val searchArtifactsAvailable: Boolean,
     val searchConnectorsAvailable: Boolean,
+    val searchComputersAvailable: Boolean = false,
     val hubSelectedArtifactId: String?,
     val hubSelectedWorkflowId: String?,
     val hubSelectedConnectorTarget: ConnectorTarget?,
     val hubCreatingCustomConnector: Boolean = false,
+    val hubSelectedComputerId: String? = null,
     val selectedHubDetail: HubDetailKind?,
     val activeHubDetailKind: HubDetailKind?,
     val phoneHubDetailVisible: Boolean,
@@ -1070,6 +1079,10 @@ internal data class WorkspaceHubVisibility(
     val connectorsOpen: Boolean,
     val selectedConnector: ConnectorTarget?,
     val connectorDirectoryVisible: Boolean,
+    val computersCatalogOpen: Boolean = false,
+    val computersDirectoryVisible: Boolean = false,
+    val computersAllSearchOpen: Boolean = false,
+    val computersHubOpen: Boolean = false,
 )
 
 internal fun computeWorkspaceHubVisibility(
@@ -1077,6 +1090,7 @@ internal fun computeWorkspaceHubVisibility(
     workflowRoute: WorkflowsRoute,
     artifactSelectedId: String?,
     connectorDirectory: ConnectorDirectoryState,
+    computersDirectory: ComputersDirectoryState = ComputersDirectoryState(),
     activeHubSearchType: WorkspaceSearchType,
     activeHubSearchKeyword: String,
     showingDirectConnector: Boolean,
@@ -1085,6 +1099,7 @@ internal fun computeWorkspaceHubVisibility(
     hasWorkflows: Boolean,
     hasArtifacts: Boolean,
     hasConnectors: Boolean,
+    hasComputers: Boolean = false,
     hasListOwner: Boolean,
     hubCreatingCustomConnector: Boolean = false,
     pendingCreatedCustomConnector: ConnectorTarget? = null,
@@ -1112,12 +1127,14 @@ internal fun computeWorkspaceHubVisibility(
         (connectorDirectory.target ?: pendingCreatedCustomConnector).takeIf { workspaceSearchOpen }
     val creatingCustomConnector =
         workspaceSearchOpen && hubSelectedConnectorTarget == null && hubCreatingCustomConnector
+    val hubSelectedComputerId = computersDirectory.deviceId.takeIf { workspaceSearchOpen }
     val selectedHubDetail =
         resolveSelectedHubDetail(
             hubSelectedWorkflowId,
             hubSelectedConnectorTarget,
             hubSelectedArtifactId,
             hubCreatingCustomConnector = creatingCustomConnector,
+            hubSelectedComputerId = hubSelectedComputerId,
         )
     val activeHubDetailKind =
         resolveActiveHubDetailKind(
@@ -1167,6 +1184,15 @@ internal fun computeWorkspaceHubVisibility(
     val connectorDirectoryVisible =
         connectorsCatalogOpen &&
             (wide || (hubSelectedConnectorTarget == null && !creatingCustomConnector))
+    val computersCatalogOpen = searchActive && activeHubSearchType == WorkspaceSearchType.Computers
+    val computersDirectoryVisible = computersCatalogOpen && (wide || hubSelectedComputerId == null)
+    val computersAllSearchOpen =
+        searchActive &&
+            activeHubSearchType == WorkspaceSearchType.All &&
+            activeHubSearchKeyword.isNotEmpty()
+    val computersHubOpen =
+        searchActive &&
+            (computersCatalogOpen || computersAllSearchOpen || hubSelectedComputerId != null)
     return WorkspaceHubVisibility(
         artifactSource = artifactSource,
         showingDirectConnector = showingDirectConnector,
@@ -1178,10 +1204,12 @@ internal fun computeWorkspaceHubVisibility(
         searchWorkflowsAvailable = hasWorkflows || !hasListOwner,
         searchArtifactsAvailable = hasArtifacts || !hasListOwner,
         searchConnectorsAvailable = hasConnectors || !hasListOwner,
+        searchComputersAvailable = hasComputers || !hasListOwner,
         hubSelectedArtifactId = hubSelectedArtifactId,
         hubSelectedWorkflowId = hubSelectedWorkflowId,
         hubSelectedConnectorTarget = hubSelectedConnectorTarget,
         hubCreatingCustomConnector = creatingCustomConnector,
+        hubSelectedComputerId = hubSelectedComputerId,
         selectedHubDetail = selectedHubDetail,
         activeHubDetailKind = activeHubDetailKind,
         phoneHubDetailVisible = phoneHubDetailVisible,
@@ -1198,5 +1226,9 @@ internal fun computeWorkspaceHubVisibility(
         connectorsOpen = connectorsOpen,
         selectedConnector = selectedConnector,
         connectorDirectoryVisible = connectorDirectoryVisible,
+        computersCatalogOpen = computersCatalogOpen,
+        computersDirectoryVisible = computersDirectoryVisible,
+        computersAllSearchOpen = computersAllSearchOpen,
+        computersHubOpen = computersHubOpen,
     )
 }

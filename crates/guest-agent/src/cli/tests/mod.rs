@@ -31,6 +31,7 @@ fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestCon
         resume_session_id: String::new(),
         api_start_time: String::new(),
         debug_run: false,
+        telemetry_rpc: false,
         integration_heartbeat: None,
         agent_execution_timeout: None,
         disallowed_tools: String::new(),
@@ -88,6 +89,7 @@ pub(super) fn runtime_for_command_test<'a>(
     user_env: &'a HashMap<String, String>,
 ) -> CliRuntimeConfig<'a> {
     CliRuntimeConfig {
+        passive_voice: None,
         framework,
         run_id: Cow::Borrowed("run-exec-boundary-test"),
         prompt: Cow::Borrowed(prompt),

@@ -214,7 +214,17 @@ export function createComposerHomeSignals(
     clearTask$,
     actions,
   );
-  return { ...home, swap$: createHomeSwapCommand(home, openTask$) };
+  const activateCapability$ = command(
+    async ({ set }, target: HomeCapability, signal: AbortSignal) => {
+      await set(home.openCapability$, target, signal);
+      set(actions.focusEditor$);
+    },
+  );
+  return {
+    ...home,
+    activateCapability$,
+    swap$: createHomeSwapCommand(home, openTask$),
+  };
 }
 
 /** Remember Create's type separately from the active submission intent. */

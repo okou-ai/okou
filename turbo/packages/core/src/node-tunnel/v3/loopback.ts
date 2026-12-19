@@ -1,5 +1,5 @@
 import { loopbackProofSchema } from "@okouai/api-contracts/validators/computer-use";
-import type { NodeTunnelV3ConnectResponse } from "@okouai/api-contracts/contracts/node-tunnel";
+import type { TunnelV3DialGrant } from "./client";
 import { boolean, number, object, string, uuid } from "zod";
 import { NodeTunnelError, type NativeTunnelLink } from "../session";
 import { ByteStreamChannel } from "./mux";
@@ -109,7 +109,7 @@ export async function probeLoopback(signal: AbortSignal) {
         ticket,
         target,
         bridgeNonce,
-      }: NodeTunnelV3ConnectResponse): Promise<NativeTunnelLink> {
+      }: TunnelV3DialGrant): Promise<NativeTunnelLink> {
         if (bridgeNonce !== proof.nonce)
           throw new NodeTunnelError(
             "unauthorized",

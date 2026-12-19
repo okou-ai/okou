@@ -15,7 +15,7 @@ import type { PickedThreadInputEvent } from "./types";
 const ANTIGRAVITY_RUNTIME_OVERRIDES_PROMPT =
   "# Antigravity Runtime Overrides\nNever deliver via <appDataDir>/brain/, ArtifactMetadata, /artifact, file:// or desktop controls. Use active integration's `upload-file` or publish before reporting success.";
 
-export const RESTRICTED_EXPLICIT_CONTENT_PROMPT = [
+const RESTRICTED_EXPLICIT_CONTENT_PROMPT = [
   "# Restricted Explicit Content",
   "",
   "Do not create, continue, rewrite, transform, or facilitate any of the following:",

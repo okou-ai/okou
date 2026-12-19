@@ -189,6 +189,7 @@ mod tests {
         let claude_dir = home.join(".claude").to_string_lossy().into_owned();
         let codex_dir = home.join(".codex").to_string_lossy().into_owned();
         CliRuntimeConfig {
+            passive_voice: None,
             framework,
             run_id: Cow::Borrowed("run-test"),
             prompt: Cow::Borrowed("hello"),

@@ -150,7 +150,8 @@ internal fun WorkspaceListPaneHost(
                                 hub.hubSelectedArtifactId == null &&
                                 frame.workflowRoute.id == null &&
                                 hub.hubSelectedConnectorTarget == null &&
-                                !hub.hubCreatingCustomConnector,
+                                !hub.hubCreatingCustomConnector &&
+                                hub.hubSelectedComputerId == null,
                     )
                     .testTag("chat_search")
             } else modifier,
@@ -200,6 +201,15 @@ internal fun WorkspaceListPaneHost(
                 connectorReturnFocus = frame.connectorReturnFocus,
                 connectorAnnouncements = chrome.connectorDirectoryAnnouncements,
                 connectorSelectedTarget = frame.connectorSelectedTarget,
+                computers = models.computers,
+                computersDirectory = state.computersDirectory,
+                computersPosition = chrome.computersPosition,
+                computersReturnFocus = frame.computersReturnFocus,
+                computersAnnouncements = chrome.computersDirectoryAnnouncements,
+                computerSelectedId = hub.hubSelectedComputerId,
+                currentUserId = models.actionUserId,
+                computerLimit = models.computerLimit,
+                isWorkspaceAdmin = models.isWorkspaceAdmin,
                 searchInputFocus = chrome.searchInputFocus,
                 wide = listWidth != null,
                 workspaceReady = frame.workspaceReady,
@@ -207,6 +217,7 @@ internal fun WorkspaceListPaneHost(
                 searchWorkflowsAvailable = hub.searchWorkflowsAvailable,
                 searchArtifactsAvailable = hub.searchArtifactsAvailable,
                 searchConnectorsAvailable = hub.searchConnectorsAvailable,
+                searchComputersAvailable = hub.searchComputersAvailable,
                 handoffPending = frame.handoffPending,
                 createError = frame.workflowDraftError?.takeIf { it.workflowId == null }?.message,
                 onSelectType = actions::selectHubSearchType,
@@ -240,6 +251,7 @@ internal fun WorkspaceListPaneHost(
                 onOpenSearchWorkflow = actions::openSearchWorkflow,
                 onOpenSearchArtifact = actions::openSearchArtifact,
                 onOpenSearchConnector = actions::openSearchConnector,
+                onOpenSearchComputer = actions::openSearchComputer,
                 onSelectArtifactFilter = actions::selectArtifactFilter,
                 onSelectArtifactItem = actions::selectArtifactItem,
                 onSelectWorkflowScope = actions::selectWorkflowScope,
@@ -252,6 +264,9 @@ internal fun WorkspaceListPaneHost(
                 restoreCreateCustomConnectorFocus = chrome.restoreCreateCustomFocus,
                 onCreateCustomConnector = actions::openNewCustomConnector,
                 onCreateCustomConnectorFocusRestored = { chrome.restoreCreateCustomFocus = false },
+                onSelectComputersScope = actions::selectComputersScope,
+                onSelectComputerItem = actions::selectComputerItem,
+                onManageCloudLimit = actions::manageCloudComputersLimit,
             )
         } else {
             WorkspaceChatListPane(

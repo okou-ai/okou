@@ -10,8 +10,14 @@ import type {
   RestorableAttachment,
 } from "./chat-draft.ts";
 import type { ComposerTaskChipsSignals } from "./composer-task-chips.ts";
-import type { ComposerTemplateAttachment } from "./tiptap-workflow-composer.ts";
-import type { ComposerUiSignalGroups } from "./chat-composer.ts";
+import type {
+  ComposerTemplateAttachment,
+  WorkflowComposerSignals,
+} from "./tiptap-workflow-composer.ts";
+import type {
+  ComposerImagePreview,
+  ComposerUiSignalGroups,
+} from "./chat-composer.ts";
 import type { ComposerConnectorSignals } from "./connectors.ts";
 import { loadCustomTemplateCatalog$ } from "./custom-template-library.ts";
 
@@ -80,6 +86,77 @@ export function createComposerTemplateSelection(
       await set(saveDraft$, signal);
     },
   );
+}
+
+export function createComposerTemplatePreviewConfirmation({
+  editor,
+  taskChips,
+  templates,
+  selectTemplateAndSave$,
+}: {
+  readonly editor: WorkflowComposerSignals["editor"];
+  readonly taskChips: ComposerTaskChipsSignals;
+  readonly templates: ComposerUiSignalGroups["template"];
+  readonly selectTemplateAndSave$: ReturnType<
+    typeof createComposerTemplateSelection
+  >;
+}) {
+  const confirmImageTemplatePreview$ = command(
+    async ({ set }, image: ComposerImagePreview, signal: AbortSignal) => {
+      set(templates.setTemplatePreviewFinalFocus$, editor.view.dom);
+      set(templates.closeTemplatePreview$);
+      await set(taskChips.insertTemplateAndSave$, image, signal);
+    },
+  );
+  const confirmTemplatePreviewSelection$ = command(
+    async (
+      { set },
+      value: GenerationTemplateRequest,
+      builtInAttachment: ComposerTemplateAttachment | undefined,
+      signal: AbortSignal,
+    ) => {
+      set(templates.setTemplatePreviewFinalFocus$, editor.view.dom);
+      const selecting = set(
+        selectTemplateAndSave$,
+        value,
+        builtInAttachment,
+        signal,
+      );
+      set(templates.closeTemplatePreview$);
+      await selecting;
+    },
+  );
+  const confirmWebsiteTemplatePreview$ = command(
+    async (
+      { set },
+      selection: {
+        readonly template: GenerationTemplateRequest;
+        readonly attachment: ComposerTemplateAttachment;
+      },
+      example:
+        { readonly prompt: string; readonly fromPage: boolean } | undefined,
+      signal: AbortSignal,
+    ) => {
+      set(templates.setTemplatePreviewFinalFocus$, editor.view.dom);
+      set(templates.closeTemplatePreview$);
+      if (example === undefined) {
+        await set(taskChips.insertTemplateAndSave$, selection, signal);
+      } else {
+        await set(
+          taskChips.websiteExamples.choose$,
+          selection,
+          example.prompt,
+          example.fromPage,
+          signal,
+        );
+      }
+    },
+  );
+  return {
+    confirmImageTemplatePreview$,
+    confirmTemplatePreviewSelection$,
+    confirmWebsiteTemplatePreview$,
+  };
 }
 
 export function createComposerDraftActions(

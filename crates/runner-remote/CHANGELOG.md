@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.25](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.24...runner-remote-v0.37.25) (2026-12-19)
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
 ## [0.37.24](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.23...runner-remote-v0.37.24) (2026-12-18)
 
 ## [0.37.23](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.22...runner-remote-v0.37.23) (2026-12-18)

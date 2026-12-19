@@ -1,3 +1,5 @@
+import type { InteractiveAccess } from "@okouai/core/node-tunnel/browser";
+import type { NodeTunnelStream } from "@okouai/core/node-tunnel/session";
 import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
 import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
 import { runDesktopClient } from "../../../turbo/apps/platform/src/signals/remote-desktop-client";
@@ -57,7 +59,15 @@ export function show(phase: string, state?: object) {
   if (!signal.aborted) void bridge.postMessage({ phase, ...state });
 }
 
-async function pair(config: Config) {
+function credential(grant: object, key: string): string {
+  const value: unknown = Reflect.get(grant, key);
+  if (typeof value !== "string" || !value) {
+    throw new Error("Missing stream credential");
+  }
+  return value;
+}
+
+async function openStream(config: Config) {
   const response = JSON.parse(config.authorization);
   if (response.service !== "control" || !config.tunnel) {
     throw new Error("Missing Control credentials");
@@ -87,19 +97,34 @@ async function pair(config: Config) {
   ) {
     throw new Error("Unexpected control negotiation");
   }
-  const grant = JSON.parse(
-    await bridge.postMessage({ pair: welcome.sessionId }),
+  const streamGrants = welcome.streamGrants === true;
+  const grant: unknown = JSON.parse(
+    await bridge.postMessage({ sessionId: welcome.sessionId, streamGrants }),
   );
   signal.throwIfAborted();
+  if (!grant || typeof grant !== "object") {
+    throw new Error("Missing stream authorization");
+  }
   const target = config.mode === "terminal" ? "svc:terminal" : "svc:screen";
-  const stream = await session.openStream(target, {
-    signal,
-    pairId: grant.pairId,
-  });
+  let access: InteractiveAccess;
+  let stream: NodeTunnelStream;
+  if (streamGrants) {
+    access = { kind: "quic", id: credential(grant, "id") };
+    stream = await session.openStream(target, {
+      signal,
+      authorization: { ticket: credential(grant, "ticket") },
+    });
+  } else {
+    access = { kind: "paired", key: credential(grant, "pairingKey") };
+    stream = await session.openStream(target, {
+      signal,
+      pairId: credential(grant, "pairId"),
+    });
+  }
   return {
     session,
     stream,
-    pairingKey: grant.pairingKey,
+    access,
     close,
     // The viewer owns a single stream. A side stream cannot silently obtain
     // a new ticket or extend the authorization of this document.
@@ -113,11 +138,11 @@ async function pair(config: Config) {
 }
 
 async function run(config: Config) {
-  const paired = await pair(config);
+  const opened = await openStream(config);
   signal.throwIfAborted();
   if (config.mode === "desktop") {
     await runDesktopClient(
-      { ...paired, watching: config.watching, resolution: 1080 },
+      { ...opened, watching: config.watching, resolution: 1080 },
       viewport,
       { lifetime: signal, stop },
       (phase, client) => {
@@ -138,8 +163,8 @@ async function run(config: Config) {
     return;
   }
   await runTerminal({
-    stream: paired.stream,
-    pairingKey: paired.pairingKey,
+    stream: opened.stream,
+    access: opened.access,
     viewport,
     signal,
     resume: config.resume,

@@ -31,6 +31,7 @@ fn producer_bytes_round_trip_through_consumer() {
 #[test]
 fn consumer_rejects_invalid_shapes() {
     for bytes in [
+        br#"{"type":"active-input","eventId":"b1e2ad6d-930a-4d51-aa40-7952d54f978b","text":"hello","innerVoice":true,"voice":{"fileIds":[],"transcribePrompt":"hello"}}"#.as_slice(),
         br#"{"type":"active-input""#.as_slice(),
         br#"{}"#.as_slice(),
         br#"{"eventId":"b1e2ad6d-930a-4d51-aa40-7952d54f978b","text":"hello"}"#.as_slice(),

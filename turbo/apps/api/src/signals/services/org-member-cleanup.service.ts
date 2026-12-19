@@ -163,7 +163,7 @@ export const cleanupOrgMemberResources$ = command(
     const db = set(writeDb$);
     const revoked = await set(commitOrgMemberRunRevocation$, args, signal);
     await notifyRevokedOrgMemberRuns(revoked, onSlotsReleased, signal);
-    const remoteConfirmed = await set(removeMemberRemoteAccess$, args, signal);
+    await set(removeMemberRemoteAccess$, args, signal);
     await set(cleanupMemberMessageIntegrations$, args, signal);
     const currentTime = nowDate();
     // Ordinary event and schedule automations stop immediately on departure.
@@ -249,9 +249,6 @@ export const cleanupOrgMemberResources$ = command(
 
     await set(deleteMemberInitialization$, args, signal);
     signal.throwIfAborted();
-    if (!remoteConfirmed) {
-      throw new Error("Pending remote access revocation for departing member");
-    }
   },
 );
 

@@ -516,6 +516,9 @@ export const rustTypeBindings = [
         fields: {
           eventId: ["Source chat-event identity to declare steered."],
           prompt: ["Materialized prompt sent to the active Guest."],
+          innerVoice: [
+            "Internal reminder that still requires a steered declaration.",
+          ],
           voice: ["Ordered voice attachment metadata for native audio input."],
         },
       },

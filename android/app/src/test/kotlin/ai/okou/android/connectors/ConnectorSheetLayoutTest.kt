@@ -141,8 +141,14 @@ class ConnectorSheetLayoutTest {
                 connectors.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 assertFullLabelVisible("Conectores")
 
+                val computers = compose.onNodeWithTag("search_type_Computers")
                 val filter = compose.onNode(hasContentDescription("Filtrar conectores"))
                 connectors.performKeyInput { pressKey(Key.DirectionRight) }
+                computers.assertIsFocused()
+                assertFullLabelVisible("Equipos")
+                connectors.assertIsSelected()
+
+                computers.performKeyInput { pressKey(Key.DirectionRight) }
                 filter.assertIsFocused()
                 connectors.assertIsSelected()
 

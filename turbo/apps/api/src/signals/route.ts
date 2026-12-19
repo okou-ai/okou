@@ -201,7 +201,7 @@ import { pushSubscriptionsRoutes } from "./routes/push-subscriptions";
 import { realtimeTokenRoutes } from "./routes/realtime-token";
 import { registryResourceDownloadRoutes } from "./routes/registry-resources-download";
 import { runModelsRoutes } from "./routes/run-models";
-import { runSecondaryContextRoutes } from "./routes/run-secondary-context";
+import { runInnerVoiceRoutes } from "./routes/run-inner-voice";
 import { runPhaseTimingRoutes } from "./routes/run-phase-timing";
 import { runnerBrowserRoutes } from "./routes/runner-browser";
 import { runnerCancellationRoutes } from "./routes/runner-cancellation";
@@ -413,7 +413,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...builtinTemplatesRoutes,
   ...runModelsRoutes,
   ...runPhaseTimingRoutes,
-  ...runSecondaryContextRoutes,
+  ...runInnerVoiceRoutes,
   ...meModelProvidersDeleteRoutes,
   ...meModelProviderAccountRoutes,
   ...meModelProvidersListRoutes,

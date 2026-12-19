@@ -259,11 +259,7 @@ async fn home_image_cache_gc_cleans_shared_cache_root() {
     tokio::fs::write(&tmp, b"partial image").await.unwrap();
     run_home_image_cache_with_home(
         HomeImageCacheArgs {
-            command: HomeImageCacheCommand::Gc(HomeImageCacheGcArgs {
-                dry_run: false,
-                api_url: None,
-                token: None,
-            }),
+            command: HomeImageCacheCommand::Gc(HomeImageCacheGcArgs { dry_run: false }),
         },
         &home,
     )
@@ -284,11 +280,7 @@ async fn home_image_cache_gc_dry_run_preserves_files() {
     tokio::fs::write(&tmp, b"partial image").await.unwrap();
     run_home_image_cache_with_home(
         HomeImageCacheArgs {
-            command: HomeImageCacheCommand::Gc(HomeImageCacheGcArgs {
-                dry_run: true,
-                api_url: None,
-                token: None,
-            }),
+            command: HomeImageCacheCommand::Gc(HomeImageCacheGcArgs { dry_run: true }),
         },
         &home,
     )

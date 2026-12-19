@@ -19,6 +19,7 @@ import ai.okou.android.api.generated.InputStatusVariant2
 import ai.okou.android.api.generated.InputStatusVariant2Status
 import ai.okou.android.api.generated.InputStatusVariant3
 import ai.okou.android.api.generated.InputStatusVariant3Status
+import ai.okou.android.api.generated.OrgMembersMembersItemRole
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
@@ -83,6 +84,12 @@ import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
 import ai.okou.android.preferences.MemberPreferencesUpdate
 import ai.okou.android.preferences.initialLocale
+import ai.okou.android.remotedevices.CanonicalRemoteDeviceDirectoryService
+import ai.okou.android.remotedevices.CloudComputersMemberUsage
+import ai.okou.android.remotedevices.CloudComputersUsage
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
+import ai.okou.android.remotedevices.RemoteDeviceWorkspaceResources
+import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.settings.BuiltInToolsService
 import ai.okou.android.settings.CanonicalWorkspaceSettingsService
 import ai.okou.android.settings.DefaultModelPreferenceUpdate
@@ -152,10 +159,16 @@ interface WorkspaceSession :
     val browserUserActions: ai.okou.android.chat.BrowserUserActionService?
         get() = null
 
+    val memberConfirmations: ai.okou.android.chat.MemberConfirmationService?
+        get() = null
+
     val workflowService: WorkflowService?
         get() = null
 
     val remoteDevices: RemoteDeviceActionService?
+        get() = null
+
+    val remoteDeviceDirectory: RemoteDeviceDirectoryService?
         get() = null
 
     suspend fun organization(): Organization
@@ -239,10 +252,48 @@ class CanonicalWorkspaceSession(
         )
     override val browserSessions = ai.okou.android.chat.BrowserSessionService(api)
     override val bankingActions = ai.okou.android.chat.BankingActionService(api)
+    override val memberConfirmations = ai.okou.android.chat.MemberConfirmationService(api)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(transport)
     override val remoteDevices: RemoteDeviceActionService =
         CanonicalRemoteDeviceActionService(transport, api::reverify)
+    private val remoteDeviceWorkspaceResources =
+        object : RemoteDeviceWorkspaceResources {
+            override suspend fun orgMembers(): List<WorkspaceMemberSummary> =
+                api.orgMembers().members.map { member ->
+                    WorkspaceMemberSummary(
+                        userId = member.userId,
+                        email = member.email,
+                        firstName = member.firstName,
+                        lastName = member.lastName,
+                        imageUrl = member.imageUrl,
+                        isAdmin = member.role == OrgMembersMembersItemRole.ADMIN,
+                    )
+                }
+
+            override suspend fun cloudComputersUsage(): CloudComputersUsage {
+                val concurrency = api.runsQueue().concurrency
+                return CloudComputersUsage(
+                    limit = concurrency.limit.toInt(),
+                    active = concurrency.active.toInt(),
+                    available = concurrency.available.toInt(),
+                    memberUsage =
+                        concurrency.memberUsage.map { usage ->
+                            CloudComputersMemberUsage(
+                                userId = usage.userId,
+                                displayName = usage.displayName,
+                                active = usage.active.toInt(),
+                            )
+                        },
+                )
+            }
+        }
+    override val remoteDeviceDirectory: RemoteDeviceDirectoryService =
+        CanonicalRemoteDeviceDirectoryService(
+            transport = transport,
+            reverify = api::reverify,
+            workspaceResources = remoteDeviceWorkspaceResources,
+        )
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
     override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)

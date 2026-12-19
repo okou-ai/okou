@@ -5,6 +5,8 @@ import ai.okou.android.chat.ConversationLink
 import ai.okou.android.connectors.ConnectorDetailHost
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.DirectConnectorDetailScreen
+import ai.okou.android.remotedevices.ComputerDetailHost
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowDraftReturn
 import ai.okou.android.state.WorkflowsRoute
@@ -209,6 +211,25 @@ internal fun WorkspaceHubDetailHost(
                 dismissEditorExit = { chrome.pendingCustomEditorExit = null },
                 webOrigin = BuildConfig.WEB_ORIGIN,
                 handleCleanCreateBack = false,
+            )
+        }
+        HubDetailKind.Computer -> {
+            // Retain selected computer id across the phone Pop exit.
+            val selectedComputerId =
+                retainLivePageContent(interactive, frame.hub.hubSelectedComputerId)
+            ComputerDetailHost(
+                model = models.computers,
+                state =
+                    models.computers?.uiState?.collectAsStateWithLifecycle()?.value
+                        ?: remember { RemoteDeviceDirectoryUiState() },
+                selectedId = selectedComputerId,
+                currentUserId = models.actionUserId,
+                wide = frame.listWidth != null,
+                detailAnnouncements = chrome.computersDetailAnnouncements,
+                actionsEnabled = frame.workspaceReady,
+                startupRecovery = startupRecovery.takeIf { models.chats == null },
+                onBack = actions::closeHubComputerDetail,
+                onDeleted = actions::handleDeletedHubComputer,
             )
         }
         HubDetailKind.Artifact -> {

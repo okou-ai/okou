@@ -159,10 +159,10 @@ struct ComputerSurface: UIViewRepresentable {
   final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private let surface: ComputerSurface
     private var started = false
-    private var paired = false
+    private var requestedStream = false
     private var closed = false
     private var opening: Task<Void, Never>?
-    private var pairing: Task<Data, Error>?
+    private var streamAuthorization: Task<Data, Error>?
 
     init(_ surface: ComputerSurface) { self.surface = surface }
 
@@ -199,10 +199,12 @@ struct ComputerSurface: UIViewRepresentable {
 
     // SwiftUI can mount a new document as the scene leaves the foreground.
     // Only the active viewer may request or receive a ticket or pairing key.
-    private func authorize(in view: WKWebView, pair: UUID?) async throws -> Data {
+    private func authorize(
+      in view: WKWebView, request: RemoteDeviceResources.Authorization
+    ) async throws -> Data {
       try Task.checkCancellation()
       guard isActive(view) else { throw CancellationError() }
-      let data = try await surface.resources.authorize(surface.session, pair: pair)
+      let data = try await surface.resources.authorize(surface.session, request: request)
       try Task.checkCancellation()
       guard isActive(view) else { throw CancellationError() }
       return data
@@ -216,7 +218,7 @@ struct ComputerSurface: UIViewRepresentable {
         guard let self, let view else { return }
         do {
           let session = surface.session
-          let data = try await authorize(in: view, pair: nil)
+          let data = try await authorize(in: view, request: .connect)
           guard let authorization = String(data: data, encoding: .utf8) else {
             throw APIClientError.incompatibleData
           }
@@ -248,14 +250,18 @@ struct ComputerSurface: UIViewRepresentable {
         view === surface.input.view,
         let body = message.body as? [String: Any]
       else { return (nil, "Unavailable") }
-      if let id = body["pair"] as? String, let sessionID = UUID(uuidString: id), !paired {
-        paired = true
+      if let id = body["sessionId"] as? String, let sessionID = UUID(uuidString: id),
+        let streamGrants = body["streamGrants"] as? Bool, !requestedStream
+      {
+        requestedStream = true
         let task = Task { [weak self] in
           guard let self else { throw CancellationError() }
-          return try await self.authorize(in: view, pair: sessionID)
+          return try await self.authorize(
+            in: view, request: .stream(sessionID: sessionID, streamGrants: streamGrants))
         }
-        pairing?.cancel()
-        pairing = task
+        streamAuthorization?.cancel()
+        streamAuthorization = task
+        defer { streamAuthorization = nil }
         do {
           let data = try await task.value
           guard isActive(view) else { return (nil, "Closed") }
@@ -265,7 +271,7 @@ struct ComputerSurface: UIViewRepresentable {
           return (value, nil)
         } catch {
           fail(error)
-          return (nil, "Pairing failed")
+          return (nil, "Stream authorization failed")
         }
       }
       guard let phase = body["phase"] as? String else { return (nil, "Invalid message") }
@@ -305,7 +311,7 @@ struct ComputerSurface: UIViewRepresentable {
     func close(_ view: WKWebView) {
       closed = true
       opening?.cancel()
-      pairing?.cancel()
+      streamAuthorization?.cancel()
       if surface.input.view === view {
         surface.input.orientation?.release(view)
         surface.input.orientation = nil

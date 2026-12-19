@@ -421,6 +421,12 @@ printf '%s\n' \
   'type = "command"' \
   'command = "/usr/local/bin/guest-tool-exec hook"' \
   'timeout = 5' \
+  '' \
+  '[[hooks.PostToolUse]]' \
+  '[[hooks.PostToolUse.hooks]]' \
+  'type = "command"' \
+  'command = "/usr/local/bin/guest-tool-exec inner-voice"' \
+  'timeout = 1' \
   | install_inline_file "$CODEX_TOOL_HOOK_DEST" 644
 
 install_host_file "$ca_cert" "/${CA_ROOTFS_DEST}" 644

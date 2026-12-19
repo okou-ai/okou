@@ -95,8 +95,6 @@
     <string name="settings_model_usage_scope">「%1$s」的订阅 Token 用量。</string>
     <string name="settings_refreshing_model_usage">正在刷新模型用量</string>
     <string name="settings_model_usage_refresh_failed">暂时无法更新模型用量，显示上次加载的数据。</string>
-    <string name="settings_model_usage_range_today">今天</string>
-    <string name="settings_model_usage_range_yesterday">昨天</string>
     <string name="settings_model_usage_range_24h">最近 24 小时</string>
     <string name="settings_model_usage_range_7d">最近 7 天</string>
     <string name="settings_model_usage_range_billing_period">账单周期</string>
@@ -123,10 +121,10 @@
     <string name="settings_proactive_preparing">正在准备排程…</string>
     <string name="settings_proactive_schedule_failed">设置已保存，排程需要处理。</string>
     <string name="settings_morning_brief">晨报</string>
-    <string name="settings_morning_brief_detail">每天早上 7:00 前按所选时区送达</string>
+    <string name="settings_morning_brief_detail">每天早上 7:00 前按所选时区送达。</string>
     <string name="settings_morning_brief_save_failed">未能确认「晨报」设置是否保存。</string>
     <string name="settings_suggestions">建议</string>
-    <string name="settings_suggestions_detail">检查连接内容，更新画像并给出建议</string>
+    <string name="settings_suggestions_detail">检查连接内容，更新画像并给出建议。</string>
     <string name="settings_suggestions_partial">部分开启</string>
     <string name="settings_suggestions_hourly_only">目前仅检查信息及更新画像。</string>
     <string name="settings_suggestions_cards_only">目前仅接收建议卡片。</string>
@@ -235,5 +233,4 @@
     <string name="palette_golden_hour">黄昏时分</string>
     <string name="preference_color_theme">配色主题</string>
     <string name="preference_language">语言</string>
-    <string name="settings_timezone">时区</string>
 </resources>

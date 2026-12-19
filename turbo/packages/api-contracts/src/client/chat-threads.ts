@@ -11,7 +11,6 @@ import type {
   chatThreadDraftContract as OriginalChatThreadDraftContract,
   chatThreadEstimatesContract as OriginalChatThreadEstimatesContract,
   chatThreadEventsContract as OriginalChatThreadEventsContract,
-  chatThreadInstantContract as OriginalChatThreadInstantContract,
   chatThreadMarkAllReadContract as OriginalChatThreadMarkAllReadContract,
   chatThreadMarkReadContract as OriginalChatThreadMarkReadContract,
   chatThreadMarkUnreadContract as OriginalChatThreadMarkUnreadContract,
@@ -282,25 +281,6 @@ export const chatThreadEventsContract: ClientDescriptor<
       404: true,
       410: true,
       426: true,
-    },
-  },
-};
-
-export const chatThreadInstantContract: ClientDescriptor<
-  typeof OriginalChatThreadInstantContract
-> = {
-  preview: {
-    method: "POST",
-    path: "/api/chat-threads/:id/instant",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      429: true,
-      503: true,
     },
   },
 };

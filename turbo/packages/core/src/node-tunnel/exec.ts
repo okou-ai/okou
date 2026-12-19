@@ -51,7 +51,6 @@ export interface NodeExecChannel {
 }
 
 export interface NodeExecRequest {
-  readonly ticket: string;
   readonly argv?: string[];
   readonly script?: string;
   readonly cwd?: string;
@@ -188,7 +187,6 @@ export async function openNodeExec(
     );
   }
   const stream = await session.openStream("svc:exec", {
-    reason: request.reason,
     signal: request.signal,
     pipelined: true,
   });
@@ -227,7 +225,7 @@ export async function openNodeExec(
       encodeRequestHead(
         "POST",
         "/v1/exec",
-        requestHeaders(request.ticket, request, {
+        requestHeaders(session, request, {
           Upgrade: "okou-exec/1",
           Connection: "Upgrade",
           "Content-Type": "application/json",

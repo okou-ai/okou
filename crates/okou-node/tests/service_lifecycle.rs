@@ -532,3 +532,16 @@ esac"#,
         assert!(!String::from_utf8_lossy(&out.stdout).contains("Connected to Okou"));
     }
 }
+
+#[tokio::test]
+async fn update_supervisor_verifies_the_candidate_binary() {
+    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_okou-node"));
+    okou_node::update::check_candidate(binary, env!("CARGO_PKG_VERSION"))
+        .await
+        .unwrap();
+    assert!(
+        okou_node::update::check_candidate(binary, "wrong-version")
+            .await
+            .is_err()
+    );
+}

@@ -10,9 +10,9 @@ import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-de
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
-import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
+import { mockMonotonicNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
@@ -223,9 +223,9 @@ test("opens a new Project using an existing folder immediately and shows its ski
   await findFastControl("button", /folder-recap/, menu);
 });
 
-test("reports an offline computer from the node tunnel instead of falling back to the directory pipe", async () => {
+test("reports an offline computer from the node tunnel", async () => {
   installDesktopDevice();
-  context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
     return respond(409, {
       error: { code: "HOST_OFFLINE", message: "The computer is offline" },
     });
@@ -246,7 +246,7 @@ test("reports an offline computer from the node tunnel instead of falling back t
 
 test("lists a computer's folders through the node tunnel and opens a subfolder", async () => {
   installDesktopDevice();
-  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
 
   expect(queryFastControl("button", "Create project", dialog)).toBeNull();
@@ -276,7 +276,7 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
 
 test("shows the node's permission error for a folder it cannot read", async () => {
   installDesktopDevice();
-  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
 
   click(await findFastControl("button", "Private", dialog));
@@ -288,7 +288,7 @@ test("shows the node's permission error for a folder it cannot read", async () =
 
 test("keeps browsing folders after the node tunnel connection drops", async () => {
   installDesktopDevice();
-  const node = mockRelayNode(context, {
+  const node = mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
     fs: homeFolderFs,
   });
@@ -305,7 +305,7 @@ test("keeps browsing folders after the node tunnel connection drops", async () =
 
 test("keeps browsing folders when the dropped node tunnel session was due for a new ticket", async () => {
   installDesktopDevice();
-  const node = mockRelayNode(context, {
+  const node = mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
     fs: homeFolderFs,
     // Inside the client's renewal margin, so the next request asks for a new
@@ -323,75 +323,26 @@ test("keeps browsing folders when the dropped node tunnel session was due for a 
   ).resolves.toBeInTheDocument();
 });
 
-test("renews the ticket of a live node tunnel session before it expires", async () => {
-  let clock = new Date(TIMESTAMP).getTime();
-  mockNow(() => {
-    return clock;
-  }, context.signal);
+test("a new folder request gets a fresh ticket after the previous session closes", async () => {
   installDesktopDevice();
-  const node = mockRelayNode(context, {
+  const node = mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
     fs: homeFolderFs,
   });
   const dialog = await openComputerFolders();
   const dev = await findFastControl("button", "dev", dialog);
-
-  // Twenty seconds before the five-minute ticket expires: inside the client's
-  // renewal margin, with the session still open.
-  clock += 280_000;
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
+  });
   click(dev);
 
   await expect(
     findFastControl("button", "okou", dialog),
   ).resolves.toBeInTheDocument();
-  // The client re-authenticated the open session and sent the new ticket.
-  expect(node.reauthTickets()).toContain("node-ticket-2");
-  expect(node.requestBearers().at(-1)).toBe("node-ticket-2");
-});
-
-/**
- * A computer the browser reaches through the relay. Every wake the node
- * misses moves the elapsed-time clock past the longest relay window, so the
- * client gives up on that pipe at once.
- */
-function installRelayNode(answersWake: (wake: number) => boolean): void {
-  let elapsed = 0;
-  mockMonotonicNow(() => {
-    return elapsed;
-  }, context.signal);
-  mockRelayNode(context, {
-    nodeId: CONNECTION_ID,
-    fs: homeFolderFs,
-    answersWake,
-    onMissedWake: () => {
-      elapsed += 10_000;
-    },
-  });
-}
-
-test("browses a shared computer without agent approval after a missed relay wake", async () => {
-  installDesktopDevice({ accessAllowed: false, sharedWithMe: true });
-  installRelayNode((wake) => {
-    return wake > 1;
-  });
-  const dialog = await openComputerFolders();
-
-  await expect(
-    findFastControl("button", "dev", dialog),
-  ).resolves.toBeInTheDocument();
-  expect(within(dialog).getByText("~")).toBeInTheDocument();
-});
-
-test("reports a timeout when a computer answers none of the relay wakes", async () => {
-  installDesktopDevice();
-  installRelayNode(() => {
-    return false;
-  });
-  const dialog = await openComputerFolders();
-
-  await expect(
-    within(dialog).findByText("Timed out reading folders."),
-  ).resolves.toBeInTheDocument();
+  expect(node.requestBearers()).toStrictEqual([
+    "node-ticket-1",
+    "node-ticket-2",
+  ]);
 });
 
 test("reports a timeout when the node does not answer a folder request in time", async () => {
@@ -400,7 +351,7 @@ test("reports a timeout when the node does not answer a folder request in time",
   mockMonotonicNow(() => {
     return elapsed;
   }, context.signal);
-  mockRelayNode(context, {
+  mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
     fs: (request) => {
       return request.query.get("path") === `${HOME}/dev`
@@ -423,7 +374,7 @@ test("reports a timeout when the node does not answer a folder request in time",
 
 test("suggests the local folder's files for an @ mention through the node tunnel", async () => {
   installDesktopDevice();
-  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   const localProject = {
     ...project("Okou"),
     connectionId: CONNECTION_ID,
@@ -576,16 +527,9 @@ test("a local folder opens the bound terminal and desktop and grants an hour of 
       return respond(204);
     },
   );
-  context.mocks.api(nodeTunnelContract.openTerminal, ({ respond, body }) => {
-    return body.connectionId === CONNECTION_ID
-      ? respond(403, {
-          error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },
-        })
-      : respond(409, { error: { code: "HOST_OFFLINE", message: "Offline" } });
-  });
-  context.mocks.api(nodeTunnelContract.openDesktop, ({ respond }) => {
-    return respond(409, {
-      error: { code: "HOST_OFFLINE", message: "Offline" },
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
+    return respond(403, {
+      error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },
     });
   });
   await projectEditor(context, [localProject], {
@@ -604,6 +548,11 @@ test("a local folder opens the bound terminal and desktop and grants an hour of 
   const terminal = await screen.findByRole("region", { name: "Terminal" });
   await within(terminal).findByText("Access denied.");
   click(await findFastControl("button", "gfw"));
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
+    return respond(409, {
+      error: { code: "HOST_OFFLINE", message: "Offline" },
+    });
+  });
   click(await screen.findByText("Desktop"));
   const desktop = await screen.findByRole("region", { name: "Desktop" });
   await within(desktop).findByText(/Device unavailable/);
@@ -660,7 +609,7 @@ test("shows the existing chat's project beside its computer menu", async () => {
 
 test("starts a project with a device folder from the new chat picker", async () => {
   installDesktopDevice();
-  mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
   await projectEditor(context, [], { computers: true });
   click(await findFastControl("button", "Project"));
   click(await findFastControl("button", "New Project"));
@@ -710,7 +659,7 @@ test.each(["ask", "deny"] as const)(
         ],
       });
     });
-    mockRelayNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+    mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
     await projectEditor(context, [], { path: "chat" });
     click(await findFastControl("button", "Create Project"));
     const editor = await screen.findByRole("dialog", {
@@ -774,7 +723,7 @@ test.each(["project", "chat"])(
         ],
       });
     });
-    context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
+    context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
       return respond(409, {
         error: { code: "HOST_OFFLINE", message: "Offline" },
       });

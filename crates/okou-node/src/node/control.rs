@@ -21,9 +21,7 @@ use crate::node::iroh::endpoint::{
 };
 use crate::node::iroh::identity::IrohIdentity;
 use crate::node::iroh::server::{IrohServerHandle, spawn_server};
-use crate::node::session::PROTOCOL_VERSION;
 use crate::node::ticket::TicketKeys;
-use crate::node::wake::WakeDispatcher;
 use crate::runtime::build_iroh_registration;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
@@ -63,12 +61,6 @@ enum ControlMessage {
         body: serde_json::Value,
     },
     RefreshIrohTransport,
-    DevPipeWake {
-        payload: serde_json::Value,
-    },
-    Rendezvous {
-        credentials: super::rendezvous::Credentials,
-    },
     PrepareUpdate,
     AccessRevoked,
     DevAgentAccessRevoked,
@@ -239,26 +231,18 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             relay_refresh_pending: false,
         })
     }
-    .await
-    .map_err(|error| tracing::warn!(%error,"Desktop Tunnel V3 unavailable"))
-    .ok();
+    .await?;
 
     #[cfg(target_os = "macos")]
     let _doctor = crate::doctor::listen(&crate::doctor::embedded_path(&options.home), ctx.clone())
         .map(tokio_util::task::AbortOnDropHandle::new)
         .map_err(|err| tracing::warn!(%err,"Desktop diagnostics unavailable"));
 
-    let mut ready = serde_json::json!({
+    let ready = serde_json::json!({
         "type": "ready",
-        "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },
+        "tunnelV3Version": super::iroh::CONTROL_VERSION,
+        "endpointId": iroh_runtime.identity.endpoint_id_hex(),
     });
-    if let (Some(rt), Some(fields)) = (&iroh_runtime, ready.as_object_mut()) {
-        fields.insert(
-            "tunnelV3Version".into(),
-            super::iroh::CONTROL_VERSION.into(),
-        );
-        fields.insert("endpointId".into(), rt.identity.endpoint_id_hex().into());
-    }
     let mut stdout = tokio::io::stdout();
     stdout
         .write_all(format!("{ready}\n").as_bytes())
@@ -266,9 +250,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         .map_err(|err| format!("Could not report readiness: {err}"))?;
     stdout.flush().await.map_err(|err| err.to_string())?;
 
-    let mut addresses = iroh_runtime
-        .as_ref()
-        .map(|rt| rt.endpoint.watch_addr().stream().skip(1));
+    let mut addresses = iroh_runtime.endpoint.watch_addr().stream().skip(1);
     let mut installation_id = options.installation_id.clone();
 
     let emit_iroh_transport = |rt: &DesktopIrohRuntime, install_id: &str| {
@@ -279,8 +261,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         })
     };
 
-    if let (Some(install_id), Some(rt)) = (installation_id.as_deref(), iroh_runtime.as_ref()) {
-        let msg = emit_iroh_transport(rt, install_id);
+    if let Some(install_id) = installation_id.as_deref() {
+        let msg = emit_iroh_transport(&iroh_runtime, install_id);
         stdout
             .write_all(format!("{msg}\n").as_bytes())
             .await
@@ -288,9 +270,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         stdout.flush().await.map_err(|e| e.to_string())?;
     }
 
-    let mut wakes = WakeDispatcher::new(ctx.clone(), false);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    let mut socket = None::<super::rendezvous::Connection>;
     let mut presence = None;
     let mut requests = None::<tokio::sync::mpsc::Receiver<super::v3_presence::Request>>;
     let mut pending = std::collections::HashMap::new();
@@ -306,37 +286,19 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             _ = async {
                 tokio::select! {
                     _ = proof_refresh.tick() => {}
-                    Some(_) = async { addresses.as_mut()?.next().await } => {}
+                    Some(_) = addresses.next() => {}
                 }
-            }, if installation_id.is_some() && iroh_runtime.is_some() => {
-                if let (Some(install_id), Some(rt)) = (installation_id.as_deref(), iroh_runtime.as_ref()) {
-                    let msg = emit_iroh_transport(rt, install_id);
+            }, if installation_id.is_some() => {
+                if let Some(install_id) = installation_id.as_deref() {
+                    let msg = emit_iroh_transport(&iroh_runtime, install_id);
                     stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
                     stdout.flush().await.map_err(|e| e.to_string())?;
                 }
                 continue;
             }
-            Some(_) = async {
-                let rt = iroh_runtime.as_mut()?;
-                rt.relay_failure_rx.recv().await?;
-                rt.relay_refresh_pending = true;
-                Some(())
-            } => {
-                stdout.write_all(b"{\"type\":\"irohRelayRefresh\"}\n").await.map_err(|e|e.to_string())?;
-                stdout.flush().await.map_err(|e|e.to_string())?;
-                continue;
-            }
-            event = async {
-                match &mut socket {
-                    Some(active) => active.next(&ctx, &mut wakes, !update_ready).await,
-                    None => std::future::pending().await,
-                }
-            } => {
-                if event == "disconnected" {
-                    socket = None;
-                }
-                let message = serde_json::json!({"type":"rendezvous","event":event});
-                stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+            Some(_) = iroh_runtime.relay_failure_rx.recv() => {
+                iroh_runtime.relay_refresh_pending = true;
+                stdout.write_all(b"{\"type\":\"irohRelayRefresh\"}\n").await.map_err(|e| e.to_string())?;
                 stdout.flush().await.map_err(|e| e.to_string())?;
                 continue;
             }
@@ -347,11 +309,16 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 }
             } => {
                 let id = uuid::Uuid::new_v4();
-                let message = serde_json::json!({"type":"v3Request","id":id,"route":request.route,"ticketId":request.ticket});
-                pending.insert(id,request.reply);
-                pending.retain(|_,reply| !reply.is_closed());
-                stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e|e.to_string())?;
-                stdout.flush().await.map_err(|e|e.to_string())?;
+                let message = serde_json::json!({
+                    "type": "v3Request",
+                    "id": id,
+                    "route": request.route,
+                    "ticketId": request.ticket,
+                });
+                pending.insert(id, request.reply);
+                pending.retain(|_, reply| !reply.is_closed());
+                stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                stdout.flush().await.map_err(|e| e.to_string())?;
                 continue;
             }
             result = lines.next_line() => match result {
@@ -359,8 +326,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 _ => break,
             },
             _ = retry.tick(), if preparing => {
-                if wakes.idle() && !ctx.has_active_sessions()
-                    && ctx.terminals.is_empty() && super::exec_job::idle() {
+                if !ctx.has_active_sessions() && ctx.terminals.is_empty() && super::exec_job::idle() {
                     update_ready = true;
                     preparing = false;
                     stdout.write_all(b"{\"type\":\"updateReady\"}\n").await.map_err(|e| e.to_string())?;
@@ -402,9 +368,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     state.workspaces = workspaces;
                     state.permissions = Some(permissions);
                 });
-                let Some(iroh_runtime) = iroh_runtime.as_mut() else {
-                    continue;
-                };
+                let iroh_runtime = &mut iroh_runtime;
                 let mut should_emit_transport = false;
                 if let Some(new_id) = configured_install_id
                     && !new_id.is_empty()
@@ -431,8 +395,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     match update {
                         Ok(true) => {
                             if renew {
-                                addresses =
-                                    Some(iroh_runtime.endpoint.watch_addr().stream().skip(1));
+                                addresses = iroh_runtime.endpoint.watch_addr().stream().skip(1);
                             }
                             if initial || renew {
                                 let _ = wait_relay_online(
@@ -459,10 +422,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 }
             }
             ControlMessage::RefreshIrohTransport => {
-                if let (Some(install_id), Some(rt)) =
-                    (installation_id.as_deref(), iroh_runtime.as_ref())
-                {
-                    let msg = emit_iroh_transport(rt, install_id);
+                if let Some(install_id) = installation_id.as_deref() {
+                    let msg = emit_iroh_transport(&iroh_runtime, install_id);
                     stdout
                         .write_all(format!("{msg}\n").as_bytes())
                         .await
@@ -482,24 +443,14 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     let _ = reply.send(body);
                 }
             }
-            ControlMessage::Rendezvous { credentials } => {
-                if !update_ready && socket.is_none() {
-                    socket = Some(super::rendezvous::Connection::start(credentials));
-                }
-            }
             ControlMessage::PrepareUpdate => preparing = !update_ready,
-            ControlMessage::DevPipeWake { payload } => {
-                if interop && !update_ready {
-                    wakes.rendezvous(&payload, None);
-                }
-            }
             ControlMessage::DevAgentAccessRevoked => {
                 if interop {
                     ctx.revoke_agents();
                 }
             }
             ControlMessage::AccessRevoked => {
-                tracing::warn!("Access revoked; closing tunnel sessions and pipes");
+                tracing::warn!("Access revoked; closing tunnel sessions");
                 ctx.revoke_all();
             }
             ControlMessage::Goaway { reason } => ctx.send_goaway(&reason),
@@ -510,11 +461,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     ctx.send_goaway("shutdown");
     tokio::time::sleep(SHUTDOWN_DRAIN).await;
     ctx.shutdown();
-    if let Some(rt) = iroh_runtime {
-        rt.shutdown().await;
-    }
-    let grace_deadline = tokio::time::Instant::now() + EXEC_TERMINATION_GRACE;
-    wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
-    tokio::time::sleep_until(grace_deadline).await;
+    iroh_runtime.shutdown().await;
+    tokio::time::sleep(EXEC_TERMINATION_GRACE).await;
     Ok(())
 }

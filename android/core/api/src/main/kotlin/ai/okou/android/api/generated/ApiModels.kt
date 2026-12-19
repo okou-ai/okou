@@ -602,6 +602,158 @@ data class SaveBankingGrantRequest(
 
 @Serializable data object RevokeBankingGrantRequest
 
+typealias McpToolConfirmationPayload = Map<String, JsonElement>
+
+@Serializable
+data class McpToolCallback(
+    val `message`: String,
+    val `refused`: Boolean,
+)
+
+@Serializable(with = McpToolConfirmationSerializer::class) sealed interface McpToolConfirmation
+
+@Serializable
+enum class McpToolConfirmationVariant1Source {
+    @SerialName("okou") OKOU,
+    @SerialName("provider") PROVIDER,
+}
+
+@Serializable
+data class McpToolConfirmationVariant1(
+    val `payload`: Map<String, JsonElement>,
+    val `token`: String,
+    val `source`: McpToolConfirmationVariant1Source,
+) : McpToolConfirmation
+
+@Serializable
+data class McpToolConfirmationVariant2(
+    val `payload`: Map<String, JsonElement>,
+    val `callback`: McpToolCallback,
+) : McpToolConfirmation
+
+object McpToolConfirmationSerializer : KSerializer<McpToolConfirmation> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.McpToolConfirmation")
+
+    override fun deserialize(decoder: Decoder): McpToolConfirmation {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException("Expected JSON object for McpToolConfirmation")
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for McpToolConfirmation")
+        val matches = listOf(value.containsKey("token"), value.containsKey("callback"))
+        if (matches.count { it } != 1)
+            throw SerializationException("Unknown or ambiguous McpToolConfirmation variant")
+        return when (matches.indexOf(true)) {
+            0 -> input.json.decodeFromJsonElement(McpToolConfirmationVariant1.serializer(), value)
+            1 -> input.json.decodeFromJsonElement(McpToolConfirmationVariant2.serializer(), value)
+            else -> throw SerializationException("Unknown McpToolConfirmation variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: McpToolConfirmation) {
+        when (value) {
+            is McpToolConfirmationVariant1 ->
+                encoder.encodeSerializableValue(McpToolConfirmationVariant1.serializer(), value)
+            is McpToolConfirmationVariant2 ->
+                encoder.encodeSerializableValue(McpToolConfirmationVariant2.serializer(), value)
+        }
+    }
+}
+
+typealias McpToolAnswerContent = Map<String, JsonElement>
+
+@Serializable(with = McpToolAnswerRequestAnswerSerializer::class)
+sealed interface McpToolAnswerRequestAnswer
+
+@Serializable
+enum class McpToolAnswerRequestAnswerVariant1Action {
+    @SerialName("accept") ACCEPT,
+}
+
+@Serializable
+data class McpToolAnswerRequestAnswerVariant1(
+    val `action`: McpToolAnswerRequestAnswerVariant1Action,
+    val `content`: Map<String, JsonElement>,
+) : McpToolAnswerRequestAnswer
+
+@Serializable
+enum class McpToolAnswerRequestAnswerVariant2Action {
+    @SerialName("decline") DECLINE,
+    @SerialName("cancel") CANCEL,
+}
+
+@Serializable
+data class McpToolAnswerRequestAnswerVariant2(
+    val `action`: McpToolAnswerRequestAnswerVariant2Action,
+) : McpToolAnswerRequestAnswer
+
+object McpToolAnswerRequestAnswerSerializer : KSerializer<McpToolAnswerRequestAnswer> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.McpToolAnswerRequestAnswer")
+
+    override fun deserialize(decoder: Decoder): McpToolAnswerRequestAnswer {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for McpToolAnswerRequestAnswer",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for McpToolAnswerRequestAnswer")
+        val matches =
+            listOf(
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("accept")
+                } == true,
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("decline", "cancel")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous McpToolAnswerRequestAnswer variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    McpToolAnswerRequestAnswerVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    McpToolAnswerRequestAnswerVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown McpToolAnswerRequestAnswer variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: McpToolAnswerRequestAnswer) {
+        when (value) {
+            is McpToolAnswerRequestAnswerVariant1 ->
+                encoder.encodeSerializableValue(
+                    McpToolAnswerRequestAnswerVariant1.serializer(),
+                    value,
+                )
+            is McpToolAnswerRequestAnswerVariant2 ->
+                encoder.encodeSerializableValue(
+                    McpToolAnswerRequestAnswerVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class McpToolAnswerRequest(
+    val `requestId`: String,
+    val `threadId`: String,
+    val `token`: String,
+    val `answer`: McpToolAnswerRequestAnswer,
+)
+
 @Serializable(with = BrowserSessionResponseBrowserSerializer::class)
 sealed interface BrowserSessionResponseBrowser
 
@@ -5381,7 +5533,6 @@ data class SettledRunUsage(
 @Serializable
 data class RealtimeJwt(
     val `token`: String,
-    val `rtcSession`: String? = null,
 )
 
 @Serializable
@@ -7470,7 +7621,6 @@ data class SendRequestVariant1(
     val `hasTextContent`: Boolean,
     val `realAgentInPreview`: Boolean? = null,
     val `captureNetworkBodies`: Boolean? = null,
-    val `instantPreview`: String? = null,
     val `clientEventId`: String? = null,
     val `revokesEventId`: String? = null,
 ) : SendRequest
@@ -7923,6 +8073,65 @@ object InputStatusSerializer : KSerializer<InputStatus> {
         }
     }
 }
+
+@Serializable
+enum class OrgMembersMembersItemRole {
+    @SerialName("admin") ADMIN,
+    @SerialName("member") MEMBER,
+}
+
+@Serializable
+data class OrgMembersMembersItem(
+    val `userId`: String,
+    val `email`: String,
+    val `firstName`: String?,
+    val `lastName`: String?,
+    val `imageUrl`: String,
+    val `role`: OrgMembersMembersItemRole,
+    val `joinedAt`: String,
+)
+
+@Serializable
+data class OrgMembers(
+    val `members`: List<OrgMembersMembersItem>,
+)
+
+@Serializable
+enum class RunsQueueConcurrencyTier {
+    @SerialName("limited-free-1") LIMITED_FREE_1,
+    @SerialName("pro") PRO,
+    @SerialName("team") TEAM,
+}
+
+@Serializable
+data class RunsQueueConcurrencyMemberUsageItem(
+    val `userId`: String,
+    val `displayName`: String,
+    val `active`: Double,
+)
+
+@Serializable
+data class RunsQueueConcurrency(
+    val `tier`: RunsQueueConcurrencyTier,
+    val `limit`: Double,
+    val `active`: Double,
+    val `available`: Double,
+    val `memberUsage`: List<RunsQueueConcurrencyMemberUsageItem>,
+)
+
+@Serializable
+data class RunsQueueRunningTasksItem(
+    val `runId`: String?,
+    val `userEmail`: String,
+    val `startedAt`: String?,
+    val `isOwner`: Boolean,
+)
+
+@Serializable
+data class RunsQueue(
+    val `concurrency`: RunsQueueConcurrency,
+    val `runningTasks`: List<RunsQueueRunningTasksItem>,
+)
 
 @Serializable
 data class OnboardingStatus(
@@ -8749,6 +8958,16 @@ data class ForYouCardsQuery(
     val `type`: ForYouCardsQueryType? = null,
     val `creditExpiry`: ForYouCardsQueryCreditExpiry? = null,
     val `cursor`: String? = null,
+)
+
+@Serializable
+enum class OrgMembersQueryView {
+    @SerialName("members") MEMBERS,
+}
+
+@Serializable
+data class OrgMembersQuery(
+    val `view`: OrgMembersQueryView? = null,
 )
 
 @Serializable(with = HistoryRowsQuerySerializer::class) sealed interface HistoryRowsQuery

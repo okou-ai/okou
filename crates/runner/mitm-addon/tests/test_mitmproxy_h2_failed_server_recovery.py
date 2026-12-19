@@ -300,7 +300,7 @@ async def test_h2_api_allow_recovers_after_transient_tls_failure_with_concurrent
                 (b":method", b"POST"),
                 (b":scheme", b"https"),
                 (b":authority", api_host.encode("ascii")),
-                (b":path", b"/api/webhooks/run/telemetry"),
+                (b":path", b"/api/webhooks/run/events"),
                 (b"content-type", b"application/json"),
                 (b"content-length", b"13"),
             ],

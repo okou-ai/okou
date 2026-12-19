@@ -8,6 +8,7 @@ import ai.okou.android.artifacts.isInMemoryOnlyArtifactLink
 import ai.okou.android.artifacts.previewMode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,15 +19,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 
-private fun savedArtifactRecord(vararg fields: Pair<String, Any?>): HashMap<String, Any> =
-    HashMap<String, Any>().apply {
-        for ((key, value) in fields) {
-            if (value != null) put(key, value)
-        }
-    }
-
 private fun String?.restorableArtifactId(): String? =
     this?.takeIf { it.isNotEmpty() && !it.isInMemoryOnlyArtifactLink() }
+
+@Composable
+fun rememberLocalFileSaveTarget(): MutableState<String?> =
+    rememberSaveable(
+        stateSaver =
+            Saver<String?, String>(
+                save = { target -> target.restorableArtifactId() },
+                restore = { saved -> saved.restorableArtifactId() },
+            ),
+    ) {
+        mutableStateOf(null)
+    }
 
 fun restoreArtifactPreviewMode(
     raw: Any?,
@@ -91,7 +97,7 @@ fun rememberArtifactPageState(
                     val selectedId = page.selectedId.restorableArtifactId()
                     val resolvedKind = selectedId?.let(resolvedPreviewKind)
                     val openingMode = opening?.let { resolvedKind?.previewMode() ?: it.mode }
-                    savedArtifactRecord(
+                    savedRecord(
                         "filter" to page.filter.name,
                         "selectedId" to selectedId,
                         "sourceArtifactId" to page.restoreSourceArtifactId.restorableArtifactId(),

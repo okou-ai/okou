@@ -1,11 +1,12 @@
 import { init, Terminal, FitAddon } from "ghostty-web";
+import type { InteractiveAccess } from "@okouai/core/node-tunnel/browser";
 import { terminalChannel } from "@okouai/core/node-tunnel/terminal";
 import type { NodeTunnelStream } from "@okouai/core/node-tunnel/session";
 import { show } from "./client";
 
 interface Options {
   stream: NodeTunnelStream;
-  pairingKey: string;
+  access: InteractiveAccess;
   signal: AbortSignal;
   viewport: HTMLElement;
   disconnected: () => void;
@@ -13,10 +14,9 @@ interface Options {
 }
 
 export async function runTerminal(options: Options) {
-  const { stream, pairingKey, signal, viewport, disconnected, resume } =
-    options;
+  const { stream, access, signal, viewport, disconnected, resume } = options;
   const [channel] = await Promise.all([
-    terminalChannel(stream, pairingKey),
+    terminalChannel(stream, access),
     init(),
   ]);
   signal.throwIfAborted();

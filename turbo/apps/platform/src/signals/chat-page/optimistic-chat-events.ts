@@ -1,11 +1,9 @@
 import { command, computed, state } from "ccstate";
 import type { UserMessageRequest } from "./send-raw-event.ts";
 import type { SessionOutputDelta } from "@okouai/api-contracts/contracts/realtime";
-import {
-  INSTANT_PREVIEW_ID,
-  type ChatEvent,
-  type OptimisticChatEvent,
-  type OptimisticUserMessageAssociation,
+import type {
+  OptimisticChatEvent,
+  OptimisticUserMessageAssociation,
 } from "./chat-event-types.ts";
 
 export interface OptimisticChatEventInput {
@@ -29,53 +27,13 @@ export function createOptimisticChatEventEntry(
 type SessionOutputPreview = Extract<
   OptimisticChatEvent,
   { readonly eventType: "output.message" }
-> & { readonly instantInputId?: string };
+>;
 
 const localChatEvents$ = state<OptimisticChatEventEntry[]>([]);
 // Each thread holds at most one live streaming preview. A new preview's
 // chunk zero replaces it, and persisted output or terminal run events clear it.
 const sessionOutputPreviews$ = state<ReadonlyMap<string, SessionOutputPreview>>(
   new Map(),
-);
-
-// Reserve the slot synchronously, before even the first byte can race a
-// real delta or terminal event. Late fragments cannot re-create a slot.
-export const beginInstantPreview$ = command(
-  ({ get, set }, threadId: string, inputId: string, createdAt: string) => {
-    const previews = get(sessionOutputPreviews$);
-    if (previews.get(threadId)?.runId !== undefined) {
-      return false;
-    }
-    const next = new Map(previews);
-    next.set(threadId, {
-      id: INSTANT_PREVIEW_ID,
-      instantInputId: inputId,
-      threadId,
-      eventType: "output.message",
-      content: "",
-      createdAt,
-    });
-    set(sessionOutputPreviews$, next);
-    return true;
-  },
-);
-
-export const appendInstantPreview$ = command(
-  ({ get, set }, threadId: string, inputId: string, delta: string) => {
-    const previews = get(sessionOutputPreviews$);
-    const current = previews.get(threadId);
-    if (current?.instantInputId !== inputId) {
-      return false;
-    }
-    set(
-      sessionOutputPreviews$,
-      new Map(previews).set(threadId, {
-        ...current,
-        content: current.content + delta,
-      }),
-    );
-    return true;
-  },
 );
 
 export const appendOptimisticSessionOutput$ = command(
@@ -173,17 +131,7 @@ export function createOptimisticChatEventsForThread(threadId: string) {
 
 export function createSessionOutputPreviewForThread(threadId: string) {
   return computed((get): SessionOutputPreview | undefined => {
-    const preview = get(sessionOutputPreviews$).get(threadId);
-    // A failed input can be retried with the same ID or confirmed by a
-    // delayed server event. Keep its reply until the stream is superseded.
-    if (
-      preview?.instantInputId &&
-      (!preview.content ||
-        get(userMessageDelivery$).get(preview.instantInputId) === "failed")
-    ) {
-      return undefined;
-    }
-    return preview;
+    return get(sessionOutputPreviews$).get(threadId);
   });
 }
 
@@ -203,12 +151,10 @@ export const reconcileOptimisticChatEvents$ = command(
     { get, set },
     {
       threadId,
-      incoming,
       serverIds,
       clearSessionOutputPreview,
     }: {
       readonly threadId: string;
-      readonly incoming: readonly ChatEvent[];
       readonly serverIds: ReadonlySet<string>;
       readonly clearSessionOutputPreview: boolean;
     },
@@ -230,16 +176,7 @@ export const reconcileOptimisticChatEvents$ = command(
     const preview = previews.get(threadId);
     if (
       preview !== undefined &&
-      (clearSessionOutputPreview ||
-        serverIds.has(preview.id) ||
-        (preview.instantInputId !== undefined &&
-          incoming.some((event) => {
-            return (
-              event.eventType === "input.rejected" &&
-              (event.id === preview.instantInputId ||
-                event.revokesEventId === preview.instantInputId)
-            );
-          })))
+      (clearSessionOutputPreview || serverIds.has(preview.id))
     ) {
       const next = new Map(previews);
       next.delete(threadId);

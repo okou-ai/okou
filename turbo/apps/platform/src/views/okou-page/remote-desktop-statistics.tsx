@@ -115,10 +115,7 @@ export function DesktopStatistics({
         <PopoverContent
           portalContainer={host}
           positionerClassName="z-10"
-          className={cn(
-            "grid max-h-(--available-height) max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm",
-            stats?.transport === "iroh" && "w-[26rem]",
-          )}
+          className="grid max-h-(--available-height) w-[26rem] max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm"
         >
           <PopoverHeader className="flex-row items-center justify-between">
             <PopoverTitle>{name}</PopoverTitle>
@@ -179,21 +176,6 @@ export function DesktopMenuStats({
   const stats = useGet(signals.stats$);
   const { latency, fps, download } = summary(stats);
   const network = stats?.network;
-  const relay = t(($) => {
-    return $.remoteDesktop.relay;
-  });
-  function transport() {
-    if (!stats) {
-      return "—";
-    }
-    if (stats.transport === "relay") {
-      return relay;
-    }
-    if (stats.transport !== "iroh") {
-      return `WebRTC ${stats.transport}`;
-    }
-    return "QUIC";
-  }
   const rows: StatRow[] = [
     [
       t(($) => {
@@ -205,28 +187,8 @@ export function DesktopMenuStats({
       t(($) => {
         return $.remoteDesktop.transport;
       }),
-      transport(),
+      stats ? "QUIC" : "—",
     ],
-    ...(stats?.transport === "RTP"
-      ? ([
-          [
-            t(($) => {
-              return $.remoteDesktop.buffer;
-            }),
-            stats.bufferMs === undefined
-              ? "—"
-              : `${stats.bufferMs.toFixed(1)} ms`,
-          ],
-          [
-            t(($) => {
-              return $.remoteDesktop.decode;
-            }),
-            stats.decodeMs === undefined
-              ? "—"
-              : `${stats.decodeMs.toFixed(1)} ms`,
-          ],
-        ] as const)
-      : []),
     [
       t(($) => {
         return $.remoteDesktop.latency;
@@ -255,7 +217,7 @@ export function DesktopMenuStats({
   return (
     <div className="grid min-w-0 gap-3">
       <StatList rows={rows} />
-      {stats?.transport === "iroh" && <NetworkRoute network={network} />}
+      {stats && <NetworkRoute network={network} />}
     </div>
   );
 }

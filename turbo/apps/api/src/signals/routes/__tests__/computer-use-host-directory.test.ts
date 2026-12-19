@@ -129,11 +129,19 @@ describe("standalone Computer Use host directory", () => {
     const owner = bdd.user({ orgRole: "org:member" });
     const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
     await publicPlanLifecycle(context, owner).update("active");
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
     const host = await api.startComputerUseHost(owner, {
       appVersion: "1.27.0",
-      supportedCapabilities: ["node.tunnel.v2", "node.update.v1"],
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.service.v1",
+        "node.update.v1",
+      ],
     });
-    const legacy = await api.startComputerUseHost(owner, {
+    const withoutUpdater = await api.startComputerUseHost(owner, {
       appVersion: "1.27.0",
     });
     expect(
@@ -158,20 +166,20 @@ describe("standalone Computer Use host directory", () => {
       });
     };
     await accept(request(peer, host.hostId), [404]);
-    await accept(request(owner, legacy.hostId), [409]);
+    await accept(request(owner, withoutUpdater.hostId), [409]);
     await accept(request(owner, host.hostId, "1.26.0"), [409]);
     await accept(request(owner, host.hostId), [202]);
     await api.stopComputerUseHost(host.connection);
     await accept(request(owner, host.hostId), [409]);
     expect(
       countPublishedTo(context.mocks, {
-        channel: host.commandNotifications.channelName,
+        channel: host.v3Channel,
         topic: "updateRequested",
       }),
     ).toBe(1);
   });
 
-  it("computer-use-host-directory-002 returns the complete ordered online, stale and stopped-installation directory without foreign hosts", async () => {
+  it("computer-use-host-directory-002 returns the complete ordered active, unsupported and stopped-installation directory without foreign hosts", async () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
     const bdd = createBddApi(context);
@@ -181,8 +189,9 @@ describe("standalone Computer Use host directory", () => {
     const foreign = bdd.user({ orgRole: "org:member" });
 
     await publicPlanLifecycle(context, member).update("active");
-    const stale = await api.startComputerUseHost(member, {
-      hostName: "Stale Desktop",
+    const unsupported = await api.startComputerUseHost(member, {
+      hostName: "Unsupported Desktop",
+      supportedCapabilities: [],
     });
 
     mockNow(start + 1000);
@@ -197,17 +206,24 @@ describe("standalone Computer Use host directory", () => {
       hostName: "Current Desktop",
       appVersion: "1.9.1",
       osVersion: "macOS 15",
-      supportedCapabilities: ["apps.list", "element.click"],
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.service.v1",
+      ],
       permissions: { accessibility: true, screenRecording: false },
     };
-    const current = await api.startComputerUseHost(member, currentOptions);
+    const current = await api.startComputerUseHost(member, {
+      ...currentOptions,
+      hostName: "Original Desktop",
+    });
 
     await api.startComputerUseHost(peer, { hostName: "Peer Desktop" });
     await api.startComputerUseHost(foreign, { hostName: "Foreign Desktop" });
 
     mockNow(start + 120_000);
     const currentLastSeenAt = nowDate().toISOString();
-    await api.heartbeatComputerUseHost(current.connection, currentOptions);
+    await api.syncComputerUseHostState(current.connection, currentOptions);
 
     const publishedBeforeRead = context.mocks.ably.publish.mock.calls.length;
     const batchedBeforeRead = context.mocks.ably.batchPublish.mock.calls.length;
@@ -221,7 +237,7 @@ describe("standalone Computer Use host directory", () => {
     ).toStrictEqual([
       { id: current.hostId, status: "online" },
       { id: stopped.hostId, status: "offline" },
-      { id: stale.hostId, status: "offline" },
+      { id: unsupported.hostId, status: "offline" },
     ]);
     expect(directory.hosts[0]).toStrictEqual({
       id: current.hostId,
@@ -229,7 +245,11 @@ describe("standalone Computer Use host directory", () => {
       displayName: "Current Desktop",
       appVersion: "1.9.1",
       osVersion: "macOS 15",
-      supportedCapabilities: ["apps.list", "element.click"],
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.service.v1",
+      ],
       permissions: {
         accessibility: true,
         screenRecording: false,

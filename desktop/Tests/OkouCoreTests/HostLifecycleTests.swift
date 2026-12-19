@@ -7,7 +7,7 @@ private func registeredHostResponse(generation: Int = 1) -> JSONValue {
   .object([
     "hostId": .string("00000000-0000-0000-0000-000000000001"),
     "connectionGeneration": .number(Double(generation)),
-    "rendezvous": .bool(true),
+    "v3Channel": .string("host-channel"),
   ])
 }
 
@@ -44,8 +44,20 @@ private func hostTestSession() -> URLSession {
   return URLSession(configuration: configuration)
 }
 
+private func hostNodeRecorder(automaticallyReady: Bool = true) -> NodeLaunchRecorder {
+  NodeLaunchRecorder(automaticallyReady: automaticallyReady) { message, process in
+    switch message["type"].string {
+    case "refreshIrohTransport":
+      process.output(#"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"proof","proofTimestamp":1234,"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#)
+    case "v3Presence":
+      process.output(#"{"type":"v3Request","id":"sync","route":"accessChanged"}"#)
+    default: break
+    }
+  }
+}
+
 private func hostTestRuntime(
-  session: URLSession, recorder: NodeLaunchRecorder = NodeLaunchRecorder(),
+  session: URLSession, recorder: NodeLaunchRecorder = hostNodeRecorder(),
   enableRemoteAccessSync: Bool = false,
   requestUpdate: (@MainActor @Sendable () -> Void)? = nil,
   now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
@@ -110,18 +122,8 @@ private final class RecordedBody: @unchecked Sendable {
 private final class HTTPBoundary: @unchecked Sendable {
   private let lock = NSLock()
   private var handler: (@Sendable (URLProtocolFixture) -> Void)?
-  func set(rendezvousStatus: Int = 200, _ handler: @escaping @Sendable (URLProtocolFixture) -> Void) {
-    lock.withLock {
-      self.handler = { connection in
-        if connection.request.url?.path.hasSuffix("/rendezvous") == true {
-          connection.reply(
-            .object(["url": .string("wss://example.test"), "key": .string("test")]),
-            status: rendezvousStatus)
-        } else {
-          handler(connection)
-        }
-      }
-    }
+  func set(_ handler: @escaping @Sendable (URLProtocolFixture) -> Void) {
+    lock.withLock { self.handler = handler }
   }
   func serve(_ connection: URLProtocolFixture) { lock.withLock { handler }?(connection) }
 }
@@ -752,7 +754,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
   }
 
   func testRemoteUpdateReachesEnabledDesktopUpdater() async {
-    let recorder = NodeLaunchRecorder()
+    let recorder = hostNodeRecorder()
     let requested = expectation(description: "Update requested")
 
     let session = hostTestSession()
@@ -770,39 +772,14 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = hostTestRuntime(
       session: session, recorder: recorder, requestUpdate: { requested.fulfill() })
     await runtime.start()
-    await waitForNode("rendezvous") { recorder.processes.first?.messageTypes.contains("rendezvous") == true }
-    recorder.processes.first?.output(#"{"type":"rendezvous","event":"updateRequested"}"#)
+    await waitForNode("v3Presence") { recorder.processes.first?.messageTypes.contains("v3Presence") == true }
+    recorder.processes.first?.output(#"{"type":"v3Request","id":"request","route":"updateRequested"}"#)
     await fulfillment(of: [requested], timeout: 3)
     await runtime.stop()
   }
 
-  func testRendezvousRejectionStopsTheChildBeforeReportingLostAuthority() async {
-    let session = hostTestSession()
-    defer { session.invalidateAndCancel() }
-    let recorder = NodeLaunchRecorder()
-    let rejected = expectation(description: "Generation rejected")
-    URLProtocolFixture.boundary.set(rendezvousStatus: 409) { connection in
-      let path = connection.request.url!.path
-      if path.hasSuffix("/register") {
-        connection.reply(registeredHostResponse())
-      } else {
-        XCTAssertTrue(path.hasSuffix("/stop"))
-        connection.reply(.object([:]))
-      }
-    }
-    let runtime = hostTestRuntime(session: session, recorder: recorder, onChange: { state in
-      if state.status == "error", state.authorityFailure == .connectionInvalid {
-        XCTAssertTrue(recorder.processes.first?.didCloseInput == true)
-        rejected.fulfill()
-      }
-    })
-    await runtime.start()
-    await fulfillment(of: [rejected], timeout: 3)
-    await runtime.stop()
-  }
-
-  func testRendezvousReadyPublishesOnlineAndDrainsTheChildOnStop() async throws {
-    let recorder = NodeLaunchRecorder()
+  func testPresenceReadyPublishesOnlineAndDrainsTheChildOnStop() async throws {
+    let recorder = hostNodeRecorder()
     let session = hostTestSession()
     defer { session.invalidateAndCancel() }
     let ready = expectation(description: "Socket is online")
@@ -810,7 +787,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     URLProtocolFixture.boundary.set { connection in
       let path = connection.request.url!.path
       if path.hasSuffix("/register") {
-        XCTAssertEqual(connection.body["rendezvous"], .bool(true))
         connection.reply(registeredHostResponse())
       } else if path.hasSuffix("/state") {
         connection.reply(stateResponse())
@@ -825,10 +801,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       if state.status == "online" { transitions.notify("online", expectation: ready) }
     })
     await runtime.start()
-    await waitForNode("rendezvous") { recorder.processes.first?.messageTypes.contains("rendezvous") == true }
+    await waitForNode("v3Presence") { recorder.processes.first?.messageTypes.contains("v3Presence") == true }
     let child = try XCTUnwrap(recorder.processes.first)
     XCTAssertFalse(transitions.hasSeen("online"))
-    child.output(#"{"type":"rendezvous","event":"ready"}"#)
+    child.output(#"{"type":"v3Request","id":"ready","route":"v3Ready"}"#)
     await fulfillment(of: [ready], timeout: 3)
     await runtime.stop()
     XCTAssertTrue(child.didCloseInput)
@@ -1009,7 +985,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
   }
 
   func testRemoteAccessSyncsOnRegisterRealtimeChangeAndUpdate() async throws {
-    let recorder = NodeLaunchRecorder()
+    let recorder = hostNodeRecorder()
     let initialLoaded = expectation(description: "Initial remote device access loaded")
     let realtimeLoaded = expectation(description: "Realtime accessChanged refreshed access state")
     let updatedLoaded = expectation(description: "updateAccess published updated access state")
@@ -1090,8 +1066,8 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       })
     await runtime.start()
     await fulfillment(of: [initialLoaded], timeout: 3)
-    await waitForNode("rendezvous") { recorder.processes.first?.messageTypes.contains("rendezvous") == true }
-    recorder.processes.first?.output(#"{"type":"rendezvous","event":"accessChanged"}"#)
+    await waitForNode("v3Presence") { recorder.processes.first?.messageTypes.contains("v3Presence") == true }
+    recorder.processes.first?.output(#"{"type":"v3Request","id":"request","route":"accessChanged"}"#)
     await fulfillment(of: [realtimeLoaded], timeout: 3)
     let updated = try await runtime.updateAccess(.device(.hours2)) {
       XCTFail("A recently verified session must not prompt again")
@@ -1107,9 +1083,9 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let transitions = StateTransitions()
     let registration = RecordedBody()
     let restartedState = RecordedBody()
-    let tunnel = JSONValue.string(NodeProcessManager.nodeTunnelCapability)
+    let tunnel = JSONValue.string(NodeProcessManager.nodeTunnelV3Capability)
     // The node reports readiness only when the test emits its `ready` line.
-    let recorder = NodeLaunchRecorder(automaticallyReady: false)
+    let recorder = hostNodeRecorder(automaticallyReady: false)
     let session = hostTestSession()
     // Registered first so it runs after the runtime stop below, even when an
     // assertion throws before the test reaches its own stop.
@@ -1151,13 +1127,11 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(
       registered["supportedCapabilities"],
       .strings([
-        NodeProcessManager.nodeTunnelCapability,
-        "node.webrtc.v1",
-        "node.webrtc.trickle.v1",
         "node.resources.v1",
         "node.service.v1",
         "node.terminal.v1",
-        "node.rendezvous.v1",
+        NodeProcessManager.nodeTunnelV3Capability,
+        "node.v3.presence.v1",
       ]))
     // Tunnel clients compare `welcome.nodeId` with the registered host ID.
     let configuration = first.messages.last { $0["type"].string == "configure" }
@@ -1179,7 +1153,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let proofSeq = RequestCount()
     let recorder = NodeLaunchRecorder(
       automaticallyReady: true,
-      tunnelV3Ready: true,
       onWrite: { message, process in
         if message["type"].string == "refreshIrohTransport" {
           let seq = proofSeq.next()
@@ -1187,8 +1160,8 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
           process.output(
             #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"proof-\#(seq)","proofTimestamp":\#(nowSec),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
           )
-        } else if message["type"].string == "rendezvous" {
-          process.output(#"{"type":"rendezvous","event":"ready"}"#)
+        } else if message["type"].string == "v3Presence" {
+          process.output(#"{"type":"v3Request","id":"ready","route":"v3Ready"}"#)
         }
       })
     return (recorder, proofSeq)
@@ -1223,6 +1196,46 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await runtime.start()
     await fulfillment(of: [rejected], timeout: 3)
     await runtime.stop()
+  }
+
+  func testAccessCheckKeepsTheHostThrough503AndRevokesItOn403() async throws {
+    let online = expectation(description: "Host joined presence")
+    let denied = expectation(description: "API revoked host access")
+    let transitions = StateTransitions()
+    let checks = RequestCount()
+    let (recorder, _) = makeV3ProofRecorder()
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        connection.reply(registeredHostResponse())
+      } else if path.hasSuffix("/v3-access") {
+        connection.reply(.object([:]), status: checks.next() == 1 ? 503 : 403)
+      } else {
+        connection.reply(.object([:]))
+      }
+    }
+    let runtime = nodeTestRuntime(
+      session: session, recorder: recorder,
+      onChange: { state in
+        if state.status == "online" {
+          transitions.notify("online", expectation: online)
+        } else if state.authorityFailure == .permissionDenied {
+          transitions.notify("denied", expectation: denied)
+        }
+      })
+    addTeardownBlock { await runtime.stop() }
+    await runtime.start()
+    await fulfillment(of: [online], timeout: 3)
+    let node = try XCTUnwrap(recorder.processes.first)
+    node.output(#"{"type":"v3Request","id":"first","route":"v3-access"}"#)
+    await waitForNode("temporary access failure") {
+      node.messages.contains { $0["type"].string == "v3Response" && $0["id"].string == "first" }
+    }
+    node.output(#"{"type":"v3Request","id":"second","route":"v3-access"}"#)
+    await fulfillment(of: [denied], timeout: 3)
+    XCTAssertTrue(node.messageTypes.contains("accessRevoked"))
   }
 
   func testOther403StillStopsHostDuringStateSync() async throws {
@@ -1262,7 +1275,9 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     addTeardownBlock { await runtime.stop() }
 
     await runtime.start()
-    await fulfillment(of: [online, rejected], timeout: 3)
+    await fulfillment(of: [online], timeout: 3)
+    await runtime.refreshIrohRelay()
+    await fulfillment(of: [rejected], timeout: 3)
     await runtime.stop()
   }
 }

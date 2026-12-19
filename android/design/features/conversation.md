@@ -348,12 +348,16 @@ unavailable).
 ### Selection quote and fork
 
 On completed, non-error replies when the composer is editable outside share
-mode, append `Quote` (when the draft accepts quotes) and `Fork` (when forkable)
-to Android's native text-selection menu without replacing or overlaying the
-system toolbar. Strip invisible color-swatch joiners and trim whitespace; omit
-empty selections. Pair message/range metadata only when the selection matches
-uniquely. `Quote` appends a [quoted passage](composer.md#quoted-passages) and
-focuses its note; `Fork` opens the fork composer prefilled with that quote.
+mode, place `Quote` (when the draft accepts quotes) and `Fork` (when forkable)
+in Android's native text-selection menu immediately after native `Copy`—ahead
+of `Select all` and third-party text-processing actions—without replacing or
+overlaying the system toolbar (leaving any platform Smart Selection primary
+assist action first when present). Strip invisible color-swatch joiners and trim
+whitespace; omit empty selections and leave Compose's default menu order
+untouched when no normalized selection exists. Pair message/range metadata only
+when the selection matches uniquely. `Quote` appends a
+[quoted passage](composer.md#quoted-passages) and focuses its note; `Fork` opens
+the fork composer prefilled with that quote.
 
 ### Credit usage
 

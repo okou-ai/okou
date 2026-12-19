@@ -262,7 +262,7 @@ class ScreenTest(unittest.TestCase):
 
     def test_controller_gets_cursor_shapes_and_observer_gets_the_pointer_in_video(self):
         node = self.helper()
-        node.stdin.write(b"1\nR\n")
+        node.stdin.write(b"1\nV\n")
         node.stdin.flush()
         width, height, _ = struct.unpack(">HHB", node.stdout.read(5))
         frames = bytearray()
@@ -280,6 +280,8 @@ class ScreenTest(unittest.TestCase):
                     shapes.append(payload)
                 else:
                     frames.extend(payload)
+                    node.stdin.write(b"G\n")
+                    node.stdin.flush()
                     count -= 1
 
         capture(3)
@@ -336,7 +338,7 @@ class ScreenTest(unittest.TestCase):
             "_c.CDLL = _no_xfixes\n"
         )
         node = self.helper(prefix=hide_xfixes)
-        node.stdin.write(b"1\nR\n")
+        node.stdin.write(b"1\nV\n")
         node.stdin.flush()
         width, height, codec = struct.unpack(">HHB", node.stdout.read(5))
         self.assertEqual(codec, 1)
@@ -351,6 +353,8 @@ class ScreenTest(unittest.TestCase):
                     shapes.append(payload)
                 else:
                     frames.extend(payload)
+                    node.stdin.write(b"G\n")
+                    node.stdin.flush()
                     count -= 1
 
         capture(3)
@@ -410,7 +414,8 @@ class ScreenTest(unittest.TestCase):
         pw.h = 64
         pw.frame = pw.shape = pw.sent = pw.position = None
         pipe = mod.pipeline(mod.PipeWire.source, 64, 64)
-        mod.send_frames(pipe, pw)
+        grants = mod.SimpleQueue()
+        mod.send_frames(pipe, pw, grants)
         pw.src = pipe.get_by_name("capture")
         pw.overlay = pipe.get_by_name("pointer")
         pw.src.set_property("caps", mod.Gst.Caps.from_string(
@@ -439,6 +444,7 @@ class ScreenTest(unittest.TestCase):
                     shapes.append(payload)
                 else:
                     frames.extend(payload)
+                    grants.put(True)
                     return
 
         def make_cursor(ident, x, y, hx, hy, rgba_bytes=None):
@@ -553,7 +559,7 @@ class ScreenTest(unittest.TestCase):
             node = self.helper("--seat", path)
             with listener.accept()[0] as channel:
                 greeter = self.helper("--greeter", channel=channel)
-            node.stdin.write(b"1\nR\n")
+            node.stdin.write(b"1\nV\n")
             node.stdin.flush()
             self.assertTrue(
                 select.select([node.stdout], [], [], 5)[0], "No screen header"
@@ -627,7 +633,7 @@ class ScreenTest(unittest.TestCase):
                 self.portal.modes = modes
                 self.portal.selected = None
                 node = self.helper("--seat", "/unavailable")
-                output, error = node.communicate(b"1\nR\n", timeout=5)
+                output, error = node.communicate(b"1\nV\n", timeout=5)
                 self.assertEqual(output, b"")
                 self.assertIn(b"Remote desktop request declined", error)
                 self.assertEqual(self.portal.selected, expected)
@@ -636,7 +642,7 @@ class ScreenTest(unittest.TestCase):
         self.session.properties.update(Class="user", Type="wayland")
         self.portal.pending = threading.Event()
         node = self.helper("--seat", "/unavailable")
-        node.stdin.write(b"1\nR\n")
+        node.stdin.write(b"1\nV\n")
         node.stdin.flush()
         self.assertTrue(self.portal.pending.wait(timeout=5))
         self.assertEqual(self.display.mode, 0)
@@ -653,7 +659,7 @@ class ScreenTest(unittest.TestCase):
     def test_wayland_greeter_requires_a_different_capture_backend(self):
         self.session.properties.update(Type="wayland")
         greeter = self.helper("--greeter")
-        output, error = greeter.communicate(b"1\nR\n", timeout=5)
+        output, error = greeter.communicate(b"1\nV\n", timeout=5)
         self.assertEqual(output, b"")
         self.assertIn(b"PermissionError", error)
 
@@ -662,14 +668,14 @@ class ScreenTest(unittest.TestCase):
             Class="user", User=(dbus.UInt32(os.getuid() + 1), dbus.ObjectPath("/"))
         )
         node = self.helper("--seat", "/unavailable")
-        output, error = node.communicate(b"1\nR\n", timeout=5)
+        output, error = node.communicate(b"1\nV\n", timeout=5)
         self.assertEqual(output, b"")
         self.assertIn(b"PermissionError", error)
 
     def test_greeter_service_rechecks_the_session_before_opening_x11(self):
         self.session.properties.update(Class="user")
         greeter = self.helper("--greeter")
-        output, error = greeter.communicate(b"1\nR\n", timeout=5)
+        output, error = greeter.communicate(b"1\nV\n", timeout=5)
         self.assertEqual(output, b"")
         self.assertIn(b"PermissionError", error)
 

@@ -133,7 +133,6 @@ struct ExecutorInvocation {
     reuse_result: SandboxReuseResult,
     pre_spawn_timing: RunnerPreSpawnTiming,
     cancellation: RunCancellationSignals,
-    sandbox_token: String,
     sandbox_prepared: Option<executor::SandboxPreparedNotifier>,
     active_input_source: Option<runner_provider::ActiveInputSource>,
 }
@@ -159,7 +158,6 @@ impl ExecutorInvocation {
             reuse_result,
             pre_spawn_timing,
             cancellation,
-            sandbox_token,
             sandbox_prepared,
             active_input_source,
         } = self;
@@ -239,12 +237,8 @@ impl ExecutorInvocation {
                 // Panic lost the in-flight telemetry buffer; substitute an
                 // empty collector so the post-complete flush path stays
                 // unconditional. `flush` early-returns on empty pending_ops.
-                let telemetry = JobTelemetry::new(
-                    exec_config_for_panic.http.clone(),
-                    run_id,
-                    sandbox_token,
-                    exec_config_for_panic.runner_hostname.clone(),
-                );
+                let telemetry =
+                    JobTelemetry::new(run_id, exec_config_for_panic.runner_hostname.clone());
                 let failure =
                     executor::ExecutionFailure::from_error(format!("executor task panicked: {e}"));
                 let exit_code = failure.exit_code;
@@ -425,8 +419,8 @@ impl FinalizationPhase {
 }
 
 struct DeferredUploadPhase {
+    network_destination: Option<runner_executor::telemetry::HostSink>,
     run_id: RunId,
-    sandbox_token: String,
     exec_config: Arc<ExecutorConfig>,
     mitm_log_flush: Option<crate::proxy::MitmRunLogFlush>,
     memory_archive_token: Option<String>,
@@ -435,8 +429,8 @@ struct DeferredUploadPhase {
 impl DeferredUploadPhase {
     async fn flush(self, telemetry: JobTelemetry, warm_memory: bool) {
         let Self {
+            network_destination,
             run_id,
-            sandbox_token,
             exec_config,
             mitm_log_flush,
             memory_archive_token,
@@ -466,13 +460,11 @@ impl DeferredUploadPhase {
                     );
                 }
             }
-            let outcome = network_logs::upload_network_logs(
-                &crate::network_log_http_adapter::NetworkLogHttpAdapter(&exec_config.http),
-                run_id,
-                &sandbox_token,
-                &network_log_path,
-            )
-            .await;
+            let Some(destination) = network_destination.as_ref() else {
+                return;
+            };
+            let outcome =
+                network_logs::upload_network_logs(destination, run_id, &network_log_path).await;
             exec_config.network_log_upload_health.observe(outcome);
         };
         let memory_archive = memory_archive_token
@@ -625,10 +617,6 @@ pub(super) async fn run_job(
     #[cfg(test)]
     let test_observer = ctx.test_observer.clone();
 
-    // Captured for the executor panic-arm empty `JobTelemetry`, the final
-    // `telemetry.flush()`, and the network-log upload. `context` gets moved
-    // into the executor phase, so snapshot the token before spawning.
-    let sandbox_token = context.sandbox_token.clone();
     let memory_archive_token = context
         .firewall_token
         .as_ref()
@@ -667,6 +655,7 @@ pub(super) async fn run_job(
             },
         ))
     };
+    let network_destination = JobTelemetry::direct_sink(&exec_config, &context);
     let mut executor = ExecutorInvocation {
         sandbox_recovery: Some(sandbox_recovery::source(
             &ctx,
@@ -684,7 +673,6 @@ pub(super) async fn run_job(
         reuse_result,
         pre_spawn_timing,
         cancellation: job_cancel.signals(),
-        sandbox_token: sandbox_token.clone(),
         sandbox_prepared,
         active_input_source,
     };
@@ -718,8 +706,8 @@ pub(super) async fn run_job(
         test_observer,
     };
     let deferred_upload = DeferredUploadPhase {
+        network_destination,
         run_id,
-        sandbox_token,
         exec_config: Arc::clone(&exec_config),
         memory_archive_token,
         mitm_log_flush: exec_config

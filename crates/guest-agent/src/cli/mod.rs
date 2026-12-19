@@ -54,6 +54,7 @@ mod native_child;
 mod native_execution;
 mod native_json_rpc;
 mod native_stdio;
+mod passive_voice;
 mod pi_preparation_timing;
 mod pi_rpc;
 mod pi_startup;
@@ -311,6 +312,7 @@ struct AgentExecutionDeadline {
 
 #[derive(Clone)]
 pub(super) struct CliRuntimeConfig<'a> {
+    passive_voice: Option<&'a passive_voice::PassiveVoice>,
     framework: env::Framework,
     run_id: Cow<'a, str>,
     prompt: Cow<'a, str>,
@@ -398,6 +400,7 @@ impl<'a> CliRuntimeConfig<'a> {
             .transpose()?;
         Ok(Self {
             framework: config.framework,
+            passive_voice: None,
             run_id: Cow::Borrowed(&config.run_id),
             prompt: Cow::Borrowed(&config.prompt),
             voice: config.voice.as_ref(),
@@ -498,12 +501,21 @@ impl<'a> CliRuntimeConfig<'a> {
         let remove_claude_effort = matches!(self.framework, env::Framework::ClaudeCode)
             && self.reasoning_effort.is_some()
             && self.user_env.contains_key("CLAUDE_CODE_EFFORT_LEVEL");
-        if !remove_base_url && !remove_claude_effort {
+        let socket = guest_contracts::env::INNER_VOICE_SOCKET_ENV;
+        if !remove_base_url
+            && !remove_claude_effort
+            && self.passive_voice.is_none()
+            && !self.user_env.contains_key(socket)
+        {
             return Cow::Borrowed(self.user_env);
         }
         // Structured Codex runtime config is authoritative; do not let stale
         // provider env leak a conflicting base URL into the child process.
         let mut user_env = self.user_env.clone();
+        user_env.remove(socket);
+        if let Some(voice) = self.passive_voice {
+            user_env.insert(socket.into(), voice.socket().into());
+        }
         if remove_base_url {
             user_env.remove(OPENAI_BASE_URL_ENV_KEY);
         }
@@ -933,7 +945,7 @@ impl<'a> CliExecutionControls<'a> {
 pub async fn execute_cli_with_controls_for_config_started_at(
     heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
-    mut controls: CliExecutionControls<'_>,
+    controls: CliExecutionControls<'_>,
     config: &env::GuestConfig,
     paths: &paths::GuestPaths,
     execution_started_at: Instant,
@@ -965,11 +977,15 @@ pub async fn execute_cli_with_controls_for_config_started_at(
             codex.ensure_symlink("memories".as_ref(), root)?;
         }
     }
+    let voice = if config.feature_flags.get("onDemandConnectorSkills") == Some(&true) {
+        passive_voice::PassiveVoice::start(http.clone().connector_whisper())
+    } else {
+        None
+    };
     let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
-    if config.feature_flags.get("onDemandConnectorSkills") == Some(&true) {
-        controls.active_input.start_secondary_context(http.clone());
-    }
+    runtime.passive_voice = voice.as_ref();
     let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;
+    drop(voice);
     if let Some(child) = node.as_mut() {
         // Close the control pipe even when the CLI failed or was cancelled.
         drop(child.stdin.take());

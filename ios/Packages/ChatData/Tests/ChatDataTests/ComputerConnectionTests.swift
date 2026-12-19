@@ -58,7 +58,8 @@ private let allowance = ChatHTTPResponse(
   #expect(paths.withLock { $0.sorted() } == ["/api/computer-use/hosts/\(hostID)", "/api/org"])
 }
 
-@Test func personalSessionsUseControlAndPairOnlyTheRequestedOperation() async throws {
+@Test(arguments: [true, false])
+func personalSessionsUseControlAndAuthorizeOnlyTheRequestedOperation(streamGrants: Bool) async throws {
   let sessionID = UUID()
   let writes = Mutex<[String]>([])
   let fixture = ChatHTTPFixture.api { request in
@@ -74,11 +75,16 @@ private let allowance = ChatHTTPResponse(
       #expect(json["services"] as? [String] == ["svc:meta", "svc:fs", "svc:resources"])
       writes.withLock { $0.append("control") }
     } else {
-      #expect(url.path == "/api/node-tunnel/pair-stream")
+      let path = streamGrants ? "/api/node-tunnel/v3/authorize-stream" : "/api/node-tunnel/pair-stream"
+      #expect(url.path == path)
       let body = try JSONDecoder().decode([String: String].self, from: data)
       #expect(body["connectionId"] == hostID)
       #expect(body["sessionId"] == sessionID.uuidString.lowercased())
-      #expect(body["transport"] == "iroh")
+      if streamGrants {
+        #expect(body["transport"] == nil)
+      } else {
+        #expect(body["transport"] == "iroh")
+      }
       let operation = try #require(body["operation"])
       writes.withLock { $0.append(operation) }
     }
@@ -93,9 +99,31 @@ private let allowance = ChatHTTPResponse(
   for mode in [ChatComputer.Mode.desktop, .terminal] {
     let session = try #require(computer.session(mode))
     _ = try await service.open(session)
-    _ = try await service.pair(session, sessionID: sessionID)
+    _ = try await service.authorizeStream(session, sessionID: sessionID, streamGrants: streamGrants)
   }
   #expect(writes.withLock { $0 } == ["control", "desktop", "control", "terminal"])
+}
+
+@Test func refusedStreamGrantDoesNotRequestPairing() async throws {
+  let attempts = Mutex<[String]>([])
+  let fixture = ChatHTTPFixture.api { request in
+    let path = try #require(request.url?.path)
+    if path == "/api/org" { return allowance }
+    attempts.withLock { $0.append(path) }
+    return ChatHTTPResponse(
+      status: 403, body: #"{"error":{"code":"FORBIDDEN","message":"Access denied"}}"#)
+  }
+  let service = ChatRemoteDevices(client: fixture.client)
+  let device = try computerDevice(options: #","sharedWithMe":true"#)
+  let snapshot = try await service.computers(for: [device])
+  let session = try #require(snapshot.shared.first?.session(.desktop))
+  do {
+    _ = try await service.authorizeStream(session, sessionID: UUID(), streamGrants: true)
+    Issue.record("A refused stream grant cannot open a desktop")
+  } catch let error as APIClientError {
+    #expect(error.statusCode == 403)
+  }
+  #expect(attempts.withLock { $0 } == ["/api/node-tunnel/v3/authorize-stream"])
 }
 
 @Test func computerRequiresBothV3AndServiceSessionsBeforeConnecting() async throws {

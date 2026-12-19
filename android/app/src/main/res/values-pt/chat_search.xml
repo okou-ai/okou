@@ -42,4 +42,13 @@
     <string name="chat_search_count">Resultados: %1$s</string>
     <string name="chat_search_count_at_least">Pelo menos %1$s resultados</string>
     <string name="connector_search">Buscar conectores</string>
+    <string name="chat_search_computers">Computadores</string>
+    <string name="computer_search">Buscar computadores</string>
+    <string name="chat_search_directory_computers">Nuvem e dispositivos</string>
+    <string name="chat_search_computer_match">Computador</string>
+    <plurals name="chat_search_directory_computer_count">
+        <item quantity="one">%d computador</item>
+        <item quantity="many">%d computadores</item>
+        <item quantity="other">%d computadores</item>
+    </plurals>
 </resources>

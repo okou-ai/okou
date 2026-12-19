@@ -18,7 +18,7 @@ import type {
   LiveRunDiagnostics,
   RunActivity,
 } from "@okouai/api-contracts/validators/run-diagnostics";
-import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -493,7 +493,7 @@ function mockLiveDiagnostics(
   ) => void,
   hasAgent?: (runId: string) => boolean,
 ) {
-  return mockRelayNode(context, {
+  return mockTunnelNode(context, {
     nodeId: crypto.randomUUID(),
     fs: () => {
       throw new Error("Unexpected filesystem request");

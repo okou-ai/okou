@@ -1,15 +1,13 @@
-import { pairBrowserStream$ } from "./pair-browser-stream.ts";
+import { openBrowserStream$ } from "./open-browser-stream.ts";
 import { reverify$ } from "./reverification.ts";
-import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
-import { openBrowserService } from "@okouai/core/node-tunnel/browser";
+
 import {
   terminalChannel,
   type TerminalAction,
 } from "@okouai/core/node-tunnel/terminal";
 import { command, computed, state, type Computed, type Command } from "ccstate";
 import { uuid } from "zod";
-import { accept } from "../lib/accept.ts";
-import { apiClient$ } from "./api-client.ts";
+
 import { searchParams$ } from "./route.ts";
 import { createResourceMonitor } from "./node-resources.ts";
 import { monotonicNow } from "../lib/time.ts";
@@ -44,60 +42,6 @@ interface TerminalNavigation {
   active$: Computed<boolean>;
   empty$: Command<void, []>;
 }
-const openTerminal$ = command(
-  async ({ get, set }, connectionId: string, signal: AbortSignal) => {
-    const issue = get(apiClient$)(nodeTunnelContract);
-    const paired = await set(
-      pairBrowserStream$,
-      connectionId,
-      "terminal",
-      signal,
-    );
-    signal.throwIfAborted();
-    const response =
-      paired ??
-      (await accept(
-        issue.openTerminal({
-          query: {
-            rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
-          },
-          body: { connectionId },
-          fetchOptions: { signal },
-        }),
-        [200, 400, 403, 404, 409, 503],
-        signal,
-        { showErrorToast: false },
-      ));
-    signal.throwIfAborted();
-    if (response.status !== 200) {
-      return response;
-    }
-    const opened =
-      "paired" in response.body
-        ? response.body.paired
-        : await openBrowserService({
-            ...response.body,
-            target: "svc:terminal",
-            version: __OKOU_APP_VERSION__,
-            signal,
-          });
-    const { stream } = opened;
-    const close = () => {
-      if ("paired" in response.body) {
-        response.body.paired.close();
-      } else {
-        opened.session.close();
-      }
-    };
-    return {
-      status: 200 as const,
-      stream,
-      close,
-      pairingKey: response.body.pairingKey,
-    };
-  },
-);
-
 export function createTerminalSignals(sidebar?: TerminalNavigation) {
   const { view$, client$, ...controls } = createTerminalState();
   const resetView$ = resetSignal();
@@ -139,7 +83,12 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
             update({ phase: "disconnected", control: false });
             return;
           }
-          const response = await set(openTerminal$, connectionId, signal);
+          const response = await set(
+            openBrowserStream$,
+            connectionId,
+            "terminal",
+            signal,
+          );
           signal.throwIfAborted();
           if (response.status !== 200) {
             update({
@@ -151,7 +100,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
             return;
           }
 
-          const { stream, close, pairingKey } = response;
+          const { stream, close, access } = response.body;
           signal.addEventListener("abort", close, { once: true });
           const owner = set(resetView$, signal);
           const [outcome] = await Promise.allSettled([
@@ -178,7 +127,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
                   set(client$, { send });
                 },
               },
-              terminalChannel(stream, pairingKey),
+              terminalChannel(stream, access),
               owner,
             ),
           ]);

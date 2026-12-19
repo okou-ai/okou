@@ -1,6 +1,5 @@
 import type { NodeTunnelV3ConnectResponse } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
-  NodeTunnelError,
   startTunnelSession,
   type NativeTunnelLink,
   type NodeTunnelClientInfo,
@@ -27,14 +26,18 @@ export type PureBrowserIrohDialer = (
   readonly link: NativeTunnelLink;
 }>;
 
+export type TunnelV3DialGrant = Pick<
+  NodeTunnelV3ConnectResponse,
+  "ticket" | "ticketExp" | "target" | "bridgeNonce"
+>;
+
 export interface ConnectNodeTunnelV3Options {
-  readonly connect: NodeTunnelV3ConnectResponse;
+  readonly connect: TunnelV3DialGrant;
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
   readonly loopback?:
-    | { dial(connect: NodeTunnelV3ConnectResponse): Promise<NativeTunnelLink> }
-    | undefined;
-  readonly pureBrowserDialer?: PureBrowserIrohDialer;
+    { dial(connect: TunnelV3DialGrant): Promise<NativeTunnelLink> } | undefined;
+  readonly pureBrowserDialer: PureBrowserIrohDialer;
 }
 
 export interface NodeTunnelV3SessionResult {
@@ -45,8 +48,6 @@ export interface NodeTunnelV3SessionResult {
 /**
  * Connects a browser session to a Tunnel v3 host via the configured
  * local bridge or `iroh-wasm` dialer and validates the target's `EndpointId`.
- *
- * Strictly fail-closed: zero silent V3 -> V2 fallback.
  */
 export async function connectNodeTunnelV3(
   options: ConnectNodeTunnelV3Options,
@@ -56,15 +57,13 @@ export async function connectNodeTunnelV3(
   let link: NativeTunnelLink;
   if (options.loopback) {
     link = await options.loopback.dial(connect);
-  } else if (pureBrowserDialer) {
+  } else {
     ({ link } = await pureBrowserDialer({
       target: connect.target,
       ticket: connect.ticket,
       client,
       signal,
     }));
-  } else {
-    throw new NodeTunnelError("no_v3_transport", "No V3 dialer configured");
   }
   const session = await startTunnelSession(link, {
     ticket: connect.ticket,

@@ -353,6 +353,7 @@ impl Sink {
 
 fn report_ingest_failure(failure: IngestFailure) {
     match failure {
+        IngestFailure::InvalidBatch => tracing::warn!("invalid Axiom batch"),
         IngestFailure::Rejected(status) => {
             tracing::warn!(status = %status, "run-context mounts Axiom ingest rejected");
         }

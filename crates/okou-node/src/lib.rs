@@ -9,7 +9,6 @@ pub mod exception_ports;
 pub mod instance;
 pub mod manager;
 pub mod node;
-pub mod pipe_host;
 
 pub mod runtime;
 pub mod service;

@@ -82,7 +82,7 @@ internal fun RenameListItemSheet(
             UiR.string.chat_rename_save_failed
         else null
     val label = stringResource(labelRes)
-    val saveLabel = stringResource(R.string.chat_project_rename_save)
+    val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
     SettingsSheet(
         title = stringResource(titleRes),
@@ -93,7 +93,7 @@ internal fun RenameListItemSheet(
         dismissible = !saving,
         actions = {
             OkouFormActions(
-                cancelLabel = stringResource(R.string.chat_rename_cancel),
+                cancelLabel = stringResource(UiR.string.settings_cancel),
                 confirmLabel = if (saving) savingLabel else saveLabel,
                 cancel = dismiss,
                 confirm = {
@@ -168,7 +168,7 @@ internal fun CreateProjectSheet(
                 }
             } else {
                 OkouFormActions(
-                    cancelLabel = stringResource(R.string.chat_rename_cancel),
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel =
                         when (phase) {
                             ProjectCreatePhase.Creating,

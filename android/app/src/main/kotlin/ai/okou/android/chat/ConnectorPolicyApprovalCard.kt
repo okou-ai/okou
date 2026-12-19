@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.chat.ConnectorCardPhase as Phase
@@ -12,6 +13,7 @@ import ai.okou.android.connectors.CustomConnectorMark
 import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.okouFormFooterAllowance
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -139,7 +141,7 @@ internal fun ConnectorPolicyApprovalCard(
         val button =
             when (action) {
                 is MemberApproval ->
-                    if (entry?.needsPolicyChange == true) R.string.chat_connector_allow
+                    if (entry?.needsPolicyChange == true) UiR.string.access_allow
                     else UiR.string.conversation_action_continue
                 is Permissions -> R.string.chat_connector_review
             }
@@ -214,7 +216,7 @@ internal fun PermissionReviewSheet(
     val continueLabel = stringResource(UiR.string.conversation_action_continue)
     val changeLabel =
         stringResource(
-            if (action.allow) R.string.chat_connector_allow else R.string.chat_connector_deny,
+            if (action.allow) UiR.string.access_allow else UiR.string.access_deny,
         )
     val savingLabel = stringResource(UiR.string.settings_saving)
     val status =
@@ -238,9 +240,9 @@ internal fun PermissionReviewSheet(
         dismissible = !busy,
         pinActions = true,
         animateSize = true,
-        actionStatusHeight = conversationFormFooterAllowance(),
+        actionStatusHeight = okouFormFooterAllowance(),
         actions = {
-            ConversationFormFooter(
+            OkouFormFooter(
                 statusLabels = permissionFormStatusLabels,
                 status = { status?.let { ConversationActionNote(it) } },
             ) {
@@ -330,10 +332,10 @@ private val permissionFormStatusLabels =
 
 private fun PermissionDuration.label(): Int =
     when (this) {
-        PermissionDuration.Hour -> R.string.chat_connector_duration_hour
-        PermissionDuration.Day -> R.string.chat_connector_duration_day
-        PermissionDuration.Week -> R.string.chat_connector_duration_week
-        PermissionDuration.Always -> R.string.chat_connector_duration_always
+        PermissionDuration.Hour -> UiR.string.access_duration_hour
+        PermissionDuration.Day -> UiR.string.access_duration_day
+        PermissionDuration.Week -> UiR.string.access_duration_week
+        PermissionDuration.Always -> UiR.string.access_duration_always
     }
 
 @Composable

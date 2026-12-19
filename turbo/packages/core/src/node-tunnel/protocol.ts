@@ -1,5 +1,3 @@
-// Version of the Okou service messages, independent of the transport and ALPN.
-export const PROTOCOL_VERSION = 2;
 export const IROH_CONTROL_VERSION = 3;
 export const MAX_STREAMS = 128;
 

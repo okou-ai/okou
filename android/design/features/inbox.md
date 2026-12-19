@@ -18,7 +18,7 @@ slots (`4dp` apart):
   visible prompt to `Search`; below `2em`, center the search icon only.
 - Place [For You](for-you.md#inbox-entry) at the top of the scrolling Inbox
   list above Projects and chats. Do not add separate Home shortcut bars or
-  Settings entries for Workflows, Connectors, or Artifacts—all three live inside
+  Settings entries for Workflows, Connectors, Computers, or Artifacts—all four live inside
   the unified [Workspace search](workspace-search.md) hub alongside their
   contextual entries.
 

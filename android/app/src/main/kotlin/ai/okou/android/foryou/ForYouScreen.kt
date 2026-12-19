@@ -6,6 +6,7 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedback
@@ -37,6 +38,8 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberShortDateTime
+import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.ForYouFocusReturn
@@ -123,9 +126,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.text.DateFormat
 import java.text.NumberFormat
-import java.util.Date
 import kotlinx.coroutines.flow.collectLatest
 
 internal val ForYouDirectionMinHeight = 144.dp
@@ -226,17 +227,22 @@ internal fun ForYouScreen(
                 if (card == null) {
                     ForYouReadState(state, cardWidth)
                 } else {
-                    ForYouCardPages(model, state, card) { page, selected, active ->
-                        cardPositions.Content(page.id) {
-                            ForYouCardBody(
-                                model,
-                                state,
-                                page,
-                                composer,
-                                cardWidth,
-                                selected,
-                                active,
-                            )
+                    val timeFormatRevision = rememberSystemTimeFormatRevisionState()
+                    CompositionLocalProvider(
+                        LocalSystemTimeFormatRevision provides timeFormatRevision,
+                    ) {
+                        ForYouCardPages(model, state, card) { page, selected, active ->
+                            cardPositions.Content(page.id) {
+                                ForYouCardBody(
+                                    model,
+                                    state,
+                                    page,
+                                    composer,
+                                    cardWidth,
+                                    selected,
+                                    active,
+                                )
+                            }
                         }
                     }
                 }
@@ -514,9 +520,7 @@ private fun ForYouCardBody(
                 val locale = LocalConfiguration.current.locales[0]
                 val balance =
                     NumberFormat.getIntegerInstance(locale).format(card.content.remainingCredits)
-                val deadline =
-                    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
-                        .format(Date(chatTime(card.content.creditExpiresAt)))
+                val deadline = rememberShortDateTime(chatTime(card.content.creditExpiresAt))
                 ForYouParagraph(
                     stringResource(R.string.for_you_credit_expiry_balance, balance, deadline),
                 )

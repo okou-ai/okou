@@ -129,7 +129,6 @@ import {
   chatThreadDraftContract as OriginalChatThreadDraftContract,
   chatThreadEstimatesContract as OriginalChatThreadEstimatesContract,
   chatThreadEventsContract as OriginalChatThreadEventsContract,
-  chatThreadInstantContract as OriginalChatThreadInstantContract,
   chatThreadMarkAllReadContract as OriginalChatThreadMarkAllReadContract,
   chatThreadMarkReadContract as OriginalChatThreadMarkReadContract,
   chatThreadMarkUnreadContract as OriginalChatThreadMarkUnreadContract,
@@ -154,7 +153,6 @@ import {
   chatThreadDraftContract,
   chatThreadEstimatesContract,
   chatThreadEventsContract,
-  chatThreadInstantContract,
   chatThreadMarkAllReadContract,
   chatThreadMarkReadContract,
   chatThreadMarkUnreadContract,
@@ -634,7 +632,7 @@ import { runnerHomeBackupsContract } from "./runner-home-backups";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
 import { runnersRunStartupContract } from "./runner-startup";
 import {
-  runSecondaryContextContract as OriginalRunSecondaryContextContract,
+  runInnerVoiceContract as OriginalRunInnerVoiceContract,
   runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
   runnersConnectorRuntimeSyncContract as OriginalRunnersConnectorRuntimeSyncContract,
@@ -642,7 +640,7 @@ import {
   runnersSteerContract as OriginalRunnersSteerContract,
 } from "../contracts/runners";
 import {
-  runSecondaryContextContract,
+  runInnerVoiceContract,
   runnersBuiltinFirewallCatalogContract,
   runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
@@ -890,7 +888,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [chatThreadDraftContract, OriginalChatThreadDraftContract],
   [chatThreadEstimatesContract, OriginalChatThreadEstimatesContract],
   [chatThreadEventsContract, OriginalChatThreadEventsContract],
-  [chatThreadInstantContract, OriginalChatThreadInstantContract],
   [chatThreadMarkAllReadContract, OriginalChatThreadMarkAllReadContract],
   [chatThreadMarkReadContract, OriginalChatThreadMarkReadContract],
   [chatThreadMarkUnreadContract, OriginalChatThreadMarkUnreadContract],
@@ -1286,7 +1283,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [runnerBrowserContract, OriginalRunnerBrowserContract],
   [runnerHomeBackupsContract, OriginalRunnerHomeBackupsContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
-  [runSecondaryContextContract, OriginalRunSecondaryContextContract],
+  [runInnerVoiceContract, OriginalRunInnerVoiceContract],
   [
     runnersBuiltinFirewallCatalogContract,
     OriginalRunnersBuiltinFirewallCatalogContract,

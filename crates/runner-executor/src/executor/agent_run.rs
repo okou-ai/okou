@@ -757,6 +757,7 @@ pub(super) struct RunControls {
     pub(super) active_input_source: Option<ActiveInputSource>,
     pub(super) spawn_timing: Option<RunnerSpawnTiming>,
     pub(super) prepared_storage: Option<crate::storage_cache::PreparedStorage>,
+    pub(super) telemetry_rpc: bool,
     pub(super) prepared_guest_runtime: Option<PreparedGuestRuntime>,
     pub(super) pre_spawn_admission_lease:
         Option<crate::pre_spawn_admission::PreSpawnAdmissionLease>,
@@ -985,6 +986,7 @@ impl RunControls {
             spawn_timing: None,
             prepared_storage: None,
             prepared_guest_runtime: None,
+            telemetry_rpc: false,
             pre_spawn_admission_lease: None,
             guest_state_prepared: false,
         }
@@ -2115,6 +2117,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         spawn_timing,
         prepared_storage: _prepared_storage,
         prepared_guest_runtime: _,
+        telemetry_rpc,
         mut pre_spawn_admission_lease,
         guest_state_prepared: _,
     } = controls;
@@ -2175,6 +2178,9 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                             return Err(error);
                         }
                     };
+                if telemetry_rpc {
+                    env_map.insert(guest_contracts::env::TELEMETRY_RPC_ENV.into(), "1".into());
+                }
                 env_map.insert(
                     guest_contracts::env::CANONICAL_SANDBOX_STARTUP_PATH_ENV.into(),
                     guest_contracts::sandbox_startup::as_wire(start.sandbox_startup_path).into(),
@@ -2291,6 +2297,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                                 spawn_timing,
                                 prepared_storage: None,
                                 prepared_guest_runtime: None,
+                                telemetry_rpc: false,
                                 pre_spawn_admission_lease,
                                 guest_state_prepared: false,
                             },

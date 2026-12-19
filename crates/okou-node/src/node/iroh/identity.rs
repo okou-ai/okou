@@ -121,7 +121,7 @@ impl IrohIdentity {
         self.secret.public().to_string()
     }
 
-    /// Signs a registration/heartbeat proof-of-possession binding `installation_id` and `timestamp`.
+    /// Signs a registration/state proof-of-possession binding `installation_id` and `timestamp`.
     pub fn sign_endpoint_proof(&self, installation_id: &str, timestamp: u64) -> String {
         let message = endpoint_proof_message(installation_id, &self.endpoint_id_hex(), timestamp);
         let sig = self.secret.sign(message.as_bytes());
@@ -129,7 +129,7 @@ impl IrohIdentity {
     }
 }
 
-/// Transport registration payload sent to Okou API on host register/heartbeat/state.
+/// Transport registration payload sent to Okou API on host register/state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IrohTransportRegistration {
