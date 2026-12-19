@@ -1,8 +1,10 @@
 package ai.okou.android.api.generated.connectors
 
+import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -90,7 +92,8 @@ class ConnectorsApiModelsTest {
                 "iconDataUrl": null,
                 "authMode": "automatic",
                 "fields": [],
-                "headerInjections": []
+                "headerInjections": [],
+                "queryInjections": []
               }
             }
             """
@@ -158,5 +161,60 @@ class ConnectorsApiModelsTest {
                 CustomConnectorShareRequest(CustomConnectorShareRequestMode.EDITOR),
             ),
         )
+    }
+
+    @Test
+    fun customConnectorCreateAndUpdateRequestsEncodeHttpMcpAndOptionalNullIcon() {
+        val createHttp: CustomConnectorCreateRequest =
+            CustomConnectorCreateRequestVariant2(
+                displayName = "Acme API",
+                fields =
+                    listOf(
+                        CustomConnectorFieldInput(
+                            key = "secret",
+                            label = "Secret",
+                            kind = CustomConnectorFieldInputKind.SECRET,
+                            required = true,
+                            description = "API credential",
+                        ),
+                    ),
+                headerInjections =
+                    listOf(
+                        CustomConnectorHeaderInjectionInput(
+                            name = "Authorization",
+                            valueTemplate = "Bearer {{secrets.secret}}",
+                        ),
+                    ),
+                queryInjections = emptyList(),
+                authMode = CustomConnectorAuthModeInput.MANUAL,
+                storageVersion = 1L,
+                prefixTemplates = listOf("https://api.acme.com/v1/"),
+            )
+        val encodedCreate =
+            json.encodeToString(CustomConnectorCreateRequest.serializer(), createHttp)
+        assertTrue(encodedCreate.contains(""""displayName":"Acme API""""))
+        assertTrue(encodedCreate.contains(""""prefixTemplates":["https://api.acme.com/v1/"]"""))
+        assertFalse(encodedCreate.contains(""""iconDataUrl""""))
+        assertFalse(encodedCreate.contains(""""endpoint""""))
+
+        val updateMcpRemoveIcon: CustomConnectorUpdateRequest =
+            CustomConnectorUpdateRequestVariant1(
+                iconDataUrl = CanonicalOptional.Present(null),
+                displayName = "Acme MCP",
+                fields = emptyList(),
+                headerInjections = emptyList(),
+                queryInjections = emptyList(),
+                authMode = CustomConnectorAuthModeInput.AUTOMATIC,
+                kind = CustomConnectorUpdateRequestVariant1Kind.MCP,
+                endpoint = "https://mcp.acme.com/server",
+                transport = CustomConnectorUpdateRequestVariant1Transport.STREAMABLE_HTTP,
+            )
+        val encodedUpdate =
+            json.encodeToString(CustomConnectorUpdateRequest.serializer(), updateMcpRemoveIcon)
+        assertTrue(encodedUpdate.contains(""""iconDataUrl":null"""))
+        assertTrue(encodedUpdate.contains(""""kind":"mcp""""))
+        assertTrue(encodedUpdate.contains(""""transport":"streamable-http""""))
+        assertFalse(encodedUpdate.contains(""""skillMarkdown""""))
+        assertFalse(encodedUpdate.contains(""""prefixTemplates""""))
     }
 }

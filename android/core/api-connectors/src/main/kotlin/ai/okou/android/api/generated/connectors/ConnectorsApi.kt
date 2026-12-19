@@ -194,10 +194,23 @@ interface ConnectorsApi {
         @Header("Authorization") token: String,
     ): Response<CustomConnectors>
 
+    @POST("/api/custom-connectors")
+    suspend fun `customConnectorCreate`(
+        @Header("Authorization") token: String,
+        @Body body: CustomConnectorCreateRequest,
+    ): Response<CustomConnector>
+
     @GET("/api/custom-connectors/{id}")
     suspend fun `customConnectorGet`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
+    ): Response<CustomConnector>
+
+    @PUT("/api/custom-connectors/{id}")
+    suspend fun `customConnectorUpdate`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: CustomConnectorUpdateRequest,
     ): Response<CustomConnector>
 
     @PUT("/api/custom-connectors/{id}/access")

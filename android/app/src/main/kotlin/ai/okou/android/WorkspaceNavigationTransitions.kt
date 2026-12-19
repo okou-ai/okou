@@ -188,10 +188,11 @@ internal fun resolveSelectedHubDetail(
     hubSelectedWorkflowId: String?,
     hubSelectedConnectorTarget: ConnectorTarget?,
     hubSelectedArtifactId: String?,
+    hubCreatingCustomConnector: Boolean = false,
 ): HubDetailKind? =
     when {
         hubSelectedWorkflowId != null -> HubDetailKind.Workflow
-        hubSelectedConnectorTarget != null -> HubDetailKind.Connector
+        hubSelectedConnectorTarget != null || hubCreatingCustomConnector -> HubDetailKind.Connector
         hubSelectedArtifactId != null -> HubDetailKind.Artifact
         else -> null
     }
@@ -502,6 +503,7 @@ internal fun isFallbackBackEnabled(
     showWorkspaceBack: Boolean,
     searchActive: Boolean,
     hasFindVisit: Boolean,
+    connectorEditorOwnsBack: Boolean = false,
 ): Boolean =
     !directTool &&
         !hasActiveShare &&
@@ -510,6 +512,7 @@ internal fun isFallbackBackEnabled(
         !hasDetailBackAction &&
         !searchPredictiveBackEnabled &&
         !connectorPermissionsOpen &&
+        !connectorEditorOwnsBack &&
         !hubWorkflowHandlesBack &&
         (codeVisible || hasSettings || showWorkspaceBack || searchActive || hasFindVisit)
 
@@ -1050,6 +1053,7 @@ internal data class WorkspaceHubVisibility(
     val hubSelectedArtifactId: String?,
     val hubSelectedWorkflowId: String?,
     val hubSelectedConnectorTarget: ConnectorTarget?,
+    val hubCreatingCustomConnector: Boolean = false,
     val selectedHubDetail: HubDetailKind?,
     val activeHubDetailKind: HubDetailKind?,
     val phoneHubDetailVisible: Boolean,
@@ -1082,6 +1086,8 @@ internal fun computeWorkspaceHubVisibility(
     hasArtifacts: Boolean,
     hasConnectors: Boolean,
     hasListOwner: Boolean,
+    hubCreatingCustomConnector: Boolean = false,
+    pendingCreatedCustomConnector: ConnectorTarget? = null,
 ): WorkspaceHubVisibility {
     val artifactSource = navigation.artifacts?.sourceId
     val showingDirectWorkflow =
@@ -1102,12 +1108,16 @@ internal fun computeWorkspaceHubVisibility(
                 workflowRoute.mode == WorkflowsMode.Directory &&
                 !opensWorkflowDirectly(workflowRoute, navigation.search.isOpen)
         }
-    val hubSelectedConnectorTarget = connectorDirectory.target.takeIf { workspaceSearchOpen }
+    val hubSelectedConnectorTarget =
+        (connectorDirectory.target ?: pendingCreatedCustomConnector).takeIf { workspaceSearchOpen }
+    val creatingCustomConnector =
+        workspaceSearchOpen && hubSelectedConnectorTarget == null && hubCreatingCustomConnector
     val selectedHubDetail =
         resolveSelectedHubDetail(
             hubSelectedWorkflowId,
             hubSelectedConnectorTarget,
             hubSelectedArtifactId,
+            hubCreatingCustomConnector = creatingCustomConnector,
         )
     val activeHubDetailKind =
         resolveActiveHubDetailKind(
@@ -1146,13 +1156,17 @@ internal fun computeWorkspaceHubVisibility(
             activeHubSearchKeyword.isNotEmpty()
     val connectorsHubOpen =
         searchActive &&
-            (connectorsCatalogOpen || connectorsAllSearchOpen || hubSelectedConnectorTarget != null)
+            (connectorsCatalogOpen ||
+                connectorsAllSearchOpen ||
+                hubSelectedConnectorTarget != null ||
+                creatingCustomConnector)
     val connectorsOpen = connectorsHubOpen || showingDirectConnector
     val selectedConnector =
         directConnectorSlug?.let(ConnectorTarget::Builtin)
             ?: hubSelectedConnectorTarget.takeIf { searchActive }
     val connectorDirectoryVisible =
-        connectorsCatalogOpen && (wide || hubSelectedConnectorTarget == null)
+        connectorsCatalogOpen &&
+            (wide || (hubSelectedConnectorTarget == null && !creatingCustomConnector))
     return WorkspaceHubVisibility(
         artifactSource = artifactSource,
         showingDirectConnector = showingDirectConnector,
@@ -1167,6 +1181,7 @@ internal fun computeWorkspaceHubVisibility(
         hubSelectedArtifactId = hubSelectedArtifactId,
         hubSelectedWorkflowId = hubSelectedWorkflowId,
         hubSelectedConnectorTarget = hubSelectedConnectorTarget,
+        hubCreatingCustomConnector = creatingCustomConnector,
         selectedHubDetail = selectedHubDetail,
         activeHubDetailKind = activeHubDetailKind,
         phoneHubDetailVisible = phoneHubDetailVisible,

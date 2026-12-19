@@ -205,6 +205,10 @@ internal fun WorkspaceHubDetailHost(
                 onBack = actions::closeHubConnectorDetail,
                 pendingPermissionExit = chrome.pendingPermissionExit,
                 dismissPermissionExit = { chrome.pendingPermissionExit = null },
+                pendingEditorExit = chrome.pendingCustomEditorExit,
+                dismissEditorExit = { chrome.pendingCustomEditorExit = null },
+                webOrigin = BuildConfig.WEB_ORIGIN,
+                handleCleanCreateBack = false,
             )
         }
         HubDetailKind.Artifact -> {

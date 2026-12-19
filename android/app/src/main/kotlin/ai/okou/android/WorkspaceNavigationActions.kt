@@ -32,6 +32,9 @@ import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.connectors.CustomConnectorDefinition
+import ai.okou.android.connectors.CustomConnectorEditorState
+import ai.okou.android.connectors.toConnectorEntry
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactsDestination
 import ai.okou.android.state.ConnectorDirectoryScope
@@ -206,8 +209,10 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun clearConnectorSelection() {
         chrome.pendingPermissionExit = null
+        chrome.pendingCustomEditorExit = null
         chrome.connectorOpeningRow = null
         state.connectorDirectory.target = null
+        models.connectors?.closeCustomEditor()
         models.connectors?.select(null)
     }
 
@@ -259,6 +264,11 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 it.permissionsOpen
         }
 
+    fun activeHubCustomEditor(): CustomConnectorEditorState? =
+        models.connectors?.uiState?.value?.customEditor?.takeIf {
+            state.hub.searchActive && state.hub.selectedHubDetail == HubDetailKind.Connector
+        }
+
     fun guardHubEdit(action: () -> Unit): Boolean {
         val currentConnector = activeHubConnectorPermissions()
         if (currentConnector?.permissionSave == ConnectorPermissionSave.Saving) return false
@@ -266,6 +276,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             chrome.pendingPermissionExit = action
             return false
         }
+        val currentCustomEditor = activeHubCustomEditor()
+        if (currentCustomEditor?.saving == true) return false
+        if (currentCustomEditor?.session?.isDirty == true) {
+            chrome.pendingCustomEditorExit = action
+            return false
+        }
+        if (currentCustomEditor != null) models.connectors?.closeCustomEditor()
         val current = models.workflows?.state?.value
         if (current?.writing == true) return false
         if (current?.hasUnsavedEdits == true) {
@@ -345,6 +362,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         cancelWorkflowDraftHandoff()
         state.pendingHubDiscard = null
         chrome.pendingPermissionExit = null
+        chrome.pendingCustomEditorExit = null
+        chrome.restoreCreateCustomFocus = false
         chrome.previousArtifactQuery = ArtifactQuery()
         chrome.artifactRefreshAnnouncements.retain(emptyList())
         if (!preserveArtifactPage) {
@@ -357,6 +376,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         chrome.connectorReturnFocus.cancel()
         chrome.connectorPosition.requestScrollToItem(0)
         state.connectorDirectory.reset()
+        models.connectors?.closeCustomEditor()
         models.connectors?.select(null)
         chrome.workflowOpeningRow = null
         chrome.workflowReturnFocus.cancel()
@@ -585,6 +605,19 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun closeHubConnectorDetail() {
         platform.focus.clearFocus()
         platform.keyboard?.hide()
+        if (models.connectors?.uiState?.value?.customEditor?.session?.isCreate == true) {
+            chrome.pendingCustomEditorExit = null
+            models.connectors?.closeCustomEditor()
+            if (state.activeHubSearch.type == WorkspaceSearchType.Connectors) {
+                chrome.restoreCreateCustomFocus = true
+                if (state.listWidth == null) {
+                    chrome.enteredConnectorDirectory = true
+                    chrome.enteredConnectorScope = state.connectorDirectory.scope
+                    models.connectors?.enterDirectoryTab(state.connectorDirectory.scope)
+                }
+            }
+            return
+        }
         val target = state.connectorDirectory.target
         if (target != null) {
             if (state.activeHubSearch.type == WorkspaceSearchType.Connectors) {
@@ -1388,7 +1421,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun selectHubSearchType(next: WorkspaceSearchType): Boolean {
         val defersUntilDiscard =
             models.workflows?.state?.value?.hasUnsavedEdits == true ||
-                activeHubConnectorPermissions()?.permissionSavePlan(Clock.System.now()) != null
+                activeHubConnectorPermissions()?.permissionSavePlan(Clock.System.now()) != null ||
+                activeHubCustomEditor()?.session?.isDirty == true
         return guardHubEdit {
             val activeHubSearch = state.activeHubSearch
             val artifactPage = state.artifactPage
@@ -1595,5 +1629,46 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             state.connectorDirectory.target = entry.target
             models.connectors?.select(entry.target, entry)
         }
+    }
+
+    fun openNewCustomConnector() {
+        val connectors = models.connectors ?: return
+        if (!state.workspaceReady) return
+        if (connectors.uiState.value.customEditor?.session?.isCreate == true) return
+        if (!connectors.canOpenCustomCreate()) return
+        guardHubEdit {
+            if (!connectors.canOpenCustomCreate()) return@guardHubEdit
+            state.activeHubSearch.cancelComposition()
+            chrome.connectorReturnFocus.cancel()
+            clearHubDetails(keepConnector = true)
+            chrome.pendingPermissionExit = null
+            chrome.pendingCustomEditorExit = null
+            chrome.connectorOpeningRow = null
+            if (
+                state.listWidth == null || platform.returnInputMode.inputMode != InputMode.Keyboard
+            ) {
+                platform.focus.clearFocus()
+            }
+            platform.keyboard?.hide()
+            state.connectorDirectory.target = null
+            connectors.select(null)
+            connectors.openCustomCreate()
+        }
+    }
+
+    fun selectCreatedCustomConnector(created: CustomConnectorDefinition) {
+        chrome.pendingCustomEditorExit = null
+        chrome.connectorOpeningRow = null
+        if (state.activeHubSearch.keyword.isNotEmpty()) {
+            state.activeHubSearch.clearQuery()
+        }
+        state.connectorDirectory.target = created.target
+        if (state.connectorDirectory.scope == ConnectorDirectoryScope.Connected) {
+            state.connectorDirectory.scope = ConnectorDirectoryScope.Custom
+            state.connectorDirectory.category = null
+        } else if (state.connectorDirectory.category != null) {
+            state.connectorDirectory.category = null
+        }
+        models.connectors?.select(created.target, created.toConnectorEntry())
     }
 }

@@ -627,6 +627,54 @@ internal class WorkspaceNavigationTransitionsTest {
         assertFalse(direct.workspaceSearchOpen)
         assertTrue(direct.connectorsOpen)
         assertEquals(ConnectorTarget.Builtin("slack"), direct.selectedConnector)
+
+        val creating =
+            computeWorkspaceHubVisibility(
+                navigation = WorkspaceNavigation(search = SearchRoute.Open),
+                workflowRoute = WorkflowsRoute(),
+                artifactSelectedId = null,
+                connectorDirectory =
+                    ConnectorDirectoryState(scope = ConnectorDirectoryScope.Custom),
+                activeHubSearchType = WorkspaceSearchType.Connectors,
+                activeHubSearchKeyword = "",
+                showingDirectConnector = false,
+                directConnectorSlug = null,
+                wide = false,
+                hasWorkflows = true,
+                hasArtifacts = true,
+                hasConnectors = true,
+                hasListOwner = true,
+                hubCreatingCustomConnector = true,
+            )
+        assertTrue(creating.hubCreatingCustomConnector)
+        assertEquals(HubDetailKind.Connector, creating.selectedHubDetail)
+        assertTrue(creating.phoneHubDetailVisible)
+        assertTrue(creating.connectorsOpen)
+        assertFalse(creating.connectorDirectoryVisible)
+
+        val pendingTarget = ConnectorTarget.Custom("60000000-0000-4000-8000-000000000001")
+        val handoff =
+            computeWorkspaceHubVisibility(
+                navigation = WorkspaceNavigation(search = SearchRoute.Open),
+                workflowRoute = WorkflowsRoute(),
+                artifactSelectedId = null,
+                connectorDirectory =
+                    ConnectorDirectoryState(scope = ConnectorDirectoryScope.Custom),
+                activeHubSearchType = WorkspaceSearchType.Connectors,
+                activeHubSearchKeyword = "",
+                showingDirectConnector = false,
+                directConnectorSlug = null,
+                wide = false,
+                hasWorkflows = true,
+                hasArtifacts = true,
+                hasConnectors = true,
+                hasListOwner = true,
+                pendingCreatedCustomConnector = pendingTarget,
+            )
+        assertEquals(pendingTarget, handoff.hubSelectedConnectorTarget)
+        assertEquals(pendingTarget, handoff.selectedConnector)
+        assertEquals(HubDetailKind.Connector, handoff.selectedHubDetail)
+        assertTrue(handoff.phoneHubDetailVisible)
     }
 
     private fun backStep(

@@ -208,6 +208,10 @@ internal class WorkspaceBackStackTransitionsTest {
             resolveSelectedHubDetail(null, ConnectorTarget.Builtin("github"), "art-1"),
         )
         assertEquals(HubDetailKind.Artifact, resolveSelectedHubDetail(null, null, "art-1"))
+        assertEquals(
+            HubDetailKind.Connector,
+            resolveSelectedHubDetail(null, null, null, hubCreatingCustomConnector = true),
+        )
         assertNull(resolveSelectedHubDetail(null, null, null))
 
         assertEquals(
@@ -721,6 +725,29 @@ internal class WorkspaceBackStackTransitionsTest {
             hasDraftPreview = false,
             workflowGuards = guards,
         )
+
+    @Test
+    fun fallbackBackYieldsWhenCustomConnectorEditorOwnsBack() {
+        assertTrue(fallbackBack())
+        assertFalse(
+            isFallbackBackEnabled(
+                directTool = false,
+                hasActiveShare = false,
+                hasOuterBackAction = false,
+                hasPanePredictiveBack = false,
+                hasDetailBackAction = false,
+                searchPredictiveBackEnabled = false,
+                connectorPermissionsOpen = false,
+                hubWorkflowHandlesBack = false,
+                codeVisible = false,
+                hasSettings = false,
+                showWorkspaceBack = true,
+                searchActive = true,
+                hasFindVisit = false,
+                connectorEditorOwnsBack = true,
+            ),
+        )
+    }
 
     private fun fallbackBack(outer: Boolean = false, code: Boolean = false) =
         isFallbackBackEnabled(

@@ -122,6 +122,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 internal data class ChatMoveTarget(val threadId: String, val fromList: Boolean)
 
@@ -203,6 +205,8 @@ internal class WorkspaceConnectorScopedState(initialScope: ConnectorDirectorySco
     var enteredDirectory by mutableStateOf(false)
     var enteredScope by mutableStateOf(initialScope)
     var pendingPermissionExit by mutableStateOf<(() -> Unit)?>(null)
+    var pendingCustomEditorExit by mutableStateOf<(() -> Unit)?>(null)
+    var restoreCreateCustomFocus by mutableStateOf(false)
 }
 
 @Stable
@@ -318,6 +322,18 @@ internal class WorkspaceChromeState(
             connectorScoped.pendingPermissionExit = value
         }
 
+    var pendingCustomEditorExit: (() -> Unit)?
+        get() = connectorScoped.pendingCustomEditorExit
+        set(value) {
+            connectorScoped.pendingCustomEditorExit = value
+        }
+
+    var restoreCreateCustomFocus: Boolean
+        get() = connectorScoped.restoreCreateCustomFocus
+        set(value) {
+            connectorScoped.restoreCreateCustomFocus = value
+        }
+
     var conversationFeedbackInOptions: Boolean
         get() = conversationScoped.conversationFeedbackInOptions
         set(value) {
@@ -422,6 +438,9 @@ internal class WorkspaceState(
     var licensesVisit by mutableStateOf<OpenSourceLicensesVisit?>(null)
     var connectorNavigation by mutableStateOf<State<ConnectorUiState>?>(null)
     var connectorPermissionsOpen by mutableStateOf(false)
+    var connectorEditorCreating by mutableStateOf(false)
+    var pendingCreatedCustomConnector by mutableStateOf<ConnectorTarget?>(null)
+    var connectorEditorOwnsBack by mutableStateOf(false)
     var draftPreviewVisit by mutableStateOf<ChatDraftPreviewVisit?>(null)
     var retainedCodeVisit by mutableStateOf<ConversationCodeVisit?>(null)
     var pendingComposerEntry by mutableStateOf<PendingComposerEntry?>(null)
@@ -511,6 +530,8 @@ internal class WorkspaceState(
                 hasArtifacts = models.artifacts != null,
                 hasConnectors = models.connectors != null,
                 hasListOwner = models.listOwner != null,
+                hubCreatingCustomConnector = connectorEditorCreating,
+                pendingCreatedCustomConnector = pendingCreatedCustomConnector,
             )
         }
 
@@ -771,6 +792,24 @@ internal fun rememberWorkspaceState(
     val window = currentWindowSizeDp()
     val listWidth = workspaceListPaneWidth(window.width, window.height)
     val draftHandoff = models.workflows?.draftHandoff?.collectAsStateWithLifecycle()?.value
+    val customConnectorHubFlow =
+        remember(models.connectors) {
+            models.connectors
+                ?.uiState
+                ?.map { ui ->
+                    (ui.customEditor?.session?.isCreate == true) to
+                        ui.createdCustomConnector?.target
+                }
+                ?.distinctUntilChanged()
+        }
+    val initialCustomConnectorHub =
+        models.connectors?.uiState?.value?.let { ui ->
+            (ui.customEditor?.session?.isCreate == true) to ui.createdCustomConnector?.target
+        } ?: (false to null)
+    val (connectorEditorCreating, pendingCreatedCustomConnector) =
+        customConnectorHubFlow
+            ?.collectAsStateWithLifecycle(initialValue = initialCustomConnectorHub)
+            ?.value ?: (false to null)
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -844,6 +883,8 @@ internal fun rememberWorkspaceState(
     state.workspaceReady = workspaceReady
     state.hasPendingNotification = hasPendingNotification
     state.draftHandoff = draftHandoff
+    state.connectorEditorCreating = connectorEditorCreating
+    state.pendingCreatedCustomConnector = pendingCreatedCustomConnector
     state.platform.focus = focus
     state.platform.keyboard = keyboard
     state.platform.returnInputMode = returnInputMode
@@ -923,6 +964,22 @@ internal fun WorkspaceDerivedStateHost(
                 derivedStateOf(structuralEqualityPolicy()) {
                     connectorNavigation?.value?.let {
                         it.target == hub.selectedConnector && it.permissionsOpen
+                    } == true
+                }
+            }
+            .value
+    state.connectorEditorOwnsBack =
+        remember(connectorNavigation, hub.selectedConnector, hub.hubCreatingCustomConnector) {
+                derivedStateOf(structuralEqualityPolicy()) {
+                    connectorNavigation?.value?.customEditor?.let { editor ->
+                        val selectedCustom = hub.selectedConnector as? ConnectorTarget.Custom
+                        when {
+                            hub.hubCreatingCustomConnector && editor.session.isCreate ->
+                                editor.saving || editor.session.isDirty
+                            selectedCustom != null &&
+                                editor.session.editingId == selectedCustom.id -> true
+                            else -> false
+                        }
                     } == true
                 }
             }

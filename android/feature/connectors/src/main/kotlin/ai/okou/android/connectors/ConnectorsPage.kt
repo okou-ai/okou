@@ -19,6 +19,7 @@ import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
+import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -33,6 +34,7 @@ import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceToolListItemShapes
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +44,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,11 +61,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -78,7 +83,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -98,6 +105,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
+
+private const val CONNECTOR_CATALOG_HEADER = "connector-catalog-header"
+
+private enum class ConnectorDetailSubpage {
+    Details,
+    Permissions,
+    EditCustom,
+}
 
 data class ConnectorCatalogSections(
     val connected: List<ConnectorEntry>,
@@ -119,23 +134,29 @@ data class ConnectorCatalogSections(
 internal fun connectorReturnRowPosition(
     sections: ConnectorCatalogSections?,
     key: String,
+    hasHeader: Boolean = true,
 ): RowPosition? {
-    if (sections == null) return null
-    var offset = 0
+    if (sections == null || sections.isEmpty) return null
+    var offset = if (hasHeader) 1 else 0
+    var headerAbsorbsNextHeading = hasHeader
     if (sections.connected.isNotEmpty()) {
-        offset++ // section-connected heading
+        if (!headerAbsorbsNextHeading) offset++ // section-connected heading
+        headerAbsorbsNextHeading = false
         val connectedIndex = sections.connected.indexOfFirst { it.target.rowKey == key }
         if (connectedIndex >= 0) return RowPosition(key, offset + connectedIndex)
         offset += sections.connected.size
     }
     if (sections.custom.isNotEmpty()) {
-        offset++ // section-custom heading
+        if (!headerAbsorbsNextHeading) offset++ // section-custom heading
+        headerAbsorbsNextHeading = false
         val customIndex = sections.custom.indexOfFirst { it.target.rowKey == key }
         if (customIndex >= 0) return RowPosition(key, offset + customIndex)
         offset += sections.custom.size
     }
     if (sections.discover.isNotEmpty()) {
-        if (sections.discoverHeading != null) offset++ // section-discover heading
+        if (!headerAbsorbsNextHeading && sections.discoverHeading != null) {
+            offset++ // section-discover heading
+        }
         val discoverIndex = sections.discover.indexOfFirst { it.target.rowKey == key }
         if (discoverIndex >= 0) return RowPosition(key, offset + discoverIndex)
     }
@@ -226,6 +247,13 @@ fun ConnectorDetailHost(
     startupRecovery: (@Composable () -> Unit)? = null,
     pendingPermissionExit: (() -> Unit)? = null,
     dismissPermissionExit: () -> Unit = {},
+    pendingEditorExit: (() -> Unit)? = null,
+    dismissEditorExit: () -> Unit = {},
+    onCustomCreated: ((CustomConnectorDefinition) -> Unit)? = null,
+    webOrigin: String = TrustedPlatformUrls.defaultWebOrigin,
+    handleCleanCreateBack: Boolean = true,
+    onPickCustomIcon: (((Uri?) -> Unit) -> Unit)? = null,
+    normalizeCustomIcon: (suspend (Uri) -> CustomConnectorIconResult)? = null,
     onDeleted: () -> Unit = onBack,
 ) {
     val interactive = LocalDestinationInteractive.current
@@ -240,6 +268,16 @@ fun ConnectorDetailHost(
             )
         }
     }
+    val createdCustom = state.createdCustomConnector
+    LaunchedWhenInteractive(model, createdCustom?.id, onCustomCreated) {
+        if (createdCustom != null && onCustomCreated != null && model != null) {
+            model.consumeCreatedCustomConnector(createdCustom.id)
+            onCustomCreated(createdCustom)
+        }
+    }
+    val liveCreateEditor =
+        if (selected == null) state.customEditor?.takeIf { it.session.isCreate } else null
+    val createEditor = retainLivePageContent(interactive || selected != null, liveCreateEditor)
     if (selected != null) {
         key(selected.wireKey) {
             val connectedOnly = scope == ConnectorDirectoryScope.Connected
@@ -287,12 +325,30 @@ fun ConnectorDetailHost(
             val canApply = now?.let(current::permissionSavePlan) != null
             val guardedBack = canApply || current.permissionSave == ConnectorPermissionSave.Saving
             val permissionsFocus = remember { FocusRequester() }
+            val moreFocus = remember { FocusRequester() }
             val detailScroll = rememberScrollState()
             var restorePermissionsFocus by remember { mutableStateOf(false) }
+            var restoreMoreFocusFromEdit by remember { mutableStateOf(false) }
             fun closePermissions() {
                 model?.hidePermissions(selected)
                 permissionsOpen = false
                 restorePermissionsFocus = true
+            }
+            val editEditor =
+                if (selected is ConnectorTarget.Custom) {
+                    current.customEditor?.takeIf { it.session.editingId == selected.id }
+                } else null
+            val showingCustomEditor = editEditor != null
+            val guardedEditorBack = editEditor?.let { it.saving || it.session.isDirty } == true
+            fun openCustomEdit() {
+                if (
+                    selected is ConnectorTarget.Custom && model?.openCustomEdit(selected.id) == true
+                ) {
+                    restoreMoreFocusFromEdit = true
+                }
+            }
+            fun closeCustomEdit() {
+                model?.closeCustomEditor()
             }
             val permissionsActive =
                 rememberDestinationActivated(
@@ -317,6 +373,13 @@ fun ConnectorDetailHost(
                 matchingState?.detail?.data != null || matchingState?.detail?.failure != null
             val showsEntry =
                 supportsPermissions && matchingState?.detail?.data?.hasPermissions == true
+            val showsMoreAfterEdit =
+                (matchingState?.detail?.data?.customDefinition
+                        ?: (selected as? ConnectorTarget.Custom)?.let {
+                            state.userCustomByTarget?.get(it)
+                        })
+                    ?.let { (it.canEdit && !it.integrationManaged) || it.access?.owner == true } ==
+                    true && matchingState?.detail?.failure != ConnectorReadFailure.Unavailable
             LaunchedWhenInteractive(
                 model,
                 selected,
@@ -345,45 +408,157 @@ fun ConnectorDetailHost(
                     restorePermissionsFocus = false
                 }
             }
+            LaunchedWhenInteractive(
+                showingCustomEditor,
+                showsMoreAfterEdit,
+                detailResolved,
+                restoreMoreFocusFromEdit,
+            ) {
+                if (!showingCustomEditor && restoreMoreFocusFromEdit && detailResolved) {
+                    if (showsMoreAfterEdit) {
+                        withFrameNanos {}
+                        moreFocus.requestFocus()
+                    }
+                    restoreMoreFocusFromEdit = false
+                }
+            }
             val showingPermissions = supportsPermissions && permissionsOpen
-            val backStack = if (showingPermissions) listOf(false, true) else listOf(false)
+            val backStack =
+                when {
+                    showingPermissions ->
+                        listOf(ConnectorDetailSubpage.Details, ConnectorDetailSubpage.Permissions)
+                    showingCustomEditor ->
+                        listOf(ConnectorDetailSubpage.Details, ConnectorDetailSubpage.EditCustom)
+                    else -> listOf(ConnectorDetailSubpage.Details)
+                }
+            val navBack: (() -> Unit)? =
+                when {
+                    showingPermissions && !guardedBack -> ::closePermissions
+                    showingCustomEditor && !guardedEditorBack -> ::closeCustomEdit
+                    else -> null
+                }
             OkouNavDisplay(
                 backStack = backStack,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                onBack = if (showingPermissions && !guardedBack) ::closePermissions else null,
-            ) { permissions ->
-                if (permissions) {
-                    val displayedTime = retainLivePageContent(showingPermissions, now)
-                    ConnectorPermissionsScreen(
-                        model,
-                        current,
-                        actionsEnabled,
-                        now = checkNotNull(displayedTime),
-                        canApply = canApply,
-                        onClose = ::closePermissions,
-                        pendingExit = pendingPermissionExit,
-                        onDismissPendingExit = dismissPermissionExit,
-                    )
-                } else {
-                    ConnectorDetails(
-                        model,
-                        current,
-                        entry ?: current.selectedPreview,
-                        wide,
-                        detailAnnouncements,
-                        actionsEnabled = actionsEnabled,
-                        startupRecovery = startupRecovery,
-                        scroll = detailScroll,
-                        permissionsFocus = permissionsFocus,
-                        onOpenPermissions = { permissionsOpen = true },
-                        onBack = onBack,
-                        onCustomDeleted = onDeleted,
-                    )
+                onBack = navBack,
+            ) { page ->
+                when (page) {
+                    ConnectorDetailSubpage.Permissions -> {
+                        val displayedTime = retainLivePageContent(showingPermissions, now)
+                        ConnectorPermissionsScreen(
+                            model,
+                            current,
+                            actionsEnabled,
+                            now = checkNotNull(displayedTime),
+                            canApply = canApply,
+                            onClose = ::closePermissions,
+                            pendingExit = pendingPermissionExit,
+                            onDismissPendingExit = dismissPermissionExit,
+                        )
+                    }
+                    ConnectorDetailSubpage.EditCustom -> {
+                        val displayedEditor = retainLivePageContent(showingCustomEditor, editEditor)
+                        if (model != null && displayedEditor != null) {
+                            CustomConnectorEditorScreen(
+                                model = model,
+                                editorState = displayedEditor,
+                                wide = wide,
+                                actionsEnabled = actionsEnabled,
+                                onClose = ::closeCustomEdit,
+                                webOrigin = webOrigin,
+                                pendingExit = pendingEditorExit,
+                                onDismissPendingExit = dismissEditorExit,
+                                handleCleanCreateBack = false,
+                                onPickIcon = onPickCustomIcon,
+                                normalizeIcon = normalizeCustomIcon,
+                            )
+                        }
+                    }
+                    ConnectorDetailSubpage.Details -> {
+                        ConnectorDetails(
+                            model,
+                            current,
+                            entry ?: current.selectedPreview,
+                            wide,
+                            detailAnnouncements,
+                            actionsEnabled = actionsEnabled,
+                            startupRecovery = startupRecovery,
+                            scroll = detailScroll,
+                            permissionsFocus = permissionsFocus,
+                            moreFocus = moreFocus,
+                            onOpenPermissions = { permissionsOpen = true },
+                            onEditCustom = ::openCustomEdit,
+                            onBack = onBack,
+                            onCustomDeleted = onDeleted,
+                        )
+                    }
                 }
             }
         }
+    } else if (createEditor != null && model != null) {
+        CustomConnectorEditorScreen(
+            model = model,
+            editorState = createEditor,
+            wide = wide,
+            actionsEnabled = actionsEnabled,
+            onClose = {
+                onBack()
+                model.closeCustomEditor()
+            },
+            modifier = modifier,
+            webOrigin = webOrigin,
+            pendingExit = pendingEditorExit,
+            onDismissPendingExit = dismissEditorExit,
+            handleCleanCreateBack = handleCleanCreateBack,
+            onPickIcon = onPickCustomIcon,
+            normalizeIcon = normalizeCustomIcon,
+        )
     } else if (wide) {
         WorkspaceDetailEmptyPlaceholder(R.string.connector_choose, modifier)
+    }
+}
+
+@Composable
+private fun ConnectorCatalogHeaderRow(
+    @StringRes heading: Int,
+    canCreate: Boolean,
+    unavailable: Boolean,
+    focusRequester: FocusRequester,
+    onCreate: () -> Unit,
+) {
+    val newDescription = stringResource(R.string.connector_custom_new_content_description)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WorkspaceSearchGroupHeading(
+            stringResource(heading),
+            Modifier.weight(1f),
+            topPadding = 0.dp,
+            bottomPadding = 0.dp,
+        )
+        TextButton(
+            onClick = onCreate,
+            enabled = canCreate && !unavailable,
+            modifier =
+                Modifier.focusRequester(focusRequester)
+                    .semantics { contentDescription = newDescription }
+                    .updateFocusOutline(
+                        ButtonDefaults.textShape,
+                        MaterialTheme.colorScheme.onBackground,
+                    )
+                    .testTag("connector-new-custom"),
+            contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
+        ) {
+            Icon(
+                painterResource(UiR.drawable.okou_ic_add),
+                null,
+                Modifier.size(ButtonDefaults.IconSize),
+            )
+            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.connector_custom_new))
+        }
     }
 }
 
@@ -409,6 +584,10 @@ fun ConnectorCatalogBody(
     open: (ConnectorEntry) -> Unit,
     filterFocus: FocusRequester,
     modifier: Modifier = Modifier,
+    canCreateCustom: Boolean = false,
+    onCreateCustom: (() -> Unit)? = null,
+    restoreCreateCustomFocus: Boolean = false,
+    onCreateCustomFocusRestored: () -> Unit = {},
 ) {
     val resumed = rememberDestinationResumed()
     SideEffect {
@@ -574,8 +753,64 @@ fun ConnectorCatalogBody(
                 )
         }
     val restoreFocus = remember { FocusRequester() }
+    val createCustomFocus = remember { FocusRequester() }
+    val createAction = onCreateCustom.takeUnless {
+        sections != null && sections.isEmpty && query.isNotEmpty()
+    }
+    val showCatalogHeader = createAction != null
+    val leadingHeading =
+        when {
+            sections != null && !sections.isEmpty ->
+                when {
+                    sections.connected.isNotEmpty() -> R.string.connector_connected
+                    sections.custom.isNotEmpty() -> R.string.connector_custom
+                    sections.discoverHeading != null -> sections.discoverHeading
+                    customOnly -> R.string.connector_custom
+                    else -> R.string.connector_title
+                }
+            connectedOnly -> R.string.connector_connected
+            customOnly -> R.string.connector_custom
+            recommended -> R.string.connector_recommended
+            else -> R.string.connector_title
+        }
+    val createUnavailable = failure == ConnectorReadFailure.Unavailable
+    val inputMode = LocalInputModeManager.current
+    LaunchedWhenInteractive(
+        restoreCreateCustomFocus,
+        showCatalogHeader,
+        canCreateCustom,
+        createUnavailable,
+    ) {
+        if (!restoreCreateCustomFocus) return@LaunchedWhenInteractive
+        if (showCatalogHeader && canCreateCustom && !createUnavailable) {
+            if (inputMode.inputMode == InputMode.Keyboard) {
+                position.scrollToItem(0)
+                withFrameNanos {}
+                createCustomFocus.requestFocus()
+            }
+            onCreateCustomFocusRestored()
+        } else {
+            if (inputMode.inputMode == InputMode.Keyboard) {
+                fallbackFocus.requestFocus()
+            }
+            onCreateCustomFocusRestored()
+        }
+    }
+    val headerRow: (@Composable () -> Unit)? = createAction?.let { create ->
+        {
+            ConnectorCatalogHeaderRow(
+                heading = leadingHeading,
+                canCreate = canCreateCustom,
+                unavailable = createUnavailable,
+                focusRequester = createCustomFocus,
+                onCreate = create,
+            )
+        }
+    }
     val returnRequest = returnFocus.pending
-    val returnRow = restoreRow?.let { key -> connectorReturnRowPosition(sections, key) }
+    val returnRow = restoreRow?.let { key ->
+        connectorReturnRowPosition(sections, key, showCatalogHeader)
+    }
     val canChooseAlternative =
         returnRequest != null && returnRow == null && sections != null && !sections.isEmpty
     val refreshInProgress =
@@ -609,6 +844,7 @@ fun ConnectorCatalogBody(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) directoryContent@{
         if (sections == null && failure != null && startedAt == null) {
+            headerRow?.invoke()
             val viewport =
                 if (failure == ConnectorReadFailure.Unavailable) Modifier else Modifier.weight(1f)
             ConnectorReadFailureContent(
@@ -621,9 +857,15 @@ fun ConnectorCatalogBody(
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val bottomPadding =
-                if (sections?.isEmpty == true) workspaceSearchEmptyBottomPadding
-                else workspaceHubListBottomPadding
-            val bodyHeight = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
+                if (!showCatalogHeader && sections?.isEmpty == true) {
+                    workspaceSearchEmptyBottomPadding
+                } else {
+                    workspaceHubListBottomPadding
+                }
+            val bodyHeight =
+                (maxHeight - bottomPadding - if (showCatalogHeader) 48.dp else 0.dp).coerceAtLeast(
+                    0.dp,
+                )
             @Composable
             fun rowModifier(target: ConnectorTarget): Modifier {
                 val rowKey = target.rowKey
@@ -652,13 +894,18 @@ fun ConnectorCatalogBody(
                 state = position,
                 contentPadding = PaddingValues(bottom = bottomPadding),
             ) {
+                if (headerRow != null) {
+                    item(key = CONNECTOR_CATALOG_HEADER) { headerRow() }
+                }
                 if (sections == null || sections.isEmpty) {
                     item {
                         when {
                             sections == null && startupRecovery != null ->
                                 Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                             sections == null ->
-                                if (showSkeleton) ConnectorDirectorySkeleton(recommended)
+                                if (showSkeleton) {
+                                    ConnectorDirectorySkeleton(recommended && !showCatalogHeader)
+                                }
                             query.isNotEmpty() ->
                                 ConnectorDirectoryEmpty(
                                     R.string.connector_no_match,
@@ -702,12 +949,14 @@ fun ConnectorCatalogBody(
                     }
                 } else {
                     if (sections.connected.isNotEmpty()) {
-                        item(key = "section-connected") {
-                            WorkspaceSearchGroupHeading(
-                                stringResource(R.string.connector_connected),
-                                Modifier.padding(horizontal = 16.dp),
-                                topPadding = 8.dp,
-                            )
+                        if (!showCatalogHeader) {
+                            item(key = "section-connected") {
+                                WorkspaceSearchGroupHeading(
+                                    stringResource(R.string.connector_connected),
+                                    Modifier.padding(horizontal = 16.dp),
+                                    topPadding = 8.dp,
+                                )
+                            }
                         }
                         itemsIndexed(
                             sections.connected,
@@ -727,12 +976,14 @@ fun ConnectorCatalogBody(
                         }
                     }
                     if (sections.custom.isNotEmpty()) {
-                        item(key = "section-custom") {
-                            WorkspaceSearchGroupHeading(
-                                stringResource(R.string.connector_custom),
-                                Modifier.padding(horizontal = 16.dp),
-                                topPadding = if (sections.connected.isEmpty()) 8.dp else 12.dp,
-                            )
+                        if (!showCatalogHeader || sections.connected.isNotEmpty()) {
+                            item(key = "section-custom") {
+                                WorkspaceSearchGroupHeading(
+                                    stringResource(R.string.connector_custom),
+                                    Modifier.padding(horizontal = 16.dp),
+                                    topPadding = if (sections.connected.isEmpty()) 8.dp else 12.dp,
+                                )
+                            }
                         }
                         itemsIndexed(
                             sections.custom,
@@ -752,10 +1003,15 @@ fun ConnectorCatalogBody(
                         }
                     }
                     if (sections.discover.isNotEmpty()) {
-                        if (sections.discoverHeading != null) {
+                        val showDiscoverHeading =
+                            sections.discoverHeading != null &&
+                                (!showCatalogHeader ||
+                                    sections.connected.isNotEmpty() ||
+                                    sections.custom.isNotEmpty())
+                        if (showDiscoverHeading) {
                             item(key = "section-discover") {
                                 WorkspaceSearchGroupHeading(
-                                    stringResource(sections.discoverHeading),
+                                    stringResource(checkNotNull(sections.discoverHeading)),
                                     Modifier.padding(horizontal = 16.dp),
                                     topPadding =
                                         if (
@@ -778,7 +1034,10 @@ fun ConnectorCatalogBody(
                                 selected == entry.target,
                                 rowModifier(entry.target),
                                 segmented = SegmentedRowPosition(index, sections.discover.size),
-                                topOffset = if (sections.discoverHeading == null) 8.dp else 0.dp,
+                                topOffset =
+                                    if (sections.discoverHeading == null && !showCatalogHeader) {
+                                        8.dp
+                                    } else 0.dp,
                             ) {
                                 open(entry)
                             }

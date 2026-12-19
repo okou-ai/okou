@@ -113,7 +113,8 @@ with more pages show `N+` with lower-bound TalkBack wording).
   pane; selecting a workflow, connector, or artifact keeps the omnibox hub in
   the start pane and displays the detail/preview in the right pane (with
   full-window expand/collapse for previews). Guard category switches or hub
-  exit with discard confirmation if an inline workflow editor is dirty.
+  exit with discard confirmation if an inline workflow editor, connector
+  permissions draft, or custom connector editor is dirty.
   System Back from a selected tool/artifact closes its detail and restores row
   focus. Contextual tool/artifact chains preserve nested return origins
   (e.g., returning from a source chat restores the artifact preview).
@@ -125,5 +126,6 @@ with more pages show `N+` with lower-bound TalkBack wording).
 - Verify blank `All` directory cards (including narrow `< 19em` fallback to
   segmented rows), `Top match` ranking, chip counts (`N+`), partial-failure
   notices, and artifact catalog denial propagation across `All` and `Artifacts`.
-- Verify wide-pane hub persistence, dirty workflow editor discard guards, and
-  focus restoration across phones and two-pane layouts at `200%` font scale.
+- Verify wide-pane hub persistence, dirty workflow and custom connector editor
+  discard guards, and focus restoration across phones and two-pane layouts at
+  `200%` font scale.

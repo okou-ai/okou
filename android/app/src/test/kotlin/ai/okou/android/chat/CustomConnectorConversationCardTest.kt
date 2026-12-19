@@ -526,13 +526,14 @@ class CustomConnectorConversationCardTest {
         private fun firstConnectorJson(extraFields: String = ""): String {
             val icon = iconDataUrl?.let { """"$it"""" } ?: "null"
             val oauthConfig =
-                if (providerAdapter != null) """{"providerAdapter":"$providerAdapter"}"""
+                if (providerAdapter != null)
+                    """{"providerAdapter":"$providerAdapter","clientId":"client-id","authorizationUrl":"https://provider.example/oauth/authorize","tokenUrl":"https://provider.example/oauth/token","tokenEndpointAuthMethod":"client_secret_post","pkceMethod":"S256","scopes":["read"],"authorizationParams":{}}"""
                 else "null"
             val managedFields =
                 if (providerAdapter != null) {
                     ""","connected":$connected,"connectedAccountId":null,"missingRequiredFields":[],"configuredFieldKeys":[]"""
                 } else ""
-            return """{"id":"$customId","slug":"_crm","displayName":"Internal CRM","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":$icon,"authMode":"$authMode","oauthConfig":$oauthConfig,"fields":$fieldsJson,"headerInjections":[]$managedFields$extraFields}"""
+            return """{"id":"$customId","slug":"_crm","displayName":"Internal CRM","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":$icon,"authMode":"$authMode","oauthConfig":$oauthConfig,"fields":$fieldsJson,"headerInjections":[],"queryInjections":[]$managedFields$extraFields}"""
         }
 
         @Synchronized
@@ -548,7 +549,7 @@ class CustomConnectorConversationCardTest {
                     val list =
                         if (includeSecondConnectorWithBadIcon) {
                             val second =
-                                """{"id":"$secondCustomId","slug":"_fallback","displayName":"Fallback CRM","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":"data:image/png;base64,not-a-png","authMode":"manual","fields":[],"headerInjections":[]}"""
+                                """{"id":"$secondCustomId","slug":"_fallback","displayName":"Fallback CRM","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":"data:image/png;base64,not-a-png","authMode":"manual","fields":[],"headerInjections":[],"queryInjections":[]}"""
                             "$first,$second"
                         } else first
                     json("""{"connectors":[$list]}""")

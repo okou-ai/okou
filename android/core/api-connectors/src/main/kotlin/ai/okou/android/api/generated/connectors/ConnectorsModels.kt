@@ -2,6 +2,7 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:kotlin
 package ai.okou.android.api.generated.connectors
 
+import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -11,8 +12,10 @@ import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 @Serializable
 enum class CustomConnectorKind {
@@ -63,14 +66,40 @@ data class CustomConnectorHeaderInjection(
 )
 
 @Serializable
-enum class CustomConnectorOauthConfigProviderAdapter {
+data class CustomConnectorQueryInjection(
+    val `name`: String,
+    val `valueTemplate`: String,
+)
+
+@Serializable
+enum class CustomConnectorOauthProviderAdapter {
     @SerialName("standard") STANDARD,
     @SerialName("feishu") FEISHU,
 }
 
 @Serializable
+enum class CustomConnectorOauthTokenEndpointAuthMethod {
+    @SerialName("none") NONE,
+    @SerialName("client_secret_basic") CLIENT_SECRET_BASIC,
+    @SerialName("client_secret_post") CLIENT_SECRET_POST,
+}
+
+@Serializable
+enum class CustomConnectorOauthPkceMethod {
+    @SerialName("none") NONE,
+    @SerialName("S256") S256,
+}
+
+@Serializable
 data class CustomConnectorOauthConfig(
-    val `providerAdapter`: CustomConnectorOauthConfigProviderAdapter,
+    val `providerAdapter`: CustomConnectorOauthProviderAdapter,
+    val `clientId`: String,
+    val `authorizationUrl`: String,
+    val `tokenUrl`: String,
+    val `tokenEndpointAuthMethod`: CustomConnectorOauthTokenEndpointAuthMethod,
+    val `pkceMethod`: CustomConnectorOauthPkceMethod,
+    val `scopes`: List<String>,
+    val `authorizationParams`: Map<String, String>,
 )
 
 @Serializable
@@ -86,6 +115,7 @@ data class CustomConnector(
     val `authMode`: CustomConnectorAuthMode,
     val `fields`: List<CustomConnectorField>,
     val `headerInjections`: List<CustomConnectorHeaderInjection>,
+    val `queryInjections`: List<CustomConnectorQueryInjection>,
     val `oauthConfig`: CustomConnectorOauthConfig? = null,
     val `connected`: Boolean? = null,
     val `connectedAccountId`: String? = null,
@@ -97,6 +127,365 @@ data class CustomConnector(
 data class CustomConnectors(
     val `connectors`: List<CustomConnector>,
 )
+
+@Serializable
+enum class CustomConnectorAuthModeInput {
+    @SerialName("none") NONE,
+    @SerialName("manual") MANUAL,
+    @SerialName("oauth") OAUTH,
+    @SerialName("automatic") AUTOMATIC,
+}
+
+@Serializable
+enum class CustomConnectorFieldInputKind {
+    @SerialName("secret") SECRET,
+    @SerialName("variable") VARIABLE,
+}
+
+@Serializable
+data class CustomConnectorFieldInput(
+    val `key`: String,
+    val `label`: String,
+    val `kind`: CustomConnectorFieldInputKind,
+    val `required`: Boolean,
+    val `description`: String? = null,
+)
+
+@Serializable
+data class CustomConnectorHeaderInjectionInput(
+    val `name`: String,
+    val `valueTemplate`: String,
+)
+
+@Serializable
+data class CustomConnectorQueryInjectionInput(
+    val `name`: String,
+    val `valueTemplate`: String,
+)
+
+@Serializable
+enum class CustomConnectorOauthProviderAdapterInput {
+    @SerialName("standard") STANDARD,
+    @SerialName("feishu") FEISHU,
+}
+
+@Serializable
+enum class CustomConnectorOauthTokenEndpointAuthMethodInput {
+    @SerialName("none") NONE,
+    @SerialName("client_secret_basic") CLIENT_SECRET_BASIC,
+    @SerialName("client_secret_post") CLIENT_SECRET_POST,
+}
+
+@Serializable
+enum class CustomConnectorOauthPkceMethodInput {
+    @SerialName("none") NONE,
+    @SerialName("S256") S256,
+}
+
+@Serializable
+data class CustomConnectorOauthConfigInput(
+    val `providerAdapter`: CustomConnectorOauthProviderAdapterInput,
+    val `clientId`: String,
+    val `authorizationUrl`: String,
+    val `tokenUrl`: String,
+    val `tokenEndpointAuthMethod`: CustomConnectorOauthTokenEndpointAuthMethodInput,
+    val `pkceMethod`: CustomConnectorOauthPkceMethodInput,
+    val `scopes`: List<String>,
+    val `authorizationParams`: Map<String, String>,
+    val `clientSecret`: String? = null,
+)
+
+@Serializable(with = CustomConnectorCreateRequestSerializer::class)
+sealed interface CustomConnectorCreateRequest
+
+@Serializable
+enum class CustomConnectorCreateRequestVariant1Kind {
+    @SerialName("mcp") MCP,
+}
+
+@Serializable
+enum class CustomConnectorCreateRequestVariant1Transport {
+    @SerialName("streamable-http") STREAMABLE_HTTP,
+}
+
+@Serializable
+data class CustomConnectorCreateRequestVariant1(
+    val `iconDataUrl`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `displayName`: String,
+    val `fields`: List<CustomConnectorFieldInput>,
+    val `headerInjections`: List<CustomConnectorHeaderInjectionInput>,
+    val `queryInjections`: List<CustomConnectorQueryInjectionInput>,
+    val `authMode`: CustomConnectorAuthModeInput? = null,
+    val `oauthConfig`: CustomConnectorOauthConfigInput? = null,
+    val `skillMarkdown`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `storageVersion`: Long? = null,
+    val `kind`: CustomConnectorCreateRequestVariant1Kind,
+    val `endpoint`: String,
+    val `transport`: CustomConnectorCreateRequestVariant1Transport,
+    val `permissionBundleRef`: JsonNull? = null,
+    val `slug`: String? = null,
+) : CustomConnectorCreateRequest
+
+@Serializable
+enum class CustomConnectorCreateRequestVariant2Kind {
+    @SerialName("http") HTTP,
+}
+
+@Serializable
+data class CustomConnectorCreateRequestVariant2(
+    val `iconDataUrl`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `displayName`: String,
+    val `fields`: List<CustomConnectorFieldInput>,
+    val `headerInjections`: List<CustomConnectorHeaderInjectionInput>,
+    val `queryInjections`: List<CustomConnectorQueryInjectionInput>,
+    val `authMode`: CustomConnectorAuthModeInput? = null,
+    val `oauthConfig`: CustomConnectorOauthConfigInput? = null,
+    val `skillMarkdown`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `storageVersion`: Long? = null,
+    val `kind`: CustomConnectorCreateRequestVariant2Kind? = null,
+    val `prefixTemplates`: List<String>,
+    val `permissionBundleRef`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `slug`: String? = null,
+) : CustomConnectorCreateRequest
+
+object CustomConnectorCreateRequestSerializer : KSerializer<CustomConnectorCreateRequest> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.connectors.CustomConnectorCreateRequest",
+        )
+
+    override fun deserialize(decoder: Decoder): CustomConnectorCreateRequest {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for CustomConnectorCreateRequest",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for CustomConnectorCreateRequest")
+        val matches =
+            listOf(
+                (value.containsKey("endpoint")) &&
+                    (!value.containsKey("networkBinding")) &&
+                    ((!value.containsKey("storageVersion") ||
+                        value["storageVersion"].let { field ->
+                            (field is JsonPrimitive &&
+                                !field.isString &&
+                                field.doubleOrNull?.let {
+                                    it.isFinite() &&
+                                        it % 1.0 == 0.0 &&
+                                        it <= 9007199254740991.0 &&
+                                        it > 0.0
+                                } == true)
+                        })) &&
+                    (value["kind"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "mcp")
+                    }) &&
+                    (value["transport"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content == "streamable-http")
+                    }) &&
+                    (!value.containsKey("prefixTemplates")),
+                (!value.containsKey("endpoint")) &&
+                    (!value.containsKey("networkBinding")) &&
+                    ((!value.containsKey("storageVersion") ||
+                        value["storageVersion"].let { field ->
+                            (field is JsonPrimitive &&
+                                !field.isString &&
+                                field.doubleOrNull?.let {
+                                    it.isFinite() &&
+                                        it % 1.0 == 0.0 &&
+                                        it <= 9007199254740991.0 &&
+                                        it > 0.0
+                                } == true)
+                        })) &&
+                    ((!value.containsKey("kind") ||
+                        value["kind"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "http")
+                        })) &&
+                    (!value.containsKey("endpoint")) &&
+                    (!value.containsKey("transport")),
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous CustomConnectorCreateRequest variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    CustomConnectorCreateRequestVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    CustomConnectorCreateRequestVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown CustomConnectorCreateRequest variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: CustomConnectorCreateRequest) {
+        when (value) {
+            is CustomConnectorCreateRequestVariant1 ->
+                encoder.encodeSerializableValue(
+                    CustomConnectorCreateRequestVariant1.serializer(),
+                    value,
+                )
+            is CustomConnectorCreateRequestVariant2 ->
+                encoder.encodeSerializableValue(
+                    CustomConnectorCreateRequestVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable(with = CustomConnectorUpdateRequestSerializer::class)
+sealed interface CustomConnectorUpdateRequest
+
+@Serializable
+enum class CustomConnectorUpdateRequestVariant1Kind {
+    @SerialName("mcp") MCP,
+}
+
+@Serializable
+enum class CustomConnectorUpdateRequestVariant1Transport {
+    @SerialName("streamable-http") STREAMABLE_HTTP,
+}
+
+@Serializable
+data class CustomConnectorUpdateRequestVariant1(
+    val `iconDataUrl`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `displayName`: String,
+    val `fields`: List<CustomConnectorFieldInput>,
+    val `headerInjections`: List<CustomConnectorHeaderInjectionInput>,
+    val `queryInjections`: List<CustomConnectorQueryInjectionInput>,
+    val `authMode`: CustomConnectorAuthModeInput? = null,
+    val `oauthConfig`: CustomConnectorOauthConfigInput? = null,
+    val `skillMarkdown`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `storageVersion`: Long? = null,
+    val `kind`: CustomConnectorUpdateRequestVariant1Kind,
+    val `endpoint`: String,
+    val `transport`: CustomConnectorUpdateRequestVariant1Transport,
+    val `permissionBundleRef`: JsonNull? = null,
+) : CustomConnectorUpdateRequest
+
+@Serializable
+enum class CustomConnectorUpdateRequestVariant2Kind {
+    @SerialName("http") HTTP,
+}
+
+@Serializable
+data class CustomConnectorUpdateRequestVariant2(
+    val `iconDataUrl`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `displayName`: String,
+    val `fields`: List<CustomConnectorFieldInput>,
+    val `headerInjections`: List<CustomConnectorHeaderInjectionInput>,
+    val `queryInjections`: List<CustomConnectorQueryInjectionInput>,
+    val `authMode`: CustomConnectorAuthModeInput? = null,
+    val `oauthConfig`: CustomConnectorOauthConfigInput? = null,
+    val `skillMarkdown`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+    val `storageVersion`: Long? = null,
+    val `kind`: CustomConnectorUpdateRequestVariant2Kind? = null,
+    val `prefixTemplates`: List<String>,
+    val `permissionBundleRef`: CanonicalOptional<String?> = CanonicalOptional.Absent,
+) : CustomConnectorUpdateRequest
+
+object CustomConnectorUpdateRequestSerializer : KSerializer<CustomConnectorUpdateRequest> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.connectors.CustomConnectorUpdateRequest",
+        )
+
+    override fun deserialize(decoder: Decoder): CustomConnectorUpdateRequest {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for CustomConnectorUpdateRequest",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for CustomConnectorUpdateRequest")
+        val matches =
+            listOf(
+                (value.containsKey("endpoint")) &&
+                    (!value.containsKey("networkBinding")) &&
+                    ((!value.containsKey("storageVersion") ||
+                        value["storageVersion"].let { field ->
+                            (field is JsonPrimitive &&
+                                !field.isString &&
+                                field.doubleOrNull?.let {
+                                    it.isFinite() &&
+                                        it % 1.0 == 0.0 &&
+                                        it <= 9007199254740991.0 &&
+                                        it > 0.0
+                                } == true)
+                        })) &&
+                    (value["kind"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "mcp")
+                    }) &&
+                    (value["transport"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content == "streamable-http")
+                    }) &&
+                    (!value.containsKey("prefixTemplates")),
+                (!value.containsKey("endpoint")) &&
+                    (!value.containsKey("networkBinding")) &&
+                    ((!value.containsKey("storageVersion") ||
+                        value["storageVersion"].let { field ->
+                            (field is JsonPrimitive &&
+                                !field.isString &&
+                                field.doubleOrNull?.let {
+                                    it.isFinite() &&
+                                        it % 1.0 == 0.0 &&
+                                        it <= 9007199254740991.0 &&
+                                        it > 0.0
+                                } == true)
+                        })) &&
+                    ((!value.containsKey("kind") ||
+                        value["kind"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "http")
+                        })) &&
+                    (!value.containsKey("endpoint")) &&
+                    (!value.containsKey("transport")),
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous CustomConnectorUpdateRequest variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    CustomConnectorUpdateRequestVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    CustomConnectorUpdateRequestVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown CustomConnectorUpdateRequest variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: CustomConnectorUpdateRequest) {
+        when (value) {
+            is CustomConnectorUpdateRequestVariant1 ->
+                encoder.encodeSerializableValue(
+                    CustomConnectorUpdateRequestVariant1.serializer(),
+                    value,
+                )
+            is CustomConnectorUpdateRequestVariant2 ->
+                encoder.encodeSerializableValue(
+                    CustomConnectorUpdateRequestVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
 
 @Serializable
 enum class CustomConnectorShareRequestMode {
@@ -410,6 +799,7 @@ data class CustomConnectorValues(
     val `authMode`: CustomConnectorAuthMode,
     val `fields`: List<CustomConnectorField>,
     val `headerInjections`: List<CustomConnectorHeaderInjection>,
+    val `queryInjections`: List<CustomConnectorQueryInjection>,
     val `oauthConfig`: CustomConnectorOauthConfig? = null,
     val `connected`: Boolean? = null,
     val `connectedAccountId`: String? = null,

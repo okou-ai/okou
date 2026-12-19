@@ -2354,6 +2354,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
             listOf("Messages", "Artifacts", "Workflows", "Connectors").associateWith { tab ->
                 val bounds = emptyTabArt(tab, "No matching ${tab.lowercase()}")
                 if (tab == "Workflows") tag("workflow_create").assertDoesNotExist()
+                if (tab == "Connectors") tag("connector-new-custom").assertDoesNotExist()
                 assertEquals("$tab top", chats.top.value, bounds.top.value, 1f)
                 assertEquals("$tab bottom", chats.bottom.value, bounds.bottom.value, 1f)
                 assertEquals("$tab left", chats.left.value, bounds.left.value, 1f)
@@ -2361,17 +2362,21 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
                 bounds
             }
         val connectors = tabBounds.getValue("Connectors")
-        // Clearing search into another headerless empty catalog keeps the illustration anchored.
+        // Clearing search into an empty filtered catalog restores the + New header row above the
+        // centered illustration.
         for (option in listOf("Connected only", "Email")) {
             tag("connector_filter").performClick()
             node(hasText(option) and hasAnyAncestor(isPopup())).performClick()
         }
         waitFor("No matching connectors")
+        tag("connector-new-custom").assertDoesNotExist()
         text("Clear search").performClick()
         waitFor("No connectors in this category")
+        tag("connector-new-custom").assertIsDisplayed()
         val clearedConnectors = tag("content-empty-illustration").assertIsDisplayed().bounds()
-        assertEquals(connectors.top.value, clearedConnectors.top.value, 1f)
-        assertEquals(connectors.bottom.value, clearedConnectors.bottom.value, 1f)
+        assertEquals(connectors.left.value, clearedConnectors.left.value, 1f)
+        assertEquals(connectors.right.value, clearedConnectors.right.value, 1f)
+        assertTrue(clearedConnectors.top.value > connectors.top.value)
     }
 
     @Test
