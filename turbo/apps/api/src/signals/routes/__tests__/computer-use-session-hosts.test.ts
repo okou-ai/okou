@@ -51,8 +51,8 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { countPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
-const previousDesktopVersion = "1.36.2";
-const supportedDesktopVersion = "1.36.3";
+const previousDesktopVersion = "1.36.3";
+const supportedDesktopVersion = "1.36.4";
 const previousNodeVersion = "1.32.1";
 const supportedNodeVersion = "1.32.2";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -287,6 +287,52 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(stopped.body).toStrictEqual({ ok: true, hostId: setup.hostId });
+  });
+
+  it("requires an existing Desktop to upgrade on state sync until it reports a supported version", async () => {
+    const admin = createBddApi(context).user({ orgRole: "org:admin" });
+    const host = await registerDesktopHost(admin, {
+      appVersion: previousDesktopVersion,
+    });
+    desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
+
+    const state = {
+      headers: sessionHeaders,
+      params: { hostId: host.hostId },
+      body: {
+        ...runtimeBody({
+          installationId: host.installationId,
+          appVersion: previousDesktopVersion,
+        }),
+        connectionGeneration: host.connectionGeneration,
+      },
+    };
+    const stale = await accept(
+      sessionHosts().state({
+        ...state,
+        body: {
+          ...state.body,
+          connectionGeneration: host.connectionGeneration + 1,
+        },
+      }),
+      [409],
+    );
+    expect(stale.body.error.code).toBe("HOST_CONNECTION_INVALID");
+
+    const rejected = await accept(sessionHosts().state(state), [426]);
+    expect(rejected.body).toMatchObject({
+      error: { code: "DESKTOP_UPDATE_REQUIRED" },
+      minimumSupportedVersion: supportedDesktopVersion,
+    });
+
+    const updated = await accept(
+      sessionHosts().state({
+        ...state,
+        body: { ...state.body, appVersion: supportedDesktopVersion },
+      }),
+      [200],
+    );
+    expect(updated.body.hostId).toBe(host.hostId);
   });
 
   it("computer-use-session-hosts-009 rejects another user, organization, session, and replaced connection", async () => {
@@ -3068,9 +3114,25 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
 
+    const nodeState = {
+      headers: nodeHeaders,
+      params: { hostId: registeredNode.body.hostId },
+      body: {
+        ...nodeHost,
+        connectionGeneration: registeredNode.body.connectionGeneration,
+        supportedCapabilities: ["directories.list", "directories.pipe"],
+      },
+    };
+    await accept(sessionHosts().state(nodeState), [200]);
+
     // Apply the new Node policy while the previous Desktop release is still supported.
     desktopCompatibility.minimumSupportedVersion = previousDesktopVersion;
     nodeCompatibility.minimumSupportedVersion = shippedNodeMinimumVersion;
+
+    const rejectedState = await accept(sessionHosts().state(nodeState), [426]);
+    expect(rejectedState.body.minimumSupportedVersion).toBe(
+      supportedNodeVersion,
+    );
 
     const rejectedEnrollment = await accept(
       sessionHosts().enroll({ headers: nodeOAuthHeaders, body: nodeHost }),

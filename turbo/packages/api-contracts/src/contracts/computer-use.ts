@@ -324,6 +324,7 @@ export const computerUseSessionHostsContract = c.router({
       200: computerUseHeartbeatResponseSchema.extend({
         hasPendingCommands: boolean(),
       }),
+      426: desktopUpgradeRequiredSchema,
       ...sessionHostResponses,
     },
     summary: "Synchronize changed computer-use host state",
