@@ -741,7 +741,9 @@ private class ZoomableTransformSession {
         liveViewpoint: ArtifactImageViewpoint?,
     ): ZoomTransitionTarget {
         if (savedViewpoint != null) return ZoomTransitionTarget.Restore(savedViewpoint)
-        inFlightScaleTarget?.let { return it }
+        inFlightScaleTarget?.let {
+            return it
+        }
         if (pendingTransition != ZoomTransitionTarget.Preserve) return pendingTransition
         if (liveViewpoint != null) return ZoomTransitionTarget.Restore(liveViewpoint)
         return ZoomTransitionTarget.Preserve
