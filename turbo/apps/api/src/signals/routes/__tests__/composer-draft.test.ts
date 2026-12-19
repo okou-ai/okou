@@ -248,6 +248,10 @@ test("realtime composer merges edits from the same rich draft and fences pre-sen
     );
   };
   await write("明天🍵一起开会");
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith(
+    "draftChanged:new",
+    null,
+  );
   await write("明天🍵开会吗？");
   await write("明天🍵开会吗？");
   const merged = (await readDraft(member)).body;
@@ -284,7 +288,12 @@ test("realtime composer merges edits from the same rich draft and fences pre-sen
     }),
     [200],
   );
+  context.mocks.ably.publish.mockClear();
   await write("stale");
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith(
+    "draftChanged:new",
+    null,
+  );
   const reset = (await readDraft(member)).body;
   expect(reset.draftUserMessage).toBeNull();
   expect(reset.sync?.epoch).toBe(1);

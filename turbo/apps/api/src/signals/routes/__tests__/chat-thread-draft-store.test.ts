@@ -335,6 +335,10 @@ test("concurrent thread edits retain inline references, attachment metadata and 
     draftUserMessage: textDocument("hello"),
   });
   await Promise.all([accept(left, [200]), accept(right, [200])]);
+  expect(context.mocks.ably.publish).toHaveBeenCalledWith(
+    "draftChanged:" + id,
+    null,
+  );
   const view = (await accept(readDraft(member, id), [200])).body;
   expect(view.draftUserMessage?.parts).toStrictEqual(
     expect.arrayContaining([reference, file, { type: "text", text: "hello" }]),
