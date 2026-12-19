@@ -13,10 +13,7 @@ use std::path::{Path, PathBuf};
 use guest_contracts::session_source::SessionSource;
 use thiserror::Error;
 
-pub use archive::{
-    export_ext4_session_archive, import_session_archive_to_ext4_image,
-    pack_extracted_session_archive,
-};
+pub use archive::{import_session_archive_to_ext4_image, pack_extracted_session_archive};
 pub use ext4::extract_ext4_session_files;
 
 /// Wire Content-Type for R2 Session archive object grants.
