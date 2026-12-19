@@ -96,7 +96,7 @@ fun BrowserAuthorizationCard(
                     onClick = { model.allow(request) },
                     enabled = readyToAllow || readyToContinue,
                     layoutLabels = layoutLabels,
-                    retainDisabledFocus = applying || sending,
+                    pending = applying || sending,
                 )
                 if (showAllowActions) {
                     OkouActionButton(

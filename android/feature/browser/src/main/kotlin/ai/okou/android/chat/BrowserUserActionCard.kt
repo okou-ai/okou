@@ -165,7 +165,7 @@ private fun BrowserActionButtons(
                         },
                     enabled = interactive && entry.operation == null,
                     layoutLabels = listOf(checkLabel, checkingLabel),
-                    retainDisabledFocus = checking,
+                    pending = checking,
                 )
             }
         }
@@ -187,7 +187,7 @@ private fun BrowserActionButtons(
                     enabled = canStart,
                     treatment = OkouActionTreatment.Outline,
                     layoutLabels = listOf(cancelLabel, cancellingLabel),
-                    retainDisabledFocus = cancelling,
+                    pending = cancelling,
                 )
             }
         }
@@ -202,7 +202,7 @@ private fun BrowserActionButtons(
                     modifier = Modifier.focusRequester(focus),
                     enabled = interactive && entry.canContinue && entry.operation == null,
                     layoutLabels = listOf(continueLabel, sendingLabel),
-                    retainDisabledFocus = sending,
+                    pending = sending,
                 )
             }
         }

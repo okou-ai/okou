@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.chat.BrowserUserActionField as Field
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.core.ui.R as UiR
@@ -26,7 +25,6 @@ import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -103,23 +101,21 @@ fun ConversationDateTimeActions(
 ) {
     var picker by remember { mutableStateOf<BrowserPicker?>(null) }
     LaunchedEffect(enabled) { if (!enabled) picker = null }
-    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (date != null) {
-                TextButton({ picker = BrowserPicker.Date }, enabled = enabled) {
-                    Text(stringResource(BrowserR.string.browser_input_choose_date))
-                }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (date != null) {
+            TextButton({ picker = BrowserPicker.Date }, enabled = enabled) {
+                Text(stringResource(BrowserR.string.browser_input_choose_date))
             }
-            if (time != null) {
-                TextButton({ picker = BrowserPicker.Time }, enabled = enabled) {
-                    Text(stringResource(BrowserR.string.browser_input_choose_time))
-                }
-            }
-            if (clear != null) BrowserClearButton(enabled, clear)
         }
+        if (time != null) {
+            TextButton({ picker = BrowserPicker.Time }, enabled = enabled) {
+                Text(stringResource(BrowserR.string.browser_input_choose_time))
+            }
+        }
+        if (clear != null) BrowserClearButton(enabled, clear)
     }
     val activated = LocalDestinationInteractive.current && rememberDestinationActivated()
     val resumed = rememberDestinationResumed()
@@ -198,22 +194,18 @@ fun ConversationDateTimeActions(
 
 @Composable
 private fun BrowserPickerConfirm(enabled: Boolean, confirm: () -> Unit) {
-    WithButtonFocusOutline(MaterialTheme.colorScheme.onBackground) {
-        TextButton(
-            onClick = confirm,
-            modifier = Modifier.heightIn(min = 48.dp),
-            enabled = enabled,
-        ) {
-            Text(stringResource(BrowserR.string.browser_input_picker_confirm))
-        }
+    TextButton(
+        onClick = confirm,
+        modifier = Modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+    ) {
+        Text(stringResource(BrowserR.string.browser_input_picker_confirm))
     }
 }
 
 @Composable
 private fun BrowserPickerCancel(cancel: () -> Unit) {
-    WithButtonFocusOutline(MaterialTheme.colorScheme.onBackground) {
-        TextButton(onClick = cancel, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(stringResource(UiR.string.settings_cancel))
-        }
+    TextButton(onClick = cancel, modifier = Modifier.heightIn(min = 48.dp)) {
+        Text(stringResource(UiR.string.settings_cancel))
     }
 }

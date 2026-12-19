@@ -4,6 +4,7 @@ import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.settingsRowRipple
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -181,8 +182,15 @@ private fun MentionRow(
                 .focusProperties { canFocus = focusable && interactive }
                 .onFocusChanged { focused = it.isFocused }
                 .then(
-                    if (interactive) Modifier.clickable(role = Role.Button) { select(target) }
-                    else Modifier,
+                    if (interactive) {
+                        Modifier.clickable(
+                            interactionSource = null,
+                            indication = settingsRowRipple,
+                            role = Role.Button,
+                        ) {
+                            select(target)
+                        }
+                    } else Modifier,
                 )
                 .semantics {
                     contentDescription = description

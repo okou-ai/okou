@@ -104,7 +104,7 @@ fun BankingAccessSheet(
                             stringResource(UiR.string.composer_sending),
                             stringResource(UiR.string.conversation_action_continue),
                         ),
-                    keepConfirmFocusWhilePending =
+                    confirmPending =
                         state.activeWrite == BankingWrite.Save || followup == FollowupState.Sending,
                 )
             }
@@ -141,7 +141,7 @@ fun BankingAccessSheet(
                         onClick = { model.startConnect(key, institution.institutionLoginId) },
                         enabled = enabled,
                         treatment = OkouActionTreatment.Text,
-                        retainDisabledFocus = repairing,
+                        pending = repairing,
                     )
                 },
             ) {
@@ -162,7 +162,7 @@ fun BankingAccessSheet(
                     enabled = enabled,
                     treatment = OkouActionTreatment.Text,
                     layoutLabels = listOf(connectLabel, connectingLabel),
-                    retainDisabledFocus = connectingGeneral,
+                    pending = connectingGeneral,
                 )
             }
             for (account in healthy) key(account.id) {
@@ -214,7 +214,7 @@ fun BankingAccessSheet(
                     enabled = enabled,
                     treatment = OkouActionTreatment.Text,
                     layoutLabels = listOf(revokeLabel, revokingLabel),
-                    retainDisabledFocus = revoking,
+                    pending = revoking,
                 )
             }
         }

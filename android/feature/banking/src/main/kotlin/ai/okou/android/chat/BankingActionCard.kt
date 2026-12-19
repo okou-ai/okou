@@ -101,7 +101,7 @@ fun BankingActionCard(
                                 onClick = { model.continueRequest(key, request) },
                                 enabled = ready,
                                 layoutLabels = listOf(continueLabel, sendingLabel),
-                                retainDisabledFocus = sending,
+                                pending = sending,
                             )
                         }
                         !state.hasManageableAccounts -> {
@@ -112,7 +112,7 @@ fun BankingActionCard(
                                 onClick = { model.startConnect(key) },
                                 enabled = ready,
                                 layoutLabels = listOf(connectLabel, connectingLabel),
-                                retainDisabledFocus = connectingThisCard,
+                                pending = connectingThisCard,
                             )
                         }
                         !matchesRequest ->

@@ -141,7 +141,7 @@ fun RemoteDeviceApprovalCard(
                         layoutLabels =
                             if (isContinue) listOf(continueLabel, sendingLabel)
                             else listOf(reviewLabel, approvingLabel),
-                        retainDisabledFocus = cardState.batchCardActionBusy,
+                        pending = cardState.batchCardActionBusy,
                     )
                 }
             }
@@ -216,7 +216,7 @@ fun RemoteDeviceApprovalCard(
                             if (showContinueAction) cardState.canContinue
                             else cardState.canAllow && duration in cardState.durations,
                         layoutLabels = layoutLabels,
-                        retainDisabledFocus = approving || sending,
+                        pending = approving || sending,
                     )
                     if (showAllowActions) {
                         OkouActionButton(
@@ -311,7 +311,7 @@ fun RemoteDeviceBatchSheet(
                     cancelEnabled = !busy,
                     confirmLayoutLabels =
                         listOf(allowLabel, approvingLabel, continueLabel, sendingLabel),
-                    keepConfirmFocusWhilePending = busy,
+                    confirmPending = busy,
                 )
             }
         },

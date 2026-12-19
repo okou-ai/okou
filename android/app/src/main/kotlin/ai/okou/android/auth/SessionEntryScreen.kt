@@ -501,7 +501,7 @@ private fun SessionPrimaryAction(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         enabled = enabled,
-        retainDisabledFocus = !enabled,
+        pending = !enabled,
     )
 }
 
@@ -518,6 +518,6 @@ private fun SessionTextAction(
         modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
         treatment = OkouActionTreatment.Text,
-        retainDisabledFocus = !enabled,
+        pending = !enabled,
     )
 }

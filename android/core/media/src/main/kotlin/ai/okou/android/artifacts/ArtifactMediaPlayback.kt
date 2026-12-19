@@ -3,7 +3,6 @@ package ai.okou.android.artifacts
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.media.R
@@ -499,7 +498,7 @@ fun MediaPlaybackControlBar(
                     reducedMotion = reducedMotion,
                 )
             }
-            WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) { content() }
+            content()
         }
     }
 
@@ -588,32 +587,30 @@ fun MediaPlaybackControlBar(
             if (controller.playbackSpeed == 1f) MaterialTheme.colorScheme.onSurfaceVariant
             else MaterialTheme.colorScheme.primary
         Box {
-            WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                TextButton(
-                    onClick = {
-                        if (interactive) {
-                            restoreSpeedFocus = speedFocused
-                            speedMenuOpen = true
-                        }
-                    },
-                    enabled = active,
-                    modifier =
-                        Modifier.sizeIn(minWidth = reservedSpeedWidth, minHeight = 48.dp)
-                            .focusRequester(speedFocusRequester)
-                            .onFocusChanged { speedFocused = it.isFocused }
-                            .semantics { contentDescription = speedDescription }
-                            .testTag("artifact_media_speed"),
-                    colors = ButtonDefaults.textButtonColors(contentColor = speedColor),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        text = speedText,
-                        modifier = Modifier.clearAndSetSemantics {},
-                        style = speedStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
+            TextButton(
+                onClick = {
+                    if (interactive) {
+                        restoreSpeedFocus = speedFocused
+                        speedMenuOpen = true
+                    }
+                },
+                enabled = active,
+                modifier =
+                    Modifier.sizeIn(minWidth = reservedSpeedWidth, minHeight = 48.dp)
+                        .focusRequester(speedFocusRequester)
+                        .onFocusChanged { speedFocused = it.isFocused }
+                        .semantics { contentDescription = speedDescription }
+                        .testTag("artifact_media_speed"),
+                colors = ButtonDefaults.textButtonColors(contentColor = speedColor),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = speedText,
+                    modifier = Modifier.clearAndSetSemantics {},
+                    style = speedStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
             val menuVisible = speedMenuOpen && interactive
             fun closeSpeedMenu() {
@@ -656,19 +653,17 @@ fun MediaPlaybackControlBar(
                     else -> R.string.artifact_mute
                 },
             )
-        WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-            IconButton(
-                onClick = controller.toggleMuted,
-                enabled = active && !audioTrackMissing,
-                modifier = Modifier.testTag("artifact_media_mute"),
-            ) {
-                Icon(
-                    painterResource(
-                        if (showMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
-                    ),
-                    contentDescription = muteDescription,
-                )
-            }
+        IconButton(
+            onClick = controller.toggleMuted,
+            enabled = active && !audioTrackMissing,
+            modifier = Modifier.testTag("artifact_media_mute"),
+        ) {
+            Icon(
+                painterResource(
+                    if (showMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+                ),
+                contentDescription = muteDescription,
+            )
         }
     }
 

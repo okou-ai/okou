@@ -4,7 +4,6 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetScroll
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetSnackbarClearance
 import ai.okou.android.currentWindowSizeDp
@@ -80,31 +79,29 @@ internal fun ConversationQueueButton(
 ) {
     val label = stringResource(R.string.conversation_queue_count, count)
     val badge = if (count > 99) "99+" else count.toString()
-    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-        IconButton(
-            onClick,
-            modifier
-                .padding(horizontal = 4.dp)
-                .size(48.dp)
-                .semantics { contentDescription = label }
-                .testTag("open_conversation_queue"),
+    IconButton(
+        onClick,
+        modifier
+            .padding(horizontal = 4.dp)
+            .size(48.dp)
+            .semantics { contentDescription = label }
+            .testTag("open_conversation_queue"),
+    ) {
+        BadgedBox(
+            badge = {
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Text(
+                        badge,
+                        Modifier.semantics { hideFromAccessibility() },
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            },
         ) {
-            BadgedBox(
-                badge = {
-                    Badge(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ) {
-                        Text(
-                            badge,
-                            Modifier.semantics { hideFromAccessibility() },
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                },
-            ) {
-                Icon(painterResource(UiR.drawable.okou_ic_schedule), null, Modifier.size(24.dp))
-            }
+            Icon(painterResource(UiR.drawable.okou_ic_schedule), null, Modifier.size(24.dp))
         }
     }
 }
@@ -256,20 +253,18 @@ private fun QueueRow(
                 { Text(metadata) }
             } else null,
         trailingContent = {
-            WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                IconButton(
-                    onClick = {
-                        beforeAction()
-                        skip?.invoke()
+            IconButton(
+                onClick = {
+                    beforeAction()
+                    skip?.invoke()
+                },
+                enabled = skip != null,
+                modifier =
+                    Modifier.size(48.dp).semantics {
+                        contentDescription = "$action, ${summary.ifBlank { metadata }}"
                     },
-                    enabled = skip != null,
-                    modifier =
-                        Modifier.size(48.dp).semantics {
-                            contentDescription = "$action, ${summary.ifBlank { metadata }}"
-                        },
-                ) {
-                    Icon(painterResource(UiR.drawable.okou_ic_close), null, Modifier.size(24.dp))
-                }
+            ) {
+                Icon(painterResource(UiR.drawable.okou_ic_close), null, Modifier.size(24.dp))
             }
         },
     ) {

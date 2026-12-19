@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -235,152 +234,149 @@ internal fun ConversationReplyActions(
 
     // Compact reply toolbar exception: keep 32dp horizontal pitch while Compose retains 48dp
     // vertical pointer expansion.
-    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-            FlowRow(
-                Modifier.padding(top = topGap)
-                    .testTag("conversation_reply_actions")
-                    .layout { measurable, constraints ->
-                        // Use the timeline's side inset to align the glyph without clipping its
-                        // container.
-                        val inset = ReplyActionStartInset.roundToPx()
-                        val actions = measurable.measure(constraints.offset(horizontal = inset))
-                        layout(constraints.constrainWidth(actions.width - inset), actions.height) {
-                            actions.placeRelative(-inset, 0)
-                        }
-                    }
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(ReplyActionWrappedRowGap),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (debugRun != null) {
-                    val context = LocalContext.current
-                    val currentDebugRunId by rememberUpdatedState(debugRun)
-                    val currentBrowserUnavailable by
-                        rememberUpdatedState(LocalConversationBrowserUnavailable.current)
-                    ReplyIconButton(
-                        UiR.drawable.okou_ic_monitoring,
-                        R.string.conversation_view_run_logs,
-                    ) {
-                        if (!openWebLink(context, runDebugUrl(currentDebugRunId))) {
-                            currentBrowserUnavailable?.invoke()
-                        }
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        FlowRow(
+            Modifier.padding(top = topGap)
+                .testTag("conversation_reply_actions")
+                .layout { measurable, constraints ->
+                    // Use the timeline's side inset to align the glyph without clipping its
+                    // container.
+                    val inset = ReplyActionStartInset.roundToPx()
+                    val actions = measurable.measure(constraints.offset(horizontal = inset))
+                    layout(constraints.constrainWidth(actions.width - inset), actions.height) {
+                        actions.placeRelative(-inset, 0)
                     }
                 }
-                if (copy != null) {
-                    val scope = rememberCoroutineScope()
-                    val copyJob = rememberConversationCopyJob()
-                    val clipboard = LocalClipboard.current
-                    val imageLabel = stringResource(ArtifactsR.string.artifact_image)
-                    val timeFormat = LocalMarkdownTimeFormat.current
-                    val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
-                    ReplyIconButton(
-                        UiR.drawable.okou_ic_content_copy,
-                        R.string.conversation_copy_reply,
-                    ) {
-                        copyJob.launch(scope) {
-                            val text = copy.copyText(imageLabel, artifacts, timeFormat)
-                            clipboard
-                                .copyPlainTextWithFeedback(
-                                    text,
-                                    R.string.conversation_reply_copied,
-                                    R.string.conversation_reply_copy_failed,
-                                )
-                                ?.let(currentOnCopyFeedback)
-                        }
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(ReplyActionWrappedRowGap),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (debugRun != null) {
+                val context = LocalContext.current
+                val currentDebugRunId by rememberUpdatedState(debugRun)
+                val currentBrowserUnavailable by
+                    rememberUpdatedState(LocalConversationBrowserUnavailable.current)
+                ReplyIconButton(
+                    UiR.drawable.okou_ic_monitoring,
+                    R.string.conversation_view_run_logs,
+                ) {
+                    if (!openWebLink(context, runDebugUrl(currentDebugRunId))) {
+                        currentBrowserUnavailable?.invoke()
                     }
                 }
-                if (shareId != null) {
-                    ReplyIconButton(
-                        UiR.drawable.okou_ic_share,
-                        R.string.conversation_share_reply,
-                        Modifier.focusRequester(shareFocus).onFocusChanged {
-                            if (it.isFocused) focused = ReplyPanel.Share
-                            else if (focused == ReplyPanel.Share) focused = null
-                        },
-                    ) {
-                        val restore =
-                            focused == ReplyPanel.Share && inputMode.inputMode == InputMode.Keyboard
-                        if (onShare(shareId) && restore) returnFocus = ReplyPanel.Share
-                    }
-                }
-                if (forkTarget != null) {
-                    ReplyIconButton(
-                        R.drawable.ic_fork_right,
-                        R.string.conversation_fork_here,
-                        Modifier.focusRequester(forkFocus).onFocusChanged {
-                            if (it.isFocused) focused = ReplyPanel.Fork
-                            else if (focused == ReplyPanel.Fork) focused = null
-                        },
-                    ) {
-                        val restore =
-                            focused == ReplyPanel.Fork && inputMode.inputMode == InputMode.Keyboard
-                        if (onFork(forkTarget) && restore) returnFocus = ReplyPanel.Fork
-                    }
-                }
-                val usageTextStyle =
-                    MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
-                if (credits != null) {
-                    val label = stringResource(R.string.conversation_credit_usage)
-                    val total = formatRunCredits(credits)
-                    TextButton(
-                        onClick = {
-                            if (
-                                focused == ReplyPanel.Usage &&
-                                    inputMode.inputMode == InputMode.Keyboard
-                            ) {
-                                returnFocus = ReplyPanel.Usage
-                            }
-                            if (usageRunId != null) onUsage(usageRunId)
-                        },
-                        modifier =
-                            usageModifier
-                                .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
-                                .widthIn(min = UsageSlotWidth)
-                                .focusRequester(usageFocus)
-                                .onFocusChanged {
-                                    if (it.isFocused) focused = ReplyPanel.Usage
-                                    else if (focused == ReplyPanel.Usage) focused = null
-                                }
-                                .semantics {
-                                    contentDescription = label
-                                    stateDescription = total
-                                },
-                        colors =
-                            ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        contentPadding = UsageContentPadding,
-                    ) {
-                        Row(
-                            Modifier.widthIn(
-                                min = UsageSlotWidth - ReplyActionStartInset - UsageEndPadding,
-                            ),
-                            horizontalArrangement =
-                                Arrangement.spacedBy(ButtonDefaults.ExtraSmallIconSpacing),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_paid),
-                                null,
-                                Modifier.size(ButtonDefaults.ExtraSmallIconSize),
+            }
+            if (copy != null) {
+                val scope = rememberCoroutineScope()
+                val copyJob = rememberConversationCopyJob()
+                val clipboard = LocalClipboard.current
+                val imageLabel = stringResource(ArtifactsR.string.artifact_image)
+                val timeFormat = LocalMarkdownTimeFormat.current
+                val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
+                ReplyIconButton(
+                    UiR.drawable.okou_ic_content_copy,
+                    R.string.conversation_copy_reply,
+                ) {
+                    copyJob.launch(scope) {
+                        val text = copy.copyText(imageLabel, artifacts, timeFormat)
+                        clipboard
+                            .copyPlainTextWithFeedback(
+                                text,
+                                R.string.conversation_reply_copied,
+                                R.string.conversation_reply_copy_failed,
                             )
-                            Text(total, style = usageTextStyle)
-                        }
+                            ?.let(currentOnCopyFeedback)
                     }
-                } else if (usageRunId != null) {
-                    // Compose scales line height relative to the font size at large font scales.
-                    // Measure a digit and round the padding separately, as the button does.
-                    val measurer = rememberTextMeasurer(cacheSize = 1)
-                    val digit = measurer.measure("0", usageTextStyle, maxLines = 1)
-                    val lineHeight = with(LocalDensity.current) { digit.size.height.toDp() }
-                    Spacer(
-                        Modifier.width(if (waiting) UsageSlotWidth else 0.dp)
-                            .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
-                            .padding(vertical = UsageVerticalPadding)
-                            .height(maxOf(ButtonDefaults.ExtraSmallIconSize, lineHeight)),
-                    )
                 }
+            }
+            if (shareId != null) {
+                ReplyIconButton(
+                    UiR.drawable.okou_ic_share,
+                    R.string.conversation_share_reply,
+                    Modifier.focusRequester(shareFocus).onFocusChanged {
+                        if (it.isFocused) focused = ReplyPanel.Share
+                        else if (focused == ReplyPanel.Share) focused = null
+                    },
+                ) {
+                    val restore =
+                        focused == ReplyPanel.Share && inputMode.inputMode == InputMode.Keyboard
+                    if (onShare(shareId) && restore) returnFocus = ReplyPanel.Share
+                }
+            }
+            if (forkTarget != null) {
+                ReplyIconButton(
+                    R.drawable.ic_fork_right,
+                    R.string.conversation_fork_here,
+                    Modifier.focusRequester(forkFocus).onFocusChanged {
+                        if (it.isFocused) focused = ReplyPanel.Fork
+                        else if (focused == ReplyPanel.Fork) focused = null
+                    },
+                ) {
+                    val restore =
+                        focused == ReplyPanel.Fork && inputMode.inputMode == InputMode.Keyboard
+                    if (onFork(forkTarget) && restore) returnFocus = ReplyPanel.Fork
+                }
+            }
+            val usageTextStyle =
+                MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+            if (credits != null) {
+                val label = stringResource(R.string.conversation_credit_usage)
+                val total = formatRunCredits(credits)
+                TextButton(
+                    onClick = {
+                        if (
+                            focused == ReplyPanel.Usage && inputMode.inputMode == InputMode.Keyboard
+                        ) {
+                            returnFocus = ReplyPanel.Usage
+                        }
+                        if (usageRunId != null) onUsage(usageRunId)
+                    },
+                    modifier =
+                        usageModifier
+                            .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
+                            .widthIn(min = UsageSlotWidth)
+                            .focusRequester(usageFocus)
+                            .onFocusChanged {
+                                if (it.isFocused) focused = ReplyPanel.Usage
+                                else if (focused == ReplyPanel.Usage) focused = null
+                            }
+                            .semantics {
+                                contentDescription = label
+                                stateDescription = total
+                            },
+                    colors =
+                        ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    contentPadding = UsageContentPadding,
+                ) {
+                    Row(
+                        Modifier.widthIn(
+                            min = UsageSlotWidth - ReplyActionStartInset - UsageEndPadding,
+                        ),
+                        horizontalArrangement =
+                            Arrangement.spacedBy(ButtonDefaults.ExtraSmallIconSpacing),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_paid),
+                            null,
+                            Modifier.size(ButtonDefaults.ExtraSmallIconSize),
+                        )
+                        Text(total, style = usageTextStyle)
+                    }
+                }
+            } else if (usageRunId != null) {
+                // Compose scales line height relative to the font size at large font scales.
+                // Measure a digit and round the padding separately, as the button does.
+                val measurer = rememberTextMeasurer(cacheSize = 1)
+                val digit = measurer.measure("0", usageTextStyle, maxLines = 1)
+                val lineHeight = with(LocalDensity.current) { digit.size.height.toDp() }
+                Spacer(
+                    Modifier.width(if (waiting) UsageSlotWidth else 0.dp)
+                        .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
+                        .padding(vertical = UsageVerticalPadding)
+                        .height(maxOf(ButtonDefaults.ExtraSmallIconSize, lineHeight)),
+                )
             }
         }
     }

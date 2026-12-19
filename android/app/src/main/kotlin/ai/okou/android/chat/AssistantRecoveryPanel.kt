@@ -348,7 +348,7 @@ fun AssistantRecoveryPanel(
                             onClick = { composer.recover(target, data.selection.failureId) },
                             enabled = recoveryEnabled,
                             layoutLabels = listOf(primaryLabel, workingLabel),
-                            retainDisabledFocus = preparing,
+                            pending = preparing,
                         )
                     }
                     if (data.classification.canChangeModel && changeModel != null) {
@@ -404,7 +404,7 @@ fun AssistantRecoveryPanel(
                             enabled = resetEnabled,
                             treatment = OkouActionTreatment.Outline,
                             layoutLabels = listOf(resetIdleLabel, resetPendingLabel),
-                            retainDisabledFocus = pendingReset,
+                            pending = pendingReset,
                         )
                     }
                 }

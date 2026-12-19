@@ -5,7 +5,6 @@ import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -232,7 +231,7 @@ private fun WorkspaceSearchDirectoryCard(
     val colors = MaterialTheme.colorScheme
     Card(
         onClick = onClick,
-        modifier = modifier.workspaceSearchFocusOutline(cardShape).semantics { role = Role.Button },
+        modifier = modifier.semantics { role = Role.Button },
         enabled = enabled,
         shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),

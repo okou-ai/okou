@@ -15,7 +15,6 @@ import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsMenuTrigger
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -150,13 +149,11 @@ internal fun ConnectorPermissionsScreen(
                                     )
                                 },
                             ) { trigger, open ->
-                                WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                                    IconButton(open, modifier = trigger, enabled = !saving) {
-                                        Icon(
-                                            painterResource(UiR.drawable.okou_ic_more_horiz),
-                                            stringResource(UiR.string.chat_more_actions),
-                                        )
-                                    }
+                                IconButton(open, modifier = trigger, enabled = !saving) {
+                                    Icon(
+                                        painterResource(UiR.drawable.okou_ic_more_horiz),
+                                        stringResource(UiR.string.chat_more_actions),
+                                    )
                                 }
                             }
                         }
@@ -531,13 +528,11 @@ private fun PermissionGroupHeader(
                         )
                     },
                 ) { trigger, open ->
-                    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                        IconButton(open, modifier = trigger, enabled = editingEnabled) {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_more_horiz),
-                                stringResource(R.string.connector_permissions_group_actions, title),
-                            )
-                        }
+                    IconButton(open, modifier = trigger, enabled = editingEnabled) {
+                        Icon(
+                            painterResource(UiR.drawable.okou_ic_more_horiz),
+                            stringResource(R.string.connector_permissions_group_actions, title),
+                        )
                     }
                 }
             }
@@ -653,10 +648,10 @@ private fun ConnectorPermissionFooter(
             confirmLabel = if (saving) savingLabel else applyLabel,
             cancel = cancel,
             confirm = apply,
-            confirmEnabled = canApply && !saving,
+            confirmEnabled = canApply,
             cancelEnabled = !saving,
             confirmLayoutLabels = listOf(applyLabel, savingLabel),
-            keepConfirmFocusWhilePending = saving,
+            confirmPending = saving,
         )
     }
 }

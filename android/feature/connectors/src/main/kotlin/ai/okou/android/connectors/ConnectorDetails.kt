@@ -31,7 +31,6 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +46,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -1070,11 +1068,7 @@ private fun CustomConnectorOverflowMenu(
         ) { trigger, open ->
             IconButton(
                 onClick = open,
-                modifier =
-                    trigger
-                        .focusRequester(focusRequester)
-                        .workspaceSearchFocusOutline(CircleShape)
-                        .testTag("connector-more-actions"),
+                modifier = trigger.focusRequester(focusRequester).testTag("connector-more-actions"),
                 enabled = enabled,
             ) {
                 Icon(
@@ -1154,7 +1148,7 @@ private fun CustomConnectorShareSheet(
                         canManage && canSubmit && !saving && selectedMode != confirmedMode,
                     cancelEnabled = !saving,
                     confirmLayoutLabels = listOf(saveLabel, savingLabel),
-                    keepConfirmFocusWhilePending = saving,
+                    confirmPending = saving,
                 )
             }
         },

@@ -7,7 +7,6 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouOutlinedSecureTextField
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.parseMailtoUri
 import ai.okou.android.core.media.R as MediaR
@@ -886,19 +885,17 @@ private fun PdfPasswordDialog(
                 modifier = Modifier.testTag("artifact_pdf_password_input"),
                 enabled = enabled,
                 trailingIcon = {
-                    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
-                        IconButton(onClick = { shown = !shown }, enabled = enabled) {
-                            Icon(
-                                painterResource(
-                                    if (visible) UiR.drawable.okou_ic_visibility_off
-                                    else UiR.drawable.okou_ic_visibility,
-                                ),
-                                stringResource(
-                                    if (visible) UiR.string.browser_input_hide_password
-                                    else UiR.string.browser_input_show_password,
-                                ),
-                            )
-                        }
+                    IconButton(onClick = { shown = !shown }, enabled = enabled) {
+                        Icon(
+                            painterResource(
+                                if (visible) UiR.drawable.okou_ic_visibility_off
+                                else UiR.drawable.okou_ic_visibility,
+                            ),
+                            stringResource(
+                                if (visible) UiR.string.browser_input_hide_password
+                                else UiR.string.browser_input_show_password,
+                            ),
+                        )
                     }
                 },
                 supportingText = errorText,
