@@ -32,12 +32,15 @@ slots (`4dp` apart):
 | `Muted`    | Muted chats, including individually archived ones.                                      |
 
 Filters affect the list pane only, preserving each filter's scroll position.
-`Inbox` omits a filter header; other filters display a list header (`18dp`
-matching icon sharing the chat/Project leading icon size, `8dp` gap,
-`bodyLarge` `OnSurfaceVariant`, `4dp` top gap, and a trailing `Back to Inbox`
-`TextButton` with `bodyLarge` label text—a deliberate typography override over
+`Inbox` omits a filter header; other filters display a list header matching
+one-line `ListItem` height (`>= 56dp` beneath a `4dp` top gap, applying
+`ListItem` vertical content padding to the filter label so switching between
+`Inbox` and filtered views preserves header height at standard and single-line
+scaled text sizes—`18dp` matching icon sharing the chat/Project leading icon
+size, `8dp` gap, `bodyLarge` `OnSurfaceVariant`, and a trailing `Back to Inbox`
+`TextButton` with `bodyLarge` label text, a deliberate typography override over
 `TextButton`'s default `labelLarge` so the filter header matches adjacent chat
-and Project rows—wrapping on narrow/large text). Returning to `Inbox` restores
+and Project rows, wrapping on narrow/large text). Returning to `Inbox` restores
 its scroll position and list focus.
 
 Open the shared anchored `DropdownMenu` from Filter (or Filter submenu under

@@ -52,6 +52,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -202,6 +203,100 @@ abstract class ForYouRootFixture {
                 useUnmergedTree = true,
             )
             .assertDoesNotExist()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ChatListFilterHeaderParityRootTest : ForYouRootFixture() {
+    @Test
+    fun switchingFiltersKeepsHeaderHeightAndFirstRowPositionUnchanged() {
+        application.releaseSummary.countDown()
+        val forYou = awaitForYouEntry()
+        val inboxProject = awaitProjectBounds()
+        assertEquals(56.dp, forYou.bottom - forYou.top)
+        assertEquals(0.dp, inboxProject.top - forYou.bottom)
+
+        selectFilter(R.string.chat_unread)
+        val unreadHeader = filterHeadingRowBounds()
+        val unreadProject = awaitProjectBounds()
+        assertEquals(forYou.top, unreadHeader.top)
+        assertEquals(forYou.bottom, unreadHeader.bottom)
+        assertEquals(inboxProject.top, unreadProject.top)
+        assertEquals(0.dp, unreadProject.top - unreadHeader.bottom)
+
+        selectFilter(R.string.chat_archived)
+        val archivedHeader = filterHeadingRowBounds()
+        assertEquals(forYou.top, archivedHeader.top)
+        assertEquals(forYou.bottom, archivedHeader.bottom)
+
+        selectFilter(R.string.chat_muted)
+        val mutedHeader = filterHeadingRowBounds()
+        assertEquals(forYou.top, mutedHeader.top)
+        assertEquals(forYou.bottom, mutedHeader.bottom)
+
+        compose.onNodeWithText(label(R.string.chat_back_to_inbox)).performClick()
+        val restoredForYou = awaitForYouEntry()
+        val restoredProject = awaitProjectBounds()
+        assertEquals(forYou, restoredForYou)
+        assertEquals(inboxProject.top, restoredProject.top)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w720dp-h800dp")
+    fun singleLineScaledFilterHeaderMatchesForYouHeightAtLargeFontScale() {
+        val fontScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+            application.releaseSummary.countDown()
+            val forYou = awaitForYouEntry()
+            val inboxProject = awaitProjectBounds()
+            assertTrue(
+                "Expected a scaled For You row at 2x font scale: $forYou",
+                forYou.bottom - forYou.top > 56.dp,
+            )
+            assertEquals(0.dp, inboxProject.top - forYou.bottom)
+
+            selectFilter(R.string.chat_unread)
+            val unreadHeader = filterHeadingRowBounds()
+            val unreadProject = awaitProjectBounds()
+            val actionLayouts = mutableListOf<TextLayoutResult>()
+            val backLabel = label(R.string.chat_back_to_inbox)
+            val backToInbox = compose.onNodeWithText(backLabel, useUnmergedTree = true)
+            backToInbox.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(actionLayouts))
+            }
+            assertEquals(1, actionLayouts.single().lineCount)
+            assertEquals(forYou.top, unreadHeader.top)
+            assertEquals(forYou.bottom, unreadHeader.bottom)
+            assertEquals(inboxProject.top, unreadProject.top)
+        } finally {
+            RuntimeEnvironment.setFontScale(fontScale)
+        }
+    }
+
+    private fun awaitForYouEntry(): DpRect {
+        val entry = compose.onNodeWithTag("for_you_entry")
+        compose.waitUntil(10_000) { entry.fetchSemanticsNodeOrNull() != null }
+        return entry.assertIsDisplayed().getUnclippedBoundsInRoot()
+    }
+
+    private fun awaitProjectBounds(): DpRect {
+        awaitText("Research")
+        return compose.onNodeWithText("Research").assertIsDisplayed().getUnclippedBoundsInRoot()
+    }
+
+    private fun selectFilter(labelId: Int) {
+        compose.onNodeWithContentDescription(label(R.string.chat_filter)).performClick()
+        compose.onNodeWithText(label(labelId)).performClick()
+    }
+
+    private fun filterHeadingRowBounds(): DpRect {
+        val row = compose.onNodeWithTag("chat_filter_heading_row")
+        return row.assertIsDisplayed().getUnclippedBoundsInRoot()
     }
 }
 

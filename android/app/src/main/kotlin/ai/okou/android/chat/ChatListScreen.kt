@@ -134,6 +134,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 
 private val ChatListContentInset = 16.dp
+private val ChatListRowMinHeight = 56.dp
 internal val ChatListLeadingIconSize = 18.dp
 internal val ChatListLeadingIconGap = 8.dp
 private val ChatListRowFocusInset = 3.dp
@@ -1438,17 +1439,25 @@ private fun ChatListHeader(
 @Composable
 private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val rowPadding = ListItemDefaults.ContentPadding
+    val topPadding = rowPadding.calculateTopPadding()
+    val bottomPadding = rowPadding.calculateBottomPadding()
     // List items inset their content by 16 dp. TextButton already contributes 12 dp at the end.
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(start = ChatListContentInset, top = 4.dp, end = 4.dp),
     ) {
         val actionMaxWidth = maxOf(48.dp, maxWidth * 0.55f)
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth()
+                .heightIn(min = ChatListRowMinHeight)
+                .testTag("chat_filter_heading_row"),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).padding(top = topPadding, bottom = bottomPadding),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Icon(
                     painterResource(filter.icon()),
                     contentDescription = null,
