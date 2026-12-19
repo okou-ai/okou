@@ -180,7 +180,6 @@ fun ArtifactSqliteOverviewBody(
     onReturnFocusConsumed: () -> Unit = {},
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
-    val currentOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -212,7 +211,7 @@ fun ArtifactSqliteOverviewBody(
                 active = active,
                 interactiveActive = interactiveActive,
                 returnFocusKey = returnFocusKey,
-                onReturnFocusConsumed = currentOnReturnFocusConsumed,
+                onReturnFocusConsumed = onReturnFocusConsumed,
                 onOpenObject = onOpenObject,
             )
         }
@@ -226,7 +225,7 @@ fun ArtifactSqliteOverviewBody(
                 active = active,
                 interactiveActive = interactiveActive,
                 returnFocusKey = returnFocusKey,
-                onReturnFocusConsumed = currentOnReturnFocusConsumed,
+                onReturnFocusConsumed = onReturnFocusConsumed,
                 onOpenObject = onOpenObject,
             )
         }
@@ -240,7 +239,7 @@ fun ArtifactSqliteOverviewBody(
                 active = active,
                 interactiveActive = interactiveActive,
                 returnFocusKey = returnFocusKey,
-                onReturnFocusConsumed = currentOnReturnFocusConsumed,
+                onReturnFocusConsumed = onReturnFocusConsumed,
                 onOpenObject = onOpenObject,
             )
         }
@@ -261,6 +260,7 @@ private fun SqliteObjectSection(
     onOpenObject: (SqliteSchemaObject) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val latestOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             heading,
@@ -283,7 +283,7 @@ private fun SqliteObjectSection(
                         LaunchedWhenInteractive(item.key) {
                             bringIntoView.bringIntoView()
                             focusRequester.requestFocus()
-                            onReturnFocusConsumed()
+                            latestOnReturnFocusConsumed()
                         }
                     }
                     val subtitle = sqliteObjectSubtitle(item)
@@ -418,8 +418,9 @@ private fun SqliteTableDetailContent(
     val effectiveColumns = readyPage?.columns ?: overlay.schemaObject.columns
     val hasTruncatedColumns = readyPage?.truncatedColumns ?: overlay.schemaObject.hasMoreColumns
     val nullLabel = stringResource(R.string.artifact_sqlite_null_cell)
+    val locale = LocalLocale.current
     val textRows =
-        remember(readyPage, nullLabel, context) {
+        remember(readyPage, nullLabel, context, locale) {
             readyPage?.let { page ->
                 buildList(page.rows.size + 1) {
                     add(page.columns.map { it.name })
