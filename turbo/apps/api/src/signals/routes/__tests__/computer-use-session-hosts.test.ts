@@ -34,6 +34,7 @@ import {
   desktopCompatibility,
   nodeCompatibility,
   shippedDesktopMinimumVersion,
+  shippedNodeMinimumVersion,
   testContext,
 } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -50,6 +51,10 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { countPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
+const previousDesktopVersion = "1.36.2";
+const supportedDesktopVersion = "1.36.3";
+const previousNodeVersion = "1.32.1";
+const supportedNodeVersion = "1.32.2";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
 
 function sessionHosts() {
@@ -68,7 +73,7 @@ function runtimeBody(
   return {
     installationId: options.installationId ?? randomUUID(),
     hostName: "Session Desktop",
-    appVersion: options.appVersion ?? "1.9.1",
+    appVersion: options.appVersion ?? supportedDesktopVersion,
     osVersion: "macOS 15",
     supportedCapabilities: [
       ...(options.supportedCapabilities ?? ["node.tunnel.v2"]),
@@ -212,20 +217,20 @@ describe("Native Computer Use session authentication", () => {
     const rejected = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ appVersion: "1.9.0" }),
+        body: runtimeBody({ appVersion: previousDesktopVersion }),
       }),
       [426],
     );
 
     expect(rejected.body).toMatchObject({
       error: { code: "DESKTOP_UPDATE_REQUIRED" },
-      minimumSupportedVersion: "1.9.1",
+      minimumSupportedVersion: supportedDesktopVersion,
     });
 
     const accepted = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ appVersion: "1.9.1" }),
+        body: runtimeBody({ appVersion: supportedDesktopVersion }),
       }),
       [200],
     );
@@ -236,7 +241,7 @@ describe("Native Computer Use session authentication", () => {
   it("computer-use-session-hosts-002 closes admission for existing old hosts while still allowing heartbeat and stop", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
     const setup = await registerDesktopHost(admin, {
-      appVersion: "1.9.0",
+      appVersion: previousDesktopVersion,
     });
     desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
 
@@ -264,7 +269,7 @@ describe("Native Computer Use session authentication", () => {
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
-          ...runtimeBody({ appVersion: "1.9.0" }),
+          ...runtimeBody({ appVersion: previousDesktopVersion }),
           connectionGeneration: setup.connectionGeneration,
         },
       }),
@@ -726,7 +731,7 @@ describe("Native Computer Use session authentication", () => {
   it("shares the free computer limit across Desktop and Node and releases it on revocation", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const api = createComputerUseBddApi(context);
-    const body = runtimeBody();
+    const body = runtimeBody({ appVersion: supportedNodeVersion });
     const node = await accept(
       sessionHosts().enroll({ headers: oauthHeaders, body }),
       [200],
@@ -748,12 +753,12 @@ describe("Native Computer Use session authentication", () => {
     expect(rejected.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
   });
 
-  it("keeps older shareable hosts on Pipe and hides unsupported shells", async () => {
+  it("keeps shareable hosts without managed WebRTC on Pipe and hides unsupported shells", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const host = {
       installationId: randomUUID(),
       hostName: "Legacy node",
-      appVersion: "1.12.0",
+      appVersion: supportedNodeVersion,
       osVersion: "Linux",
       permissions: { accessibility: false, screenRecording: false },
     };
@@ -813,7 +818,7 @@ describe("Native Computer Use session authentication", () => {
     const host = {
       installationId,
       hostName: "Shared Linux",
-      appVersion: "1.12.0",
+      appVersion: supportedNodeVersion,
       osVersion: "Linux",
       permissions: { accessibility: false, screenRecording: false },
     };
@@ -1384,14 +1389,14 @@ describe("Native Computer Use session authentication", () => {
       await expect(read(id)).resolves.toMatchObject({
         software: {
           product: "node",
-          version: "1.12.0",
+          version: supportedNodeVersion,
           supportsRemoteUpdate: true,
         },
       });
       const update = {
         headers,
         params: { deviceId: id },
-        body: { currentVersion: "1.12.0" },
+        body: { currentVersion: supportedNodeVersion },
       };
       await accept(devices.update(update), [202]);
       await expect(read(id)).resolves.toMatchObject({ accessAllowed: false });
@@ -2113,7 +2118,7 @@ describe("Native Computer Use session authentication", () => {
       sharedWithMe: true,
       software: {
         product: "node",
-        version: "1.12.0",
+        version: supportedNodeVersion,
         supportsRemoteUpdate: false,
       },
       ownerAccess: true,
@@ -2130,7 +2135,11 @@ describe("Native Computer Use session authentication", () => {
       ]),
     });
     await accept(
-      devices.update({ headers, params, body: { currentVersion: "1.12.0" } }),
+      devices.update({
+        headers,
+        params,
+        body: { currentVersion: supportedNodeVersion },
+      }),
       [404],
     );
     await accept(
@@ -2423,6 +2432,8 @@ describe("Native Computer Use session authentication", () => {
 
   it("enrolls okou-node via Clerk OAuth okou:gateway:host scope, isolates per-host credentials, and prevents revoked host resurrection", async () => {
     const { owner, oauthHeaders, mintOAuthHeaders } = standaloneOwner();
+    // Both hosts enroll before the minimum version changes.
+    nodeCompatibility.minimumSupportedVersion = "1.7.1";
     await publicPlanLifecycle(context, owner).update("active");
     // Node OAuth tokens must not authenticate ordinary user routes without matching oauthScope.
     const authMe = setupApp({ context, routes: authMeRoutes })(authContract);
@@ -2701,12 +2712,13 @@ describe("Native Computer Use session authentication", () => {
     await accept(remoteDevices.setServiceAccess(desktopPolicy), [404]);
 
     // An in-place Node upgrade keeps the same device and its approval.
+    nodeCompatibility.minimumSupportedVersion = shippedNodeMinimumVersion;
     const upgraded = await accept(
       sessionHosts().register({
         headers: hostBHeaders,
         body: {
           ...registerBodyB,
-          appVersion: "1.18.0",
+          appVersion: supportedNodeVersion,
           supportedCapabilities: [
             ...registerBodyB.supportedCapabilities,
             "node.screen.v2",
@@ -2997,15 +3009,15 @@ describe("Native Computer Use session authentication", () => {
       },
     );
 
-    // Raising the Desktop floor to 1.9.1 rejects Desktop 1.7.1 while Linux okou-node 1.0.0 stays accepted.
-    desktopCompatibility.minimumSupportedVersion = "1.6.0";
-    nodeCompatibility.minimumSupportedVersion = "0.61.0";
+    // Apply the new Desktop policy while the previous Node release is still supported.
+    desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
+    nodeCompatibility.minimumSupportedVersion = previousNodeVersion;
 
     signInDesktop(owner);
     const rejectedDesktop = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ appVersion: "1.5.0" }),
+        body: runtimeBody({ appVersion: previousDesktopVersion }),
       }),
       [426],
     );
@@ -3017,17 +3029,17 @@ describe("Native Computer Use session authentication", () => {
         return { userId: null };
       },
     });
-    const nodeInstallId = randomUUID();
+    const nodeHost = {
+      installationId: randomUUID(),
+      hostName: "Linux Node",
+      appVersion: previousNodeVersion,
+      osVersion: "Linux 6.8.0 (x86_64)",
+      permissions: { accessibility: false, screenRecording: false },
+    };
     const enrolledNode = await accept(
       sessionHosts().enroll({
         headers: nodeOAuthHeaders,
-        body: {
-          installationId: nodeInstallId,
-          hostName: "Linux Node 1.0",
-          appVersion: "1.0.0",
-          osVersion: "Linux 6.8.0 (x86_64)",
-          permissions: { accessibility: false, screenRecording: false },
-        },
+        body: nodeHost,
       }),
       [200],
     );
@@ -3038,12 +3050,8 @@ describe("Native Computer Use session authentication", () => {
       sessionHosts().register({
         headers: nodeHeaders,
         body: {
-          installationId: nodeInstallId,
-          hostName: "Linux Node 1.0",
-          appVersion: "1.0.0",
-          osVersion: "Linux 6.8.0 (x86_64)",
+          ...nodeHost,
           supportedCapabilities: ["directories.list", "directories.pipe"],
-          permissions: { accessibility: false, screenRecording: false },
         },
       }),
       [200],
@@ -3060,31 +3068,37 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
 
-    // Conversely, raising only the node floor to 1.1.0 rejects Node 1.0.0 without blocking Desktop 1.5.0.
-    desktopCompatibility.minimumSupportedVersion = "1.5.0";
-    nodeCompatibility.minimumSupportedVersion = "1.1.0";
+    // Apply the new Node policy while the previous Desktop release is still supported.
+    desktopCompatibility.minimumSupportedVersion = previousDesktopVersion;
+    nodeCompatibility.minimumSupportedVersion = shippedNodeMinimumVersion;
 
+    const rejectedEnrollment = await accept(
+      sessionHosts().enroll({ headers: nodeOAuthHeaders, body: nodeHost }),
+      [426],
+    );
+    expect(rejectedEnrollment.body.minimumSupportedVersion).toBe(
+      supportedNodeVersion,
+    );
     const rejectedNode = await accept(
       sessionHosts().register({
         headers: nodeHeaders,
         body: {
-          installationId: nodeInstallId,
-          hostName: "Linux Node 1.0",
-          appVersion: "1.0.0",
-          osVersion: "Linux 6.8.0 (x86_64)",
+          ...nodeHost,
           supportedCapabilities: ["directories.list"],
-          permissions: { accessibility: false, screenRecording: false },
         },
       }),
       [426],
     );
-    expect(rejectedNode.body.error.code).toBe("DESKTOP_UPDATE_REQUIRED");
+    expect(rejectedNode.body).toMatchObject({
+      error: { code: "DESKTOP_UPDATE_REQUIRED" },
+      minimumSupportedVersion: supportedNodeVersion,
+    });
 
     signInDesktop(owner);
     await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ appVersion: "1.5.0" }),
+        body: runtimeBody({ appVersion: previousDesktopVersion }),
       }),
       [200],
     );
