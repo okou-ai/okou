@@ -438,6 +438,9 @@ when no rules deliver here.
   while pending. Confirm queueing with a Snackbar. Leave schedule and status
   unchanged. Follow progress in the existing conversation and queue. When
   submission is uncertain, direct the user to check the chat before retrying.
+  Show failures before queued confirmations when several runs finish together.
+  Keep readable rules visible after a rejection. Remove a missing rule while
+  refreshing the list. Only loss of access to the chat clears the whole list.
 - System-managed rules are read-only.
 
 ## Verification
