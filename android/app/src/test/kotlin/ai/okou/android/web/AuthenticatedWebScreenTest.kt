@@ -389,15 +389,16 @@ class AuthenticatedWebScreenTest {
 
         val secondView = createdViews[1]
         compose.runOnUiThread {
-            val handled =
-                secondView.installedClient!!.onRenderProcessGone(
-                    secondView,
-                    object : RenderProcessGoneDetail() {
-                        override fun didCrash(): Boolean = true
+            // Android deprecates external instantiation of RenderProcessGoneDetail; subclass it
+            // directly to test WebViewClient.onRenderProcessGone recovery in Robolectric.
+            @Suppress("DEPRECATION")
+            val detail =
+                object : RenderProcessGoneDetail() {
+                    override fun didCrash(): Boolean = true
 
-                        override fun rendererPriorityAtExit(): Int = 0
-                    },
-                )
+                    override fun rendererPriorityAtExit(): Int = 0
+                }
+            val handled = secondView.installedClient!!.onRenderProcessGone(secondView, detail)
             assertTrue(handled)
         }
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)

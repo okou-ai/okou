@@ -431,8 +431,9 @@ internal fun WorkspaceOverlayHost(
             dismissCopyFeedback = chrome.copyFeedback::dismiss,
             visibleWorkflowId =
                 state.workflowRoute.id.takeIf {
-                    hub.showingDirectWorkflow ||
-                        (hub.searchActive && hub.hubSelectedWorkflowId != null)
+                    !state.showingAuthenticatedWeb &&
+                        (hub.showingDirectWorkflow ||
+                            (hub.searchActive && hub.hubSelectedWorkflowId != null))
                 },
             confirmingProjectDelete = chrome.confirmingProjectDelete,
             dismissProjectDelete = { chrome.confirmingProjectDelete = null },

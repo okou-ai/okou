@@ -686,6 +686,7 @@ internal fun WorkspaceNavigationEffects(
             navigation = state.navigation,
             workflowMode = state.workflowRoute.mode,
             workflowConnectorVisit = state.workflowConnectorVisit,
+            authenticatedWebVisit = state.authenticatedWebVisit,
             findVisit = findHost.visit,
             codeVisit = state.codeReading.visit,
             draftPreviewVisit = composer?.draftPreviewVisit,

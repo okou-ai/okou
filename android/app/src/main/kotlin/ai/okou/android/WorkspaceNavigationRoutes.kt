@@ -404,6 +404,7 @@ internal data class NotificationRouteOrigin(
     val navigation: WorkspaceNavigation,
     val workflowMode: WorkflowsMode,
     val workflowConnectorVisit: WorkflowConnectorVisit?,
+    val authenticatedWebVisit: AuthenticatedWebVisit?,
     val findVisit: ConversationFindVisit?,
     val codeVisit: ConversationCodeVisit?,
     val draftPreviewVisit: ChatDraftPreviewVisit?,
