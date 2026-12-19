@@ -716,6 +716,7 @@ describe("connector catalog preparation", () => {
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
       fixture.chatCallbacks.disableVapid();
       const catalogStorage = useCatalogR2Http();
+      const ablyBatches = captureAblyBatchPublications(context);
 
       createRouteMocks(context).clerk.session(
         actor.userId,
@@ -967,7 +968,6 @@ describe("connector catalog preparation", () => {
         }),
       };
       const rotatedDigest = catalogStorage.registerRelease(rotatedArtifact);
-      context.mocks.ably.batchPublish.mockClear();
       const rotatedSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
@@ -976,8 +976,8 @@ describe("connector catalog preparation", () => {
         outcome: "accepted",
         failureCode: null,
       });
-      expect(context.mocks.ably.batchPublish).toHaveBeenCalledTimes(1);
-      const [wakeupBatch] = context.mocks.ably.batchPublish.mock.calls[0] ?? [];
+      expect(ablyBatches).toHaveLength(1);
+      const [wakeupBatch] = ablyBatches;
       expect(wakeupBatch?.channels).toStrictEqual([
         `runner-group:${runnerGroup}`,
       ]);
@@ -986,19 +986,19 @@ describe("connector catalog preparation", () => {
         expect.arrayContaining([
           {
             name: "connector-runtime-sync",
-            data: JSON.stringify({
+            encoding: "json",
+            data: {
               runId: thirdExecution.runId,
               target: { kind: "builtin", connectorSlug: "figma" },
-            }),
-            encoding: "json",
+            },
           },
           {
             name: "connector-runtime-sync",
-            data: JSON.stringify({
+            encoding: "json",
+            data: {
               runId: thirdExecution.runId,
               target: { kind: "builtin", connectorSlug: "runtime" },
-            }),
-            encoding: "json",
+            },
           },
         ]),
       );
@@ -1095,6 +1095,7 @@ describe("connector catalog preparation", () => {
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
       fixture.chatCallbacks.disableVapid();
       const catalogStorage = useCatalogR2Http();
+      const ablyBatches = captureAblyBatchPublications(context);
 
       createRouteMocks(context).clerk.session(
         actor.userId,
@@ -1170,13 +1171,12 @@ describe("connector catalog preparation", () => {
         context,
         routes: cronConnectorCatalogRoutes,
       })(cronConnectorCatalogContract);
-      context.mocks.ably.batchPublish.mockClear();
       const initialSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
       );
       expect(initialSync.body.outcome).toBe("accepted");
-      expect(context.mocks.ably.batchPublish).not.toHaveBeenCalled();
+      expect(ablyBatches).toStrictEqual([]);
       await flushWaitUntilForTest();
       expect(catalogStorage.snapshotUploads).toStrictEqual([
         {
