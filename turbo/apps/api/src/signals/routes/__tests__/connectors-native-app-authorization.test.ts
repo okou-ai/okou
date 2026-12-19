@@ -76,7 +76,9 @@ function mockStrava(refreshToken: string): StravaTokenExchange[] {
 async function startStrava(
   member: Member,
   options: {
-    readonly nativeAppAuthorization?: "ios";
+    readonly nativeAppAuthorization?: "ios" | "android";
+    readonly nativeCallback?: "ios-https" | "android-https";
+    readonly callbackTarget?: "app";
     readonly account?: ConnectorAccountMutationIntent;
   } = {},
 ) {
@@ -89,7 +91,14 @@ async function startStrava(
       headers: as(member),
       body: {
         authMethod: "oauth",
-        callbackTarget: "app",
+        ...("callbackTarget" in options
+          ? options.callbackTarget
+            ? { callbackTarget: options.callbackTarget }
+            : {}
+          : { callbackTarget: "app" as const }),
+        ...(options.nativeCallback
+          ? { nativeCallback: options.nativeCallback }
+          : {}),
         ...(options.nativeAppAuthorization
           ? { nativeAppAuthorization: options.nativeAppAuthorization }
           : {}),
@@ -272,5 +281,130 @@ describe("Strava native app authorization", () => {
     const replayed = await stravaCallback(firstCallback);
     expect(replayed.status).toBe("error");
     expect("nativeAppReturn" in replayed).toBeFalsy();
+  });
+
+  it("negotiates Android Strava mobile authorization, enforces full scopes, and confirms add and reconnect", async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
+    const member = newMember();
+    const refreshToken = `strava-android-refresh-${randomUUID()}`;
+    const exchanges = mockStrava(refreshToken);
+    const started = await startStrava(member, {
+      callbackTarget: undefined,
+      nativeCallback: "android-https",
+      nativeAppAuthorization: "android",
+    });
+
+    expect(started.nativeAppAuthorization).toStrictEqual({
+      provider: "strava",
+    });
+    const authorization = new URL(started.authorizationUrl);
+    expect(`${authorization.origin}${authorization.pathname}`).toBe(
+      "https://www.strava.com/oauth/mobile/authorize",
+    );
+    expect(authorization.searchParams.get("redirect_uri")).toBe(
+      "https://app.okou.ai/connectors/strava/callback",
+    );
+    expect(authorization.searchParams.get("state")).toMatch(
+      /^android-https-v1:/u,
+    );
+    expect(authorization.searchParams.get("client_secret")).toBeNull();
+
+    const firstCallback = {
+      state: stateOf(started.authorizationUrl),
+      code: "android-mobile-code",
+      scope: STRAVA_SCOPES.join(","),
+    };
+    const completed = await stravaCallback(firstCallback);
+    expect(completed).toMatchObject({
+      status: "success",
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: started.oauthAttemptId,
+      },
+    });
+    expect(exchanges).toHaveLength(1);
+    expect(exchanges[0]?.body.get("code")).toBe("android-mobile-code");
+    expect(exchanges[0]?.body.get("client_secret")).toBeTruthy();
+
+    const receipt = await readReceipt(member, started.oauthAttemptId);
+    if (receipt.status !== 200) {
+      throw new Error("Expected the completed Android Strava receipt");
+    }
+    const { connectionId } = receipt.body;
+
+    const reconnect = await startStrava(member, {
+      callbackTarget: undefined,
+      nativeCallback: "android-https",
+      nativeAppAuthorization: "android",
+      account: { intent: "reconnect", connectionId },
+    });
+    const reconnected = await stravaCallback({
+      state: stateOf(reconnect.authorizationUrl),
+      code: "android-reconnect-code",
+      scope: STRAVA_SCOPES.join(","),
+    });
+    expect(reconnected).toMatchObject({
+      status: "success",
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: reconnect.oauthAttemptId,
+      },
+    });
+    const reconnectReceipt = await readReceipt(
+      member,
+      reconnect.oauthAttemptId,
+    );
+    expect(reconnectReceipt.status).toBe(200);
+    expect(reconnectReceipt.body).toStrictEqual({ connectionId });
+
+    const replayed = await stravaCallback(firstCallback);
+    expect(replayed.status).toBe("error");
+    expect("nativeAppReturn" in replayed).toBeFalsy();
+  });
+
+  it("refuses Android Strava when only read scope is granted and consumes denial without a completion", async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
+    const member = newMember();
+    mockStrava(`strava-android-partial-${randomUUID()}`);
+
+    const partialStart = await startStrava(member, {
+      callbackTarget: undefined,
+      nativeCallback: "android-https",
+      nativeAppAuthorization: "android",
+    });
+    const partial = await stravaCallback({
+      state: stateOf(partialStart.authorizationUrl),
+      code: "android-partial-code",
+      scope: "read",
+    });
+    expect(partial).toMatchObject({
+      status: "error",
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: partialStart.oauthAttemptId,
+      },
+    });
+    expect(
+      (await readReceipt(member, partialStart.oauthAttemptId)).status,
+    ).toBe(404);
+
+    const deniedStart = await startStrava(member, {
+      callbackTarget: undefined,
+      nativeAppAuthorization: "android",
+    });
+    const denied = await stravaCallback({
+      state: stateOf(deniedStart.authorizationUrl),
+      error: "access_denied",
+    });
+    expect(denied).toMatchObject({
+      status: "error",
+      nativeAppReturn: {
+        platform: "android",
+        attemptId: deniedStart.oauthAttemptId,
+      },
+    });
+    expect((await readReceipt(member, deniedStart.oauthAttemptId)).status).toBe(
+      404,
+    );
   });
 });

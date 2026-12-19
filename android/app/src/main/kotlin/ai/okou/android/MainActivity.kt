@@ -5,6 +5,8 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionRoot
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceSessionFactory
+import ai.okou.android.connectors.clearDropboxAuthorizationExtras
+import ai.okou.android.connectors.extractDropboxAuthorizationReturn
 import ai.okou.android.entry.clearAppEntryExtras
 import ai.okou.android.entry.extractAppEntryRequest
 import ai.okou.android.preferences.applyApplicationLocale
@@ -158,6 +160,11 @@ class MainActivity : AppCompatActivity() {
             clearAppEntryExtras(intent)
         }
         val authentication = session
+        if (savedInstanceState == null) {
+            ingestDropboxAuthorizationReturn(intent, authentication)
+        } else {
+            clearDropboxAuthorizationExtras(intent)
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 authentication.messageAccepted.collect {
@@ -356,6 +363,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (ingestDropboxAuthorizationReturn(intent, session)) return
         if (ingestNotificationTap(intent)) {
             (application as OkouApplication).notificationReconciler.requestReconcile(0L)
         }
@@ -392,6 +400,18 @@ class MainActivity : AppCompatActivity() {
         updates.windowStopped()
         (application as OkouApplication).composerJournal.flush()
         super.onStop()
+    }
+
+    private fun ingestDropboxAuthorizationReturn(
+        intent: Intent?,
+        authentication: SessionModel,
+    ): Boolean {
+        val result = extractDropboxAuthorizationReturn(intent)
+        clearDropboxAuthorizationExtras(intent)
+        if (result != null) {
+            return authentication.onDropboxAuthorizationReturn(result.authState, result.code)
+        }
+        return false
     }
 
     private fun ingestNotificationTap(intent: Intent?): Boolean {

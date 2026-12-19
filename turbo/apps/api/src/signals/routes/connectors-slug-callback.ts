@@ -76,7 +76,7 @@ import {
 import { openIdRealmForOrigin } from "./connector-openid-auth-start";
 import {
   isAndroidGoogleAuthorization,
-  isStravaIosAuthorization,
+  isStravaMobileAuthorization,
   nativeConnectorCallbackResponse,
   nativeConnectorReturn,
 } from "./connector-native-app-authorization";
@@ -606,7 +606,7 @@ async function exchangeAndValidateCallbackGrant(
         });
   signal.throwIfAborted();
   const nativeGrantedScopes =
-    args.grantKind === "auth-code" && isStravaIosAuthorization(stored)
+    args.grantKind === "auth-code" && isStravaMobileAuthorization(stored)
       ? (args.query.scope ?? "").split(/[ ,]+/u).filter(Boolean)
       : undefined;
   const tokenScopes = new Set(token.scopes);

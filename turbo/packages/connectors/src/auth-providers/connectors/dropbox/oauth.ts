@@ -76,7 +76,7 @@ export async function exchangeDropboxCode(
       client_id: clientId,
       client_secret: clientSecret,
       code,
-      redirect_uri: redirectUri,
+      ...(redirectUri ? { redirect_uri: redirectUri } : {}),
       ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
       grant_type: "authorization_code",
     }),

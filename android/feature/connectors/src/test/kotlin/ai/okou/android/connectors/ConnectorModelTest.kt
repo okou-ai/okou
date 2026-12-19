@@ -54,6 +54,7 @@ internal abstract class ConnectorModelTestFixture {
         main: CoroutineDispatcher,
         configure: (ConnectorApiFixture) -> Unit = {},
         includeGrantExamples: Boolean = false,
+        includeProviderAppExamples: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
         isAuthorized: () -> Boolean = { true },
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
@@ -63,7 +64,11 @@ internal abstract class ConnectorModelTestFixture {
         },
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
-        ConnectorApiFixture(includeGrantExamples).use { fixture ->
+        ConnectorApiFixture(
+                includeGrantExamples = includeGrantExamples,
+                includeProviderAppExamples = includeProviderAppExamples,
+            )
+            .use { fixture ->
             configure(fixture)
             Dispatchers.setMain(main)
             try {
@@ -104,6 +109,7 @@ internal abstract class ConnectorModelTestFixture {
         slug: String,
         configure: (ConnectorApiFixture) -> Unit = {},
         includeGrantExamples: Boolean = false,
+        includeProviderAppExamples: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
         onPermissionsSaved: () -> Unit = {},
@@ -115,6 +121,7 @@ internal abstract class ConnectorModelTestFixture {
                 main = main,
                 configure = configure,
                 includeGrantExamples = includeGrantExamples,
+                includeProviderAppExamples = includeProviderAppExamples,
                 clock = clock,
                 permissionInvalidations = permissionInvalidations,
                 onPermissionsSaved = onPermissionsSaved,

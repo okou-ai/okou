@@ -140,14 +140,14 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
                 it.action?.busy == false &&
                     it.action.authorization is ConnectorAuthorization.GoogleNative
             }
-            assertFalse(requireNotNull(retried.action).googleNativeLaunched)
+            assertFalse(requireNotNull(retried.action).nativeLaunched)
             assertEquals(2, fixture.oauthStartRequests.get())
         }
 
     @Test
     fun unavailablePlayServicesStartsBrowserDirectlyWithoutNativeNegotiation() =
         withModel("gmail", configure = { it.enableAndroidGoogleNative = true }) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap(), allowGoogleNative = false)
+            model.startAuthorization(null, "oauth", emptyMap(), allowNativeApp = false)
             val pending = model.await {
                 it.action?.busy == false &&
                     it.action.authorization is ConnectorAuthorization.Browser
@@ -193,12 +193,12 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
             assertEquals(1, reverifyCalls.get())
             assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
 
-            model.fallbackGoogleNativeToBrowser(step.attemptId)
+            model.fallbackNativeToBrowser(step.attemptId)
             val fallback = model.await {
                 it.action?.busy == false &&
                     it.action.authorization is ConnectorAuthorization.Browser &&
                     !it.action.browserOpened &&
-                    !it.action.googleNativeLaunched
+                    !it.action.nativeLaunched
             }
             val browserStep = fallback.action?.authorization as ConnectorAuthorization.Browser
             assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
@@ -241,12 +241,12 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
             model.completeGoogleNativeAuthorization(step.attemptId, CONNECTOR_GOOGLE_NATIVE_CODE)
             val verifying = model.await {
                 it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNativeVerification &&
+                    it.action.authorization is ConnectorAuthorization.NativeCodeVerification &&
                     it.action.problem == ConnectorProblem.VerificationPending
             }
             assertEquals(
                 step.attemptId,
-                (verifying.action?.authorization as ConnectorAuthorization.GoogleNativeVerification)
+                (verifying.action?.authorization as ConnectorAuthorization.NativeCodeVerification)
                     .attemptId,
             )
 
@@ -291,12 +291,12 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
             }
             val verifying = model.await {
                 it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.GoogleNativeVerification &&
+                    it.action.authorization is ConnectorAuthorization.NativeCodeVerification &&
                     it.action.problem == ConnectorProblem.VerificationPending
             }
             assertEquals(
                 step.attemptId,
-                (verifying.action?.authorization as ConnectorAuthorization.GoogleNativeVerification)
+                (verifying.action?.authorization as ConnectorAuthorization.NativeCodeVerification)
                     .attemptId,
             )
 
@@ -328,7 +328,7 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
             model.completeGoogleNativeAuthorization(step.attemptId, CONNECTOR_GOOGLE_NATIVE_CODE)
             val failed = model.awaitProblem(ConnectorProblem.Failed)
             assertNull(failed.action?.authorization)
-            assertFalse(requireNotNull(failed.action).googleNativeLaunched)
+            assertFalse(requireNotNull(failed.action).nativeLaunched)
             assertTrue(failed.canChangeAccounts)
             assertEquals(0, fixture.oauthCompletionRequests.get())
         }
@@ -349,7 +349,7 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
             assertTrue(
                 model.uiState.value.action?.authorization is ConnectorAuthorization.GoogleNative,
             )
-            assertTrue(model.uiState.value.action?.googleNativeLaunched == true)
+            assertTrue(model.uiState.value.action?.nativeLaunched == true)
         }
 }
 

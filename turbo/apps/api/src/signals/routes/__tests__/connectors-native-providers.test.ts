@@ -276,3 +276,192 @@ test("consumes spotify denial without issuing an account completion", async () =
     404,
   );
 });
+
+async function startAndroidProvider(
+  slug: Provider,
+  native = true,
+  connectionId?: string,
+) {
+  return (
+    await accept(
+      client(builtinConnectorOauthStartContract).start({
+        headers,
+        params: { connectorSlug: slug },
+        body: {
+          authMethod: "oauth",
+          nativeCallback: "android-https",
+          ...(native ? { nativeAppAuthorization: "android" as const } : {}),
+          account: connectionId
+            ? { intent: "reconnect", connectionId }
+            : { intent: "add" },
+        },
+      }),
+      [200],
+    )
+  ).body;
+}
+
+test("exchanges Android dropbox PKCE codes without redirect_uri and confirms add and reconnect", async () => {
+  await actor();
+  const started = await startAndroidProvider("dropbox", true);
+  const url = new URL(started.authorizationUrl);
+
+  expect(started.nativeAppAuthorization).toStrictEqual({
+    provider: "dropbox",
+  });
+  expect(`${url.origin}${url.pathname}`).toBe(
+    "https://www.dropbox.com/oauth2/authorize",
+  );
+  expect(url.searchParams.get("client_id")).toBe("native-client");
+  expect(url.searchParams.get("code_challenge")).toBeTruthy();
+  expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+  expect(url.searchParams.get("token_access_type")).toBe("offline");
+  expect(url.searchParams.get("response_type")).toBe("code");
+  expect(url.searchParams.has("redirect_uri")).toBeFalsy();
+  expect(url.searchParams.get("state")).toMatch(/^android-https-v1:/u);
+  expect(started.authorizationUrl).not.toContain("server-secret");
+  expect(started.authorizationUrl).not.toContain("code_verifier");
+  expect((await completion("dropbox", started.oauthAttemptId)).status).toBe(
+    404,
+  );
+
+  let expectedChallenge = url.searchParams.get("code_challenge")!;
+  const scope = url.searchParams.get("scope");
+  const tokenBodies: URLSearchParams[] = [];
+  server.use(
+    http.post(
+      "https://api.dropboxapi.com/oauth2/token",
+      async ({ request }) => {
+        const body = new URLSearchParams(await request.text());
+        tokenBodies.push(body);
+        expect(body.get("code")).toBe("android-dropbox-code");
+        expect(body.has("redirect_uri")).toBeFalsy();
+        expect(body.get("client_secret")).toBe("server-secret");
+        const verifier = body.get("code_verifier");
+        expect(verifier).toBeTruthy();
+        expect(createHash("sha256").update(verifier!).digest("base64url")).toBe(
+          expectedChallenge,
+        );
+        return HttpResponse.json({
+          access_token: "android-access-token",
+          refresh_token: "android-refresh-token",
+          expires_in: 14_400,
+          scope,
+        });
+      },
+    ),
+    http.post("https://api.dropboxapi.com/2/users/get_current_account", () => {
+      return HttpResponse.json({
+        account_id: "dbid:android-dropbox-user",
+        name: { display_name: "Android Dropbox User" },
+      });
+    }),
+  );
+
+  const completed = await accept(
+    client(builtinConnectorsSlugCallbackContract).callback({
+      params: { connectorSlug: "dropbox" },
+      query: {
+        state: url.searchParams.get("state")!,
+        code: "android-dropbox-code",
+        responseMode: "json",
+      },
+    }),
+    [200],
+  );
+  expect(completed.body).toMatchObject({
+    status: "success",
+    nativeAppReturn: {
+      platform: "android",
+      attemptId: started.oauthAttemptId,
+    },
+  });
+  expect(tokenBodies).toHaveLength(1);
+
+  const receipt = await completion("dropbox", started.oauthAttemptId);
+  if (receipt.status !== 200) {
+    throw new Error("Missing Android Dropbox completion receipt");
+  }
+  const { connectionId } = receipt.body;
+  const account = await accept(
+    client(connectorAccountsContract).connection({
+      headers,
+      params: { connectionId },
+      query: { kind: "builtin", connectorSlug: "dropbox" },
+    }),
+    [200],
+  );
+  expect(account.body).toMatchObject({
+    id: connectionId,
+    target: { kind: "builtin", connectorSlug: "dropbox" },
+    connectionStatus: "connected",
+  });
+  expect(JSON.stringify(account.body)).not.toContain("android-refresh-token");
+
+  const reconnectedStart = await startAndroidProvider(
+    "dropbox",
+    true,
+    connectionId,
+  );
+  const reconnectUrl = new URL(reconnectedStart.authorizationUrl);
+  expectedChallenge = reconnectUrl.searchParams.get("code_challenge")!;
+  const reconnected = await accept(
+    client(builtinConnectorsSlugCallbackContract).callback({
+      params: { connectorSlug: "dropbox" },
+      query: {
+        state: reconnectUrl.searchParams.get("state")!,
+        code: "android-dropbox-code",
+        responseMode: "json",
+      },
+    }),
+    [200],
+  );
+  expect(reconnected.body.status).toBe("success");
+  const reconnectReceipt = await completion(
+    "dropbox",
+    reconnectedStart.oauthAttemptId,
+  );
+  expect(reconnectReceipt.status).toBe(200);
+  if (reconnectReceipt.status === 200) {
+    expect(reconnectReceipt.body.connectionId).toBe(connectionId);
+  }
+  expect(tokenBodies).toHaveLength(2);
+});
+
+test("keeps Android dropbox browser OAuth without native capability and omits Android native auth for tiktok and spotify", async () => {
+  await actor();
+  const browserDropbox = await startAndroidProvider("dropbox", false);
+  expect(browserDropbox.nativeAppAuthorization).toBeUndefined();
+  expect(
+    new URL(browserDropbox.authorizationUrl).searchParams.get("redirect_uri"),
+  ).toBe("https://app.okou.ai/connectors/dropbox/callback");
+
+  const androidTikTok = await startAndroidProvider("tiktok", true);
+  expect(androidTikTok.nativeAppAuthorization).toBeUndefined();
+
+  const androidSpotify = await startAndroidProvider("spotify", true);
+  expect(androidSpotify.nativeAppAuthorization).toBeUndefined();
+});
+
+test("consumes Android dropbox denial without issuing an account completion", async () => {
+  await actor();
+  const started = await startAndroidProvider("dropbox", true);
+  const state = new URL(started.authorizationUrl).searchParams.get("state")!;
+  const denied = await accept(
+    client(builtinConnectorsSlugCallbackContract).callback({
+      params: { connectorSlug: "dropbox" },
+      query: { state, error: "access_denied", responseMode: "json" },
+    }),
+    [200],
+  );
+  expect(denied.body).toMatchObject({
+    status: "error",
+    nativeAppReturn: {
+      platform: "android",
+      attemptId: started.oauthAttemptId,
+    },
+  });
+  expect((await completion("dropbox", started.oauthAttemptId)).status).toBe(
+    404,
+  );
+});

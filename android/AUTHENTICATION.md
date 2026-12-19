@@ -81,14 +81,44 @@ Services is unavailable, Android starts Chrome Custom Tabs directly, and if the 
 Client ID/SHA-1 is not registered for the installed build, Android falls back automatically to a
 browser authorization attempt and App Link return flow.
 
+Native provider-app connector OAuth on Android also supports **Strava** (`com.strava`) and
+**Dropbox** (`com.dropbox.android`) without bundling third-party OAuth SDKs, embedding provider
+`client_secret`s, or adding new exported Activities or `<intent-filter>`s (package visibility is
+declared via `<queries>` in `feature/connectors/src/main/AndroidManifest.xml`):
+
+- **Strava**: When `com.strava` resolves `https://www.strava.com/oauth/mobile/authorize`, Android
+  negotiates `nativeAppAuthorization: "android"`, launches the Strava app via an explicit
+  `com.strava` Intent (`FLAG_ACTIVITY_REQUIRE_NON_BROWSER` on API 30+), enforces full granted
+  scopes on the API callback, and returns through the existing verified App Link
+  (`/native/connector-authorization?attemptId=...&platform=android`). No additional Strava console
+  setup is required.
+- **Dropbox**: When `com.dropbox.android` uniquely resolves `com.dropbox.android.AUTHENTICATE_V2`
+  and matches Dropbox's production signing certificate SHA-256 (excluding `"Android Debug"` and
+  multi-signer APKs), Android negotiates server-owned PKCE (`S256`) and launches `AUTHENTICATE_V2`
+  with `AUTH_STATE=oauth2code:<code_challenge>:S256:offline[:<scope>]` targeting `MainActivity`.
+  `MainActivity` strips Dropbox extras immediately on return, accepts only the PKCE `oauth2code:`
+  code marker (never legacy implicit `oauth2:` access tokens), verifies the active attempt's
+  `AUTH_STATE` in constant time, and exchanges the code on the API
+  (`GET /api/connectors/dropbox/callback?responseMode=json`, omitting `redirect_uri` on
+  `POST https://api.dropboxapi.com/oauth2/token`) before confirming via the authenticated receipt.
+  Backing out of Dropbox returns cleanly to the retryable panel without auto-opening a browser. No
+  Android `DROPBOX_APP_KEY`, custom scheme, or additional Dropbox console setup is required.
+- When Strava or Dropbox is absent, unverified, or fails to launch at runtime, Android starts a
+  standard Chrome Custom Tab OAuth attempt. Live installed-app round-trips on a signed release APK
+  remain a physical-device acceptance check separate from fixture-backed CI.
+
 Privileged workspace actions gated by `/api/org/reverification` use Clerk's prebuilt
 `Clerk.reverify(ReverificationConfig.Strict)` UI (`ReverificationActivity`,
 `exported="false"`), supporting passkeys, biometrics, and other Clerk-configured
 verification factors without custom verification dialogs. Concurrent callers in the
 same workspace share one active reverification challenge via `SessionReverification`.
 
-The app does not receive tokens or credentials from Intent extras or deep-link URIs,
-and Intent data never authorizes an account or workspace. `ConnectorAuthorizationCallbackActivity`
+The app does not receive OAuth tokens or credentials from Intent extras or deep-link URIs,
+and Intent data alone never authorizes an account or workspace. For Dropbox native PKCE returns,
+`MainActivity` accepts only the single-use `oauth2code:` authorization code matching the active
+attempt's PKCE `AUTH_STATE` (rejecting history launches and legacy implicit `oauth2:` tokens),
+strips the extras immediately, and completes server-side token exchange and authenticated receipt
+verification before confirming the account. `ConnectorAuthorizationCallbackActivity`
 (`exported="true"`, `excludeFromRecents="true"`, `noHistory="true"`) accepts only
 `https://app.okou.ai/native/connector-authorization` (verified App Link) and
 `ai.okou.android://connector-authorization/<attemptId>` (custom-scheme recovery), validates

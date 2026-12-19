@@ -242,6 +242,12 @@ fun ConnectorAuthorizationSheet(
     val browserOpened = action?.browserOpened == true
     val canContinue = idle && action?.reconciling != true
     val googleNativeAuthorizer = LocalGoogleNativeAuthorizer.current
+    val providerAppAuthorizer = LocalProviderAppNativeAuthorizer.current
+    val openStrava: (ConnectorAuthorization.StravaNative) -> Unit = { stravaStep ->
+        model.openStravaNative(stravaStep.attemptId) { url ->
+            providerAppAuthorizer.launchStrava(context, url)
+        }
+    }
     val currentGoogleStep by
         rememberUpdatedState(action?.authorization as? ConnectorAuthorization.GoogleNative)
     val googleNativeLauncher =
@@ -265,12 +271,26 @@ fun ConnectorAuthorizationSheet(
                     model.cancelGoogleNativeAuthorization(activeStep.attemptId)
                 GoogleNativeAuthOutcome.FallbackToBrowser,
                 is GoogleNativeAuthOutcome.NeedsResolution ->
-                    model.fallbackGoogleNativeToBrowser(activeStep.attemptId)
+                    model.fallbackNativeToBrowser(activeStep.attemptId)
             }
         }
     if (step is ConnectorAuthorization.Browser) {
         LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
             if (canContinue && !browserOpened && action?.problem == null) continueInBrowser()
+        }
+    }
+    if (step is ConnectorAuthorization.StravaNative) {
+        LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
+            if (canContinue && !browserOpened && action?.problem == null) openStrava(step)
+        }
+    }
+    if (step is ConnectorAuthorization.DropboxNative) {
+        LaunchedWhenInteractive(step.attemptId, canContinue) {
+            if (canContinue && action?.problem == null) {
+                model.launchDropboxNative(step.attemptId) { request ->
+                    providerAppAuthorizer.launchDropbox(context, request)
+                }
+            }
         }
     }
     if (step is ConnectorAuthorization.GoogleNative) {
@@ -299,17 +319,17 @@ fun ConnectorAuthorizationSheet(
                                 IntentSenderRequest.Builder(outcome.intentSender).build(),
                             )
                         } catch (_: IntentSender.SendIntentException) {
-                            model.fallbackGoogleNativeToBrowser(step.attemptId)
+                            model.fallbackNativeToBrowser(step.attemptId)
                         } catch (_: ActivityNotFoundException) {
-                            model.fallbackGoogleNativeToBrowser(step.attemptId)
+                            model.fallbackNativeToBrowser(step.attemptId)
                         } catch (_: SecurityException) {
-                            model.fallbackGoogleNativeToBrowser(step.attemptId)
+                            model.fallbackNativeToBrowser(step.attemptId)
                         }
                     }
                     GoogleNativeAuthOutcome.Cancelled ->
                         model.cancelGoogleNativeAuthorization(step.attemptId)
                     GoogleNativeAuthOutcome.FallbackToBrowser ->
-                        model.fallbackGoogleNativeToBrowser(step.attemptId)
+                        model.fallbackNativeToBrowser(step.attemptId)
                 }
             }
         }
@@ -330,7 +350,9 @@ fun ConnectorAuthorizationSheet(
                 method.manualFields.any {
                     it.inputType == ConnectorManualFieldInputType.Password
                 })
-    val browserVerification = step is ConnectorAuthorization.Browser && browserOpened
+    val browserVerification =
+        (step is ConnectorAuthorization.Browser || step is ConnectorAuthorization.StravaNative) &&
+            browserOpened
     val browserReceipt = step is ConnectorAuthorization.Receipt && step.fromBrowser
     val deviceCode =
         when (step) {
@@ -345,7 +367,8 @@ fun ConnectorAuthorizationSheet(
                 externalCodeSessionId != null ||
                 waitingForDevice ||
                 step is ConnectorAuthorization.GoogleNative ||
-                step is ConnectorAuthorization.GoogleNativeVerification ||
+                step is ConnectorAuthorization.DropboxNative ||
+                step is ConnectorAuthorization.NativeCodeVerification ||
                 step is ConnectorAuthorization.DeviceVerification ||
                 step == null && directSubmission ||
                 step is ConnectorAuthorization.Receipt)
@@ -353,14 +376,16 @@ fun ConnectorAuthorizationSheet(
     val awaitingExternalReceipt = action?.awaitingExternalReceipt == true
     val submitLabel =
         when (step) {
-            is ConnectorAuthorization.Browser ->
+            is ConnectorAuthorization.Browser,
+            is ConnectorAuthorization.StravaNative ->
                 when {
                     checkingAuthorization -> R.string.connector_checking_code
                     startingAuthorization -> R.string.connector_submitting
                     browserOpened -> R.string.connector_verify_authorization
                     else -> R.string.connector_open_provider
                 }
-            is ConnectorAuthorization.GoogleNative ->
+            is ConnectorAuthorization.GoogleNative,
+            is ConnectorAuthorization.DropboxNative ->
                 if (checkingAuthorization) R.string.connector_checking_code
                 else R.string.connector_waiting_authorization
             is ConnectorAuthorization.Device ->
@@ -377,7 +402,7 @@ fun ConnectorAuthorizationSheet(
                     else -> R.string.connector_submit_code
                 }
             is ConnectorAuthorization.Receipt,
-            is ConnectorAuthorization.GoogleNativeVerification,
+            is ConnectorAuthorization.NativeCodeVerification,
             is ConnectorAuthorization.DeviceVerification ->
                 if (checkingAuthorization) R.string.connector_checking_code
                 else R.string.connector_verify_authorization
@@ -391,9 +416,10 @@ fun ConnectorAuthorizationSheet(
     val canSubmit =
         when (step) {
             is ConnectorAuthorization.Receipt,
-            is ConnectorAuthorization.GoogleNativeVerification,
+            is ConnectorAuthorization.NativeCodeVerification,
             is ConnectorAuthorization.DeviceVerification -> idle
-            is ConnectorAuthorization.GoogleNative -> false
+            is ConnectorAuthorization.GoogleNative,
+            is ConnectorAuthorization.DropboxNative -> false
             is ConnectorAuthorization.Device -> canContinue && !browserOpened
             is ConnectorAuthorization.External ->
                 canContinue &&
@@ -450,12 +476,15 @@ fun ConnectorAuthorizationSheet(
                             is ConnectorAuthorization.Browser ->
                                 if (browserOpened) model.checkAuthorization()
                                 else continueInBrowser()
-                            is ConnectorAuthorization.GoogleNative -> Unit
+                            is ConnectorAuthorization.StravaNative ->
+                                if (browserOpened) model.checkAuthorization() else openStrava(step)
+                            is ConnectorAuthorization.GoogleNative,
+                            is ConnectorAuthorization.DropboxNative -> Unit
                             is ConnectorAuthorization.Device -> continueInBrowser()
                             is ConnectorAuthorization.External ->
                                 if (awaitingExternalReceipt) model.checkExternalAuthorization()
                                 else model.completeExternal(code.text.toString())
-                            is ConnectorAuthorization.GoogleNativeVerification,
+                            is ConnectorAuthorization.NativeCodeVerification,
                             is ConnectorAuthorization.DeviceVerification,
                             is ConnectorAuthorization.Receipt -> model.checkAuthorization()
                             null ->
@@ -465,14 +494,23 @@ fun ConnectorAuthorizationSheet(
                                     val builtinSlug =
                                         (detail.data?.entry?.target as? ConnectorTarget.Builtin)
                                             ?.slug
+                                    val allowNativeApp =
+                                        builtinSlug != null &&
+                                            when {
+                                                isGoogleNativeConnector(builtinSlug) ->
+                                                    googleNativeAuthorizer.isAvailable(context)
+                                                isProviderAppNativeConnector(builtinSlug) ->
+                                                    providerAppAuthorizer.isAvailable(
+                                                        context,
+                                                        builtinSlug,
+                                                    )
+                                                else -> false
+                                            }
                                     model.startAuthorization(
                                         account?.id,
                                         method.id,
                                         values.filterValues { it.isNotBlank() },
-                                        allowGoogleNative =
-                                            builtinSlug != null &&
-                                                isGoogleNativeConnector(builtinSlug) &&
-                                                googleNativeAuthorizer.isAvailable(context),
+                                        allowNativeApp = allowNativeApp,
                                     )
                                 }
                         }
@@ -506,12 +544,14 @@ fun ConnectorAuthorizationSheet(
                                     stringResource(R.string.connector_checking_code),
                                     stringResource(R.string.connector_verify_authorization),
                                 )
-                            step is ConnectorAuthorization.Browser && !browserOpened ->
+                            (step is ConnectorAuthorization.Browser ||
+                                step is ConnectorAuthorization.StravaNative) && !browserOpened ->
                                 listOf(
                                     stringResource(R.string.connector_open_provider),
                                     stringResource(R.string.connector_submitting),
                                 )
-                            step is ConnectorAuthorization.GoogleNative ->
+                            step is ConnectorAuthorization.GoogleNative ||
+                                step is ConnectorAuthorization.DropboxNative ->
                                 listOf(
                                     stringResource(R.string.connector_waiting_authorization),
                                     stringResource(R.string.connector_checking_code),
@@ -519,7 +559,7 @@ fun ConnectorAuthorizationSheet(
                                 )
                             browserVerification ||
                                 step is ConnectorAuthorization.Receipt ||
-                                step is ConnectorAuthorization.GoogleNativeVerification ||
+                                step is ConnectorAuthorization.NativeCodeVerification ||
                                 step is ConnectorAuthorization.DeviceVerification ->
                                 listOf(
                                     stringResource(R.string.connector_checking_code),
@@ -528,12 +568,19 @@ fun ConnectorAuthorizationSheet(
                             else -> emptyList()
                         },
                     keepConfirmFocusWhilePending =
-                        !idle || waitingForDevice || step is ConnectorAuthorization.GoogleNative,
+                        !idle ||
+                            waitingForDevice ||
+                            step is ConnectorAuthorization.GoogleNative ||
+                            step is ConnectorAuthorization.DropboxNative,
                     secondaryAction = {
                         if (browserVerification || browserReceipt)
                             OkouActionButton(
                                 stringResource(R.string.connector_open_provider),
-                                continueInBrowser,
+                                if (step is ConnectorAuthorization.StravaNative) {
+                                    { openStrava(step) }
+                                } else {
+                                    continueInBrowser
+                                },
                                 treatment = OkouActionTreatment.Outline,
                                 enabled = canContinue,
                             )
@@ -543,7 +590,11 @@ fun ConnectorAuthorizationSheet(
         },
     ) {
         ConnectorAuthorizationAccount(accountLabel)
-        if (step is ConnectorAuthorization.Browser || browserReceipt)
+        if (
+            step is ConnectorAuthorization.Browser ||
+                step is ConnectorAuthorization.StravaNative ||
+                browserReceipt
+        )
             Text(stringResource(R.string.connector_return_browser), style = connectorBodyType())
         if (deviceCode != null) {
             Text(stringResource(R.string.connector_device_code), style = connectorBodyType())
@@ -611,8 +662,10 @@ fun ConnectorAuthorizationSheet(
                     )
                 }
             is ConnectorAuthorization.Browser,
+            is ConnectorAuthorization.StravaNative,
             is ConnectorAuthorization.GoogleNative,
-            is ConnectorAuthorization.GoogleNativeVerification,
+            is ConnectorAuthorization.DropboxNative,
+            is ConnectorAuthorization.NativeCodeVerification,
             is ConnectorAuthorization.Device,
             is ConnectorAuthorization.DeviceVerification -> Unit
         }

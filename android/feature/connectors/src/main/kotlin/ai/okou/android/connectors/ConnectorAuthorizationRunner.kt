@@ -33,7 +33,7 @@ internal data class AuthorizationSnapshot(
     val browserAttempt: ConnectorBrowserAttempt?,
     val problem: ConnectorProblem?,
     val canHandleNativeReturn: Boolean,
-    val awaitingGoogleNativeReceipt: Boolean = false,
+    val awaitingNativeCodeReceipt: Boolean = false,
 )
 
 internal enum class BrowserLaunchOutcome {
@@ -330,7 +330,7 @@ internal class ConnectorAuthorizationRunner(
         val snapshot = readSnapshot() ?: return false
         return snapshot.reconciling ||
             (snapshot.browserAttempt?.browserOpened == true ||
-                snapshot.awaitingGoogleNativeReceipt) &&
+                snapshot.awaitingNativeCodeReceipt) &&
                 (snapshot.problem == ConnectorProblem.VerificationPending ||
                     snapshot.problem == ConnectorProblem.VerificationNetwork)
     }

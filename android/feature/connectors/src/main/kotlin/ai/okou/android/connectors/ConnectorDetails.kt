@@ -1404,8 +1404,10 @@ internal fun ConnectorActionFeedback(action: ConnectorAction?) {
             if (
                 action.reconciling ||
                     action.authorization is ConnectorAuthorization.Browser ||
+                    action.authorization is ConnectorAuthorization.StravaNative ||
                     action.authorization is ConnectorAuthorization.GoogleNative ||
-                    action.authorization is ConnectorAuthorization.GoogleNativeVerification ||
+                    action.authorization is ConnectorAuthorization.DropboxNative ||
+                    action.authorization is ConnectorAuthorization.NativeCodeVerification ||
                     action.authorization is ConnectorAuthorization.DeviceVerification
             )
                 R.string.connector_working

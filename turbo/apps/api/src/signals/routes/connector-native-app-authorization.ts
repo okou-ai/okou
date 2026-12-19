@@ -16,11 +16,16 @@ import type { AuthUrlResult } from "@okouai/connectors/auth-providers/provider-f
 const STRAVA_IOS_AUTHORIZATION_CONTEXT = JSON.stringify({
   iosConnectorAppAuthorization: "strava-v1",
 });
+const STRAVA_ANDROID_AUTHORIZATION_CONTEXT = JSON.stringify({
+  androidConnectorAppAuthorization: "strava-v1",
+});
 const ANDROID_GOOGLE_AUTHORIZATION_CONTEXT = JSON.stringify({
   androidGoogleAuthorization: "v1",
 });
 const GOOGLE_AUTHORIZATION_ENDPOINT =
   "https://accounts.google.com/o/oauth2/v2/auth";
+const DROPBOX_AUTHORIZATION_ENDPOINT =
+  "https://www.dropbox.com/oauth2/authorize";
 const NATIVE_ATTEMPT_HEADER = "X-Okou-Native-Connector-Attempt";
 const NATIVE_PLATFORM_HEADER = "X-Okou-Native-Connector-Platform";
 const NATIVE_HTTPS_HOST_HEADER = "X-Okou-Native-Connector-Https-Host";
@@ -56,9 +61,21 @@ export function connectorNativeAppAuthorization(args: {
     return args.authorization;
   }
   if (args.platform === "android") {
-    return isGoogleOAuthConnectorSlug(args.connectorSlug)
-      ? androidGoogleAuthorization(args.authorization)
-      : args.authorization;
+    if (isGoogleOAuthConnectorSlug(args.connectorSlug)) {
+      return androidGoogleAuthorization(args.authorization);
+    }
+    if (args.connectorSlug === "strava") {
+      return {
+        ...args.authorization,
+        url: stravaMobileAuthorizationUrl(args.authorization.url),
+        oauthContext: STRAVA_ANDROID_AUTHORIZATION_CONTEXT,
+        nativeAppAuthorization: { provider: "strava" },
+      };
+    }
+    if (args.connectorSlug === "dropbox") {
+      return androidDropboxAuthorization(args.authorization);
+    }
+    return args.authorization;
   }
   if (args.platform !== "ios" || args.callbackTarget !== "app") {
     return args.authorization;
@@ -122,6 +139,37 @@ function androidGoogleAuthorization(
   };
 }
 
+function androidDropboxAuthorization(
+  authorization: AuthUrlResult,
+): NativeAuthorizationResult {
+  const url = new URL(authorization.url);
+  if (url.origin + url.pathname !== DROPBOX_AUTHORIZATION_ENDPOINT) {
+    throw new Error("Unexpected dropbox authorization endpoint");
+  }
+  if (!url.searchParams.get("client_id")) {
+    throw new Error("Missing connector OAuth client");
+  }
+  if (!url.searchParams.get("state")) {
+    throw new Error("Missing connector OAuth state");
+  }
+  // Dropbox Android AUTHENTICATE_V2 uses PKCE S256 without a redirect URI;
+  // Dropbox's token endpoint requires omitting redirect_uri during code exchange.
+  url.searchParams.delete("redirect_uri");
+  const codeVerifier = randomBytes(32).toString("base64url");
+  url.searchParams.set(
+    "code_challenge",
+    createHash("sha256").update(codeVerifier).digest("base64url"),
+  );
+  url.searchParams.set("code_challenge_method", "S256");
+  return {
+    ...authorization,
+    url: url.toString(),
+    codeVerifier,
+    redirectUri: "",
+    nativeAppAuthorization: { provider: "dropbox" },
+  };
+}
+
 function providerAuthorization(
   authorization: AuthUrlResult,
   provider: "tiktok" | "dropbox" | "spotify",
@@ -129,7 +177,7 @@ function providerAuthorization(
 ): NativeAuthorizationResult {
   const endpoints = {
     tiktok: "https://www.tiktok.com/v2/auth/authorize/",
-    dropbox: "https://www.dropbox.com/oauth2/authorize",
+    dropbox: DROPBOX_AUTHORIZATION_ENDPOINT,
     spotify: "https://accounts.spotify.com/authorize",
   };
   const url = new URL(authorization.url);
@@ -210,13 +258,14 @@ function stravaMobileAuthorizationUrl(authorizationUrl: string): string {
   return url.toString();
 }
 
-export function isStravaIosAuthorization(
+export function isStravaMobileAuthorization(
   state: StoredBuiltinOAuthState,
 ): boolean {
   return (
     state.connectorSlug === "strava" &&
     state.authMethod === "oauth" &&
-    state.oauthContext === STRAVA_IOS_AUTHORIZATION_CONTEXT
+    (state.oauthContext === STRAVA_IOS_AUTHORIZATION_CONTEXT ||
+      state.oauthContext === STRAVA_ANDROID_AUTHORIZATION_CONTEXT)
   );
 }
 
@@ -237,12 +286,16 @@ export function nativeConnectorCallbackResponse(
   const httpsReturn = connectorHttpsReturn(state);
   if (
     httpsReturn ||
-    (state.connectorSlug !== null && isStravaIosAuthorization(state))
+    (state.connectorSlug !== null && isStravaMobileAuthorization(state))
   ) {
     response.headers.set(NATIVE_ATTEMPT_HEADER, state.id);
     response.headers.set(
       NATIVE_PLATFORM_HEADER,
-      httpsReturn ? httpsReturn.platform : "ios",
+      httpsReturn
+        ? httpsReturn.platform
+        : state.oauthContext === STRAVA_ANDROID_AUTHORIZATION_CONTEXT
+          ? "android"
+          : "ios",
     );
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");

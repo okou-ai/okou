@@ -500,6 +500,11 @@ private constructor(
         return builtin || custom
     }
 
+    internal fun onDropboxAuthorizationReturn(authState: String, code: String): Boolean {
+        val authorization = connectors?.authorization ?: return false
+        return authorization.authorization.completeDropboxNativeAuthorization(authState, code)
+    }
+
     internal fun dismissOverlays() {
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()

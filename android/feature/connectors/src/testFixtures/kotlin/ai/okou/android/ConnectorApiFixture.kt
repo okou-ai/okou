@@ -44,6 +44,17 @@ const val CONNECTOR_DEVICE_EXAMPLE = "device-example"
 const val CONNECTOR_MANUAL_EXAMPLE = "manual-example"
 const val CONNECTOR_EXTERNAL_EXAMPLE = "external-example"
 const val CONNECTOR_EXTERNAL_ACCOUNT = "10000000-0000-4000-8000-000000000007"
+const val CONNECTOR_STRAVA_ACCOUNT = "10000000-0000-4000-8000-000000000008"
+const val CONNECTOR_DROPBOX_ACCOUNT = "10000000-0000-4000-8000-000000000009"
+const val CONNECTOR_STRAVA_MOBILE_URL =
+    "https://www.strava.com/oauth/mobile/authorize?client_id=strava-fixture&redirect_uri=https%3A%2F%2Fapp.okou.ai%2Fconnectors%2Fstrava%2Fcallback&response_type=code&scope=read%2Cactivity%3Aread_all%2Cprofile%3Aread_all&state=android-https-v1%3Afixture-strava-state"
+const val CONNECTOR_DROPBOX_CLIENT_ID = "fixture-dropbox-app-key"
+const val CONNECTOR_DROPBOX_STATE = "android-https-v1:fixture-dropbox-state"
+const val CONNECTOR_DROPBOX_CODE_CHALLENGE = "fixture-dropbox-pkce-challenge"
+const val CONNECTOR_DROPBOX_SCOPE = "files.metadata.read files.content.read"
+const val CONNECTOR_DROPBOX_AUTH_CODE = "fixture-dropbox-pkce-code"
+const val CONNECTOR_DROPBOX_AUTHORIZATION_URL =
+    "https://www.dropbox.com/oauth2/authorize?client_id=fixture-dropbox-app-key&response_type=code&scope=files.metadata.read+files.content.read&state=android-https-v1%3Afixture-dropbox-state&token_access_type=offline&code_challenge=fixture-dropbox-pkce-challenge&code_challenge_method=S256"
 const val CONNECTOR_EXAMPLE_EXTERNAL_CODE = "fixture-authorization-code"
 const val CONNECTOR_EXAMPLE_DEVICE_CODE = "ABCD-1234"
 private const val DEVICE_POLL_PATH =
@@ -202,6 +213,7 @@ data class FixtureCustomConnector(
 class ConnectorApiFixture(
     includeGrantExamples: Boolean = false,
     private val requireDeviceEnvironment: Boolean = false,
+    includeProviderAppExamples: Boolean = false,
 ) : Closeable {
     private val https = FixtureHttpsServer()
     private val transport: ApiTransport
@@ -314,12 +326,16 @@ class ConnectorApiFixture(
     val oauthStartRequests = AtomicInteger()
     val oauthCompletionRequests = AtomicInteger()
     @Volatile var enableAndroidGoogleNative = false
+    @Volatile var enableAndroidProviderAppNative = false
     @Volatile var googleNativeCallbackErrorMessage: String? = null
+    @Volatile var dropboxCallbackErrorMessage: String? = null
     @Volatile var loseFirstGoogleNativeCallbackReply = false
+    @Volatile var loseFirstDropboxCallbackReply = false
     @Volatile var googleNativeCallbackStarted: CountDownLatch? = null
     @Volatile var googleNativeCallbackReplyGate: CountDownLatch? = null
     val oauthStartNativeAuthorizations = CopyOnWriteArrayList<Pair<String, String?>>()
     val googleNativeCallbackRequests = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
+    val dropboxCallbackRequests = CopyOnWriteArrayList<Map<String, String?>>()
     @Volatile private var latestOauthAttemptId = CONNECTOR_OAUTH_ATTEMPT
     @Volatile var failOauthCompletion = false
     @Volatile var oauthCompletionHandler: (() -> MockResponse?)? = null
@@ -384,6 +400,26 @@ class ConnectorApiFixture(
         }
         add(CatalogEntry("gmail", "Gmail", "查找邮件、整理往来记录和起草回复。", "email", 1))
         add(CatalogEntry("slack", "Slack", "查找团队消息、读取频道并起草更新。", "communication-collaboration", 2))
+        if (includeProviderAppExamples) {
+            add(
+                CatalogEntry(
+                    "strava",
+                    "Strava",
+                    "Read workouts and athlete activity history.",
+                    "fitness",
+                    null,
+                ),
+            )
+            add(
+                CatalogEntry(
+                    "dropbox",
+                    "Dropbox",
+                    "Browse and read files stored in Dropbox.",
+                    "docs-files-knowledge",
+                    null,
+                ),
+            )
+        }
         add(
             CatalogEntry(
                 "google-drive",
@@ -649,6 +685,50 @@ class ConnectorApiFixture(
         synchronized(accounts) {
             accounts[CONNECTOR_GMAIL_ACCOUNT] = FixtureAccount("gmail", null, "gmail@example.com")
             oauthCompletion = CONNECTOR_GMAIL_ACCOUNT
+        }
+    }
+
+    fun seedStravaReconnectAccount() {
+        synchronized(accounts) {
+            accounts[CONNECTOR_STRAVA_ACCOUNT] =
+                FixtureAccount(
+                    "strava",
+                    "Ada Runner",
+                    "ada@example.com",
+                    expired = true,
+                    isDefault = true,
+                )
+            oauthCompletion = null
+        }
+    }
+
+    fun authorizeStrava() {
+        synchronized(accounts) {
+            accounts[CONNECTOR_STRAVA_ACCOUNT] =
+                FixtureAccount("strava", "Ada Runner", "ada@example.com", isDefault = true)
+            oauthCompletion = CONNECTOR_STRAVA_ACCOUNT
+        }
+    }
+
+    fun seedDropboxReconnectAccount() {
+        synchronized(accounts) {
+            accounts[CONNECTOR_DROPBOX_ACCOUNT] =
+                FixtureAccount(
+                    "dropbox",
+                    "Dropbox User",
+                    "dropbox@example.com",
+                    expired = true,
+                    isDefault = true,
+                )
+            oauthCompletion = null
+        }
+    }
+
+    fun authorizeDropbox() {
+        synchronized(accounts) {
+            accounts[CONNECTOR_DROPBOX_ACCOUNT] =
+                FixtureAccount("dropbox", "Dropbox User", "dropbox@example.com", isDefault = true)
+            oauthCompletion = CONNECTOR_DROPBOX_ACCOUNT
         }
     }
 
@@ -1466,13 +1546,24 @@ class ConnectorApiFixture(
             request.method == "POST" &&
                 (path == "/api/connectors/gmail/oauth/start" ||
                     path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start" ||
-                    path == "/api/connectors/slack/oauth/start") -> {
+                    path == "/api/connectors/slack/oauth/start" ||
+                    path == "/api/connectors/strava/oauth/start" ||
+                    path == "/api/connectors/dropbox/oauth/start") -> {
                 oauthStartRequests.incrementAndGet()
                 val slug = parts[2]
                 val requestBody = body(request)
                 val account = requestBody["account"]?.jsonObject ?: return rejected(400)
-                val reconnect = path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start"
-                val intent = if (reconnect) "reconnect" else "add"
+                val expectedReconnectId =
+                    when {
+                        slug == CONNECTOR_CALENDAR -> CONNECTOR_CALENDAR_SECONDARY
+                        slug == "strava" && CONNECTOR_STRAVA_ACCOUNT in accounts ->
+                            CONNECTOR_STRAVA_ACCOUNT
+                        slug == "dropbox" && CONNECTOR_DROPBOX_ACCOUNT in accounts ->
+                            CONNECTOR_DROPBOX_ACCOUNT
+                        else -> null
+                    }
+                val reconnect = account["intent"]?.jsonPrimitive?.contentOrNull == "reconnect"
+                val expectedIntent = if (slug == CONNECTOR_CALENDAR) "reconnect" else null
                 val nativeAppAuthorization =
                     requestBody["nativeAppAuthorization"]?.jsonPrimitive?.contentOrNull
                 oauthStartNativeAuthorizations += slug to nativeAppAuthorization
@@ -1481,14 +1572,18 @@ class ConnectorApiFixture(
                         requestBody["nativeCallback"]?.jsonPrimitive?.contentOrNull !=
                             "android-https" ||
                         (nativeAppAuthorization != null && nativeAppAuthorization != "android") ||
-                        account["intent"]?.jsonPrimitive?.contentOrNull != intent ||
-                        reconnect &&
-                            account["connectionId"]?.jsonPrimitive?.contentOrNull !=
-                                CONNECTOR_CALENDAR_SECONDARY
+                        (expectedIntent != null &&
+                            account["intent"]?.jsonPrimitive?.contentOrNull != expectedIntent) ||
+                        (!reconnect &&
+                            account["intent"]?.jsonPrimitive?.contentOrNull != "add") ||
+                        (reconnect &&
+                            (expectedReconnectId == null ||
+                                account["connectionId"]?.jsonPrimitive?.contentOrNull !=
+                                    expectedReconnectId))
                 )
                     return rejected(400)
                 val scopes =
-                    if (reconnect) {
+                    if (slug == CONNECTOR_CALENDAR) {
                         listOf(
                             "https://www.googleapis.com/auth/calendar",
                             "https://www.googleapis.com/auth/userinfo.email",
@@ -1502,18 +1597,35 @@ class ConnectorApiFixture(
                         )
                     }
                 val isGoogleSlug = slug == "gmail" || slug == CONNECTOR_CALENDAR
+                val isProviderAppSlug = slug == "strava" || slug == "dropbox"
                 val useGoogleNative =
                     enableAndroidGoogleNative && isGoogleSlug && nativeAppAuthorization == "android"
+                val useProviderAppNative =
+                    enableAndroidProviderAppNative &&
+                        isProviderAppSlug &&
+                        nativeAppAuthorization == "android"
                 val attemptId =
-                    if (enableAndroidGoogleNative && isGoogleSlug && !useGoogleNative) {
+                    if (
+                        (enableAndroidGoogleNative && isGoogleSlug && !useGoogleNative) ||
+                            (enableAndroidProviderAppNative &&
+                                isProviderAppSlug &&
+                                !useProviderAppNative)
+                    ) {
                         CONNECTOR_FALLBACK_OAUTH_ATTEMPT
                     } else {
                         CONNECTOR_OAUTH_ATTEMPT
                     }
+                val startUrl =
+                    when {
+                        useProviderAppNative && slug == "strava" -> CONNECTOR_STRAVA_MOBILE_URL
+                        useProviderAppNative && slug == "dropbox" ->
+                            CONNECTOR_DROPBOX_AUTHORIZATION_URL
+                        else -> CONNECTOR_AUTHORIZATION_URL
+                    }
                 latestOauthAttemptId = attemptId
                 json(
                     buildJsonObject {
-                        put("authorizationUrl", CONNECTOR_AUTHORIZATION_URL)
+                        put("authorizationUrl", startUrl)
                         put("oauthAttemptId", attemptId)
                         if (useGoogleNative) {
                             put(
@@ -1528,9 +1640,53 @@ class ConnectorApiFixture(
                                     put("state", CONNECTOR_GOOGLE_NATIVE_STATE)
                                 },
                             )
+                        } else if (useProviderAppNative) {
+                            put(
+                                "nativeAppAuthorization",
+                                buildJsonObject { put("provider", slug) },
+                            )
                         }
                     },
                 )
+            }
+            request.method == "GET" && path == "/api/connectors/dropbox/callback" -> {
+                val code = url.queryParameter("code")
+                val state = url.queryParameter("state")
+                val responseMode = url.queryParameter("responseMode")
+                dropboxCallbackRequests +=
+                    mapOf("code" to code, "state" to state, "responseMode" to responseMode)
+                if (
+                    responseMode != "json" ||
+                        state != CONNECTOR_DROPBOX_STATE ||
+                        code.isNullOrBlank()
+                )
+                    return rejected(400)
+                dropboxCallbackErrorMessage?.let { message ->
+                    return json(
+                        buildJsonObject {
+                            put("status", "error")
+                            put("message", message)
+                        },
+                    )
+                }
+                authorizeDropbox()
+                if (loseFirstDropboxCallbackReply && dropboxCallbackRequests.size == 1) {
+                    rejected(503)
+                } else {
+                    json(
+                        buildJsonObject {
+                            put("status", "success")
+                            put("username", "Dropbox User")
+                            put(
+                                "nativeAppReturn",
+                                buildJsonObject {
+                                    put("platform", "android")
+                                    put("attemptId", latestOauthAttemptId)
+                                },
+                            )
+                        },
+                    )
+                }
             }
             request.method == "GET" &&
                 (path == "/api/connectors/gmail/callback" ||

@@ -50,6 +50,7 @@ internal class ConnectorAuthorizationController(
     private var receiptAccountRead: Job? = null
     private var deviceJob: Job? = null
     private var pendingExternalCode: String? = null
+    private var dropboxSuspended: Boolean = false
 
     private val runner =
         ConnectorAuthorizationRunner(
@@ -59,16 +60,21 @@ internal class ConnectorAuthorizationController(
             canScheduleVerification = { isOpen() && isForeground() },
             readSnapshot = {
                 mutableState.value.action?.let { action ->
+                    val browserAttempt =
+                        when (val step = action.authorization) {
+                            is ConnectorAuthorization.Browser ->
+                                ConnectorBrowserAttempt(step.attemptId, action.browserOpened)
+                            is ConnectorAuthorization.StravaNative ->
+                                ConnectorBrowserAttempt(step.attemptId, action.browserOpened)
+                            else -> null
+                        }
                     AuthorizationSnapshot(
                         reconciling = action.reconciling,
-                        browserAttempt =
-                            (action.authorization as? ConnectorAuthorization.Browser)?.let {
-                                ConnectorBrowserAttempt(it.attemptId, action.browserOpened)
-                            },
+                        browserAttempt = browserAttempt,
                         problem = action.problem,
                         canHandleNativeReturn = isOpen(),
-                        awaitingGoogleNativeReceipt =
-                            action.authorization is ConnectorAuthorization.GoogleNativeVerification,
+                        awaitingNativeCodeReceipt =
+                            action.authorization is ConnectorAuthorization.NativeCodeVerification,
                     )
                 }
             },
@@ -86,6 +92,7 @@ internal class ConnectorAuthorizationController(
             onClearState = {
                 deviceJob = null
                 pendingExternalCode = null
+                dropboxSuspended = false
                 mutableState.update { if (it.action == null) it else it.copy(action = null) }
             },
             onTriggerCheckAuthorization = ::checkAuthorization,
@@ -115,9 +122,34 @@ internal class ConnectorAuthorizationController(
             }
             ?.target
 
-    fun pauseVerification() = runner.pauseVerification()
+    fun pauseVerification() {
+        val action = mutableState.value.action
+        if (
+            action != null &&
+                !action.busy &&
+                action.nativeLaunched &&
+                action.authorization is ConnectorAuthorization.DropboxNative
+        ) {
+            dropboxSuspended = true
+        }
+        runner.pauseVerification()
+    }
 
-    fun refreshPendingVerification() = runner.refreshPendingVerification()
+    fun refreshPendingVerification() {
+        val action = mutableState.value.action
+        if (
+            dropboxSuspended &&
+                action != null &&
+                !action.busy &&
+                action.nativeLaunched &&
+                action.authorization is ConnectorAuthorization.DropboxNative
+        ) {
+            dropboxSuspended = false
+            dismissAction()
+            return
+        }
+        runner.refreshPendingVerification()
+    }
 
     fun onNativeAuthorizationReturn(attemptId: String): Boolean =
         runner.onNativeAuthorizationReturn(attemptId)
@@ -168,7 +200,7 @@ internal class ConnectorAuthorizationController(
         id: String?,
         methodId: String,
         values: Map<String, String>,
-        allowGoogleNative: Boolean = true,
+        allowNativeApp: Boolean = true,
     ) {
         val state = mutableState.value
         val detail = state.detail.data ?: return
@@ -203,9 +235,7 @@ internal class ConnectorAuthorizationController(
                 else current.copy(connected = current.connected.copy(startedAt = null))
             }
             when (
-                val step = runner.fenced {
-                    service.start(target, method, values, allowGoogleNative)
-                }
+                val step = runner.fenced { service.start(target, method, values, allowNativeApp) }
             ) {
                 is ConnectorAuthorization.Receipt ->
                     finishAuthorization(
@@ -263,6 +293,83 @@ internal class ConnectorAuthorizationController(
         }
     }
 
+    fun openStravaNative(attemptId: String, launch: (HttpUrl) -> Boolean) {
+        if (!runner.ensureAuthorized()) return
+        val action = mutableState.value.action ?: return
+        val step = action.authorization as? ConnectorAuthorization.StravaNative ?: return
+        if (!isOpen() || action.busy || runner.isActionActive || step.attemptId != attemptId) return
+        when (runner.launchBrowser(step.url, launch)) {
+            BrowserLaunchOutcome.Expired ->
+                updateAction {
+                    it.copy(
+                        authorization = null,
+                        browserOpened = false,
+                        problem = ConnectorProblem.AuthorizationIncomplete,
+                    )
+                }
+            BrowserLaunchOutcome.Unavailable -> fallbackNativeToBrowser(attemptId)
+            BrowserLaunchOutcome.Opened ->
+                updateAction { it.copy(browserOpened = true, problem = null) }
+        }
+    }
+
+    fun launchDropboxNative(
+        attemptId: String,
+        launch: (ConnectorAuthorization.DropboxNative) -> Boolean,
+    ) {
+        if (!runner.ensureAuthorized()) return
+        val action = mutableState.value.action ?: return
+        val step = action.authorization as? ConnectorAuthorization.DropboxNative ?: return
+        if (
+            !isOpen() ||
+                action.busy ||
+                runner.isActionActive ||
+                action.nativeLaunched ||
+                step.attemptId != attemptId
+        ) {
+            return
+        }
+        if (runner.isExpired()) {
+            updateAction {
+                it.copy(
+                    authorization = null,
+                    nativeLaunched = false,
+                    problem = ConnectorProblem.AuthorizationIncomplete,
+                )
+            }
+            return
+        }
+        dropboxSuspended = false
+        if (launch(step)) {
+            updateAction { it.copy(nativeLaunched = true, problem = null) }
+        } else {
+            fallbackNativeToBrowser(attemptId)
+        }
+    }
+
+    fun completeDropboxNativeAuthorization(authState: String, code: String): Boolean {
+        if (!runner.ensureAuthorized()) return false
+        val action = mutableState.value.action ?: return false
+        val step = action.authorization as? ConnectorAuthorization.DropboxNative ?: return false
+        if (action.busy || !action.nativeLaunched) return false
+        if (!constantTimeEquals(step.expectedAuthState, authState)) return false
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) return false
+        dropboxSuspended = false
+        if (runner.isExpired()) {
+            updateAction {
+                it.copy(
+                    authorization = null,
+                    nativeLaunched = false,
+                    problem = ConnectorProblem.AuthorizationIncomplete,
+                )
+            }
+            return true
+        }
+        completeNativeCodeAuthorization(action, step.attemptId, step.state, trimmed)
+        return true
+    }
+
     fun beginGoogleNativeAuthorization(attemptId: String): Boolean {
         if (!runner.ensureAuthorized()) return false
         val action = mutableState.value.action ?: return false
@@ -271,7 +378,7 @@ internal class ConnectorAuthorizationController(
             !isOpen() ||
                 action.busy ||
                 runner.isActionActive ||
-                action.googleNativeLaunched ||
+                action.nativeLaunched ||
                 step.attemptId != attemptId
         ) {
             return false
@@ -280,40 +387,47 @@ internal class ConnectorAuthorizationController(
             updateAction {
                 it.copy(
                     authorization = null,
-                    googleNativeLaunched = false,
+                    nativeLaunched = false,
                     problem = ConnectorProblem.AuthorizationIncomplete,
                 )
             }
             return false
         }
-        updateAction { it.copy(googleNativeLaunched = true, problem = null) }
+        updateAction { it.copy(nativeLaunched = true, problem = null) }
         return true
     }
 
     fun resetGoogleNativeLaunch(attemptId: String) {
         val action = mutableState.value.action ?: return
         val step = action.authorization as? ConnectorAuthorization.GoogleNative ?: return
-        if (action.busy || !action.googleNativeLaunched || step.attemptId != attemptId) return
-        updateAction { it.copy(googleNativeLaunched = false) }
+        if (action.busy || !action.nativeLaunched || step.attemptId != attemptId) return
+        updateAction { it.copy(nativeLaunched = false) }
     }
 
-    fun fallbackGoogleNativeToBrowser(attemptId: String) {
+    fun fallbackNativeToBrowser(attemptId: String) {
         if (!runner.ensureAuthorized()) return
         val action = mutableState.value.action ?: return
-        val step = action.authorization as? ConnectorAuthorization.GoogleNative ?: return
+        val step = action.authorization as? ConnectorAuthorization.NativeApp ?: return
         if (!isOpen() || action.busy || step.attemptId != attemptId) return
+        dropboxSuspended = false
         if (runner.isExpired()) {
             updateAction {
                 it.copy(
                     authorization = null,
-                    googleNativeLaunched = false,
+                    browserOpened = false,
+                    nativeLaunched = false,
                     problem = ConnectorProblem.AuthorizationIncomplete,
                 )
             }
             return
         }
         runAuthorization(
-            action = action.copy(authorization = null, googleNativeLaunched = false),
+            action =
+                action.copy(
+                    authorization = null,
+                    browserOpened = false,
+                    nativeLaunched = false,
+                ),
             classifyFailure = { error -> error.directStartFailure(mayAuthorize = false) },
         ) {
             val browser = runner.fenced {
@@ -324,7 +438,7 @@ internal class ConnectorAuthorizationController(
                 it.copy(
                     authorization = browser,
                     browserOpened = false,
-                    googleNativeLaunched = false,
+                    nativeLaunched = false,
                     problem = null,
                 )
             }
@@ -343,35 +457,44 @@ internal class ConnectorAuthorizationController(
         val action = mutableState.value.action ?: return
         val step = action.authorization as? ConnectorAuthorization.GoogleNative ?: return
         if (!isOpen() || action.busy || step.attemptId != attemptId) return
-        val slug = action.target.slug ?: return
         val trimmed = serverAuthCode.trim()
         if (trimmed.isEmpty()) {
-            fallbackGoogleNativeToBrowser(attemptId)
+            fallbackNativeToBrowser(attemptId)
             return
         }
         if (runner.isExpired()) {
             updateAction {
                 it.copy(
                     authorization = null,
-                    googleNativeLaunched = false,
+                    nativeLaunched = false,
                     problem = ConnectorProblem.AuthorizationIncomplete,
                 )
             }
             return
         }
+        completeNativeCodeAuthorization(action, step.attemptId, step.state, trimmed)
+    }
+
+    private fun completeNativeCodeAuthorization(
+        action: ConnectorAction,
+        attemptId: String,
+        state: String,
+        code: String,
+    ) {
+        val slug = action.target.slug ?: return
         runner.runExclusive(
             onStart = { startBusyAction(action) },
-            onFailure = { error -> handleGoogleNativeFailure(action.target, error) },
+            onFailure = { error -> handleNativeCodeFailure(action.target, error) },
         ) {
-            runner.fenced { service.completeGoogleNative(slug, step.state, trimmed) }
+            runner.fenced { service.completeNativeCode(slug, state, code) }
             runner.clearDeadline()
             updateAction {
                 it.copy(
-                    authorization = ConnectorAuthorization.GoogleNativeVerification(step.attemptId),
-                    googleNativeLaunched = false,
+                    authorization = ConnectorAuthorization.NativeCodeVerification(attemptId),
+                    nativeLaunched = false,
                 )
             }
-            checkGoogleNativeReceipt(action.target, slug, step.attemptId)
+            checkNativeCodeReceipt(action.target, slug, attemptId)
         }
     }
 
@@ -565,39 +688,42 @@ internal class ConnectorAuthorizationController(
                     }
                 }
             }
-            is ConnectorAuthorization.Browser -> {
-                if (!action.browserOpened) return
-                val slug = action.target.slug ?: return
-                runner.checkBrowserCompletion(
-                    onStart = { startBusyAction(action) },
-                    readCompletion = { service.oauthCompletion(slug, step.attemptId) },
-                    onReceipt = { receipt -> finishAuthorization(action.target, receipt) },
-                    onIncomplete = { expired ->
-                        updateAction {
-                            it.copy(
-                                authorization = it.authorization.takeUnless { expired },
-                                browserOpened = it.browserOpened && !expired,
-                                problem = ConnectorProblem.AuthorizationIncomplete,
-                            )
-                        }
-                    },
-                    onFailure = { outcome -> applyAuthorizationFailure(action.target, outcome) },
-                )
-            }
-            is ConnectorAuthorization.GoogleNativeVerification -> {
+            is ConnectorAuthorization.Browser -> checkBrowserAttempt(action, step.attemptId)
+            is ConnectorAuthorization.StravaNative -> checkBrowserAttempt(action, step.attemptId)
+            is ConnectorAuthorization.NativeCodeVerification -> {
                 val slug = action.target.slug ?: return
                 runner.runExclusive(
                     onStart = { startBusyAction(action) },
-                    onFailure = { error -> handleGoogleNativeFailure(action.target, error) },
+                    onFailure = { error -> handleNativeCodeFailure(action.target, error) },
                 ) {
-                    checkGoogleNativeReceipt(action.target, slug, step.attemptId)
+                    checkNativeCodeReceipt(action.target, slug, step.attemptId)
                 }
             }
             else -> Unit
         }
     }
 
-    private suspend fun checkGoogleNativeReceipt(
+    private fun checkBrowserAttempt(action: ConnectorAction, attemptId: String) {
+        if (!action.browserOpened) return
+        val slug = action.target.slug ?: return
+        runner.checkBrowserCompletion(
+            onStart = { startBusyAction(action) },
+            readCompletion = { service.oauthCompletion(slug, attemptId) },
+            onReceipt = { receipt -> finishAuthorization(action.target, receipt) },
+            onIncomplete = { expired ->
+                updateAction {
+                    it.copy(
+                        authorization = it.authorization.takeUnless { expired },
+                        browserOpened = it.browserOpened && !expired,
+                        problem = ConnectorProblem.AuthorizationIncomplete,
+                    )
+                }
+            },
+            onFailure = { outcome -> applyAuthorizationFailure(action.target, outcome) },
+        )
+    }
+
+    private suspend fun checkNativeCodeReceipt(
         target: ConnectorAccountTarget,
         slug: String,
         attemptId: String,
@@ -624,7 +750,8 @@ internal class ConnectorAuthorizationController(
                 updateAction {
                     val authorization =
                         when (val previous = it.authorization) {
-                            is ConnectorAuthorization.Browser ->
+                            is ConnectorAuthorization.Browser,
+                            is ConnectorAuthorization.StravaNative ->
                                 ConnectorAuthorization.Receipt(receipt, fromBrowser = true)
                             is ConnectorAuthorization.Device ->
                                 ConnectorAuthorization.Receipt(receipt, deviceCode = previous.code)
@@ -716,6 +843,7 @@ internal class ConnectorAuthorizationController(
         runner.cancelAllWork()
         deviceJob = null
         pendingExternalCode = null
+        dropboxSuspended = false
         mutableState.update { it.copy(action = null) }
         if (action?.startsAuthorization == true && isOpen() && isForeground()) {
             // Complete reads deferred by authorization when the screen is still waiting for them.
@@ -755,22 +883,24 @@ internal class ConnectorAuthorizationController(
             afterSuccess()
         }
 
-    private fun handleGoogleNativeFailure(target: ConnectorAccountTarget, error: Exception) {
+    private fun handleNativeCodeFailure(target: ConnectorAccountTarget, error: Exception) {
         val current = mutableState.value.action?.authorization
         val definitive = error.isDefinitiveAuthorizationFailure()
         val connectionFailed = error.connectionFailed()
-        if (
-            current is ConnectorAuthorization.GoogleNative &&
-                !definitive &&
-                error.hasUncertainResponse()
-        ) {
+        val pendingNativeAttemptId =
+            when (current) {
+                is ConnectorAuthorization.GoogleNative -> current.attemptId
+                is ConnectorAuthorization.DropboxNative -> current.attemptId
+                else -> null
+            }
+        if (pendingNativeAttemptId != null && !definitive && error.hasUncertainResponse()) {
             runner.clearDeadline()
             runner.recordRetryAfter(error)
             updateAction {
                 it.copy(
                     authorization =
-                        ConnectorAuthorization.GoogleNativeVerification(current.attemptId),
-                    googleNativeLaunched = false,
+                        ConnectorAuthorization.NativeCodeVerification(pendingNativeAttemptId),
+                    nativeLaunched = false,
                     problem = ConnectorProblem.VerificationPending,
                 )
             }
@@ -781,7 +911,7 @@ internal class ConnectorAuthorizationController(
             return
         }
         if (
-            current is ConnectorAuthorization.GoogleNativeVerification &&
+            current is ConnectorAuthorization.NativeCodeVerification &&
                 error.isTransientApiFailure()
         ) {
             runner.recordRetryAfter(error)
@@ -825,7 +955,7 @@ internal class ConnectorAuthorizationController(
             it.copy(
                 authorization = if (outcome.clearStep) null else it.authorization,
                 browserOpened = if (outcome.clearStep) false else it.browserOpened,
-                googleNativeLaunched = if (outcome.clearStep) false else it.googleNativeLaunched,
+                nativeLaunched = if (outcome.clearStep) false else it.nativeLaunched,
                 problem = outcome.problem,
             )
         }
@@ -906,6 +1036,7 @@ internal class ConnectorAuthorizationController(
     fun resetOnEviction(keepCallerAction: Boolean) {
         if (!keepCallerAction) {
             pendingExternalCode = null
+            dropboxSuspended = false
             runner.resetTracking()
         }
     }

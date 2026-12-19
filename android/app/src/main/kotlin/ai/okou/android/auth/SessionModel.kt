@@ -1922,6 +1922,14 @@ class SessionModel(
 
     fun isPresentationCurrent(expectedGeneration: Long): Boolean = acceptsAction(expectedGeneration)
 
+    fun onDropboxAuthorizationReturn(authState: String, code: String): Boolean {
+        val ready = mutable.value.ready ?: return false
+        val directory =
+            ready.entries.connectors?.completeDropboxNativeAuthorization(authState, code) == true
+        val card = ready.actionCards?.onDropboxAuthorizationReturn(authState, code) == true
+        return directory || card
+    }
+
     fun foregroundChanged(active: Boolean) {
         val returning = active && !foreground.value
         foreground.value = active

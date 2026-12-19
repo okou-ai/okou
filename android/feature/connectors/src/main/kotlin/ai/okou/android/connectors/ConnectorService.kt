@@ -107,6 +107,9 @@ import ai.okou.android.api.generated.connectors.ConnectorOauthCompletionQueryVar
 import ai.okou.android.api.generated.connectors.ConnectorOauthCompletionQueryVariant2
 import ai.okou.android.api.generated.connectors.ConnectorOauthCompletionQueryVariant2Kind
 import ai.okou.android.api.generated.connectors.ConnectorOauthStart
+import ai.okou.android.api.generated.connectors.ConnectorOauthStartNativeAppAuthorization
+import ai.okou.android.api.generated.connectors.ConnectorOauthStartNativeAppAuthorizationVariant1
+import ai.okou.android.api.generated.connectors.ConnectorOauthStartNativeAppAuthorizationVariant1Provider
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartNativeAppAuthorizationVariant2
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequest
 import ai.okou.android.api.generated.connectors.ConnectorOauthStartRequestAccountVariant1
@@ -535,6 +538,11 @@ data class ConnectorAccountTarget(val target: ConnectorTarget, val connectionId:
 }
 
 sealed interface ConnectorAuthorization {
+    sealed interface NativeApp : ConnectorAuthorization {
+        val methodId: String
+        val attemptId: String
+    }
+
     data class Receipt(
         val connectionId: String,
         val externalCodeSessionId: String? = null,
@@ -545,15 +553,33 @@ sealed interface ConnectorAuthorization {
 
     data class Browser(val url: HttpUrl, val attemptId: String) : ConnectorAuthorization
 
+    data class StravaNative(
+        override val methodId: String,
+        val url: HttpUrl,
+        override val attemptId: String,
+    ) : NativeApp
+
     data class GoogleNative(
-        val methodId: String,
-        val attemptId: String,
+        override val methodId: String,
+        override val attemptId: String,
         val serverClientId: String,
         val scopes: List<String>,
         val state: String,
-    ) : ConnectorAuthorization
+    ) : NativeApp
 
-    data class GoogleNativeVerification(val attemptId: String) : ConnectorAuthorization
+    data class DropboxNative(
+        override val methodId: String,
+        override val attemptId: String,
+        val clientId: String,
+        val state: String,
+        val codeChallenge: String,
+        val scope: String?,
+    ) : NativeApp {
+        val expectedAuthState: String
+            get() = buildDropboxPkceAuthState(codeChallenge, scope)
+    }
+
+    data class NativeCodeVerification(val attemptId: String) : ConnectorAuthorization
 
     data class Device(
         val url: HttpUrl,
@@ -1067,14 +1093,14 @@ class ConnectorService(
         target: ConnectorAccountTarget,
         method: ConnectorAuthMethod,
         values: Map<String, String>,
-        allowGoogleNative: Boolean = true,
+        allowNativeApp: Boolean = true,
     ): ConnectorAuthorization {
         reverify()
         val slug =
             target.slug ?: throw IllegalArgumentException("Built-in connector target required")
         val id = target.connectionId
         return when (method.grantKind) {
-            ConnectorAuthGrantKind.AuthCode -> startAuthCode(slug, id, method.id, allowGoogleNative)
+            ConnectorAuthGrantKind.AuthCode -> startAuthCode(slug, id, method.id, allowNativeApp)
             ConnectorAuthGrantKind.OpenIdAuth -> {
                 val account =
                     if (id == null)
@@ -1252,36 +1278,102 @@ class ConnectorService(
         slug: String,
         connectionId: String?,
         methodId: String,
-        allowGoogleNative: Boolean,
+        allowNativeApp: Boolean,
     ): ConnectorAuthorization {
-        val requestGoogleNative = allowGoogleNative && isGoogleNativeConnector(slug)
+        val requestNativeApp = allowNativeApp && isAndroidNativeConnector(slug)
         val nativeApp =
-            if (requestGoogleNative) ConnectorOauthStartRequestNativeAppAuthorization.ANDROID
+            if (requestNativeApp) ConnectorOauthStartRequestNativeAppAuthorization.ANDROID
             else null
         val response = requestOauthStart(slug, connectionId, methodId, nativeApp)
-        val googleNative =
-            (response.nativeAppAuthorization as? ConnectorOauthStartNativeAppAuthorizationVariant2)
-                ?.takeIf { requestGoogleNative }
-        if (googleNative != null) {
-            if (
-                googleNative.serverClientId.isBlank() ||
-                    googleNative.state.isBlank() ||
-                    googleNative.scopes.isEmpty() ||
-                    googleNative.scopes.any(String::isBlank)
-            ) {
-                throw ApiFailure.IncompatibleResponse()
-            }
-            return ConnectorAuthorization.GoogleNative(
-                methodId = methodId,
-                attemptId = response.oauthAttemptId,
-                serverClientId = googleNative.serverClientId,
-                scopes = googleNative.scopes,
-                state = googleNative.state,
-            )
+        val nativePayload = response.nativeAppAuthorization?.takeIf { requestNativeApp }
+        if (nativePayload != null) {
+            return parseNativeAppAuthorization(slug, methodId, response, nativePayload)
         }
         return ConnectorAuthorization.Browser(
             authorizationUrl(response.authorizationUrl),
             response.oauthAttemptId,
+        )
+    }
+
+    private fun parseNativeAppAuthorization(
+        slug: String,
+        methodId: String,
+        response: ConnectorOauthStart,
+        nativePayload: ConnectorOauthStartNativeAppAuthorization,
+    ): ConnectorAuthorization =
+        when (nativePayload) {
+            is ConnectorOauthStartNativeAppAuthorizationVariant2 -> {
+                if (
+                    !isGoogleNativeConnector(slug) ||
+                        nativePayload.serverClientId.isBlank() ||
+                        nativePayload.state.isBlank() ||
+                        nativePayload.scopes.isEmpty() ||
+                        nativePayload.scopes.any(String::isBlank)
+                ) {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+                ConnectorAuthorization.GoogleNative(
+                    methodId = methodId,
+                    attemptId = response.oauthAttemptId,
+                    serverClientId = nativePayload.serverClientId,
+                    scopes = nativePayload.scopes,
+                    state = nativePayload.state,
+                )
+            }
+            is ConnectorOauthStartNativeAppAuthorizationVariant1 ->
+                when (nativePayload.provider) {
+                    ConnectorOauthStartNativeAppAuthorizationVariant1Provider.STRAVA -> {
+                        if (slug != "strava") throw ApiFailure.IncompatibleResponse()
+                        val url = authorizationUrl(response.authorizationUrl)
+                        if (!isValidStravaMobileAuthorizationUrl(url)) {
+                            throw ApiFailure.IncompatibleResponse()
+                        }
+                        ConnectorAuthorization.StravaNative(
+                            methodId = methodId,
+                            url = url,
+                            attemptId = response.oauthAttemptId,
+                        )
+                    }
+                    ConnectorOauthStartNativeAppAuthorizationVariant1Provider.DROPBOX -> {
+                        if (slug != "dropbox") throw ApiFailure.IncompatibleResponse()
+                        parseDropboxNativeAuthorization(methodId, response)
+                    }
+                    else -> throw ApiFailure.IncompatibleResponse()
+                }
+        }
+
+    private fun parseDropboxNativeAuthorization(
+        methodId: String,
+        response: ConnectorOauthStart,
+    ): ConnectorAuthorization.DropboxNative {
+        val url = authorizationUrl(response.authorizationUrl)
+        val clientId = url.queryParameter("client_id")?.takeIf(String::isNotBlank)
+        val state = url.queryParameter("state")?.takeIf(String::isNotBlank)
+        val codeChallenge = url.queryParameter("code_challenge")?.takeIf(String::isNotBlank)
+        if (
+            !url.isHttps ||
+                url.host != "www.dropbox.com" ||
+                url.encodedPath != "/oauth2/authorize" ||
+                url.username.isNotEmpty() ||
+                url.password.isNotEmpty() ||
+                url.fragment != null ||
+                url.port != 443 ||
+                url.queryParameter("response_type") != "code" ||
+                url.queryParameter("token_access_type") != "offline" ||
+                url.queryParameter("code_challenge_method") != "S256" ||
+                clientId == null ||
+                state == null ||
+                codeChallenge == null
+        ) {
+            throw ApiFailure.IncompatibleResponse()
+        }
+        return ConnectorAuthorization.DropboxNative(
+            methodId = methodId,
+            attemptId = response.oauthAttemptId,
+            clientId = clientId,
+            state = state,
+            codeChallenge = codeChallenge,
+            scope = url.queryParameter("scope")?.trim()?.takeIf(String::isNotEmpty),
         )
     }
 
@@ -1315,7 +1407,7 @@ class ConnectorService(
         }
     }
 
-    internal suspend fun completeGoogleNative(slug: String, state: String, code: String) {
+    internal suspend fun completeNativeCode(slug: String, state: String, code: String) {
         when (
             val result =
                 transport.write(service) {

@@ -1503,10 +1503,10 @@ class ConnectorModel(
         id: String?,
         methodId: String,
         values: Map<String, String>,
-        allowGoogleNative: Boolean = true,
+        allowNativeApp: Boolean = true,
     ) {
         if (!customAuthorization.canDismiss) return
-        authorization.startAuthorization(id, methodId, values, allowGoogleNative)
+        authorization.startAuthorization(id, methodId, values, allowNativeApp)
     }
 
     private fun canStartAction(): Boolean =
@@ -1647,14 +1647,25 @@ class ConnectorModel(
 
     fun openBrowser(launch: (HttpUrl) -> Boolean) = authorization.openBrowser(launch)
 
+    fun openStravaNative(attemptId: String, launch: (HttpUrl) -> Boolean) =
+        authorization.openStravaNative(attemptId, launch)
+
+    fun launchDropboxNative(
+        attemptId: String,
+        launch: (ConnectorAuthorization.DropboxNative) -> Boolean,
+    ) = authorization.launchDropboxNative(attemptId, launch)
+
+    fun completeDropboxNativeAuthorization(authState: String, code: String): Boolean =
+        authorization.completeDropboxNativeAuthorization(authState, code)
+
     fun beginGoogleNativeAuthorization(attemptId: String): Boolean =
         authorization.beginGoogleNativeAuthorization(attemptId)
 
     fun resetGoogleNativeLaunch(attemptId: String) =
         authorization.resetGoogleNativeLaunch(attemptId)
 
-    fun fallbackGoogleNativeToBrowser(attemptId: String) =
-        authorization.fallbackGoogleNativeToBrowser(attemptId)
+    fun fallbackNativeToBrowser(attemptId: String) =
+        authorization.fallbackNativeToBrowser(attemptId)
 
     fun cancelGoogleNativeAuthorization(attemptId: String) =
         authorization.cancelGoogleNativeAuthorization(attemptId)
