@@ -125,7 +125,7 @@ function issueAblyTokenRequests(): TokenRequestParams[] {
 
 async function registerPresenceHost(
   actor: ApiTestUser,
-  options: { installationId?: string; presenceOnly?: true } = {},
+  options: { installationId?: string } = {},
 ): Promise<PresenceHost> {
   desktopSession(actor);
   const installationId = options.installationId ?? randomUUID();
@@ -135,8 +135,6 @@ async function registerPresenceHost(
       body: {
         ...runtimeBody(),
         installationId,
-        livenessMode: "presence",
-        presenceOnly: true,
       },
     }),
     [200],
@@ -149,14 +147,12 @@ async function registerPresenceHost(
   };
 }
 
-async function presentAdminHost(
-  options: { presenceOnly?: true } = {},
-): Promise<PresenceHost> {
+async function presentAdminHost(): Promise<PresenceHost> {
   const bdd = createBddApi(context);
   const admin = bdd.user();
   await bdd.provisionWorkspace(admin);
   setPresence(true);
-  return await registerPresenceHost(admin, options);
+  return await registerPresenceHost(admin);
 }
 
 async function liveHost(host: PresenceHost) {
@@ -185,14 +181,11 @@ test("computer-use-host-presence-001 keeps an idle present host online and follo
 });
 
 test("a replaced connection cannot borrow another host's presence", async () => {
-  const first = await presentAdminHost({ presenceOnly: true });
+  const first = await presentAdminHost();
   await publicPlanLifecycle(context, first.actor).update("active");
-  const second = await registerPresenceHost(first.actor, {
-    presenceOnly: true,
-  });
+  const second = await registerPresenceHost(first.actor);
   await registerPresenceHost(first.actor, {
     installationId: first.installationId,
-    presenceOnly: true,
   });
   setPresence((channel) => {
     return [first, second].some((host) => {
@@ -206,7 +199,7 @@ test("a replaced connection cannot borrow another host's presence", async () => 
 });
 
 test("host detail reports only fresh Ably latency without changing availability", async () => {
-  const host = await presentAdminHost({ presenceOnly: true });
+  const host = await presentAdminHost();
   const timestamp = now();
   const data = { ablyLatencyMs: 37 };
   context.mocks.ably.presenceGet.mockResolvedValue({
@@ -238,7 +231,7 @@ test("host detail reports only fresh Ably latency without changing availability"
 });
 
 test("the host list reports registration state while presence is unavailable", async () => {
-  const host = await presentAdminHost({ presenceOnly: true });
+  const host = await presentAdminHost();
   context.mocks.ably.presenceGet.mockRejectedValue(
     new Error("Presence unavailable"),
   );
@@ -266,12 +259,16 @@ test("another member's host is not readable", async () => {
 
 test("computer-use-host-presence-008 syncs changed capabilities and keeps stop authoritative over presence", async () => {
   const host = await presentAdminHost();
+  const capabilities = [
+    ...runtimeBody().supportedCapabilities,
+    "node.resources.v1",
+  ];
 
   await accept(
     sessionHosts().state({
       ...hostPath(host),
       body: {
-        ...runtimeBody("Updated Mac", ["app.state"]),
+        ...runtimeBody("Updated Mac", capabilities),
         connectionGeneration: host.connectionGeneration,
       },
     }),
@@ -279,7 +276,8 @@ test("computer-use-host-presence-008 syncs changed capabilities and keeps stop a
   );
   await expect(liveHost(host)).resolves.toMatchObject({
     displayName: "Updated Mac",
-    supportedCapabilities: ["app.state"],
+    supportedCapabilities: capabilities,
+    status: "online",
   });
 
   await accept(sessionHosts().stop(hostPath(host)), [200]);

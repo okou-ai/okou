@@ -55,13 +55,6 @@ const previousNodeVersion = "1.32.2";
 const supportedNodeVersion = "1.33.0";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
 
-function presenceChannel(host: { v3Channel?: string | undefined }) {
-  if (!host.v3Channel) {
-    throw new Error("Expected a V3 presence channel");
-  }
-  return host.v3Channel;
-}
-
 function sessionHosts() {
   return setupApp({ context, routes: computerUseRoutes })(
     computerUseSessionHostsContract,
@@ -247,7 +240,7 @@ describe("Native Computer Use session authentication", () => {
     expect(accepted.body.connectionGeneration).toBe(1);
   });
 
-  it("computer-use-session-hosts-002 closes admission for existing old hosts while still allowing heartbeat and stop", async () => {
+  it("computer-use-session-hosts-002 closes admission for existing old hosts while still allowing state sync and stop", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
     const setup = await registerDesktopHost(admin, {
       appVersion: previousDesktopVersion,
@@ -258,8 +251,8 @@ describe("Native Computer Use session authentication", () => {
     expect(listed.status).toBe("offline");
 
     setAuthToken(admin, setup.sessionId);
-    const heartbeat = await accept(
-      sessionHosts().heartbeat({
+    const state = await accept(
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -269,7 +262,7 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    expect(heartbeat.body.ok).toBeTruthy();
+    expect(state.body.ok).toBeTruthy();
 
     setAuthToken(admin, setup.sessionId);
     const stopped = await accept(
@@ -294,11 +287,7 @@ describe("Native Computer Use session authentication", () => {
     const gen1 = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: {
-          ...runtimeBody({ installationId }),
-          livenessMode: "presence",
-          presenceOnly: true,
-        },
+        body: runtimeBody({ installationId }),
       }),
       [200],
     );
@@ -337,11 +326,7 @@ describe("Native Computer Use session authentication", () => {
     const gen2 = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: {
-          ...runtimeBody({ installationId }),
-          livenessMode: "presence",
-          presenceOnly: true,
-        },
+        body: runtimeBody({ installationId }),
       }),
       [200],
     );
@@ -362,7 +347,7 @@ describe("Native Computer Use session authentication", () => {
     );
 
     await accept(
-      sessionHosts().heartbeat({
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
         body: {
@@ -374,7 +359,7 @@ describe("Native Computer Use session authentication", () => {
     );
   });
 
-  it("computer-use-session-hosts-010 expires cached authority after remote session revocation before heartbeat", async () => {
+  it("computer-use-session-hosts-010 expires cached authority before state sync after session revocation", async () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
@@ -385,7 +370,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().heartbeat({
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -399,7 +384,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 30_000);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().heartbeat({
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -425,7 +410,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().heartbeat({
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -462,7 +447,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().heartbeat({
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -766,8 +751,6 @@ describe("Native Computer Use session authentication", () => {
         headers: { authorization: "Bearer " + enrolled.body.hostCredential },
         body: {
           ...host,
-          livenessMode: "presence",
-          presenceOnly: true,
           irohTransport: makeIrohTransport(installationId).transport,
           supportedCapabilities: [
             "node.tunnel.v3",
@@ -848,7 +831,7 @@ describe("Native Computer Use session authentication", () => {
     signInDesktop(recipient);
     await forward("allow");
     const target = {
-      channel: presenceChannel(connection),
+      channel: connection.v3Channel,
       topic: computerUseAccessChangedEvent,
     };
     const before = countPublishedTo(context.mocks, target);
@@ -2256,8 +2239,6 @@ describe("Native Computer Use session authentication", () => {
     const installationIdA = randomUUID();
     const registerBodyA = {
       installationId: installationIdA,
-      livenessMode: "presence" as const,
-      presenceOnly: true,
       hostName: "Linux Dev Box A",
       appVersion: "1.7.1",
       osVersion: "Linux 6.8.0 (x86_64)",
@@ -2342,8 +2323,6 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(registeredA.body).toMatchObject({
       hostId: enrolledA.body.hostId,
-      livenessMode: "presence",
-      presenceOnly: true,
     });
 
     const registerBodyB = {
@@ -2392,7 +2371,7 @@ describe("Native Computer Use session authentication", () => {
       ttl: 3_600_000,
       timestamp: nowDate().getTime(),
       capability: JSON.stringify({
-        [presenceChannel(registeredA.body)]: ["subscribe", "presence"],
+        [registeredA.body.v3Channel]: ["subscribe", "presence"],
       }),
       clientId: owner.userId,
       nonce: "host-token-nonce",
@@ -2440,7 +2419,7 @@ describe("Native Computer Use session authentication", () => {
     expect(revoked.body).toMatchObject({ ok: true });
     expect(
       countPublishedTo(context.mocks, {
-        channel: presenceChannel(reconnectedA.body),
+        channel: reconnectedA.body.v3Channel,
         topic: computerUseAccessChangedEvent,
       }),
     ).toBeGreaterThanOrEqual(1);
@@ -2578,7 +2557,7 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(
       countPublishedTo(context.mocks, {
-        channel: presenceChannel(upgraded.body),
+        channel: upgraded.body.v3Channel,
         topic: computerUseAccessChangedEvent,
       }),
     ).toBeGreaterThanOrEqual(1);
@@ -2620,15 +2599,11 @@ describe("Native Computer Use session authentication", () => {
     const registered = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: {
-          ...runtimeBody(),
-          livenessMode: "presence",
-          presenceOnly: true,
-        },
+        body: runtimeBody(),
       }),
       [200],
     );
-    const channel = presenceChannel(registered.body);
+    const channel = registered.body.v3Channel;
 
     const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,

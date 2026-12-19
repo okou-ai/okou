@@ -322,8 +322,7 @@ depends on display changes, refresh rate and encoder capacity.
 
 Tunnel v3 carries video on this reliable stream. The browser sends a
 big-endian u32 zero, followed by no offer. The node starts with the latency
-probe. For a legacy nonzero v3 selector the node first replies with a single
-zero byte to decline the alternate mode.
+probe. A nonzero offer length is a protocol error.
 
 Inside the channel, each downstream packet has a u8 kind, big-endian u32
 length and payload. Kind 0 probes unloaded latency, 1 carries a key frame
@@ -468,8 +467,7 @@ The browser opens a Control stream on hosts advertising `node.terminal.v1`.
 A signed-in owner or current sharing recipient may connect without approving an agent.
 Here the signed `owner` bit identifies a user action, including a recipient.
 The signed subject identifies the actual caller. An agent requires
-the shell capability, a running Run and a current exec grant. A browser must pair the terminal stream even on a grouped
-session. There are no
+the shell capability, a running Run and a current exec grant. The browser pairs each terminal stream on its Control session. There are no
 per-terminal permissions. Sharing gives full access to every local shell.
 
 Terminal streams use the single-use pairing and encrypted

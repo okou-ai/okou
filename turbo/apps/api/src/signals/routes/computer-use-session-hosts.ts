@@ -1,14 +1,12 @@
 import { nodeMemberVersions$ } from "../services/node-access-versions";
 import { redeemStreamPairing$ } from "../services/node-stream-pairing";
 import {
+  type IrohHostTransport,
   NODE_V3_PRESENCE,
-  supportsTunnelV3,
   NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
-import { trace } from "@opentelemetry/api";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
-import { logger } from "../../lib/log";
 import {
   command,
   type Command,
@@ -30,10 +28,7 @@ import {
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { authorization$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
-import {
-  createComputerUseHostRealtimeToken,
-  publishMemberSignal,
-} from "../external/realtime";
+import { createComputerUseHostRealtimeToken } from "../external/realtime";
 import {
   isNodeHostCredential,
   resolveComputerUseHost$,
@@ -48,7 +43,7 @@ import {
   startComputerUseHost$,
   startNodeComputerUseHost$,
   revokeNodeComputerUseHost$,
-  heartbeatComputerUseHost$,
+  syncComputerUseHostState$,
   stopComputerUseHost$,
 } from "../services/computer-use.service";
 import { resolveIrohRelaySession$ } from "../services/iroh-transport";
@@ -95,7 +90,6 @@ const invalidIrohTransport = Object.freeze({
     },
   },
 });
-const L = logger("ComputerUseConnection");
 const invalidConnection = Object.freeze(
   createErrorResponse(
     "HOST_CONNECTION_INVALID",
@@ -344,6 +338,39 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const hostRelay$ = command(
+  async (
+    { set },
+    { identity }: HostRouteAuth,
+    host: {
+      readonly supportedCapabilities: readonly string[];
+      readonly irohTransport?: IrohHostTransport | null | undefined;
+    },
+    signal: AbortSignal,
+  ) => {
+    if (
+      !host.irohTransport &&
+      !host.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY)
+    ) {
+      return {};
+    }
+    const relay = await set(
+      resolveIrohRelaySession$,
+      { userId: identity.userId, orgId: identity.orgId },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!relay) {
+      return {};
+    }
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    return {
+      irohRelays: [...relay.relayUrls],
+      irohRelayToken: relay.relayToken,
+    };
+  },
+);
+
 const registerBody$ = bodyResultOf(contract.register);
 const register$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
@@ -352,7 +379,6 @@ const register$ = command(
     if (!body.ok) {
       return body.response;
     }
-    const { supportedCapabilities } = body.data;
     const registration = body.data;
     const result =
       auth.kind === "node"
@@ -384,119 +410,55 @@ const register$ = command(
     if (result.status === "invalid_iroh_transport") {
       return invalidIrohTransport;
     }
-    const wantsIrohRelay =
-      Boolean(body.data.irohTransport) ||
-      supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY);
-    const relaySession = wantsIrohRelay
-      ? await set(
-          resolveIrohRelaySession$,
-          {
-            userId: auth.identity.userId,
-            orgId: auth.identity.orgId,
-          },
-          signal,
-        )
-      : null;
+    const relay = await set(hostRelay$, auth, registration, signal);
     signal.throwIfAborted();
-    if (relaySession) {
-      set(setResHeader$, "Cache-Control", "private, no-store");
-    }
     return {
       status: 200 as const,
       body: {
         hostId: result.hostId,
-        ...(result.livenessMode !== "heartbeat"
-          ? { livenessMode: "presence" as const }
-          : {}),
-        ...(result.livenessMode === "presence-only"
-          ? { presenceOnly: true }
-          : {}),
         connectionGeneration: result.connectionGeneration,
         // Required by installed Desktop registration decoders.
         rendezvous: false as const,
-        ...(supportsTunnelV3(supportedCapabilities) &&
-        result.livenessMode === "presence-only"
-          ? {
-              v3Channel: computerUseHostChannelName(
-                auth.identity.userId,
-                auth.identity.orgId,
-                result.hostId,
-                result.connectionGeneration,
-              ),
-            }
-          : {}),
-        ...(relaySession
-          ? {
-              irohRelays: [...relaySession.relayUrls],
-              irohRelayToken: relaySession.relayToken,
-            }
-          : {}),
+        v3Channel: computerUseHostChannelName(
+          auth.identity.userId,
+          auth.identity.orgId,
+          result.hostId,
+          result.connectionGeneration,
+        ),
+        ...relay,
       },
     };
   },
 );
 
-function createHeartbeatHandler(
-  route: typeof contract.heartbeat | typeof contract.state,
-  publishHostsChanged: boolean,
-) {
-  return hostBodyHandler(
-    pathParamsOf(route),
-    bodyResultOf(route),
-    async ({ set }, { auth, params, body }, signal) => {
-      const result = await set(
-        heartbeatComputerUseHost$,
-        { ...params, ...body, ...auth.identity },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (result.status === "invalid_connection") {
-        return invalidConnection;
-      }
-      if (result.status === "invalid_iroh_transport") {
-        return invalidIrohTransport;
-      }
-      const wantsIrohRelay =
-        Boolean(body.irohTransport) ||
-        body.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY);
-      const relaySession = wantsIrohRelay
-        ? await set(
-            resolveIrohRelaySession$,
-            {
-              userId: auth.identity.userId,
-              orgId: auth.identity.orgId,
-            },
-            signal,
-          )
-        : null;
-      signal.throwIfAborted();
-      if (relaySession) {
-        set(setResHeader$, "Cache-Control", "private, no-store");
-      }
-      if (publishHostsChanged) {
-        await publishMemberSignal(auth.identity, "computerUseHostsChanged");
-        signal.throwIfAborted();
-      }
-      return {
-        status: 200 as const,
-        body: {
-          ok: true as const,
-          hostId: result.hostId,
-          hasPendingCommands: result.hasPendingCommands,
-          ...(relaySession
-            ? {
-                irohRelays: [...relaySession.relayUrls],
-                irohRelayToken: relaySession.relayToken,
-              }
-            : {}),
-        },
-      };
-    },
-  );
-}
-
-const heartbeat$ = createHeartbeatHandler(contract.heartbeat, false);
-const state$ = createHeartbeatHandler(contract.state, true);
+const state$ = hostBodyHandler(
+  pathParamsOf(contract.state),
+  bodyResultOf(contract.state),
+  async ({ set }, { auth, params, body }, signal) => {
+    const result = await set(
+      syncComputerUseHostState$,
+      { ...params, ...body, ...auth.identity },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.status === "invalid_connection") {
+      return invalidConnection;
+    }
+    if (result.status === "invalid_iroh_transport") {
+      return invalidIrohTransport;
+    }
+    const relay = await set(hostRelay$, auth, body, signal);
+    signal.throwIfAborted();
+    return {
+      status: 200 as const,
+      body: {
+        ok: true as const,
+        hostId: result.hostId,
+        ...relay,
+      },
+    };
+  },
+);
 
 const v3Access$ = hostBodyHandler(
   pathParamsOf(contract.v3Access),
@@ -560,52 +522,6 @@ const realtimeToken$ = hostBodyHandler(
     }
     const token = await createComputerUseHostRealtimeToken(authority, signal);
     return { status: 200 as const, body: token };
-  },
-);
-
-const connectionEvent$ = hostBodyHandler(
-  pathParamsOf(contract.connectionEvent),
-  bodyResultOf(contract.connectionEvent),
-  async ({ set }, { auth, params, body }, signal) => {
-    const host = await set(
-      resolveComputerUseHost$,
-      {
-        ...params,
-        ...auth.identity,
-        connectionGeneration: body.connectionGeneration,
-      },
-      signal,
-    );
-    if (!host) {
-      return invalidConnection;
-    }
-    const span = trace
-      .getTracer("computer-use")
-      .startSpan("computer_use.notification.transition", {
-        attributes: {
-          "computer_use.host_id": host.id,
-          "computer_use.connection_generation": host.connectionGeneration,
-          "computer_use.app_version": host.appVersion,
-          "computer_use.liveness_mode": host.livenessMode,
-          "computer_use.notification.event": body.event,
-          ...(body.reasonCode === undefined
-            ? {}
-            : {
-                "computer_use.notification.reason_code": body.reasonCode,
-              }),
-        },
-      });
-    span.end();
-    L.debug("Desktop notification connection transition", {
-      hostId: host.id,
-      connectionGeneration: host.connectionGeneration,
-      appVersion: host.appVersion,
-      mode: host.livenessMode,
-      source: "desktop_sdk",
-      event: body.event,
-      reasonCode: body.reasonCode,
-    });
-    return { status: 204 as const, body: undefined };
   },
 );
 
@@ -745,12 +661,10 @@ const syncWorkspaceSkillsRoute$ = createSyncSkillsHandler("workspace");
 export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
   { route: contract.register, handler: hostRoute(register$) },
-  { route: contract.heartbeat, handler: hostRoute(heartbeat$) },
   { route: contract.state, handler: hostRoute(state$) },
   { route: contract.v3Access, handler: hostRoute(v3Access$) },
   { route: contract.v3Pair, handler: hostRoute(v3Pair$) },
   { route: contract.realtimeToken, handler: hostRoute(realtimeToken$) },
-  { route: contract.connectionEvent, handler: hostRoute(connectionEvent$) },
   { route: contract.stop, handler: hostRoute(stop$) },
   { route: contract.revoke, handler: hostRoute(revoke$) },
   { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },

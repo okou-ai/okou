@@ -92,7 +92,6 @@ type NodeAccess =
       readonly ownerId: string;
       readonly managed: boolean;
       readonly accessVersion?: NodeAccessVersion;
-      readonly v3Presence: boolean;
       readonly irohTransport: ComputerUseIrohTransport | null;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
@@ -127,7 +126,6 @@ const resolveNodeAccess$ = command(
     const { purpose } = options;
     const terminal = purpose === "terminal";
     const service = selectedService(purpose);
-    const requiredCapability = NODE_TUNNEL_V3_CAPABILITY;
     const isBrowserSession = auth.tokenType === "session";
     if (!isBrowserSession && auth.tokenType !== "agent") {
       return { status: "denied", response: deviceAccessRequired };
@@ -142,7 +140,6 @@ const resolveNodeAccess$ = command(
             userId: auth.userId,
             targetHostId: connectionId,
             terminal,
-            requiredCapability,
             services,
           },
           signal,
@@ -157,7 +154,6 @@ const resolveNodeAccess$ = command(
             terminal,
             services,
             targetHostId: connectionId.toLowerCase(),
-            requiredCapability,
           },
           signal,
         );
@@ -184,7 +180,6 @@ const resolveNodeAccess$ = command(
       ownerId: access.ownerId,
       managed: access.managed,
       accessVersion: access.accessVersion,
-      v3Presence: access.v3Presence,
       irohTransport: access.irohTransport,
       maxTtlSeconds:
         "maxTtlSeconds" in access ? access.maxTtlSeconds : undefined,
@@ -243,18 +238,6 @@ function matchesService(
 }
 
 const connectV3Body$ = bodyResultOf(nodeTunnelContract.connectV3);
-
-function v3HostUnsupported() {
-  return {
-    status: 409 as const,
-    body: {
-      error: {
-        code: "HOST_UNSUPPORTED",
-        message: `This computer does not advertise ${NODE_TUNNEL_V3_CAPABILITY}.`,
-      },
-    },
-  };
-}
 
 function v3IrohTransportUnavailable() {
   return {
@@ -362,9 +345,6 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (service && !access.serviceSessions) {
     return hostUnsupported;
-  }
-  if (!access.v3Presence) {
-    return v3HostUnsupported();
   }
   if (!access.irohTransport?.endpointId) {
     return v3IrohTransportUnavailable();
@@ -529,9 +509,7 @@ const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   return { status: 200 as const, body: { pairId, pairingKey } };
 });
-// Browser sessions and agent tokens share these routes. The required
-// capability applies only to agent tokens, so the CLI keeps the same
-// `computer-use:shell:write` requirement as Shell pipes.
+// The shell capability applies only to agent tokens.
 const nodeTunnelAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,

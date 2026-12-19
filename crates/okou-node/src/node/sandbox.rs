@@ -571,7 +571,6 @@ mod tests {
             exp,
             access_version: None,
             access_exp: None,
-            jti: "jti-1".into(),
             bridge: None,
             endpoint_id: Some("host".into()),
         }

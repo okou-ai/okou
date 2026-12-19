@@ -21,7 +21,6 @@ import {
   remoteShares as shares,
 } from "@okouai/db/schema/remote-sharing";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { safeJsonParse } from "../utils";
 import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
@@ -257,12 +256,7 @@ export const approveRemoteBatch$ = command(
           return;
         }
       }
-      const availability = await set(
-        computerUseHostAvailability$,
-        row,
-        nowDate(),
-        signal,
-      );
+      const availability = await set(computerUseHostAvailability$, row, signal);
       signal.throwIfAborted();
       if (!availability.online) {
         return;

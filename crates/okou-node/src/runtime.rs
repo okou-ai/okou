@@ -234,11 +234,12 @@ pub async fn run_node_service(
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
     let runtime_cancel = shutdown.child_token();
 
-    let Some(channel) = registration.v3_channel else {
+    let channel = registration.v3_channel;
+    if channel.is_empty() {
         iroh_runtime.shutdown().await;
         node.shutdown();
         let _ = api.stop_host(&host_id, generation).await;
-        return Err("Registration did not enable a host transport".into());
+        return Err("Registration returned an empty V3 presence channel".into());
     };
     let (ready, mut readiness) = tokio::sync::watch::channel(false);
     let update_requested = Arc::new(tokio::sync::Notify::new());
@@ -492,7 +493,7 @@ pub async fn run_node_service(
     if let Some(updates) = updates {
         let _ = updates.await;
     }
-    // Graceful shutdown: drain active sessions, stop active pipes, and report host stop.
+    // Graceful shutdown: drain tunnel sessions and report host stop.
     node.send_goaway("shutdown");
     if node.has_active_sessions() {
         let deadline = tokio::time::Instant::now() + SHUTDOWN_DRAIN;

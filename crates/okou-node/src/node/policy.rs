@@ -4,7 +4,7 @@
 use crate::node::frame::ClientInfo;
 use crate::node::registry::{self, Target, parse_target};
 use crate::node::session::LinkKind;
-use crate::node::ticket::{SCOPE_SCREEN, SCOPE_TCP, SCOPE_TERMINAL, TicketClaims};
+use crate::node::ticket::{SCOPE_SCREEN, SCOPE_TCP, SCOPE_TERMINAL, Service, TicketClaims};
 
 const LINK_ERROR: &str = "Ticket does not authorize this transport";
 
@@ -92,16 +92,10 @@ pub(super) fn authorize_device_target(
     if !claims.allows(scope) {
         return Err(format!("Ticket scope does not allow {scope}"));
     }
-    let shared = claims.service == Some(super::ticket::Service::Control) && claims.owner;
-    if scope == SCOPE_TERMINAL
-        && ((!shared && claims.scope.len() != 1) || claims.owner != (client.kind == "web"))
+    if matches!(scope, SCOPE_SCREEN | SCOPE_TERMINAL)
+        && (claims.service != Some(Service::Control) || !claims.owner || client.kind != "web")
     {
-        return Err("A dedicated terminal ticket is required".into());
-    }
-    if scope == SCOPE_SCREEN
-        && (!claims.owner || client.kind != "web" || (!shared && claims.scope.len() != 1))
-    {
-        return Err("Remote desktop requires a dedicated browser ticket".into());
+        return Err("Interactive streams require a browser Control session".into());
     }
     if client.kind == "web" && !browser_allowed {
         return Err("Browser clients cannot open this target".to_string());
@@ -283,24 +277,27 @@ mod tests {
             exp: 2000,
             access_version: None,
             access_exp: Some(5000),
-            jti: "jti-1".into(),
             bridge: None,
             endpoint_id: Some("host".into()),
         }
     }
 
     #[test]
-    fn screen_requires_a_dedicated_interactive_web_ticket() {
-        let screen = Target::Service(SCOPE_SCREEN);
-        let owner = claims(true, SUB, &[SCOPE_SCREEN]);
+    fn interactive_streams_require_browser_control() {
+        let mut owner = claims(true, SUB, &[SCOPE_SCREEN, SCOPE_TERMINAL, SCOPE_FS]);
+        owner.service = Some(Service::Control);
         let web = client("web");
-        assert!(authorize_device_target(screen, &owner, &web).is_ok());
-        assert!(authorize_device_target(screen, &owner, &client("cli")).is_err());
-        for denied in [
-            claims(false, SUB, &[SCOPE_SCREEN]),
-            claims(true, SUB, &[SCOPE_SCREEN, SCOPE_FS]),
+        for target in [
+            Target::Service(SCOPE_SCREEN),
+            Target::Service(SCOPE_TERMINAL),
         ] {
-            assert!(authorize_device_target(screen, &denied, &web).is_err());
+            assert!(authorize_device_target(target, &owner, &web).is_ok());
+            assert!(authorize_device_target(target, &owner, &client("cli")).is_err());
+            let agent = TicketClaims {
+                owner: false,
+                ..owner.clone()
+            };
+            assert!(authorize_device_target(target, &agent, &web).is_err());
         }
     }
 

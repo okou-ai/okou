@@ -184,12 +184,10 @@ function listenWorker(
 }
 
 interface DesktopOptions {
-  readonly paired: {
-    readonly session: NodeTunnelSession;
-    readonly stream: NodeTunnelStream;
-    close(): void;
-    ensureFresh(): Promise<void>;
-  };
+  readonly session: NodeTunnelSession;
+  readonly stream: NodeTunnelStream;
+  close(): void;
+  ensureFresh(): Promise<void>;
   readonly pairingKey: string;
   readonly resolution: CaptureHeight;
   readonly watching: boolean;
@@ -203,7 +201,7 @@ export async function runDesktopClient(
 ) {
   let failure: DesktopPhase = "connectionFailed";
   async function run() {
-    const { session, stream, close } = options.paired;
+    const { session, stream, close } = options;
     if (lifetime.aborted) {
       close();
       return;
@@ -246,7 +244,7 @@ export async function runDesktopClient(
           {
             session,
             pairingKey: options.pairingKey,
-            ensureFresh: options.paired.ensureFresh,
+            ensureFresh: options.ensureFresh,
             canvas,
             input,
             ...events,

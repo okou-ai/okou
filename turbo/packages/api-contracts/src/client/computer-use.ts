@@ -93,18 +93,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       503: true,
     },
   },
-  heartbeat: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/heartbeat",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-      409: true,
-      429: true,
-      503: true,
-    },
-  },
   state: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/state",
@@ -146,18 +134,6 @@ export const computerUseSessionHostsContract: ClientDescriptor<
     path: "/api/computer-use/hosts/:hostId/realtime-token",
     statuses: {
       200: true,
-      401: true,
-      403: true,
-      409: true,
-      429: true,
-      503: true,
-    },
-  },
-  connectionEvent: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/connection-events",
-    statuses: {
-      204: true,
       401: true,
       403: true,
       409: true,

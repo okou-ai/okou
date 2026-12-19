@@ -95,12 +95,12 @@ public actor HostRuntime {
     let generation: Int
     let channel: String
     init?(registration: ComputerUseHostRegistration) {
-      guard let channel = registration.v3Channel, !channel.isEmpty,
+      guard !registration.v3Channel.isEmpty,
         UUID(uuidString: registration.hostId) != nil, registration.connectionGeneration > 0
       else { return nil }
       hostId = registration.hostId
       generation = registration.connectionGeneration
-      self.channel = channel
+      channel = registration.v3Channel
     }
     func body(_ value: JSONValue) -> JSONValue {
       guard case .object(var fields) = value else { return value }
@@ -266,6 +266,7 @@ public actor HostRuntime {
   private func register(generation current: Int) async throws {
     let advertised = await body()
     var registrationBody = advertised
+    // Outgoing API servers require both fields to return the V3 channel.
     registrationBody["livenessMode"] = .string("presence")
     registrationBody["presenceOnly"] = .bool(true)
     try checkGeneration(current)
@@ -406,14 +407,12 @@ public actor HostRuntime {
     state.hostId = nil
     state.accessState = nil
     state.retryAt = nil
-    await executor.stop()
     await publish()
   }
   private func publishConnectionStatus() async {
     guard running, acceptingCommands else { return }
-    let online = presenceReady
-    state.status = online ? "online" : "error"
-    state.lastError = online ? nil : "Computer offline. Reconnect to go online."
+    state.status = presenceReady ? "online" : "error"
+    state.lastError = presenceReady ? nil : "Computer offline. Reconnect to go online."
     await publish()
   }
   private func requestStateRefresh(generation current: Int, connection: Connection) {
@@ -465,7 +464,7 @@ public actor HostRuntime {
     stateDiagnostics.finish(outcome: .authorityRejected)
     running = false
     acceptingCommands = false
-    await executor.stop()
+    await executor.node.revokeAccess()
     await stopPresence()
     state.status = "error"
     state.authorityFailure = .authentication
@@ -479,26 +478,20 @@ public actor HostRuntime {
       return false
     }
     stateDiagnostics.finish(outcome: .authorityRejected, terminalStatus: response.status)
-    if response.status == 426 {
-      acceptingCommands = false
-      await executor.terminateActivePipes()
-      await stopPresence()
-      recordUpgradeRequirement(response)
-      await publish()
-      return true
-    }
-    running = false
+    let upgradeRequired = response.status == 426
+    if !upgradeRequired { running = false }
     acceptingCommands = false
-    await executor.stop()
+    await executor.node.revokeAccess()
     await stopPresence()
-    state.status = "error"
-    state.authorityFailure =
-      response.status == 401
-      ? .authentication : response.status == 403 ? .permissionDenied : .connectionInvalid
-    state.lastError =
-      response.status == 426
-      ? "This version of Okou must be updated."
-      : "Computer Use authority is no longer valid. Go offline and reconnect."
+    if upgradeRequired {
+      recordUpgradeRequirement(response)
+    } else {
+      state.status = "error"
+      state.authorityFailure =
+        response.status == 401
+        ? .authentication : response.status == 403 ? .permissionDenied : .connectionInvalid
+      state.lastError = "Computer Use authority is no longer valid. Go offline and reconnect."
+    }
     await publish()
     return true
   }

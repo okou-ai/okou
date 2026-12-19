@@ -1,17 +1,19 @@
 import type { NodeTunnelSession } from "./session";
 
-interface Control {
+export interface ControlSession {
   readonly session: NodeTunnelSession;
-  readonly direct: boolean;
   readonly ticket: string;
   readonly ticketExp: number;
 }
-type Open = (owner: AbortSignal, existing?: Control) => Promise<Control>;
+type Open = (
+  owner: AbortSignal,
+  existing?: ControlSession,
+) => Promise<ControlSession>;
 interface Entry {
   readonly owner: AbortController;
   users: number;
-  ready: Promise<Control>;
-  active?: Control;
+  ready: Promise<ControlSession>;
+  active?: ControlSession;
   refreshing?: boolean;
 }
 
@@ -27,7 +29,11 @@ export function createControlPool(now: () => number) {
     entry.owner.abort();
     entry.active?.session.close();
   }
-  async function connect(id: string, entry: Entry, opening: Promise<Control>) {
+  async function connect(
+    id: string,
+    entry: Entry,
+    opening: Promise<ControlSession>,
+  ) {
     const [result] = await Promise.allSettled([opening]);
     if (result.status === "rejected") {
       drop(id, entry);

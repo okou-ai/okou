@@ -42,28 +42,6 @@ interface TerminalNavigation {
   active$: Computed<boolean>;
   empty$: Command<void, []>;
 }
-const openTerminal$ = command(
-  async ({ set }, connectionId: string, signal: AbortSignal) => {
-    const response = await set(
-      pairBrowserStream$,
-      connectionId,
-      "terminal",
-      signal,
-    );
-    signal.throwIfAborted();
-    if (response.status !== 200) {
-      return response;
-    }
-    const { stream, close } = response.body.paired;
-    return {
-      status: 200 as const,
-      stream,
-      close,
-      pairingKey: response.body.pairingKey,
-    };
-  },
-);
-
 export function createTerminalSignals(sidebar?: TerminalNavigation) {
   const { view$, client$, ...controls } = createTerminalState();
   const resetView$ = resetSignal();
@@ -105,7 +83,12 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
             update({ phase: "disconnected", control: false });
             return;
           }
-          const response = await set(openTerminal$, connectionId, signal);
+          const response = await set(
+            pairBrowserStream$,
+            connectionId,
+            "terminal",
+            signal,
+          );
           signal.throwIfAborted();
           if (response.status !== 200) {
             update({
@@ -117,7 +100,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
             return;
           }
 
-          const { stream, close, pairingKey } = response;
+          const { stream, close, pairingKey } = response.body;
           signal.addEventListener("abort", close, { once: true });
           const owner = set(resetView$, signal);
           const [outcome] = await Promise.allSettled([

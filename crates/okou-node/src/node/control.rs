@@ -450,7 +450,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 }
             }
             ControlMessage::AccessRevoked => {
-                tracing::warn!("Access revoked; closing tunnel sessions and pipes");
+                tracing::warn!("Access revoked; closing tunnel sessions");
                 ctx.revoke_all();
             }
             ControlMessage::Goaway { reason } => ctx.send_goaway(&reason),

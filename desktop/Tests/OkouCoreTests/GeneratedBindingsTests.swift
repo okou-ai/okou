@@ -70,9 +70,6 @@ final class GeneratedBindingsTests: XCTestCase {
       """#)
     XCTAssertEqual(registration.v3Channel, "host-channel")
     XCTAssertEqual(registration.connectionGeneration, 3)
-    let state = try decode(
-      ComputerUseHostState.self, #"{"ok":true,"hostId":"host","hasPendingCommands":false}"#)
-    XCTAssertTrue(state.ok)
   }
 
   func testStateAndUpgradeRequiredDecode() throws {

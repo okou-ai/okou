@@ -46,20 +46,12 @@ public actor CommandExecutor {
     return capabilities
   }
 
-  public func terminateActivePipes() async {
-    await node.revokeAccess()
-  }
-
   public func permissions() async -> JSONValue {
     permissionsProvider.state()
   }
 
   public func requestPermission(screenRecording: Bool) async -> JSONValue {
     await permissionsProvider.request(screenRecording: screenRecording)
-  }
-
-  public func stop() async {
-    await terminateActivePipes()
   }
 }
 

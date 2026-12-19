@@ -81,8 +81,6 @@ const computerUseRuntimeBodySchema = object({
 
 const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
   installationId: hostInstallationIdSchema,
-  livenessMode: literal("presence").optional(),
-  presenceOnly: boolean().optional(),
 });
 
 export const computerUseHostSchema = object({
@@ -99,7 +97,7 @@ export const computerUseHostSchema = object({
   createdAt: string(),
 });
 
-export const computerUseHeartbeatResponseSchema = object({
+const computerUseHostStateResponseSchema = object({
   ok: literal(true),
   hostId: string(),
   /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
@@ -269,9 +267,7 @@ export const computerUseSessionHostsContract = c.router({
         hostId: uuid(),
         // Installed Desktop 1.36.x decoders require this field on registration.
         rendezvous: literal(false),
-        v3Channel: string().optional(),
-        livenessMode: zEnum(["heartbeat", "presence"]).optional(),
-        presenceOnly: boolean().optional(),
+        v3Channel: string().min(1),
         /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
         irohRelays: array(irohRelayUrlSchema).optional(),
         /** Short-lived signed Ed25519 relay auth token (`okr1.`) for Tunnel v3. */
@@ -282,22 +278,6 @@ export const computerUseSessionHostsContract = c.router({
     },
     summary: "Register a computer-use host bound to the current Clerk session",
   },
-  heartbeat: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/heartbeat",
-    headers: authHeadersSchema,
-    pathParams: sessionHostPathParamsSchema,
-    body: computerUseRuntimeBodySchema.extend(
-      sessionHostGenerationSchema.shape,
-    ),
-    responses: {
-      200: computerUseHeartbeatResponseSchema.extend({
-        hasPendingCommands: boolean(),
-      }),
-      ...sessionHostResponses,
-    },
-    summary: "Refresh the current session's computer-use host",
-  },
   state: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/state",
@@ -307,9 +287,7 @@ export const computerUseSessionHostsContract = c.router({
       sessionHostGenerationSchema.shape,
     ),
     responses: {
-      200: computerUseHeartbeatResponseSchema.extend({
-        hasPendingCommands: boolean(),
-      }),
+      200: computerUseHostStateResponseSchema,
       ...sessionHostResponses,
     },
     summary: "Synchronize changed computer-use host state",
@@ -359,18 +337,6 @@ export const computerUseSessionHostsContract = c.router({
     body: sessionHostGenerationSchema,
     responses: { 200: ablyTokenRequestSchema, ...sessionHostResponses },
     summary: "Issue realtime credentials for this authorized host generation",
-  },
-  connectionEvent: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/connection-events",
-    headers: authHeadersSchema,
-    pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema.extend({
-      event: zEnum(["ready", "unavailable"]),
-      reasonCode: number().int().optional(),
-    }),
-    responses: { 204: c.noBody(), ...sessionHostResponses },
-    summary: "Report a host notification transition without changing liveness",
   },
   stop: {
     method: "POST",

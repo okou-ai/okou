@@ -80,8 +80,7 @@ const readResources$ = command(
     const control = await set(acquireControl$, id, signal);
     signal.throwIfAborted();
     const authenticatedMs = Math.round(monotonicNow() - started);
-    const { session, ticket, release: close } = control;
-    signal.addEventListener("abort", close, { once: true });
+    const { session, ticket, release } = control;
     const consume = async () => {
       signal.throwIfAborted();
       const result = await nodeTunnelFetch(session, "svc:resources", {
@@ -100,7 +99,7 @@ const readResources$ = command(
         const at = monotonicNow();
         if (traffic.length === 0) {
           captureNodeResourceStartup({
-            direct: control.direct,
+            direct: session.welcome.transportPath === "direct",
             authenticatedMs,
             firstDataMs: Math.round(at - started),
           });
@@ -127,10 +126,7 @@ const readResources$ = command(
       }
       return true;
     };
-    return consume().finally(() => {
-      signal.removeEventListener("abort", close);
-      close();
-    });
+    return consume().finally(release);
   },
 );
 

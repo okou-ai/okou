@@ -689,7 +689,7 @@ describe("node tunnel routes", () => {
     expect(staleRes.body.error.code).toBe("INVALID_IROH_TRANSPORT");
   });
 
-  it("returns 503 IROH_TRANSPORT_UNAVAILABLE when a V3 host lacks verified irohTransport, delivers relay.okou.site relays + 24-hour tokens, and refreshes tokens on heartbeat past 5 minutes", async () => {
+  it("returns 503 IROH_TRANSPORT_UNAVAILABLE when a V3 host lacks verified irohTransport, delivers relay.okou.site relays + 24-hour tokens, and refreshes tokens on state sync after five minutes", async () => {
     const brokenOwner = member();
     const healthyOwner = member();
     const computerUse = createComputerUseBddApi(context);
@@ -737,7 +737,7 @@ describe("node tunnel routes", () => {
     expect(unavailable.body.error.code).toBe("IROH_TRANSPORT_UNAVAILABLE");
 
     // 2. Healthy V3 host receives relay.okou.site relays + signed 24-hour token
-    // on register, heartbeat, and /v3/connect.
+    // on register, state, and /v3/connect.
     const installId = randomUUID();
     const healthyIdentity = makeIrohTransport(installId);
     const healthyV3Host = await computerUse.startComputerUseHost(healthyOwner, {
@@ -763,11 +763,11 @@ describe("node tunnel routes", () => {
       healthyOwner.orgId,
     );
 
-    // 3. More than 5 minutes later (> 300s proof skew window), heartbeats
+    // 3. More than 5 minutes later (> 300s proof skew window), state updates
     // omitting irohTransport succeed, keep verified irohTransport live, and
     // return the full relay list with a freshly signed 24-hour token.
     await withMockNowForTest(now() + 600_000, async () => {
-      const hb = await computerUse.heartbeatComputerUseHost(
+      const state = await computerUse.syncComputerUseHostState(
         healthyV3Host.connection,
         {
           installationId: installId,
@@ -778,13 +778,13 @@ describe("node tunnel routes", () => {
           ],
         },
       );
-      expect(hb.ok).toBeTruthy();
-      expect(hb.irohRelays).toStrictEqual([
+      expect(state.ok).toBeTruthy();
+      expect(state.irohRelays).toStrictEqual([
         "https://wnam.relay.okou.site",
         "https://weur.relay.okou.site",
       ]);
       expect(
-        verifyRelayToken(hb.irohRelayToken ?? "", publicKeyBase64Url),
+        verifyRelayToken(state.irohRelayToken ?? "", publicKeyBase64Url),
       ).toMatchObject({
         env: "staging",
         userId: healthyOwner.userId,
@@ -855,7 +855,7 @@ describe("node tunnel routes", () => {
           return new HttpResponse("bad gateway", { status: 502 });
         }),
       );
-      await computerUse.heartbeatComputerUseHost(host.connection, {
+      await computerUse.syncComputerUseHostState(host.connection, {
         installationId: installId,
         hostName: "Fail-Closed V3 Mac",
         supportedCapabilities: [
@@ -1126,7 +1126,7 @@ describe("node tunnel routes", () => {
 
     // A dial can race a home relay change. Keep the advertised AP candidate
     // even when the last signed registration still lists US first.
-    await computerUse.heartbeatComputerUseHost(cnHost.connection, {
+    await computerUse.syncComputerUseHostState(cnHost.connection, {
       installationId: cnInstall,
       hostName: "Entitled CN DGX",
       supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],
@@ -1167,7 +1167,7 @@ describe("node tunnel routes", () => {
     // Removing AP from configuration revokes it even if still advertised.
     mockEnv("OKOU_RELAY_CN2_AP_URL", undefined);
     const cnIdentityUsHome = makeIrohTransport(cnInstall);
-    const hbUsOnly = await computerUse.heartbeatComputerUseHost(
+    const usState = await computerUse.syncComputerUseHostState(
       cnHost.connection,
       {
         installationId: cnInstall,
@@ -1182,13 +1182,13 @@ describe("node tunnel routes", () => {
         },
       },
     );
-    expect(hbUsOnly.irohRelays).toStrictEqual([
+    expect(usState.irohRelays).toStrictEqual([
       US_CN2_URL,
       "https://wnam.relay.okou.site",
       "https://apac.relay.okou.site",
     ]);
     expect(
-      verifyRelayToken(hbUsOnly.irohRelayToken ?? "", entitledPubKey).scopes,
+      verifyRelayToken(usState.irohRelayToken ?? "", entitledPubKey).scopes,
     ).toStrictEqual(["standard", "cn2-us"]);
 
     context.mocks.ably.presenceGet.mockResolvedValue({
@@ -1221,7 +1221,7 @@ describe("node tunnel routes", () => {
 
     // Returning to a standard home keeps the configured US candidate.
     const cnIdentityCfFallback = makeIrohTransport(cnInstall);
-    await computerUse.heartbeatComputerUseHost(cnHost.connection, {
+    await computerUse.syncComputerUseHostState(cnHost.connection, {
       installationId: cnInstall,
       hostName: "Entitled CN DGX",
       supportedCapabilities: ["node.v3.presence.v1", NODE_TUNNEL_V3_CAPABILITY],

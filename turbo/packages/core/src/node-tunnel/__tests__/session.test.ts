@@ -95,7 +95,7 @@ describe("Control session ownership", () => {
           return stream.accept();
         }),
       );
-      return { session, direct: false, ticket: "ticket", ticketExp: 1000 };
+      return { session, ticket: "ticket", ticketExp: 1000 };
     };
     const terminal = new AbortController();
     const desktop = new AbortController();
@@ -143,7 +143,7 @@ describe("Control session ownership", () => {
         await active.session.reauth("second");
         return { ...active, ticket: "second", ticketExp: 500 };
       }
-      return { session, direct: true, ticket: "first", ticketExp: 100 };
+      return { session, ticket: "first", ticketExp: 100 };
     });
     time = 75000;
     const [, sibling] = await Promise.all([

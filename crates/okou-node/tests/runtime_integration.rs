@@ -228,9 +228,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
             then.status(200).json_body(json!({
                 "hostId": host_id_reg,
                 "connectionGeneration": 1,
-                "v3Channel": "host",
-                "livenessMode": "presence",
-                "presenceOnly": true
+                "v3Channel": "host"
             }));
         })
         .await;
@@ -252,7 +250,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
     let authed_client = ApiClient::with_token_manager(api_server.base_url(), manager).unwrap();
     let reg = authed_client.register_host(&enroll_body).await.unwrap();
     assert_eq!(reg.host_id, host_id);
-    assert_eq!(reg.v3_channel.as_deref(), Some("host"));
+    assert_eq!(reg.v3_channel, "host");
 
     authed_client.revoke_host(&host_id).await.unwrap();
     revoke_mock.assert_async().await;

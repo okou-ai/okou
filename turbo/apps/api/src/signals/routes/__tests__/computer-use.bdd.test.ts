@@ -179,10 +179,7 @@ describe("desktop computer-use runtime", () => {
     });
 
     await api.stopComputerUseHost(host.connection);
-    const heartbeat = await api.requestComputerUseHeartbeat(
-      host.connection,
-      [409],
-    );
+    const state = await api.requestComputerUseHostState(host.connection, [409]);
     const stopped = await api.listComputerUseHosts(member);
     const restarted = await api.startComputerUseHost(member, {
       installationId,
@@ -190,7 +187,7 @@ describe("desktop computer-use runtime", () => {
     });
     const relisted = await api.listComputerUseHosts(member);
 
-    expect(heartbeat.body).toMatchObject({
+    expect(state.body).toMatchObject({
       error: {
         message: "Computer-use host connection is no longer authorized",
       },
@@ -211,44 +208,23 @@ describe("desktop computer-use runtime", () => {
     ]);
   });
 
-  it("computer-use.bdd-016 keeps multiple active hosts and lets a stale heartbeat recover", async () => {
+  it("computer-use.bdd-016 keeps multiple installations and stops only the selected host", async () => {
     const api = createComputerUseBddApi(context);
     const member = createBddApi(context).user({ orgRole: "org:member" });
-    const startedAt = now();
-    mockNow(startedAt);
     await publicPlanLifecycle(context, member).update("active");
     const office = await api.startComputerUseHost(member, {
       hostName: "Office Mac",
     });
-    const firstHeartbeat = await api.heartbeatComputerUseHost(
-      office.connection,
-      { hostName: "Office Mac" },
-    );
-    mockNow(startedAt + 120_000);
     const studio = await api.startComputerUseHost(member, {
       hostName: "Studio Mac",
     });
 
-    const recoveredHeartbeat = await api.heartbeatComputerUseHost(
-      office.connection,
-      { hostName: "Office Mac" },
-    );
     const listing = await api.listComputerUseHosts(member);
     const stopped = await api.stopComputerUseHost(studio.connection);
     const recovered = await api.startComputerUseHost(member, {
       hostName: "Recovered Desktop",
     });
 
-    expect(firstHeartbeat).toStrictEqual({
-      ok: true,
-      hostId: office.hostId,
-      hasPendingCommands: false,
-    });
-    expect(recoveredHeartbeat).toStrictEqual({
-      ok: true,
-      hostId: office.hostId,
-      hasPendingCommands: false,
-    });
     expect(studio.hostId).not.toBe(office.hostId);
     expect(listing.hosts).toHaveLength(2);
     expect(listing.hosts).toStrictEqual(
@@ -281,12 +257,11 @@ describe("desktop computer-use runtime", () => {
       await publicPlanLifecycle(context, member).update("active");
       await api.startComputerUseHost(member, {
         hostName: "Other Desktop",
-        supportedCapabilities: ["apps.list"],
       });
       const notesHost = await api.startComputerUseHost(member, {
         hostName: "Apple Notes Desktop",
         supportedCapabilities: [
-          "app.state",
+          "node.resources.v1",
           "node.tunnel.v3",
           "node.v3.presence.v1",
           "node.service.v1",
@@ -313,7 +288,7 @@ describe("desktop computer-use runtime", () => {
           id: notesHost.hostId,
           displayName: "Apple Notes Desktop",
           supportedCapabilities: [
-            "app.state",
+            "node.resources.v1",
             "node.tunnel.v3",
             "node.v3.presence.v1",
             "node.service.v1",

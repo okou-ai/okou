@@ -186,7 +186,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
       "terminal",
       context.signal,
     );
-    expect(pairedTerminal?.status).toBe(200);
+    expect(pairedTerminal.status).toBe(200);
     expect(dialer).toHaveBeenCalledTimes(1);
     expect(dialer).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -211,7 +211,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
       "desktop",
       context.signal,
     );
-    expect(pairedDesktop?.status).toBe(200);
+    expect(pairedDesktop.status).toBe(200);
     expect(openedStreams).toContainEqual(
       expect.objectContaining({
         target: "svc:control",

@@ -22,13 +22,6 @@ public enum ApiRoutes {
     method: "POST", path: "/api/computer-use/hosts/register"
   )
 
-  /// Refresh the current session's computer-use host
-  public static func computerUseHostHeartbeat(hostId: String) -> ApiRoute {
-    ApiRoute(
-      method: "POST",
-      path: "/api/computer-use/hosts/\(pathSegment(hostId))/heartbeat")
-  }
-
   /// Synchronize changed computer-use host state
   public static func computerUseHostState(hostId: String) -> ApiRoute {
     ApiRoute(
@@ -55,13 +48,6 @@ public enum ApiRoutes {
     ApiRoute(
       method: "POST",
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/realtime-token")
-  }
-
-  /// Report a host notification transition without changing liveness
-  public static func computerUseHostConnectionEvent(hostId: String) -> ApiRoute {
-    ApiRoute(
-      method: "POST",
-      path: "/api/computer-use/hosts/\(pathSegment(hostId))/connection-events")
   }
 
   /// Stop the current session's computer-use host connection

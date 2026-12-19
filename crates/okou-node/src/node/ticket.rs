@@ -76,7 +76,6 @@ pub struct TicketClaims {
     pub exp: u64,
     pub access_version: Option<AccessVersion>,
     pub access_exp: Option<u64>,
-    pub jti: String,
     /// Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim).
     pub endpoint_id: Option<String>,
     pub bridge: Option<BridgeGrant>,
@@ -207,7 +206,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     if payload.exp <= now || payload.access_exp.is_some_and(|end| end <= now) {
         return Err(TicketError::Expired);
     }
-    if payload.link.is_some() {
+    if payload.link.is_some() || payload.jti.is_empty() {
         return Err(TicketError::Invalid);
     }
     let (service, scope) = match (payload.scope.as_slice(), payload.operations) {
@@ -248,7 +247,6 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         exp: payload.exp,
         access_version: payload.access_version,
         access_exp: payload.access_exp,
-        jti: payload.jti,
         endpoint_id: payload.eid,
         bridge: payload.bridge,
     })

@@ -59,9 +59,6 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
   return {
     // Every Desktop registers with its installation; a new one per start
     // unless the test is exercising reactivation of the same installation.
-    ...(options.supportedCapabilities?.includes("node.v3.presence.v1")
-      ? { presenceOnly: true, livenessMode: "presence" as const }
-      : {}),
     installationId: options.installationId ?? randomUUID(),
     hostName: options.hostName ?? "BDD Desktop",
     appVersion: options.appVersion ?? "1.9.1",
@@ -304,20 +301,19 @@ export function createComputerUseBddApi(
       });
     },
 
-    async heartbeatComputerUseHost(
+    async syncComputerUseHostState(
       connection: ComputerUseTestConnection,
       options: ComputerUseHostStartOptions = {},
     ): Promise<{
       readonly ok: true;
       readonly hostId: string;
-      readonly hasPendingCommands: boolean;
       readonly irohRelays?: readonly string[];
       readonly irohRelayToken?: string;
     }> {
       return await run(async () => {
         const baseRequest = hostRequest(connection);
         const response = await accept(
-          sessionHostsClient().heartbeat({
+          sessionHostsClient().state({
             ...baseRequest,
             ...(options.headers ? { extraHeaders: options.headers } : {}),
             body: {
@@ -331,13 +327,13 @@ export function createComputerUseBddApi(
       });
     },
 
-    async requestComputerUseHeartbeat(
+    async requestComputerUseHostState(
       connection: ComputerUseTestConnection | null,
       statuses: readonly (200 | 401 | 409)[],
     ) {
       return await run(async () => {
         return await accept(
-          sessionHostsClient().heartbeat({
+          sessionHostsClient().state({
             ...hostRequest(connection),
             body: {
               ...hostRuntimeBody(),

@@ -206,24 +206,15 @@ function Dashboard({
   name,
   signals,
   supported,
-  desktopUpdateRequired,
 }: {
   readonly signals: NodeSidebarSignals["dashboard"];
   readonly name: string;
   readonly supported: boolean;
-  readonly desktopUpdateRequired: boolean;
 }) {
   const { t } = useTranslation();
   const data = useGet(signals.sample$);
   return (
     <div className="@container grid min-h-0 content-start gap-4 overflow-y-auto p-4 text-xs tabular-nums @lg:p-5">
-      {desktopUpdateRequired && (
-        <p className="text-sm text-muted-foreground">
-          {t(($) => {
-            return $.remoteDesktop.unsupported;
-          })}
-        </p>
-      )}
       {!supported || data === null ? (
         <p role="status">
           {t(($) => {
@@ -420,7 +411,6 @@ function NodePanel({
             name={title}
             signals={panel.dashboard}
             supported={!!device?.supportsResources}
-            desktopUpdateRequired={!!device?.desktopUpdateRequired}
           />
         </TabsContent>
         {terminal && terminalOpen && (

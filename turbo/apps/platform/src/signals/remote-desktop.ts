@@ -114,7 +114,8 @@ function desktopMount(
           }
           return;
         }
-        const expiresAt = now() + issued.body.lifetimeMs;
+        // The Node limits each paired interactive stream to 15 minutes.
+        const expiresAt = now() + 15 * 60_000;
         const lifetime = set(resetSession$, signal);
         const preference = get(preference$);
         await runDesktopClient(

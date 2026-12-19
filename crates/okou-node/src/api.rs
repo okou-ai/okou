@@ -109,6 +109,7 @@ pub struct HostPermissions {
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterBody {
     pub installation_id: String,
+    // Outgoing API servers require these flags to return the V3 presence channel.
     pub liveness_mode: &'static str,
     pub presence_only: bool,
     pub host_name: String,
@@ -144,7 +145,7 @@ pub struct HostEnrollResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterResponse {
-    pub v3_channel: Option<String>,
+    pub v3_channel: String,
     pub host_id: String,
     pub connection_generation: i64,
     #[serde(default)]

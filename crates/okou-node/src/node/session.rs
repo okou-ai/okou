@@ -583,13 +583,7 @@ async fn serve_stream(
         }
         Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
             let claims = policy.claims();
-            let shared = claims.service == Some(super::ticket::Service::Control);
-            let remaining = Duration::from_secs(if shared {
-                900
-            } else {
-                claims.exp.saturating_sub(ctx.now_unix())
-            });
-            let _ = timeout(remaining, async {
+            let _ = timeout(Duration::from_secs(15 * 60), async {
                 if scope == super::ticket::SCOPE_SCREEN
                     && open.pair_id.is_none()
                     && let Some(sender) = interactive.clipboard()
@@ -602,19 +596,14 @@ async fn serve_stream(
                     slot.send(stream);
                     return Ok(());
                 }
-                let id = match (shared, open.pair_id) {
-                    (true, Some(pair)) => {
-                        format!("{}/{}/{scope}/{pair}", claims.sub, interactive.session_id)
-                    }
-                    (false, None) => claims.jti.clone(),
-                    _ => {
-                        reject(&mut stream, "unauthorized", "Invalid stream pairing").await;
-                        return Ok(());
-                    }
+                let Some(pair) = open.pair_id else {
+                    reject(&mut stream, "unauthorized", "Missing stream pairing").await;
+                    return Ok(());
                 };
+                let id = format!("{}/{}/{scope}/{pair}", claims.sub, interactive.session_id);
                 let secret = match ctx.v3() {
-                    Some(client) if shared => client.pair(id).await,
-                    _ => None,
+                    Some(client) => client.pair(id).await,
+                    None => None,
                 };
                 let Some(secret) = secret else {
                     reject(&mut stream, "unauthorized", "Missing service pairing").await;

@@ -910,7 +910,7 @@ test("opening the active desktop from the folder again preserves watch-only mode
   );
 });
 
-function mockDevice(connectionId: string, desktopUpdateRequired?: true) {
+function mockDevice(connectionId: string) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -918,7 +918,6 @@ function mockDevice(connectionId: string, desktopUpdateRequired?: true) {
           id: connectionId,
           displayName: "Build Mac",
           ownerAccess: true,
-          desktopUpdateRequired,
           serviceSessions: true,
           supportsTunnelV3: true,
           accessAllowed: false,
@@ -927,7 +926,7 @@ function mockDevice(connectionId: string, desktopUpdateRequired?: true) {
             {
               id: connectionId,
               kind: "desktop",
-              supportsRemoteDesktop: !desktopUpdateRequired,
+              supportsRemoteDesktop: true,
               supportsTerminal: true,
               displayName: "Build Mac",
               lastSeenAt: null,
@@ -939,22 +938,6 @@ function mockDevice(connectionId: string, desktopUpdateRequired?: true) {
     });
   });
 }
-
-test("the dashboard explains how to restore desktop on an outdated host", async () => {
-  mockDevice(crypto.randomUUID(), true);
-  arrangeDesktop();
-  await setupPage({
-    context,
-    path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
-  });
-  click(await findFastControl("link", /Build Mac/));
-  await expect(
-    screen.findByText(
-      "Update Okou Node or Okou Desktop on this computer to use remote desktop.",
-    ),
-  ).resolves.toBeInTheDocument();
-});
 
 test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
   const connectionId = crypto.randomUUID();

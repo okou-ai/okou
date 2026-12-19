@@ -176,19 +176,12 @@ function terminalFeatures(
 
 function browserFeatures(
   capabilities: readonly string[],
-): Pick<
-  RemoteDeviceDirectoryItem,
-  "ownerAccess" | "desktopUpdateRequired" | "supportsResources"
-> {
+): Pick<RemoteDeviceDirectoryItem, "ownerAccess" | "supportsResources"> {
   if (!supportsTunnelV3(capabilities)) {
     return {};
   }
-  const outdatedScreen =
-    capabilities.includes("node.screen.v1") &&
-    !capabilities.includes(NODE_SCREEN_CAPABILITY);
   return {
     ownerAccess: true,
-    ...(outdatedScreen ? { desktopUpdateRequired: true } : {}),
     supportsResources: capabilities.includes(NODE_RESOURCES_CAPABILITY),
   };
 }
@@ -378,7 +371,7 @@ export const readRemoteDeviceDirectory$ = command(
       // Each availability check revalidates host authority through the database.
       if (requested && host) {
         const result = await settle(
-          set(computerUseHostAvailability$, host, nowDate(), signal),
+          set(computerUseHostAvailability$, host, signal),
           signal,
         );
         signal.throwIfAborted();

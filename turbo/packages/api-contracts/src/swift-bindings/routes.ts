@@ -29,10 +29,6 @@ export const swiftRouteBindings = [
     route: computerUseSessionHostsContract.register,
   },
   {
-    swiftName: "computerUseHostHeartbeat",
-    route: computerUseSessionHostsContract.heartbeat,
-  },
-  {
     swiftName: "computerUseHostState",
     route: computerUseSessionHostsContract.state,
   },
@@ -47,10 +43,6 @@ export const swiftRouteBindings = [
   {
     swiftName: "computerUseHostRealtimeToken",
     route: computerUseSessionHostsContract.realtimeToken,
-  },
-  {
-    swiftName: "computerUseHostConnectionEvent",
-    route: computerUseSessionHostsContract.connectionEvent,
   },
   {
     swiftName: "computerUseHostStop",

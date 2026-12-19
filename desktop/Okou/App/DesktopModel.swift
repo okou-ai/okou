@@ -497,7 +497,7 @@ final class DesktopModel: ObservableObject {
     }
   }
   func stopShellSessions() {
-    perform { await self.executor.terminateActivePipes() }
+    perform { await self.executor.node.revokeAccess() }
   }
   func setKeepAwake(_ enabled: Bool) {
     do {

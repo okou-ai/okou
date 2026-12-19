@@ -1,7 +1,6 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
-import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   workspaceFileSearchResponseSchema,
   type WorkspaceFileSearchResponse,
@@ -30,7 +29,10 @@ import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootVersion$ } from "./root-signal.ts";
 import { waitLoopUntil } from "./utils.ts";
 
-import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
+import {
+  createControlPool,
+  type ControlSession,
+} from "@okouai/core/node-tunnel/control-pool";
 
 const NODE_REQUEST_TIMEOUT_MS = 16_000;
 const TIMED_OUT = Symbol("timed out");
@@ -77,17 +79,6 @@ const controlPool$ = computed((get) => {
   return createControlPool(now);
 });
 
-function controlServices(): NodeTunnelService[] {
-  return ["svc:meta", "svc:fs", "svc:resources"];
-}
-
-type ControlSessionEntry = {
-  session: NodeTunnelSession;
-  direct: boolean;
-  ticket: string;
-  ticketExp: number;
-};
-
 const defaultPureBrowserIrohDialer = createIrohWasmDialer();
 const pureBrowserIrohDialerState$ = state<{
   readonly dial: PureBrowserIrohDialer;
@@ -124,9 +115,9 @@ async function acquireControlV3(params: {
   readonly connectionId: string;
   readonly started: number;
   readonly owner: AbortSignal;
-  readonly existing: ControlSessionEntry | undefined;
+  readonly existing: ControlSession | undefined;
   readonly pureBrowserDialer: PureBrowserIrohDialer;
-}): Promise<ControlSessionEntry> {
+}): Promise<ControlSession> {
   const { api, connectionId, started, owner, existing, pureBrowserDialer } =
     params;
   using loopback = existing ? undefined : await probeLoopback(owner);
@@ -135,7 +126,7 @@ async function acquireControlV3(params: {
       body: {
         connectionId,
         ...(loopback ? { bridge: loopback.proof } : {}),
-        services: controlServices(),
+        services: ["svc:meta", "svc:fs", "svc:resources"],
       },
       query: { service: "control" },
       fetchOptions: { signal: owner },
@@ -176,7 +167,6 @@ async function acquireControlV3(params: {
   captureNodeSession(direct, Math.round(monotonicNow() - started));
   return {
     session: connected.session,
-    direct,
     ticket: v3Response.body.ticket,
     ticketExp: v3Response.body.ticketExp,
   };

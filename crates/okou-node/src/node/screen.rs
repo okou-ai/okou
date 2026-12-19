@@ -190,11 +190,9 @@ async fn serve_after_flags(
     stream.write_u8(u8::from(local_cursor)).await?;
     stream.flush().await?;
 
-    // The native stream selector is part of the deployed OKS2 wire format.
-    // Decline any alternate mode and keep all frames on this paired stream.
+    // OKS2 reserves a zero-length offer for in-stream video.
     if timeout(Duration::from_secs(12), stream.read_u32()).await?? != 0 {
-        stream.write_u8(0).await?;
-        stream.flush().await?;
+        return Err(invalid());
     }
     let (sent, pending) = mpsc::channel(MAX_PENDING);
     sent.try_send(PendingFrame::Probe).map_err(|_| invalid())?;
@@ -411,57 +409,52 @@ mod tests {
     async fn v3_waits_for_the_first_decode_without_blocking_input_or_cursor() {
         use crate::node::iroh::stream::IrohBiStream;
         let (client, server, _client_endpoint, _server_endpoint) = screen_connections().await;
-        for selector in [0, 1] {
-            let (send, recv) = client.open_bi().await.unwrap();
-            let mut viewer = IrohBiStream::new(send, recv);
-            viewer.write_u8(AVC).await.unwrap();
-            let (send, recv) = server.accept_bi().await.unwrap();
-            let mut host = IrohBiStream::new(send, recv);
-            let flags = host.read_u8().await.unwrap();
-            let (input, mut commands) = duplex(64);
-            let (mut helper, output) = duplex(64);
-            let (_sender, streams) = mpsc::channel(1);
-            let capture =
-                serve_after_flags(host, flags, input, output, streams, [0; 32], server.clone());
-            let client = async {
-                helper.write_all(&[0, 8, 0, 8, AVC]).await.unwrap();
-                let mut header = [0; 6];
-                viewer.read_exact(&mut header).await.unwrap();
-                assert_eq!(header, [0, 8, 0, 8, AVC, 1]);
-                viewer.write_u32(selector).await.unwrap();
-                if selector != 0 {
-                    assert_eq!(viewer.read_u8().await.unwrap(), 0);
+        let (send, recv) = client.open_bi().await.unwrap();
+        let mut viewer = IrohBiStream::new(send, recv);
+        viewer.write_u8(AVC).await.unwrap();
+        let (send, recv) = server.accept_bi().await.unwrap();
+        let mut host = IrohBiStream::new(send, recv);
+        let flags = host.read_u8().await.unwrap();
+        let (input, mut commands) = duplex(64);
+        let (mut helper, output) = duplex(64);
+        let (_sender, streams) = mpsc::channel(1);
+        let capture =
+            serve_after_flags(host, flags, input, output, streams, [0; 32], server.clone());
+        let client = async {
+            helper.write_all(&[0, 8, 0, 8, AVC]).await.unwrap();
+            let mut header = [0; 6];
+            viewer.read_exact(&mut header).await.unwrap();
+            assert_eq!(header, [0, 8, 0, 8, AVC, 1]);
+            viewer.write_u32(0).await.unwrap();
+            let mut probe = [0; 5];
+            viewer.read_exact(&mut probe).await.unwrap();
+            assert_eq!(probe, [0; 5]);
+            viewer.write_u8(0).await.unwrap();
+            let mut mode = [0; 4];
+            commands.read_exact(&mut mode).await.unwrap();
+            assert_eq!(&mode, b"1\nV\n");
+            for kind in [KEY, CURSOR, DELTA] {
+                let packet = [kind, 0, 0, 0, 2, 7, 8];
+                helper.write_all(&packet).await.unwrap();
+                let mut frame = [0; 7];
+                viewer.read_exact(&mut frame).await.unwrap();
+                assert_eq!(frame, packet);
+                if kind == CURSOR {
+                    viewer.write_all(&[3, 0, 0, 4, 0, 5]).await.unwrap();
+                    let mut pointer = [0; 8];
+                    commands.read_exact(&mut pointer).await.unwrap();
+                    assert_eq!(&pointer, b"P 0 4 5\n");
+                    assert!(futures_util::poll!(Box::pin(commands.read_u8())).is_pending());
+                    viewer.write_u8(0).await.unwrap();
+                    let mut grant = [0; 2];
+                    commands.read_exact(&mut grant).await.unwrap();
+                    assert_eq!(&grant, b"G\n");
                 }
-                let mut probe = [0; 5];
-                viewer.read_exact(&mut probe).await.unwrap();
-                assert_eq!(probe, [0; 5]);
-                viewer.write_u8(0).await.unwrap();
-                let mut mode = [0; 4];
-                commands.read_exact(&mut mode).await.unwrap();
-                assert_eq!(&mode, b"1\nV\n");
-                for kind in [KEY, CURSOR, DELTA] {
-                    let packet = [kind, 0, 0, 0, 2, 7, 8];
-                    helper.write_all(&packet).await.unwrap();
-                    let mut frame = [0; 7];
-                    viewer.read_exact(&mut frame).await.unwrap();
-                    assert_eq!(frame, packet);
-                    if kind == CURSOR {
-                        viewer.write_all(&[3, 0, 0, 4, 0, 5]).await.unwrap();
-                        let mut pointer = [0; 8];
-                        commands.read_exact(&mut pointer).await.unwrap();
-                        assert_eq!(&pointer, b"P 0 4 5\n");
-                        assert!(futures_util::poll!(Box::pin(commands.read_u8())).is_pending());
-                        viewer.write_u8(0).await.unwrap();
-                        let mut grant = [0; 2];
-                        commands.read_exact(&mut grant).await.unwrap();
-                        assert_eq!(&grant, b"G\n");
-                    }
-                }
-            };
-            tokio::select! {
-                result = capture => panic!("capture ended early {result:?}"),
-                result = timeout(Duration::from_secs(2), client) => result.unwrap(),
             }
+        };
+        tokio::select! {
+            result = capture => panic!("capture ended early {result:?}"),
+            result = timeout(Duration::from_secs(2), client) => result.unwrap(),
         }
     }
 

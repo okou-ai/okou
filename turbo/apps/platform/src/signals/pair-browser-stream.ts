@@ -23,7 +23,7 @@ export const pairBrowserStream$ = command(
     }
     const lease = control.value;
     signal.throwIfAborted();
-    const { session, direct, release } = lease;
+    const { session, release } = lease;
     const pair = async () => {
       const response = await accept(
         get(apiClient$)(nodeTunnelContract).pairStream({
@@ -52,16 +52,12 @@ export const pairBrowserStream$ = command(
         status: 200 as const,
         body: {
           pairingKey: response.body.pairingKey,
-          lifetimeMs: 900_000,
-          paired: {
-            session,
-            stream,
-            direct,
-            ensureFresh: lease.ensureFresh,
-            close() {
-              stream.reset("cancelled", "Interactive stream closed");
-              release();
-            },
+          session,
+          stream,
+          ensureFresh: lease.ensureFresh,
+          close() {
+            stream.reset("cancelled", "Interactive stream closed");
+            release();
           },
         },
       };

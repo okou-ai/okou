@@ -315,7 +315,7 @@ final class NodeProcessManagerTests: XCTestCase {
       ])
 
     // Revocation ends every session inside the node.
-    await executor.terminateActivePipes()
+    await manager.revokeAccess()
     XCTAssertEqual(node.messageTypes.last, "accessRevoked")
 
     await manager.stop()
@@ -413,7 +413,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(changes.value, afterInitial)
 
     // Always requests a freshly signed proof even when cached proof is < 1 s old
-    // (never reuses cached proof across registration/heartbeat calls).
+    // (never reuses cached proof across registration/state calls).
     let freshTask = Task {
       await manager.freshIrohTransport(timeout: .seconds(2))
     }
