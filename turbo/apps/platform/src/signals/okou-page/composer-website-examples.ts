@@ -90,9 +90,16 @@ export function createWebsiteExampleSignals(
       await set(usePrompt$, prompt, keepOpen, signal);
     },
   );
+  const query$ = state("");
+  const category$ = state<WebsiteExampleCategory>("all");
+  const resetFilters$ = command(({ set }) => {
+    set(category$, "all");
+    set(query$, "");
+  });
   return {
-    query$: state(""),
-    category$: state<WebsiteExampleCategory>("all"),
+    query$,
+    category$,
+    resetFilters$,
     choose$,
   };
 }

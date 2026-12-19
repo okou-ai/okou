@@ -51,7 +51,7 @@ export function ComposerWebsiteExamples({
   const category = useGet(filters.category$);
   const setCategory = useSet(filters.category$);
   const query = useGet(filters.query$);
-  const setQuery = useSet(filters.query$);
+  const resetFilters = useSet(filters.resetFilters$);
   const matches = useWebsiteExampleMatches(catalog?.websites ?? [], filters);
 
   return (
@@ -101,9 +101,7 @@ export function ComposerWebsiteExamples({
                       size="sm"
                       variant="neutral"
                       onClick={() => {
-                        setCategory("all");
-                        // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-                        setQuery("");
+                        resetFilters();
                       }}
                     >
                       {copy.reset}

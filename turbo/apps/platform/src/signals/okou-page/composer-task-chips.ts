@@ -1,4 +1,8 @@
 import type { SocialImageChip } from "./composer-social-image.ts";
+import {
+  socialImageSelection,
+  type SocialFormat,
+} from "@okouai/core/social-image-templates";
 import { createWebsiteExampleSignals } from "./composer-website-examples.ts";
 import { createComposerHomeSignals } from "./composer-home.ts";
 import { command, computed, state, type Command } from "ccstate";
@@ -63,6 +67,38 @@ function createTemplatePersistenceCommands(
     },
   );
   return { insertTemplateAndSave$, selectTemplateAndSave$ };
+}
+
+function createSocialImageChoiceSignals(
+  saveDraft$: WorkflowRecommendationActions["saveDraft$"],
+) {
+  const internalSocialChoices$ = state<
+    ReadonlyMap<string, SocialImageChip["selection"]>
+  >(new Map());
+  const socialChoices$ = computed((get) => {
+    return get(internalSocialChoices$);
+  });
+  const chooseSocialImageFormat$ = command(
+    async (
+      { set },
+      chip: SocialImageChip,
+      next: SocialFormat | null,
+      signal: AbortSignal,
+    ) => {
+      set(chip.choose$, next);
+      if (next) {
+        const { design } = chip.selection;
+        set(internalSocialChoices$, (previous) => {
+          return new Map(previous).set(
+            design.slug,
+            socialImageSelection(design, next),
+          );
+        });
+      }
+      await set(saveDraft$, signal);
+    },
+  );
+  return { socialChoices$, chooseSocialImageFormat$ };
 }
 
 export function createComposerTaskChipsSignals(
@@ -177,9 +213,7 @@ export function createComposerTaskChipsSignals(
     clearSubmittedTask$,
     home,
     task$,
-    socialChoices$: state<ReadonlyMap<string, SocialImageChip["selection"]>>(
-      new Map(),
-    ),
+    ...createSocialImageChoiceSignals(workflowActions.saveDraft$),
     customTemplates$,
     selectTask$,
     selectTemplate$,

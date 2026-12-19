@@ -1975,8 +1975,9 @@ function BuiltInTemplatePreviewDialog({
   const previewItem = useGet(signals.template.openedTemplateItem$);
   const documentPreview = useGet(signals.template.documentPreview$);
   const image = useGet(signals.template.imagePreview$);
-  const insert = useSet(signals.taskChips.insertTemplateAndSave$);
-  const setFinalFocus = useSet(signals.template.setTemplatePreviewFinalFocus$);
+  const confirmImagePreview = useSet(
+    signals.template.confirmImageTemplatePreview$,
+  );
   const lifetime = useGet(pageSignal$);
   const showcase = previewItem && ambientShowcase(previewItem);
   return (
@@ -2024,10 +2025,10 @@ function BuiltInTemplatePreviewDialog({
             <div className="flex shrink-0 justify-end p-4">
               <Button
                 onClick={() => {
-                  setFinalFocus(signals.editor.editor.view.dom);
-                  // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-                  close();
-                  detach(insert(image, lifetime), Reason.DomCallback);
+                  detach(
+                    confirmImagePreview(image, lifetime),
+                    Reason.DomCallback,
+                  );
                 }}
               >
                 {t(($) => {
@@ -2138,15 +2139,21 @@ function MountedComposerTemplatePreviewSlot({
   signals: ComposerSignals;
 }) {
   const kind = useGet(signals.template.templatePreviewKind$);
-  const close = useSet(signals.template.closeTemplatePreview$);
-  const setFinalFocus = useSet(signals.template.setTemplatePreviewFinalFocus$);
-  const selection = useComposerTemplateSelection(signals);
+  const confirmTemplatePreview = useSet(
+    signals.template.confirmTemplatePreviewSelection$,
+  );
+  const pageSignal = useGet(pageSignal$);
+  const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   const select = (value: GenerationTemplateRequest) => {
     // The dialog restores focus after its exit animation, later than insertion.
-    setFinalFocus(signals.editor.editor.view.dom);
-    selection.onChange(value);
-    // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-    close();
+    detach(
+      confirmTemplatePreview(
+        value,
+        selectedComposerTemplateAttachment(value, builtinCatalog),
+        pageSignal,
+      ),
+      Reason.DomCallback,
+    );
   };
   if (kind === "custom") {
     return (
@@ -3092,17 +3099,13 @@ function ComposerInputSlot({
     const { files, skippedFolders } = readComposerTransfer(clipboardData);
     const plainText =
       clipboardData.getData("text/plain") || clipboardData.getData("text");
-    const textFile = pastedTextFile(
-      plainText,
-      skippedFolders || files.length > 0,
-    );
-    if (textFile && uploadFile(textFile)) {
-      // The attachment owns this paste; leave the editor and its selection intact.
-      event.preventDefault();
-      notifyDraftChanged();
-      return;
-    }
     if (!files.length && !skippedFolders) {
+      const textFile = pastedTextFile(plainText, false);
+      if (textFile && uploadFile(textFile)) {
+        // The attachment owns this paste; leave the editor and its selection intact.
+        event.preventDefault();
+        notifyDraftChanged();
+      }
       return;
     }
     // Consume folder-only pastes too, so the editor cannot insert a local path.
@@ -3111,7 +3114,6 @@ function ComposerInputSlot({
       return;
     }
     if (plainText) {
-      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
       insertPromptMarkdown(plainText);
     }
     let uploaded = false;
