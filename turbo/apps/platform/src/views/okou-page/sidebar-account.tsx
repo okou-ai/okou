@@ -40,7 +40,7 @@ import {
 import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
 import {
   confirmAccountMenuCodexUsageReset$,
-  reloadAccountMenuSubscriptionUsageRows$,
+  refreshAccountMenuOnOpen$,
   type AccountMenuSubscriptionUsageRowsCacheKey,
 } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -54,7 +54,6 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import {
   billingStatusAsync$,
-  reloadAccountMenuCreditBalances$,
   usagePackCreditsAsync$,
 } from "../../signals/okou-page/billing.ts";
 import {
@@ -74,7 +73,6 @@ import { EmbeddedGuide } from "./embedded-guide.tsx";
 import { AccountHelpMenu } from "./account-help-menu.tsx";
 import { SubscriptionLinkingMenuItem } from "./subscription-linking.tsx";
 import { subscriptionLinkingEnabled$ } from "../../signals/okou-page/subscription-linking.ts";
-import { reloadThirdPartySubscriptions$ } from "../../signals/external/third-party-subscriptions.ts";
 
 interface SessionAccount {
   sessionId: string;
@@ -796,7 +794,6 @@ export function AccountDropdown({
 }) {
   const profile = useAccountProfile();
   const linkingEnabled = useLastResolved(subscriptionLinkingEnabled$) ?? false;
-  const reloadPersonalProviders = useSet(reloadThirdPartySubscriptions$);
   const {
     accountDisplay,
     accountVisible,
@@ -820,8 +817,7 @@ export function AccountDropdown({
   const handleOpenCodexReset = (resetCredits: number | null) => {
     setResetDialog({ open: true, resetCredits });
   };
-  const reloadSubscriptions = useSet(reloadAccountMenuSubscriptionUsageRows$);
-  const reloadCreditBalances = useSet(reloadAccountMenuCreditBalances$);
+  const refreshAccountMenu = useSet(refreshAccountMenuOnOpen$);
   const pageSignal = useGet(pageSignal$);
   // The account mark aligns with the rounded-square workspace logo in the rail.
   const avatarShape = "square";
@@ -830,25 +826,13 @@ export function AccountDropdown({
     if (!open) {
       return;
     }
-    // Refresh credit balances every time the menu opens so the displayed
-    // remaining credits reflect the latest usage.
-    detach(
-      reloadCreditBalances(pageSignal),
-      Reason.DomCallback,
-      "reload account menu credit balances",
-    );
-    if (showSubscriptionEntry) {
-      if (linkingEnabled) {
-        // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-        reloadPersonalProviders();
-      }
-      return;
-    }
-
-    detach(
-      reloadSubscriptions(subscriptionRowsCacheKey, pageSignal),
-      Reason.DomCallback,
-      "reload account menu subscriptions",
+    refreshAccountMenu(
+      {
+        showSubscriptionEntry,
+        linkingEnabled,
+        subscriptionRowsCacheKey,
+      },
+      pageSignal,
     );
   };
 

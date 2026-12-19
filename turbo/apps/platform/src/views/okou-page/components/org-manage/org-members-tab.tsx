@@ -576,8 +576,6 @@ function InviteDialogFields({
           disabled={sending}
           onChange={(event) => {
             setEmail(event.target.value);
-            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-            setTouched(false);
           }}
           onBlur={() => {
             return setTouched(true);
@@ -789,7 +787,7 @@ function InviteDialog() {
   const setUsagePackUsd = useSet(setInviteUsagePackUsd$);
   const capabilities = useLastResolved(orgPlanCapabilities$);
   const openBillingPlans = useSet(openSettingsBillingPlans$);
-  const [, openUsagePackConfiguration] = useLoadableSet(
+  const openUsagePackConfiguration = useSet(
     openSettingsUsagePackConfiguration$,
   );
   const catalogLoadable = useLoadable(invitationUsagePackConfiguration$);
@@ -831,10 +829,8 @@ function InviteDialog() {
   };
 
   const openPackageConfiguration = () => {
-    setOpen(false);
     if (mode === "setup") {
       detach(
-        // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
         openUsagePackConfiguration("member_invitation", pageSignal),
         Reason.DomCallback,
       );
