@@ -189,6 +189,7 @@ internal fun ConversationRoute(
     searchMessageAnchor: SearchMessageAnchor? = null,
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
+    onPickAttachment: (() -> Unit)? = null,
     modelOptions: DefaultModelOptions? = null,
     actionOrgId: String? = null,
     actionUserId: String? = null,
@@ -213,6 +214,8 @@ internal fun ConversationRoute(
         CompositionLocalProvider(
             LocalDestinationInteractive provides interactive,
             LocalConversationFollowup provides onFollowup.takeIf { shareVisit == null },
+            LocalConversationAttachmentPicker provides
+                onPickAttachment.takeIf { shareVisit == null },
         ) {
             // Activity and rows must advance together when history claims a waiting input.
             val state =

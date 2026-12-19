@@ -38,6 +38,7 @@ import ai.okou.android.chat.NewConversationWelcome
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.chatModelSelector
 import ai.okou.android.chat.composerDestinationHeadroom
+import ai.okou.android.chat.conversationAttachmentPickerAction
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.core.ui.R as UiR
@@ -1061,6 +1062,38 @@ private fun WorkspaceConversationTranscriptHost(
                                 models.composerInput?.value?.canAddFeedback(confirmedTarget) == true
                         }
                     }
+                val composerDraftKey by
+                    remember(models.composerInput, confirmedTarget) {
+                        derivedStateOf(structuralEqualityPolicy()) {
+                            val input = models.composerInput?.value
+                            if (confirmedTarget != null && input?.journal != null) {
+                                input.draftKey(confirmedTarget)
+                            } else {
+                                null
+                            }
+                        }
+                    }
+                val attachmentPickerSharing =
+                    pageContext.pageShareVisit != null || pageContext.pageReplyShare != null
+                val attachmentPicker = frame.attachmentPicker
+                val onPickAttachment =
+                    remember(
+                        hasComposer,
+                        confirmedTarget,
+                        composerDraftKey,
+                        attachmentPickerSharing,
+                        attachmentPicker,
+                        state,
+                    ) {
+                        conversationAttachmentPickerAction(
+                            hasComposer = hasComposer,
+                            confirmedTarget = confirmedTarget,
+                            draftKey = composerDraftKey,
+                            sharing = attachmentPickerSharing,
+                            attachmentPicker = attachmentPicker,
+                            onLaunch = { state.platform.cancelNotificationRouting() },
+                        )
+                    }
                 ConversationRoute(
                     activeListOwner.history,
                     threadId,
@@ -1159,6 +1192,7 @@ private fun WorkspaceConversationTranscriptHost(
                     debugRunLinksEnabled = models.debugRunLinksEnabled,
                     htmlPreviewEnabled = models.htmlPreviewEnabled,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
+                    onPickAttachment = onPickAttachment,
                     artifactActions = artifactActions,
                     findTarget =
                         if (pageContext.findMatch) {
