@@ -5,6 +5,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.textLayoutResult
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -122,8 +123,13 @@ class ConversationMarkdownRichInlineLayoutTest {
     }
 
     @Test
+    @Config(sdk = [32, 35])
     fun clockSettingAndTimeZoneChangesRefreshTheVisibleTimestamp() {
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        if (Build.VERSION.SDK_INT == 32) {
+            shadowOf(context)
+                .grantPermissions("${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
         val setting = Settings.System.TIME_12_24
         val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
         val previousZone = TimeZone.getDefault()

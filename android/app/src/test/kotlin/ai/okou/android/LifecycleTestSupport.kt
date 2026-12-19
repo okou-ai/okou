@@ -19,7 +19,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.File
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import org.robolectric.Shadows.shadowOf
 
@@ -41,18 +41,25 @@ internal fun <A : ComponentActivity, M : ViewModel> AndroidComposeTestRule<
     A,
 >
     .withViewModel(label: String, create: () -> M, block: (M) -> Unit) {
-    val model = runOnUiThread(create)
-    val modelJob = model.viewModelScope.coroutineContext.job
+    val store = ViewModelStore()
+    val model = runOnUiThread { store.own(label, create()) }
+    var modelJob: Job? = null
     try {
+        modelJob = model.viewModelScope.coroutineContext.job
         block(model)
     } finally {
         try {
             activityRule.scenario.close()
         } finally {
-            runOnUiThread { model.viewModelScope.cancel() }
-            waitUntil("$label cancellation to complete", 5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                modelJob.isCompleted
+            try {
+                runOnUiThread { store.clear() }
+            } finally {
+                if (modelJob != null) {
+                    waitUntil("$label cancellation to complete", 5_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        modelJob.isCompleted
+                    }
+                }
             }
         }
     }
