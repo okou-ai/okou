@@ -72,7 +72,6 @@ internal abstract class ConversationRouteTestFixture {
 
     protected fun createListModel(
         wallMillis: () -> Long = System::currentTimeMillis,
-        realtime: RealtimeService? = null,
     ): ChatListModel = compose.runOnUiThread {
         val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
         cache = storage
@@ -86,7 +85,6 @@ internal abstract class ConversationRouteTestFixture {
                             fixture.identity,
                             { true },
                             {},
-                            realtime = realtime,
                             wallMillis = wallMillis,
                         )
                     }
@@ -121,17 +119,14 @@ internal abstract class ConversationRouteTestFixture {
     protected fun openRoute(
         threadId: String = CHAT_PERSONAL,
         waitForIdle: Boolean = false,
-        wallMillis: () -> Long = System::currentTimeMillis,
-        realtime: RealtimeService? = null,
-        timeoutMs: Long = 10_000,
         content: @Composable (ChatListModel, State<ChatListUiState>) -> Unit,
     ): ChatListModel {
-        val model = createListModel(wallMillis = wallMillis, realtime = realtime)
+        val model = createListModel()
         compose.setContent {
             val list = model.uiState.collectAsStateWithLifecycle()
             content(model, list)
         }
-        awaitOpen(model, threadId, timeoutMs)
+        awaitOpen(model, threadId)
         if (waitForIdle) compose.waitForIdle()
         return model
     }
@@ -154,7 +149,7 @@ internal abstract class ConversationRouteTestFixture {
 
     protected open fun beforeClose() = Unit
 
-    protected open fun awaitCleared(): Boolean = trackedJobs.all(Job::isCompleted)
+    private fun awaitCleared(): Boolean = trackedJobs.all(Job::isCompleted)
 
     @After
     fun close() {
