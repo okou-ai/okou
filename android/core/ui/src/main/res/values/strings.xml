@@ -57,4 +57,5 @@
     <string name="conversation_action_check_failed" tools:ignore="UnusedResources">Couldn’t check this request.</string>
     <string name="conversation_action_continue" tools:ignore="UnusedResources">Continue</string>
     <string name="composer_sending" tools:ignore="UnusedResources">Sending…</string>
+    <string name="access_duration">Access duration</string>
 </resources>

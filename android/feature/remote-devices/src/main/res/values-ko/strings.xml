@@ -18,8 +18,12 @@
     <string name="chat_remote_day">24시간</string>
     <string name="chat_remote_week">7일</string>
     <string name="chat_remote_always">항상</string>
-    <string name="chat_remote_duration">액세스 기간</string>
     <string name="chat_remote_fortnight">14 일</string>
     <string name="chat_remote_month">30 일</string>
-    <string name="chat_remote_batch">기기 %1$d대 · 권한 %2$d개</string>
+    <plurals name="chat_remote_devices">
+        <item quantity="other">기기 %1$d대</item>
+    </plurals>
+    <plurals name="chat_remote_permissions">
+        <item quantity="other">권한 %1$d개</item>
+    </plurals>
 </resources>

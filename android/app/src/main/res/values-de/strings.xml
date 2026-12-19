@@ -123,7 +123,6 @@
     <string name="banking_repair">Reparieren</string>
     <string name="banking_no_accounts">Keine nutzbaren Konten. Verbinden oder reparieren Sie eine Bank.</string>
     <string name="banking_last_four">Endet auf %1$s</string>
-    <string name="banking_duration">Zugriffsdauer</string>
     <string name="banking_change">Ändern</string>
     <string name="banking_revoke">Widerrufen</string>
     <string name="banking_revoke_title">Bankzugriff widerrufen?</string>

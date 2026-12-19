@@ -122,7 +122,6 @@
     <string name="banking_repair">修复</string>
     <string name="banking_no_accounts">没有可用的正常账户。请连接或修复银行后继续。</string>
     <string name="banking_last_four">尾号 %1$s</string>
-    <string name="banking_duration">访问时长</string>
     <string name="banking_change">更改</string>
     <string name="banking_revoke">撤销</string>
     <string name="banking_revoke_title">撤销银行访问权限？</string>

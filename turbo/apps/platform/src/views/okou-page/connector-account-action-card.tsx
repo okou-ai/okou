@@ -1,3 +1,4 @@
+import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   connectorAccountEffectiveLabel,
@@ -326,11 +327,7 @@ function ReadyConnectorAccountActionCard({
                 ? t(($) => {
                     return $.chat.connectorAccountApproval.continue;
                   })
-                : t(($) => {
-                    return duration === "1h"
-                      ? $.chat.connectorAccountApproval.allowForHour
-                      : $.authorization.permission.confirm;
-                  })}
+                : allowDurationMenuLabel(duration)}
           </Button>
         </div>
       )}

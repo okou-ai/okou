@@ -59,8 +59,9 @@ export function parseRemoteBatch(
     new TextEncoder().encode(url.href).length > 8192 ||
     !parsed.success ||
     !first
-  )
+  ) {
     return { status: "invalid", originalUrl: value } as const;
+  }
   return {
     status: "valid",
     descriptor: {
@@ -133,7 +134,7 @@ export function createRemoteBatchSignals(
   const duration$ = state<ComputerAccessDuration>("1h");
   const preview$ = computed((get) => {
     const hours = computerAccessHours[get(duration$)];
-    return hours === null ? null : now() + hours * 3600000;
+    return hours === null ? null : now() + hours * 3_600_000;
   });
   const saved$ = state(false);
   const continued$ = state(false);
@@ -164,16 +165,21 @@ export function createRemoteBatchSignals(
     const status = await get(status$);
     signal.throwIfAborted();
     const expiresIn = get(duration$);
-    if (!status.valid || get(continued$)) return;
-    if (await set(receipt.check$, signal)) return;
+    if (!status.valid || get(continued$)) {
+      return;
+    }
+    if (await set(receipt.check$, signal)) {
+      return;
+    }
     signal.throwIfAborted();
     if (!get(saved$)) {
       if (
         !status.pending ||
         !status.durations.includes(expiresIn) ||
         !(await set(reverify$, signal))
-      )
+      ) {
         return;
+      }
       signal.throwIfAborted();
       const result = await accept(
         get(apiClient$)(remoteDevicesContract).approveBatch({
@@ -185,11 +191,17 @@ export function createRemoteBatchSignals(
       );
       signal.throwIfAborted();
       set(invalidateRemoteDeviceDirectory$);
-      if (result.status === 409) throw new Error(result.body.error.message);
+      if (result.status === 409) {
+        throw new Error(result.body.error.message);
+      }
       set(saved$, true);
-    } else if (status.pending) return;
+    } else if (status.pending) {
+      return;
+    }
     signal.throwIfAborted();
-    if (get(receipt.status$)) return;
+    if (get(receipt.status$)) {
+      return;
+    }
     await set(
       runChatActionCallback$,
       {

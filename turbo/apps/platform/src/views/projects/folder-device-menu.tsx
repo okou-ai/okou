@@ -1,3 +1,4 @@
+import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import type {
@@ -381,12 +382,7 @@ function DurationOptions({
               detach(change(duration), Reason.DomCallback);
             }}
           >
-            {t(
-              ($) => {
-                return $.remoteDevices.allowDuration;
-              },
-              { duration: value },
-            )}
+            {allowDurationMenuLabel(value)}
             <span className="ml-auto text-xs tabular-nums text-muted-foreground">
               {until.slice(5)}
             </span>
@@ -400,9 +396,7 @@ function DurationOptions({
           detach(change("always"), Reason.DomCallback);
         }}
       >
-        {t(($) => {
-          return $.connectors.permissions.allowDuration.always;
-        })}
+        {allowDurationMenuLabel("always")}
       </PopoverItem>
       {allowed && (
         <PopoverItem

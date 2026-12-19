@@ -122,7 +122,6 @@
     <string name="banking_repair">Perbaiki</string>
     <string name="banking_no_accounts">Tidak ada rekening yang tersedia. Hubungkan atau perbaiki bank untuk melanjutkan.</string>
     <string name="banking_last_four">Berakhiran %1$s</string>
-    <string name="banking_duration">Durasi akses</string>
     <string name="banking_change">Ubah</string>
     <string name="banking_revoke">Cabut</string>
     <string name="banking_revoke_title">Cabut akses bank?</string>

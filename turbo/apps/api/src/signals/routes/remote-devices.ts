@@ -419,12 +419,15 @@ const requestBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const body = await get(bodyResultOf(remoteDevicesContract.requestBatch));
   signal.throwIfAborted();
-  if (!body.ok) return body.response;
+  if (!body.ok) {
+    return body.response;
+  }
   if (
     owner.tokenType !== "agent" ||
     !owner.capabilities?.includes("computer-use:write")
-  )
+  ) {
     return missing;
+  }
   const saved = await set(
     requestRemoteBatch$,
     owner,
@@ -442,18 +445,24 @@ const approveBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const body = await get(bodyResultOf(remoteDevicesContract.approveBatch));
   signal.throwIfAborted();
-  if (!body.ok) return body.response;
+  if (!body.ok) {
+    return body.response;
+  }
   const denied = await set(checkReverification$, "serviceAccess");
   signal.throwIfAborted();
-  if (denied) return denied;
+  if (denied) {
+    return denied;
+  }
   const { durations } = await get(computerAccessPolicy$);
   signal.throwIfAborted();
-  if (!durations.includes(body.data.expiresIn))
+  if (!durations.includes(body.data.expiresIn)) {
     return conflict("Review the current computer access duration limit.");
+  }
   const devices = await set(approveRemoteBatch$, owner, body.data, signal);
   signal.throwIfAborted();
-  if (!devices)
+  if (!devices) {
     return conflict("Refresh the remote device permissions before approving.");
+  }
   for (const device of devices) {
     await set(
       notifyDesktopHostsAccessChanged$,

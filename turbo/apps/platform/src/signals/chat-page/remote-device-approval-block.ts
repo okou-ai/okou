@@ -1,4 +1,11 @@
-import { remoteBatchPath } from "@okouai/api-contracts/validators/remote-device-approval";
+import {
+  remoteBatchPath,
+  currentServiceAction,
+  parseApprovalParams,
+  deviceApprovalKey,
+  remoteApprovalScope,
+  type ApprovalService,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   accessDurations,
   type ComputerAccessDuration,
@@ -10,13 +17,6 @@ import {
 } from "./remote-batch.ts";
 import { reverify$ } from "../reverification.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
-import {
-  currentServiceAction,
-  parseApprovalParams,
-  deviceApprovalKey,
-  remoteApprovalScope,
-  type ApprovalService,
-} from "@okouai/api-contracts/validators/remote-device-approval";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { now } from "../../lib/time.ts";
@@ -67,8 +67,9 @@ export function parseRemoteDeviceApprovalUrl(
   { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<RemoteDeviceApprovalDescriptor> {
-  if (url.pathname === remoteBatchPath)
+  if (url.pathname === remoteBatchPath) {
     return parseRemoteBatch({ url, value }, context);
+  }
   const threadId = url.pathname.match(/^\/chats\/([^/]+)$/u)?.[1];
   if (!threadId || !url.searchParams.has(deviceApprovalKey)) {
     return { status: "unrelated" };

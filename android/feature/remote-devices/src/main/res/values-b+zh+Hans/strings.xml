@@ -18,8 +18,12 @@
     <string name="chat_remote_day">24 小时</string>
     <string name="chat_remote_week">7 天</string>
     <string name="chat_remote_always">永久</string>
-    <string name="chat_remote_duration">授权时长</string>
     <string name="chat_remote_fortnight">14 天</string>
     <string name="chat_remote_month">30 天</string>
-    <string name="chat_remote_batch">%1$d 台设备 · %2$d 项权限</string>
+    <plurals name="chat_remote_devices">
+        <item quantity="other">%1$d 台设备</item>
+    </plurals>
+    <plurals name="chat_remote_permissions">
+        <item quantity="other">%1$d 项权限</item>
+    </plurals>
 </resources>

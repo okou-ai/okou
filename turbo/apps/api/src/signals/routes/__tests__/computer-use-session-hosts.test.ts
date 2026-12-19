@@ -1524,8 +1524,8 @@ describe("Native Computer Use session authentication", () => {
       expect(
         (await read()).find((d) => {
           return d.id === first;
-        })?.accessAllowed,
-      ).toBe(false);
+        }),
+      ).toMatchObject({ accessAllowed: false });
       await accept(change("ask"), [204]);
       await accept(
         client.approveBatch({
@@ -1540,13 +1540,13 @@ describe("Native Computer Use session authentication", () => {
         return d.id === first;
       })?.resourcePolicy?.expiresAt;
       expect(Date.parse(deadline ?? "") - nowDate().getTime()).toBeGreaterThan(
-        23 * 3600000,
+        23 * 3_600_000,
       );
       expect(
         devices.find((d) => {
           return d.id === second;
         })?.services,
-      ).toEqual([
+      ).toStrictEqual([
         { service: "exec", action: "ask", expiresAt: null },
         { service: "fs", action: "ask", expiresAt: null },
         { service: "forward", action: "allow", expiresAt: deadline },
@@ -1557,8 +1557,8 @@ describe("Native Computer Use session authentication", () => {
       expect(
         (await read()).find((d) => {
           return d.id === second;
-        })?.accessAllowed,
-      ).toBe(false);
+        }),
+      ).toMatchObject({ accessAllowed: false });
     },
   );
   it("approves Control without modifying Network, shortening a grant or bypassing a denial", async () => {

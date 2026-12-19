@@ -123,7 +123,6 @@
     <string name="banking_repair">Repair</string>
     <string name="banking_no_accounts">No healthy accounts available. Connect or repair a bank to continue.</string>
     <string name="banking_last_four">Ending in %1$s</string>
-    <string name="banking_duration">Access duration</string>
     <string name="banking_change">Change</string>
     <string name="banking_revoke">Revoke</string>
     <string name="banking_revoke_title">Revoke banking access?</string>

@@ -31,7 +31,9 @@ export const permissionBatchPageSignals$ = computed((get) => {
 export const remoteBatchPage$ = computed((get) => {
   const params = get(searchParams$);
   const link = parseTrustedPlatformLink(pathname() + search() + hash());
-  if (!link || link.url.pathname !== remoteBatchPath) return null;
+  if (!link || link.url.pathname !== remoteBatchPath) {
+    return null;
+  }
   const parsed = parseRemoteBatch(link, {
     threadId: params.get("threadId") ?? "",
   });

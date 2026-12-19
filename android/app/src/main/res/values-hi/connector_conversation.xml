@@ -17,7 +17,6 @@
     <string name="chat_connector_saved">अनुरोध सहेजा गया</string>
     <string name="chat_connector_saving">अनुरोध सहेजा जा रहा है…</string>
     <string name="chat_connector_followup_failed">अगला संदेश नहीं भेजा जा सका।</string>
-    <string name="chat_connector_access_duration">एक्सेस की अवधि</string>
     <string name="chat_connector_already_allowed">पहले से अनुमत</string>
     <string name="chat_connector_already_denied">पहले से अस्वीकृत</string>
     <string name="chat_connector_grant_expires">ऐक्सेस %1$s को समाप्त होगा</string>

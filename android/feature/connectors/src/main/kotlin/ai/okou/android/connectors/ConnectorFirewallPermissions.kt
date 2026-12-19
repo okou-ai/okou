@@ -21,10 +21,10 @@ enum class ConnectorFirewallChoice(
     val policy: ConnectorFirewallPolicy,
     val duration: PermissionDuration? = null,
 ) {
-    AllowAlways(ConnectorFirewallPolicy.Allow, PermissionDuration.Always),
     AllowHour(ConnectorFirewallPolicy.Allow, PermissionDuration.Hour),
     AllowDay(ConnectorFirewallPolicy.Allow, PermissionDuration.Day),
     AllowWeek(ConnectorFirewallPolicy.Allow, PermissionDuration.Week),
+    AllowAlways(ConnectorFirewallPolicy.Allow, PermissionDuration.Always),
     Deny(ConnectorFirewallPolicy.Deny),
 }
 

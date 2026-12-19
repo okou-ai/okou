@@ -55,4 +55,5 @@
     <string name="conversation_action_check_failed">Impossibile verificare questa richiesta.</string>
     <string name="conversation_action_continue">Continua</string>
     <string name="composer_sending">Invio in corso…</string>
+    <string name="access_duration">Durata dell’accesso</string>
 </resources>

@@ -49,7 +49,11 @@ import {
   type PermissionDraftContext,
   type PermissionDraftIntent,
 } from "../../../../signals/okou-page/settings/permission-draft-intent.ts";
-import { permissionGrantExpiryText } from "../../../../signals/permission-allow/permission-grant-expiration.ts";
+import { allowDurationMenuLabel } from "../../../computer-access-duration.ts";
+import {
+  permissionGrantExpiryText,
+  USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS,
+} from "../../../../signals/permission-allow/permission-grant-expiration.ts";
 import {
   applyPermissionDrawer$,
   dismissPermissionDrawer$,
@@ -93,12 +97,6 @@ interface PermissionsDrawerProps {
 }
 
 const PERMISSION_PAGE_SIZE = 100;
-const ALLOW_DURATION_MENU_OPTIONS: readonly UserPermissionGrantExpiresIn[] = [
-  "1h",
-  "24h",
-  "7d",
-  "always",
-];
 
 function splitPermName(name: string): [string, string] {
   const idx = Math.max(name.lastIndexOf(":"), name.lastIndexOf("_"));
@@ -198,33 +196,6 @@ export function permissionDurationLabel({
   );
 }
 
-export function allowDurationMenuLabel(
-  option: UserPermissionGrantExpiresIn,
-): string {
-  switch (option) {
-    case "1h": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.oneHour;
-      });
-    }
-    case "24h": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.twentyFourHours;
-      });
-    }
-    case "7d": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.sevenDays;
-      });
-    }
-    case "always": {
-      return i18n.t(($) => {
-        return $.connectors.permissions.allowDuration.always;
-      });
-    }
-  }
-}
-
 function hasAllowAlwaysPolicy(
   grant: PlatformUserPermissionGrant | undefined,
   policy: FirewallPolicyValue,
@@ -281,7 +252,7 @@ export function PermissionAllowDurationDropdown({
           disabled={saving}
           aria-label={menuLabel}
         >
-          {ALLOW_DURATION_MENU_OPTIONS.map((option) => {
+          {USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS.map((option) => {
             return (
               <DropdownMenuRadioItem
                 key={option}

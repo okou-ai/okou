@@ -18,8 +18,12 @@
     <string name="chat_remote_day">24 jam</string>
     <string name="chat_remote_week">7 hari</string>
     <string name="chat_remote_always">Selalu</string>
-    <string name="chat_remote_duration">Durasi akses</string>
     <string name="chat_remote_fortnight">14 hari</string>
     <string name="chat_remote_month">30 hari</string>
-    <string name="chat_remote_batch">%1$d perangkat · %2$d izin</string>
+    <plurals name="chat_remote_devices">
+        <item quantity="other">%1$d perangkat</item>
+    </plurals>
+    <plurals name="chat_remote_permissions">
+        <item quantity="other">%1$d izin</item>
+    </plurals>
 </resources>

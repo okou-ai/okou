@@ -18,8 +18,14 @@
     <string name="chat_remote_day">24 घंटे</string>
     <string name="chat_remote_week">7 दिन</string>
     <string name="chat_remote_always">हमेशा</string>
-    <string name="chat_remote_duration">एक्सेस की अवधि</string>
     <string name="chat_remote_fortnight">14 दिन</string>
     <string name="chat_remote_month">30 दिन</string>
-    <string name="chat_remote_batch">%1$d डिवाइस · %2$d अनुमतियाँ</string>
+    <plurals name="chat_remote_devices">
+        <item quantity="one">%1$d डिवाइस</item>
+        <item quantity="other">%1$d डिवाइस</item>
+    </plurals>
+    <plurals name="chat_remote_permissions">
+        <item quantity="one">%1$d अनुमति</item>
+        <item quantity="other">%1$d अनुमतियाँ</item>
+    </plurals>
 </resources>

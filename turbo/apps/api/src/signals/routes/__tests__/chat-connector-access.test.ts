@@ -203,10 +203,10 @@ describe("Chat connector account configuration", () => {
       }),
       [200],
     );
-    expect(grant.body.enabled).toBe(true);
+    expect(grant.body).toMatchObject({ enabled: true });
     expect(
       Date.parse(grant.body.expiresAt ?? "") - nowDate().getTime(),
-    ).toBeGreaterThan(23 * 3600000);
+    ).toBeGreaterThan(23 * 3_600_000);
     const shorter = await accept(
       api.approveAccount({ headers, params, body: { target: OPENAI } }),
       [200],

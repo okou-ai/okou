@@ -48,8 +48,9 @@ export function GrantDurationSelect<T extends ComputerAccessDuration>({
           : computerDurationLabel(option),
     };
   });
-  if (items.length === 1 && items[0]?.value === value)
+  if (items.length === 1 && items[0]?.value === value) {
     return <span aria-label={ariaLabel}>{items[0].label}</span>;
+  }
   return (
     <Select
       items={items}

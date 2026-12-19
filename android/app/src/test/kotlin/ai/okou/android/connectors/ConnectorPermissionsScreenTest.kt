@@ -72,7 +72,7 @@ class ConnectorPermissionsScreenTest {
             await("Calendar")
             absent(CAL_READ)
             desc("Change policies for Calendar").performClick()
-            click("Allow for 1h")
+            click("Allow for 1 hour")
             text("Apply").assertIsEnabled()
             shown("Other endpoints")
             assertOtherUntouched(model)
@@ -145,7 +145,7 @@ class ConnectorPermissionsScreenTest {
         withEditor(restoration = restoration) { fixture, _ ->
             await("Calendar")
             desc("Change policies for Calendar").performClick()
-            click("Allow for 1h")
+            click("Allow for 1 hour")
             restoration.emulateSavedInstanceStateRestore()
             await("Apply")
             text("Apply").assertIsEnabled()
@@ -215,7 +215,7 @@ class ConnectorPermissionsScreenTest {
     fun uncategorizedAllPermissionsExcludesOtherEndpointsAndEmptySearchCanClear() =
         withEditor(categorized = false) { _, model ->
             awaitClick("All permissions")
-            click("Allow for 1h")
+            click("Allow for 1 hour")
             text("Apply").assertIsEnabled()
             assertOtherUntouched(model)
             desc("Search permissions").performTextReplacement("no-matching-rule")
@@ -282,7 +282,7 @@ class ConnectorPermissionsScreenTest {
             configure = { it.firewallWriteStatus = 500 },
         ) { _, model ->
             awaitClick(CAL_READ)
-            click("Allow for 1h")
+            click("Allow for 1 hour")
             val list = tag(PERMS_LIST)
             val apply = text("Apply").assertIsEnabled()
             val cancel = text("Cancel")

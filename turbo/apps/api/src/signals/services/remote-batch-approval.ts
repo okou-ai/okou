@@ -54,7 +54,9 @@ export const requestRemoteBatch$ = command(
     signal: AbortSignal,
   ) => {
     const items = remoteBatchItems.safeParse(safeJsonParse(request.items));
-    if (!items.success) return false;
+    if (!items.success) {
+      return false;
+    }
     const active = remoteDeviceRunActive(owner, runId, request.threadId);
     signal.throwIfAborted();
     const result = parseRawRows(
@@ -199,7 +201,9 @@ export const approveRemoteBatch$ = command(
     signal: AbortSignal,
   ) => {
     const items = remoteBatchItems.safeParse(safeJsonParse(request.items));
-    if (!items.success) return;
+    if (!items.success) {
+      return;
+    }
     const ids = [
       ...new Set(
         items.data.map((item) => {
@@ -217,7 +221,9 @@ export const approveRemoteBatch$ = command(
         ),
       );
     signal.throwIfAborted();
-    if (rows.length !== ids.length) return;
+    if (rows.length !== ids.length) {
+      return;
+    }
     const directory = await set(
       readRemoteDeviceDirectory$,
       owner,
@@ -230,7 +236,9 @@ export const approveRemoteBatch$ = command(
       const device = directory.find((d) => {
         return d.id === row.id;
       });
-      if (!device || !row.sessionId) return;
+      if (!device || !row.sessionId) {
+        return;
+      }
       const requested = items.data.filter((item) => {
         return item.deviceId === row.id;
       });
@@ -245,8 +253,9 @@ export const approveRemoteBatch$ = command(
           scope.services.some((p) => {
             return p.action === "deny";
           })
-        )
+        ) {
           return;
+        }
       }
       const availability = await set(
         computerUseHostAvailability$,
@@ -256,7 +265,9 @@ export const approveRemoteBatch$ = command(
         { v3: device.tunnelV3Enabled },
       );
       signal.throwIfAborted();
-      if (!availability.online) return;
+      if (!availability.online) {
+        return;
+      }
       devices.push({
         id: row.id,
         generation: row.connectionGeneration,

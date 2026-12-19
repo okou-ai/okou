@@ -3,13 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.OkouFormActions
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
 import ai.okou.android.chat.ConnectorConversationAction.Policy
 import ai.okou.android.connectors.ConnectorMark
-import ai.okou.android.connectors.ConnectorPolicyMenuRow
 import ai.okou.android.connectors.CustomConnectorMark
 import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
@@ -348,22 +346,11 @@ private fun DurationRow(
     enabled: Boolean,
     onSelectDuration: (PermissionDuration) -> Unit,
 ) {
-    ConnectorPolicyMenuRow(
+    AccessDurationRow(
+        options = PermissionDuration.entries,
+        value = duration,
         enabled = enabled,
-        supportingContent = { Text(stringResource(duration.label())) },
-        items = { close ->
-            PermissionDuration.entries.map { option ->
-                WorkspaceMenuItem(
-                    stringResource(option.label()),
-                    selected = option == duration,
-                    key = option,
-                ) {
-                    close()
-                    onSelectDuration(option)
-                }
-            }
-        },
-    ) {
-        Text(stringResource(R.string.chat_connector_access_duration))
-    }
+        label = PermissionDuration::label,
+        onSelect = onSelectDuration,
+    )
 }

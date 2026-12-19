@@ -777,8 +777,8 @@
       "durationOptions": {
         "always": "Stets",
         "oneHour": "1 Stunde",
-        "sevenDays": "7 Tage",
-        "twentyFourHours": "24 Stunden"
+        "twentyFourHours": "24 Stunden",
+        "twoHours": "2 Stunden"
       },
       "errors": {
         "loadGrants": "Berechtigungserteilungen konnten nicht geladen werden",
@@ -1515,8 +1515,6 @@
       "institutionFallback": "Finanzinstitut",
       "loadFailed": "Banking-Zugriff konnte nicht geladen werden",
       "noAccounts": "Keine aktiven Konten verfügbar. Verbinden Sie das Institut erneut oder reparieren Sie die Verbindung.",
-      "oneDay": "24 Stunden",
-      "oneHour": "1 Stunde",
       "popupBlocked": "Erlauben Sie Pop-ups für {{assistantName}} und versuchen Sie es erneut.",
       "readOnly": "Konten, Salden und Transaktionen · schreibgeschützt",
       "repair": "Reparieren",
@@ -1524,8 +1522,6 @@
       "revoke": "Widerrufen",
       "revokeConfirm": "Banking-Zugriff für diesen Arbeitsbereich widerrufen?",
       "selectAccounts": "Konten auswählen",
-      "sevenDays": "7 Tage",
-      "thirtyDays": "30 Tage",
       "title": "Banking-Zugriffsanfrage",
       "waiting": "Warten auf Mastercard Data Connect. Schließen Sie den Vorgang dort ab und kehren Sie dann zum Chat zurück."
     },
@@ -1802,7 +1798,6 @@
       "accountFallback": "Connector-Konto",
       "actionFailed": "Kontozugriff konnte nicht bestätigt werden.",
       "allowed": "{{account}} ist zugelassen",
-      "allowForHour": "1 Stunde zulassen",
       "continuationSent": "Fortsetzung gesendet",
       "continue": "Fortfahren",
       "continuing": "Wird fortgesetzt…",
@@ -3416,10 +3411,7 @@
         "mixed": "Gemischt"
       },
       "allowDuration": {
-        "always": "Immer zulassen",
-        "oneHour": "1 Stunde einwirken lassen",
-        "sevenDays": "Rechnen Sie mit 7 Tagen",
-        "twentyFourHours": "24 Stunden einwirken lassen"
+        "always": "Immer zulassen"
       },
       "allowOptions": "{{permission}} erlaubt Optionen",
       "always": "Stets",
@@ -5263,7 +5255,6 @@
     "addNode": "Node hinzufügen",
     "agentAccess": "Agentenberechtigungen",
     "allowDuration": "{{duration}} erlauben",
-    "allowOneHour": "Für 1 Stunde erlauben",
     "alwaysAllowed": "Immer erlaubt",
     "approval": "Zugriff auf ein Remote-Gerät",
     "approvalReason": "Grund für den Zugriff",
@@ -5271,7 +5262,8 @@
     "approved": "Gerätezugriff gewährt",
     "ask": "Jedes Mal fragen",
     "authorizedCount": "{{value}} freigegeben",
-    "batchDevices": "Geräte: {{count}}",
+    "batchDevices_one": "Geräte: {{count}}",
+    "batchDevices_other": "Geräte: {{count}}",
     "batchScope": "Gilt für alle Chats. Bestehende Berechtigungen behalten ihr Ablaufdatum.",
     "blockAccess": "Zugriff blockieren",
     "blocked": "Blockiert",

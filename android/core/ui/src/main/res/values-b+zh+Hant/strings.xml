@@ -55,4 +55,5 @@
     <string name="conversation_action_check_failed">無法檢查此請求。</string>
     <string name="conversation_action_continue">繼續</string>
     <string name="composer_sending">正在傳送…</string>
+    <string name="access_duration">授權時長</string>
 </resources>

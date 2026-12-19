@@ -4,7 +4,7 @@ import {
 } from "@okouai/api-contracts/validators/computer-access";
 import { i18n } from "../i18n/index.ts";
 
-export function computerDurationLabel(value: ComputerAccessDuration) {
+export function computerDurationLabel(value: ComputerAccessDuration | "2h") {
   switch (value) {
     case "always": {
       return i18n.t(($) => {
@@ -14,6 +14,11 @@ export function computerDurationLabel(value: ComputerAccessDuration) {
     case "1h": {
       return i18n.t(($) => {
         return $.authorization.permission.durationOptions.oneHour;
+      });
+    }
+    case "2h": {
+      return i18n.t(($) => {
+        return $.authorization.permission.durationOptions.twoHours;
       });
     }
     case "24h": {
@@ -30,4 +35,18 @@ export function computerDurationLabel(value: ComputerAccessDuration) {
       );
     }
   }
+}
+
+export function allowDurationMenuLabel(value: ComputerAccessDuration | "2h") {
+  if (value === "always") {
+    return i18n.t(($) => {
+      return $.connectors.permissions.allowDuration.always;
+    });
+  }
+  return i18n.t(
+    ($) => {
+      return $.remoteDevices.allowDuration;
+    },
+    { duration: computerDurationLabel(value) },
+  );
 }

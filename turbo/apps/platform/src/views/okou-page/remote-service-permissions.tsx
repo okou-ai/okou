@@ -1,5 +1,5 @@
 import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
-import { computerDurationLabel } from "../computer-access-duration.ts";
+import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import type {
   RemoteDeviceDirectoryItem,
@@ -33,10 +33,7 @@ import {
   updateRemoteDeviceAccess$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import {
-  permissionDurationLabel,
-  allowDurationMenuLabel,
-} from "./components/settings/permissions-dialog.tsx";
+import { permissionDurationLabel } from "./components/settings/permissions-dialog.tsx";
 
 export function serviceLabel(service: RemoteServicePolicy["service"]) {
   switch (service) {
@@ -162,14 +159,7 @@ export function ServiceChoices({
               ? t(($) => {
                   return $.remoteDevices.blockAccess;
                 })
-              : value === "14d" || value === "30d"
-                ? t(
-                    ($) => {
-                      return $.remoteDevices.allowDuration;
-                    },
-                    { duration: computerDurationLabel(value) },
-                  )
-                : allowDurationMenuLabel(value);
+              : allowDurationMenuLabel(value);
         const label = (
           <>
             {text}

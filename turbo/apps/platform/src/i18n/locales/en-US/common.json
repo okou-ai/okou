@@ -777,8 +777,8 @@
       "durationOptions": {
         "always": "Always",
         "oneHour": "1 hour",
-        "sevenDays": "7 days",
-        "twentyFourHours": "24 hours"
+        "twentyFourHours": "24 hours",
+        "twoHours": "2 hours"
       },
       "errors": {
         "loadGrants": "Failed to load permission grants",
@@ -1515,8 +1515,6 @@
       "institutionFallback": "Bank institution",
       "loadFailed": "Couldn't load banking access",
       "noAccounts": "No healthy accounts are available. Reconnect or repair the institution first.",
-      "oneDay": "24 hours",
-      "oneHour": "1 hour",
       "popupBlocked": "Allow popups for {{assistantName}}, then try again.",
       "readOnly": "Accounts, balances, and transactions · read only",
       "repair": "Repair",
@@ -1524,8 +1522,6 @@
       "revoke": "Revoke",
       "revokeConfirm": "Revoke banking access for this workspace?",
       "selectAccounts": "Select accounts",
-      "sevenDays": "7 days",
-      "thirtyDays": "30 days",
       "title": "Banking access request",
       "waiting": "Waiting for Mastercard Data Connect. Finish there, then return to Chat."
     },
@@ -1802,7 +1798,6 @@
       "accountFallback": "Connector account",
       "actionFailed": "Couldn't confirm account access.",
       "allowed": "{{account}} allowed",
-      "allowForHour": "Allow for 1h",
       "continuationSent": "Continuation sent",
       "continue": "Continue",
       "continuing": "Continuing…",
@@ -3414,10 +3409,7 @@
         "mixed": "Mixed"
       },
       "allowDuration": {
-        "always": "Allow always",
-        "oneHour": "Allow for 1h",
-        "sevenDays": "Allow for 7d",
-        "twentyFourHours": "Allow for 24h"
+        "always": "Allow always"
       },
       "allowOptions": "{{permission}} allow options",
       "always": "Always",
@@ -5260,8 +5252,7 @@
     "accessUntil": "until {{time}}",
     "addNode": "Add node",
     "agentAccess": "Agent permissions",
-    "allowDuration": "Allow {{duration}}",
-    "allowOneHour": "Allow for 1 hour",
+    "allowDuration": "Allow for {{duration}}",
     "alwaysAllowed": "Always allowed",
     "approval": "Remote device access",
     "approvalReason": "Reason for access",
@@ -5269,7 +5260,8 @@
     "approved": "Device access granted",
     "ask": "Ask every time",
     "authorizedCount": "{{value}} authorized",
-    "batchDevices": "Devices: {{count}}",
+    "batchDevices_one": "Devices: {{count}}",
+    "batchDevices_other": "Devices: {{count}}",
     "batchScope": "Applies across your chats. Existing grants keep their expiration.",
     "blockAccess": "Block access",
     "blocked": "Blocked",

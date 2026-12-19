@@ -13,20 +13,14 @@ import {
   DialogClose,
 } from "@okouai/ui";
 import { Laptop } from "lucide-react";
-import { type RemoteBatchSignals } from "../../signals/chat-page/remote-batch.ts";
+import type { RemoteBatchSignals } from "../../signals/chat-page/remote-batch.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
 import { ChatCard } from "../okou-page/components/chat-card.tsx";
 import { GrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 
-export function RemoteBatchContent({
-  signals,
-  href,
-}: {
-  signals: RemoteBatchSignals;
-  href?: string;
-}) {
+function useBatchReview(signals: RemoteBatchSignals) {
   const { t } = useTranslation();
   const dateTime = useGet(numericDateTimeFormat$);
   const preview = useGet(signals.preview$);
@@ -44,9 +38,6 @@ export function RemoteBatchContent({
   const continued = useGet(signals.continued$);
   const receipt = useCardReceiptLabel(useGet(signals.receipt.status$));
   const saved = useGet(signals.saved$);
-  const signal = useGet(pageSignal$);
-  const [submission, confirm] = useLoadableSet(signals.confirm$);
-  const busy = submission.state === "loading";
   const data = status.state === "hasData" ? status.data : null;
   const ids = [
     ...new Set(
@@ -55,9 +46,6 @@ export function RemoteBatchContent({
       }),
     ),
   ];
-  const title = t(($) => {
-    return $.remoteDevices.approval;
-  });
   const summary =
     receipt ??
     (status.state === "loading"
@@ -87,10 +75,32 @@ export function RemoteBatchContent({
   const ready =
     !receipt && !continued && data?.valid && data.pending > 0 && !saved;
   const resume =
-    !receipt && saved && data?.valid && !data.pending && !continued;
+    !receipt && !continued && data?.valid && !data.pending && saved;
   const eligible = data?.durations.includes(value);
-  const details = (
-    <div className="flex min-w-0 w-full flex-col gap-4 text-sm">
+  return {
+    data,
+    ids,
+    deadline,
+    ready,
+    resume,
+    receipt,
+    summary,
+    saved,
+    preview,
+    value,
+    choose,
+    eligible,
+  };
+}
+
+type BatchReview = ReturnType<typeof useBatchReview>;
+
+function DeviceList({ review }: { review: BatchReview }) {
+  const { t } = useTranslation();
+  const { data, ids, deadline } = review;
+  return (
+    <>
+      {" "}
       {data &&
         ids.map((id) => {
           const entries = data.rows.filter((row) => {
@@ -140,39 +150,31 @@ export function RemoteBatchContent({
             </section>
           );
         })}
-      {ready && (
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <span>
-              {t(($) => {
-                return $.authorization.permission.duration;
-              })}
-            </span>
-            <GrantDurationSelect
-              value={value}
-              options={data.durations}
-              onValueChange={choose}
-              disabled={busy}
-              ariaLabel={t(($) => {
-                return $.authorization.permission.durationLabel;
-              })}
-            />
-          </div>
-          <p aria-live="polite" className="text-xs text-muted-foreground">
-            {eligible && preview !== null && deadline(preview) + " · "}
-            {t(($) => {
-              return $.remoteDevices.batchScope;
-            })}
-          </p>
-          {!eligible && (
-            <p role="alert">
-              {t(($) => {
-                return $.authorization.permission.errors.updateFailed;
-              })}
-            </p>
-          )}
-        </>
-      )}
+    </>
+  );
+}
+
+export function RemoteBatchContent({
+  signals,
+  href,
+}: {
+  signals: RemoteBatchSignals;
+  href?: string;
+}) {
+  const { t } = useTranslation();
+  const review = useBatchReview(signals);
+  const { ready, resume, receipt, summary, saved, eligible, data, ids } =
+    review;
+  const signal = useGet(pageSignal$);
+  const [submission, confirm] = useLoadableSet(signals.confirm$);
+  const busy = submission.state === "loading";
+  const title = t(($) => {
+    return $.remoteDevices.approval;
+  });
+  const details = (
+    <div className="flex min-w-0 w-full flex-col gap-4 text-sm">
+      <DeviceList review={review} />
+      <BatchDuration review={review} busy={busy} />
       {!receipt && submission.state === "hasError" && (
         <p role="alert" className="text-destructive">
           {saved
@@ -205,7 +207,7 @@ export function RemoteBatchContent({
             </DialogClose>
           </>
         )}
-        {(ready || resume) && (
+        {data && (ready || resume) && (
           <Button
             disabled={busy || (!resume && !eligible)}
             pending={busy}
@@ -230,13 +232,14 @@ export function RemoteBatchContent({
       </div>
     </div>
   );
-  if (!href)
+  if (!href) {
     return (
       <>
         <h1 className="text-lg font-medium">{title}</h1>
         {details}
       </>
     );
+  }
   return (
     <ChatCard className="flex h-[184px] flex-col justify-center gap-3 px-4 py-3 @[640px]:h-[112px] @[640px]:flex-row @[640px]:items-center">
       <div className="min-w-0 @[640px]:flex-1">
@@ -269,5 +272,52 @@ export function RemoteBatchContent({
         </DialogContent>
       </Dialog>
     </ChatCard>
+  );
+}
+
+function BatchDuration({
+  review,
+  busy,
+}: {
+  review: BatchReview;
+  busy: boolean;
+}) {
+  const { t } = useTranslation();
+  const { ready, data, value, choose, eligible, preview, deadline } = review;
+  if (!data || !ready) {
+    return null;
+  }
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <span>
+          {t(($) => {
+            return $.authorization.permission.duration;
+          })}
+        </span>
+        <GrantDurationSelect
+          value={value}
+          options={data.durations}
+          onValueChange={choose}
+          disabled={busy}
+          ariaLabel={t(($) => {
+            return $.authorization.permission.durationLabel;
+          })}
+        />
+      </div>
+      <p aria-live="polite" className="text-xs text-muted-foreground">
+        {eligible && preview !== null && deadline(preview) + " · "}
+        {t(($) => {
+          return $.remoteDevices.batchScope;
+        })}
+      </p>
+      {!eligible && (
+        <p role="alert">
+          {t(($) => {
+            return $.authorization.permission.errors.updateFailed;
+          })}
+        </p>
+      )}
+    </>
   );
 }

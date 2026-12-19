@@ -206,13 +206,7 @@ struct ConnectorAuthorizationSheet: View {
         }
         if flow.action.isMemberApproval && !flow.memberAccessAllowed {
           Section {
-            Picker("Allow new permissions for", selection: $flow.duration) {
-              Text("1 hour").tag(ChatPermissionAction.Duration.hour)
-              Text("24 hours").tag(ChatPermissionAction.Duration.day)
-              Text("7 days").tag(ChatPermissionAction.Duration.week)
-              Text("Always").tag(ChatPermissionAction.Duration.always)
-            }
-            .okouValuePicker().disabled(flow.busy)
+            PermissionDurationPicker(selection: $flow.duration).disabled(flow.busy)
           }
         }
         if flow.needsConnection {

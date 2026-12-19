@@ -776,8 +776,8 @@
       "durationOptions": {
         "always": "永久",
         "oneHour": "1 小时",
-        "sevenDays": "7 天",
-        "twentyFourHours": "24 小时"
+        "twentyFourHours": "24 小时",
+        "twoHours": "2 小时"
       },
       "errors": {
         "loadGrants": "加载权限授予失败",
@@ -1509,8 +1509,6 @@
       "institutionFallback": "银行机构",
       "loadFailed": "无法加载银行访问权限",
       "noAccounts": "暂时没有状态正常的账户。请先重新连接或修复该银行机构。",
-      "oneDay": "24 小时",
-      "oneHour": "1 小时",
       "popupBlocked": "请允许 {{assistantName}} 打开弹出窗口，然后重试。",
       "readOnly": "账户、余额和交易记录 · 只读",
       "repair": "修复",
@@ -1518,8 +1516,6 @@
       "revoke": "撤销",
       "revokeConfirm": "撤销此工作区的银行访问权限？",
       "selectAccounts": "选择账户",
-      "sevenDays": "7 天",
-      "thirtyDays": "30 天",
       "title": "银行访问请求",
       "waiting": "正在等待 Mastercard Data Connect。在那边完成后，回到聊天继续。"
     },
@@ -1796,7 +1792,6 @@
       "accountFallback": "连接器账户",
       "actionFailed": "无法确认账号权限。",
       "allowed": "已允许使用 {{account}}",
-      "allowForHour": "允许 1 小时",
       "continuationSent": "已发送继续请求",
       "continue": "继续",
       "continuing": "正在继续…",
@@ -3391,10 +3386,7 @@
         "mixed": "部分允许"
       },
       "allowDuration": {
-        "always": "始终允许",
-        "oneHour": "允许 1 小时",
-        "sevenDays": "允许 7 天",
-        "twentyFourHours": "允许 24 小时"
+        "always": "始终允许"
       },
       "allowOptions": "{{permission}}的允许选项",
       "always": "始终",
@@ -5233,7 +5225,6 @@
     "addNode": "添加节点",
     "agentAccess": "Agent 访问权限",
     "allowDuration": "允许 {{duration}}",
-    "allowOneHour": "允许 1 小时",
     "alwaysAllowed": "始终允许",
     "approval": "远程设备访问",
     "approvalReason": "访问原因",
@@ -5241,7 +5232,7 @@
     "approved": "已授权",
     "ask": "每次先问我",
     "authorizedCount": "{{value}} 台已授权",
-    "batchDevices": "{{count}} 台设备",
+    "batchDevices_other": "{{count}} 台设备",
     "batchScope": "授权对所有对话生效，已有授权的到期时间不变。",
     "blockAccess": "禁止访问，不再询问",
     "blocked": "禁止访问",

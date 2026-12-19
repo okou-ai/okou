@@ -18,8 +18,14 @@
     <string name="chat_remote_day">24 hours</string>
     <string name="chat_remote_week">7 days</string>
     <string name="chat_remote_always">Always</string>
-    <string name="chat_remote_duration">Access duration</string>
     <string name="chat_remote_fortnight">14 days</string>
     <string name="chat_remote_month">30 days</string>
-    <string name="chat_remote_batch">%1$d devices · %2$d permissions</string>
+    <plurals name="chat_remote_devices">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <plurals name="chat_remote_permissions">
+        <item quantity="one">%1$d permission</item>
+        <item quantity="other">%1$d permissions</item>
+    </plurals>
 </resources>

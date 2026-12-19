@@ -123,9 +123,9 @@
     <string name="connector_access_timed">Allowed · %1$s remaining</string>
     <string name="connector_access_deny">Deny</string>
     <string name="connector_access_allow_always">Allow always</string>
-    <string name="connector_access_allow_hour">Allow for 1h</string>
-    <string name="connector_access_allow_day">Allow for 24h</string>
-    <string name="connector_access_allow_week">Allow for 7d</string>
+    <string name="connector_access_allow_hour">Allow for 1 hour</string>
+    <string name="connector_access_allow_day">Allow for 24 hours</string>
+    <string name="connector_access_allow_week">Allow for 7 days</string>
     <string name="chat_connector_save_failed">Couldn’t confirm the access policy change.</string>
     <string name="connector_device_denied">The provider denied authorization.</string>
     <string name="connector_device_expired">The device code expired. Start authorization again.</string>

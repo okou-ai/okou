@@ -158,12 +158,12 @@ private struct RemoteDeviceApprovalCardContent: View {
     } label: {
       ChatCardSummary(
         title: String(localized: "Remote device access"), icon: "monitor",
-        subtitle: summary, status: status(value))
+        subtitle: summary, status: status(value), wrapsDetails: store.action.batch != nil)
     }
     .buttonStyle(.plain)
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(
-        title: String(localized: "Remote device access")
+        title: String(localized: "Remote device access"), detents: [.large]
       ) {
         if value.failed {
           Section {
@@ -216,22 +216,23 @@ private struct RemoteDeviceApprovalCardContent: View {
             Text("Purpose").okouSectionHeader()
           }
         }
+      } footer: {
         if value.outcome == .requested && !choices.isEmpty {
-          Section {
+          LabeledContent("Allow for") {
             Picker(
-              "Allow new permissions for",
+              "Allow for",
               selection: Binding(get: { value.duration }, set: { store.select($0) })
             ) {
               ForEach(choices, id: \.self) { option in
                 Text(durationTitle(option)).tag(option)
               }
             }
-            .okouValuePicker().disabled(value.working || choices.count == 1)
-          } footer: {
-            Text("Allow across your chats.").okouSectionNote()
+            .labelsHidden()
+            .okouValuePicker()
+            .disabled(value.working || choices.count == 1)
           }
+          Text("Allow across your chats.").okouSectionNote()
         }
-      } footer: {
         actions(value)
       }
     }

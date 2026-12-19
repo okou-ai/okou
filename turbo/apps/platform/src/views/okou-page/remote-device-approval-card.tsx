@@ -1,6 +1,6 @@
 import { GrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
-import { computerDurationLabel } from "../computer-access-duration.ts";
+import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import type { remoteApprovalScope } from "@okouai/api-contracts/validators/remote-device-approval";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import {
@@ -131,22 +131,7 @@ function RemoteDeviceApprovalActions({
         disabled={Boolean(status?.scope) && !choices.includes(duration)}
         onClick={onConfirm}
       >
-        {duration === "1h"
-          ? t(($) => {
-              return $.remoteDevices.allowOneHour;
-            })
-          : duration === "always"
-            ? t(($) => {
-                return $.authorization.permission.confirm;
-              })
-            : t(
-                ($) => {
-                  return $.remoteDevices.allowDuration;
-                },
-                {
-                  duration: computerDurationLabel(duration),
-                },
-              )}
+        {allowDurationMenuLabel(duration)}
       </Button>
     </>
   );

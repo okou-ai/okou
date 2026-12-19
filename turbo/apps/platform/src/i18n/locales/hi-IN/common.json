@@ -777,8 +777,8 @@
       "durationOptions": {
         "always": "हमेशा",
         "oneHour": "1 घंटा",
-        "sevenDays": "7 दिन",
-        "twentyFourHours": "24 घंटे"
+        "twentyFourHours": "24 घंटे",
+        "twoHours": "2 घंटे"
       },
       "errors": {
         "loadGrants": "अनुमति अनुदान लोड करने में विफल",
@@ -1515,8 +1515,6 @@
       "institutionFallback": "वित्तीय संस्थान",
       "loadFailed": "बैंकिंग एक्सेस लोड नहीं हो सकी",
       "noAccounts": "कोई सक्रिय खाता उपलब्ध नहीं है। पहले संस्थान को फिर से कनेक्ट या सुधारें।",
-      "oneDay": "24 घंटे",
-      "oneHour": "1 घंटा",
       "popupBlocked": "{{assistantName}} के लिए पॉप-अप की अनुमति दें, फिर दोबारा कोशिश करें।",
       "readOnly": "खाते, बैलेंस और लेन-देन · केवल पढ़ने के लिए",
       "repair": "सुधारें",
@@ -1524,8 +1522,6 @@
       "revoke": "एक्सेस वापस लें",
       "revokeConfirm": "इस वर्कस्पेस की बैंकिंग एक्सेस वापस लें?",
       "selectAccounts": "खाते चुनें",
-      "sevenDays": "7 दिन",
-      "thirtyDays": "30 दिन",
       "title": "बैंकिंग एक्सेस अनुरोध",
       "waiting": "Mastercard Data Connect की प्रतीक्षा हो रही है। वहाँ प्रक्रिया पूरी करें, फिर Chat पर लौटें।"
     },
@@ -1802,7 +1798,6 @@
       "accountFallback": "कनेक्टर खाता",
       "actionFailed": "खाते की पहुंच की पुष्टि नहीं हो सकी।",
       "allowed": "{{account}} की अनुमति है",
-      "allowForHour": "1 घंटे के लिए अनुमति दें",
       "continuationSent": "जारी रखने का अनुरोध भेजा गया",
       "continue": "जारी रखें",
       "continuing": "जारी है…",
@@ -3416,10 +3411,7 @@
         "mixed": "मिश्रित"
       },
       "allowDuration": {
-        "always": "हमेशा की अनुमति",
-        "oneHour": "1 घंटे के लिए अनुमति दें",
-        "sevenDays": "7 दिन की अनुमति दें",
-        "twentyFourHours": "24 घंटे के लिए अनुमति दें"
+        "always": "हमेशा की अनुमति"
       },
       "allowOptions": "{{permission}} विकल्पों की अनुमति देता है",
       "always": "हमेशा",
@@ -5263,7 +5255,6 @@
     "addNode": "नोड जोड़ें",
     "agentAccess": "एजेंट की अनुमतियाँ",
     "allowDuration": "{{duration}} अनुमति दें",
-    "allowOneHour": "1 घंटे के लिए अनुमति दें",
     "alwaysAllowed": "हमेशा अनुमति है",
     "approval": "रिमोट डिवाइस की पहुँच",
     "approvalReason": "ऐक्सेस का कारण",
@@ -5271,7 +5262,8 @@
     "approved": "डिवाइस की पहुँच दी गई",
     "ask": "हर बार पूछें",
     "authorizedCount": "{{value}} अधिकृत",
-    "batchDevices": "डिवाइस: {{count}}",
+    "batchDevices_one": "डिवाइस: {{count}}",
+    "batchDevices_other": "डिवाइस: {{count}}",
     "batchScope": "सभी चैट पर लागू होगा। मौजूदा अनुमतियों की समय सीमा नहीं बदलेगी।",
     "blockAccess": "ऐक्सेस ब्लॉक करें",
     "blocked": "ब्लॉक किया गया",
