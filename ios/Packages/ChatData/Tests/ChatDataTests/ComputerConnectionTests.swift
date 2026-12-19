@@ -8,13 +8,14 @@ private let hostID = "53000000-0000-4000-8000-000000000019"
 private let targetID = "53000000-0000-4000-8000-000000000043"
 
 private func computerDevice(
-  id: String = targetID, connection: String = hostID, options: String = ""
+  id: String = targetID, connection: String = hostID,
+  capabilities: String = #","supportsTunnelV3":true,"serviceSessions":true"#, options: String = ""
 ) throws -> ChatRemoteDevice {
   let json = """
     {"id":"\(id)","displayName":"Workstation","accessAllowed":false,"accessExpiresAt":null,
     "connections":[{"id":"\(connection)","displayName":"Workstation","kind":"desktop",
     "supportsRemoteDesktop":true,"supportsTerminal":true,"lastSeenAt":null,"sshDependencyIds":[]}]
-    \(options)}
+    \(capabilities)\(options)}
     """
   return try APIClient.decoder().decode(ChatRemoteDevice.self, from: Data(json.utf8))
 }
@@ -57,16 +58,30 @@ private let allowance = ChatHTTPResponse(
   #expect(paths.withLock { $0.sorted() } == ["/api/computer-use/hosts/\(hostID)", "/api/org"])
 }
 
-@Test func personalSessionsUseTheConnectionIDWithoutChangingAgentAccess() async throws {
+@Test func personalSessionsUseControlAndPairOnlyTheRequestedOperation() async throws {
+  let sessionID = UUID()
   let writes = Mutex<[String]>([])
   let fixture = ChatHTTPFixture.api { request in
     let url = try #require(request.url)
     if url.path == "/api/org" { return allowance }
     if url.path == "/api/computer-use/hosts/\(hostID)" { return status(true) }
-    let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
-    #expect(body == ["connectionId": hostID])
     #expect(request.httpMethod == "POST")
-    writes.withLock { $0.append(url.path + (url.query.map { "?\($0)" } ?? "")) }
+    let data = chatRequestBody(request)
+    if url.path == "/api/node-tunnel/v3/connect" {
+      #expect(url.query == "service=control")
+      let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      #expect(json["connectionId"] as? String == hostID)
+      #expect(json["services"] as? [String] == ["svc:meta", "svc:fs", "svc:resources"])
+      writes.withLock { $0.append("control") }
+    } else {
+      #expect(url.path == "/api/node-tunnel/pair-stream")
+      let body = try JSONDecoder().decode([String: String].self, from: data)
+      #expect(body["connectionId"] == hostID)
+      #expect(body["sessionId"] == sessionID.uuidString.lowercased())
+      #expect(body["transport"] == "iroh")
+      let operation = try #require(body["operation"])
+      writes.withLock { $0.append(operation) }
+    }
     return ChatHTTPResponse(body: "{}")
   }
   let service = ChatRemoteDevices(client: fixture.client)
@@ -75,51 +90,58 @@ private let allowance = ChatHTTPResponse(
   let snapshot = try await service.computers(for: [device])
   let computer = try #require(snapshot.mine.first)
   #expect(computer.access(at: .now) == .denied)
-  let desktop = try #require(computer.session(.desktop))
-  let terminal = try #require(computer.session(.terminal))
-  _ = try await service.open(desktop)
-  _ = try await service.open(terminal)
-  #expect(
-    writes.withLock { $0 } == [
-      "/api/node-tunnel/desktop?screen=native", "/api/node-tunnel/terminal"
-    ])
+  for mode in [ChatComputer.Mode.desktop, .terminal] {
+    let session = try #require(computer.session(mode))
+    _ = try await service.open(session)
+    _ = try await service.pair(session, sessionID: sessionID)
+  }
+  #expect(writes.withLock { $0 } == ["control", "desktop", "control", "terminal"])
 }
 
-@Test func tunnelV3DoesNotFallBackAndPairsOnlyWithTheRequestedOperation() async throws {
-  let sessionID = UUID()
-  let calls = Mutex<[String]>([])
+@Test func computerRequiresBothV3AndServiceSessionsBeforeConnecting() async throws {
+  let fixture = ChatHTTPFixture.api { request in
+    #expect(request.url?.path == "/api/org")
+    return allowance
+  }
+  let service = ChatRemoteDevices(client: fixture.client)
+  for (capabilities, needsUpdate) in [
+    ("", false),
+    (#","serviceSessions":true"#, false),
+    (#","supportsTunnelV3":true"#, false),
+    (#","supportsTunnelV3":true,"serviceSessions":false"#, true),
+    (#","supportsTunnelV3":false,"serviceSessions":true"#, true)
+  ] {
+    let device = try computerDevice(
+      capabilities: capabilities, options: #","sharedWithMe":true"#)
+    let directory = try await service.computers(for: [device])
+    let computer = try #require(directory.shared.first)
+    #expect(computer.session(.desktop) == nil)
+    #expect(computer.session(.terminal) == nil)
+    #expect(computer.needsUpdate == needsUpdate)
+  }
+}
+
+@Test func offlineComputerFailsWithoutRetryingAnotherTransport() async throws {
+  let attempts = Mutex<[String]>([])
   let fixture = ChatHTTPFixture.api { request in
     let url = try #require(request.url)
     if url.path == "/api/org" { return allowance }
-    calls.withLock { $0.append(url.path) }
-    let data = chatRequestBody(request)
-    if url.path == "/api/node-tunnel/v3/connect" {
-      #expect(url.query == "service=control")
-      let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-      #expect(json["connectionId"] as? String == hostID)
-      #expect(json["services"] as? [String] == ["svc:meta", "svc:fs", "svc:resources"])
-    } else {
-      let body = try JSONDecoder().decode([String: String].self, from: data)
-      #expect(
-        body == [
-          "connectionId": hostID, "operation": "terminal", "transport": "iroh",
-          "sessionId": sessionID.uuidString.lowercased()
-        ])
-    }
-    return ChatHTTPResponse(body: "{}")
+    attempts.withLock { $0.append(url.path) }
+    return ChatHTTPResponse(
+      status: 409, body: #"{"error":{"code":"HOST_OFFLINE","message":"Offline"}}"#)
   }
   let service = ChatRemoteDevices(client: fixture.client)
-  let v3 = #","sharedWithMe":true,"tunnelV3Enabled":true"#
-  let old = try await service.computers(for: [computerDevice(options: v3)])
-  let unsupported = try #require(old.shared.first)
-  #expect(unsupported.needsUpdate)
-  #expect(unsupported.session(.terminal) == nil)
-  let device = try computerDevice(options: v3 + #","supportsTunnelV3":true,"serviceSessions":true"#)
-  let updated = try await service.computers(for: [device])
-  let session = try #require(updated.shared.first?.session(.terminal))
-  _ = try await service.open(session)
-  _ = try await service.pair(session, sessionID: sessionID)
-  #expect(calls.withLock { $0 } == ["/api/node-tunnel/v3/connect", "/api/node-tunnel/pair-stream"])
+  let device = try computerDevice(options: #","sharedWithMe":true"#)
+  let directory = try await service.computers(for: [device])
+  let session = try #require(directory.shared.first?.session(.terminal))
+  do {
+    _ = try await service.open(session)
+    Issue.record("An offline computer cannot issue a Control ticket")
+  } catch let error as APIClientError {
+    #expect(error.statusCode == 409)
+    #expect(error.serverCode == "HOST_OFFLINE")
+  }
+  #expect(attempts.withLock { $0 } == ["/api/node-tunnel/v3/connect"])
 }
 
 @Test func cancelledVerificationCannotStartAComputerSession() async throws {

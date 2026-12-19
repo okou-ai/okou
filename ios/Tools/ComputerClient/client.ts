@@ -1,4 +1,3 @@
-import { openBrowserService } from "@okouai/core/node-tunnel/browser";
 import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
 import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
 import { runDesktopClient } from "../../../turbo/apps/platform/src/signals/remote-desktop-client";
@@ -11,7 +10,7 @@ type Config = {
   watching: boolean;
   resume?: string;
   authorization: string;
-  tunnel?: string;
+  tunnel: string;
 };
 
 export type Command = {
@@ -60,7 +59,9 @@ export function show(phase: string, state?: object) {
 
 async function pair(config: Config) {
   const response = JSON.parse(config.authorization);
-  if (!config.tunnel) return response;
+  if (response.service !== "control" || !config.tunnel) {
+    throw new Error("Missing Control credentials");
+  }
   const { session } = await connectNodeTunnelV3({
     connect: response,
     client: { kind: "web", version: config.version },
@@ -69,12 +70,21 @@ async function pair(config: Config) {
     }),
     signal,
   });
-  const close = () => session.close();
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    session.close();
+  };
   signal.addEventListener("abort", close, { once: true });
   if (signal.aborted) close();
   signal.throwIfAborted();
   const welcome = session.welcome;
-  if (welcome.services.length !== 1 || welcome.services[0] !== "svc:control") {
+  if (
+    welcome.version !== 3 ||
+    welcome.services.length !== 1 ||
+    welcome.services[0] !== "svc:control"
+  ) {
     throw new Error("Unexpected control negotiation");
   }
   const grant = JSON.parse(
@@ -87,23 +97,27 @@ async function pair(config: Config) {
     pairId: grant.pairId,
   });
   return {
+    session,
+    stream,
     pairingKey: grant.pairingKey,
-    paired: {
-      session,
-      stream,
-      close,
-      direct: welcome.transportPath === "direct",
+    close,
+    // The viewer owns a single stream. A side stream cannot silently obtain
+    // a new ticket or extend the authorization of this document.
+    async ensureFresh() {
+      signal.throwIfAborted();
+      if (closed || welcome.ticketExp * 1000 <= Date.now()) {
+        throw new Error("Control session expired");
+      }
     },
   };
 }
 
 async function run(config: Config) {
-  const ticket = await pair(config);
+  const paired = await pair(config);
   signal.throwIfAborted();
   if (config.mode === "desktop") {
     await runDesktopClient(
-      { ...ticket, watching: config.watching, resolution: 1080 },
-      config.version,
+      { ...paired, watching: config.watching, resolution: 1080 },
       viewport,
       { lifetime: signal, stop },
       (phase, client) => {
@@ -123,22 +137,9 @@ async function run(config: Config) {
     );
     return;
   }
-  const opened =
-    ticket.paired ??
-    (await openBrowserService({
-      ...ticket,
-      target: "svc:terminal",
-      signal,
-      version: config.version,
-    }));
-  if (signal.aborted) opened.session.close();
-  signal.throwIfAborted();
-  signal.addEventListener("abort", () => opened.session.close(), {
-    once: true,
-  });
   await runTerminal({
-    stream: opened.stream,
-    pairingKey: ticket.pairingKey,
+    stream: paired.stream,
+    pairingKey: paired.pairingKey,
     viewport,
     signal,
     resume: config.resume,

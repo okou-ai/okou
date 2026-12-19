@@ -214,11 +214,9 @@ struct ComputerSurface: UIViewRepresentable {
                 as? String ?? "ios"
             ] as [String: Any]
           config["watching"] = surface.watching
-          if session.usesV3 {
-            guard let url = Bundle.main.url(forResource: "ComputerTunnel.wasm", withExtension: "gz")
-            else { throw APIClientError.invalidResponse }
-            config["tunnel"] = try Data(contentsOf: url).base64EncodedString()
-          }
+          guard let url = Bundle.main.url(forResource: "ComputerTunnel.wasm", withExtension: "gz")
+          else { throw APIClientError.invalidResponse }
+          config["tunnel"] = try Data(contentsOf: url).base64EncodedString()
           _ = try await view.callAsyncJavaScript(
             "document.getElementById('screen').className = config.mode; window.startComputer(config);",
             arguments: ["config": config], in: nil, contentWorld: .defaultClient)
@@ -235,9 +233,7 @@ struct ComputerSurface: UIViewRepresentable {
       guard !closed, started, message.frameInfo.isMainFrame, message.webView === surface.input.view,
         let body = message.body as? [String: Any]
       else { return (nil, "Unavailable") }
-      if let id = body["pair"] as? String, let sessionID = UUID(uuidString: id),
-        !paired, surface.session.usesV3
-      {
+      if let id = body["pair"] as? String, let sessionID = UUID(uuidString: id), !paired {
         paired = true
         let task = Task { [surface] in
           try await surface.resources.authorize(surface.session, pair: sessionID)

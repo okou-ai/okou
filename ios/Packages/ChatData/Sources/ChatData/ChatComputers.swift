@@ -21,21 +21,21 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
   public var lastSeen: Date? { host?.lastSeenAt ?? connection?.lastSeenAt }
   public var isMac: Bool { device.software?.product == "desktop" }
   public var needsUpdate: Bool {
-    device.desktopUpdateRequired == true
-      || (device.tunnelV3Enabled == true
-        && (device.supportsTunnelV3 != true || device.serviceSessions != true))
+    device.supportsTunnelV3 == false || device.serviceSessions == false
+  }
+
+  private var canPair: Bool {
+    reachable && device.supportsTunnelV3 == true && device.serviceSessions == true
   }
 
   /// Shared hosts do not expose the owner's presence endpoint. The session
   /// endpoint checks live presence and membership when opening the connection.
   public var reachable: Bool { shared || host?.status == "online" }
   public var canOpenDesktop: Bool {
-    reachable && !needsUpdate && connection?.supportsRemoteDesktop == true
+    canPair && connection?.supportsRemoteDesktop == true
   }
   public var canOpenTerminal: Bool {
-    reachable && connection?.supportsTerminal == true
-      && (device.tunnelV3Enabled != true
-        || (device.supportsTunnelV3 == true && device.serviceSessions == true))
+    canPair && connection?.supportsTerminal == true
   }
 
   public enum Access: Sendable, Equatable {
@@ -61,18 +61,16 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
   public struct Session: Sendable, Equatable {
     public let connectionID: UUID
     public let mode: Mode
-    public let usesV3: Bool
 
-    fileprivate init(connectionID: UUID, mode: Mode, usesV3: Bool) {
+    fileprivate init(connectionID: UUID, mode: Mode) {
       self.connectionID = connectionID
       self.mode = mode
-      self.usesV3 = usesV3
     }
   }
 
   public func session(_ mode: Mode) -> Session? {
     guard let connection, mode == .desktop ? canOpenDesktop : canOpenTerminal else { return nil }
-    return Session(connectionID: connection.id, mode: mode, usesV3: device.tunnelV3Enabled == true)
+    return Session(connectionID: connection.id, mode: mode)
   }
 }
 
@@ -116,35 +114,21 @@ extension ChatRemoteDevices {
     return ChatComputerDirectory(computers: computers, limit: limit)
   }
 
-  private struct Open: Encodable {
-    let connectionId: String
-    var services: [String]?
-  }
-
-  /// The local renderer gets only this session's short-lived tunnel credentials.
-  /// It never receives the account token or chooses an API path or a target.
+  /// The renderer receives only the selected host's short-lived Control ticket.
+  /// Desktop and Terminal each require a separate, single-use pairing.
   public func open(_ session: ChatComputer.Session) async throws -> Data {
+    struct Open: Encodable {
+      let connectionId: String
+      let services = ["svc:meta", "svc:fs", "svc:resources"]
+    }
     try await client.reverify()
     try Task.checkCancellation()
-    let id = session.connectionID.uuidString.lowercased()
-    if session.usesV3 {
-      return try await client.data(
-        "/api/node-tunnel/v3/connect", method: "POST",
-        query: [URLQueryItem(name: "service", value: "control")],
-        body: JSONEncoder().encode(
-          Open(connectionId: id, services: ["svc:meta", "svc:fs", "svc:resources"]))
-      ).data
-    }
-    let body = try JSONEncoder().encode(Open(connectionId: id))
-    switch session.mode {
-    case .desktop:
-      return try await client.data(
-        "/api/node-tunnel/desktop", method: "POST",
-        query: [URLQueryItem(name: "screen", value: "native")], body: body
-      ).data
-    case .terminal:
-      return try await client.data("/api/node-tunnel/terminal", method: "POST", body: body).data
-    }
+    let body = Open(connectionId: session.connectionID.uuidString.lowercased())
+    return try await client.data(
+      "/api/node-tunnel/v3/connect", method: "POST",
+      query: [URLQueryItem(name: "service", value: "control")],
+      body: JSONEncoder().encode(body)
+    ).data
   }
 
   public func pair(_ session: ChatComputer.Session, sessionID: UUID) async throws -> Data {
@@ -154,7 +138,6 @@ extension ChatRemoteDevices {
       let operation: String
       let transport = "iroh"
     }
-    guard session.usesV3 else { throw APIClientError.invalidResponse }
     let body = Pair(
       connectionId: session.connectionID.uuidString.lowercased(),
       sessionId: sessionID.uuidString.lowercased(), operation: session.mode.rawValue)

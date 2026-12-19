@@ -22,7 +22,6 @@ const options = {
   legalComments: "inline",
   define: { "import.meta.url": "location.href", "import.meta.env": "{}" },
   nodePaths: [resolve(app, "node_modules")],
-  alias: { "@libp2p/logger": resolve(here, "transport-log.ts") },
 };
 
 const worker = await build({
@@ -65,6 +64,14 @@ const result = await build({
     },
   ],
 });
+// A build against the pre-cutover web client could silently bundle the
+// previous transport even though iOS can only pair an iroh stream.
+const legacyTransport = Object.keys(result.metafile.inputs).find((file) =>
+  /(?:@libp2p\/|node-tunnel\/(?:webrtc|trickle|links)\.ts$)/u.test(file),
+);
+if (legacyTransport) {
+  throw new Error("Expected the V3-only web client, found " + legacyTransport);
+}
 const modules = new Set();
 for (const file of Object.keys(result.metafile.outputs).flatMap((key) =>
   Object.keys(result.metafile.outputs[key].inputs),

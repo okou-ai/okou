@@ -555,20 +555,20 @@ export const iosClientContracts: readonly {
   { id: "ios.modelCatalogContract.get", route: modelCatalogContract.get },
   { id: "ios.modelsV2Contract.list", route: modelsV2Contract.list },
   {
-    id: "ios.nodeTunnelContract.openDesktop",
-    route: nodeTunnelContract.openDesktop,
-  },
-  {
-    id: "ios.nodeTunnelContract.openTerminal",
-    route: nodeTunnelContract.openTerminal,
-  },
-  {
     id: "ios.nodeTunnelContract.connectV3",
-    route: nodeTunnelContract.connectV3,
+    // iOS always selects a grouped service, even on servers that accept
+    // ungrouped callers. Keep that requirement in the generated fixtures.
+    route: {
+      ...nodeTunnelContract.connectV3,
+      query: nodeTunnelContract.connectV3.query.required({ service: true }),
+    },
   },
   {
     id: "ios.nodeTunnelContract.pairStream",
-    route: nodeTunnelContract.pairStream,
+    route: {
+      ...nodeTunnelContract.pairStream,
+      body: nodeTunnelContract.pairStream.body.required({ transport: true }),
+    },
   },
   { id: "ios.orgContract.get", route: orgContract.get },
   { id: "ios.orgContract.reverification", route: orgContract.reverification },

@@ -2,11 +2,22 @@
 
 The app ships a local WebKit renderer with the same encrypted tunnel, desktop decoder, input protocol and terminal emulator as the web app. Swift owns navigation, the authenticated workspace, reverification, permission changes, the native keyboard and the selected target. The document has no sign-in cookies and cannot navigate. Only the main frame in the isolated content world can request a single v3 stream pairing for the authorized connection and operation. The native bridge never accepts an arbitrary path, ticket, host or operation from the document.
 
-The server selects the transport. For v2 the app uses the single-purpose desktop or terminal endpoint. For v3 it opens a Control session and pairs one interactive stream. Switching modes or closing the view releases its transport. The host owns terminal sessions until explicitly ended.
+Only computers advertising Tunnel v3 and service sessions can open a viewer. The app requests a Control ticket, checks the host endpoint through the shared iroh client and pairs one interactive stream for the selected operation. A failed connection or pairing ends that attempt. Switching modes or closing the view releases its transport. The host owns terminal sessions until explicitly ended.
 
 ## Refresh bundled resources
 
-Use a full checkout when the shared clients or their dependencies change. Xcode builds use the checked-in resources, including in sparse PR checkouts. From the repository root run
+Xcode uses the checked-in resources, including in sparse PR checkouts. Regeneration requires the V3-only web client and its four-argument `runDesktopClient`. The build checks that the previous transport is absent.
+
+Until [#57767](https://github.com/okou-ai/okou/pull/57767) lands, prepare the shared dependency in an isolated checkout of the iOS branch. The current bundle uses `6cb66f50ddcc2f6fbf9928f41938d8d5ceb941ba`. Leave the application branch and its API fixtures on the target base.
+
+```sh
+git fetch origin 6cb66f50ddcc2f6fbf9928f41938d8d5ceb941ba
+git worktree add --detach ../ios-tunnel-build HEAD
+cd ../ios-tunnel-build
+git merge --no-commit --no-ff 6cb66f50ddcc2f6fbf9928f41938d8d5ceb941ba
+```
+
+Run the following from the full checkout with the V3-only shared sources. After the cutover, run it directly in the application checkout.
 
 ```sh
 (cd turbo && pnpm install --frozen-lockfile)
@@ -14,6 +25,6 @@ turbo/apps/platform/node_modules/.bin/tsc -p ios/Tools/ComputerClient
 node ios/Tools/ComputerClient/build.mjs
 ```
 
-Review the source changes, the generated dependency notices and the three files under `ios/Okou/Resources` together. The compressed iroh module is copied byte for byte from the web package. The worker is inlined because a local WebKit document cannot use Vite's worker loader.
+When using a separate checkout, copy only `ComputerClient.js`, `ComputerTunnel.wasm.gz` and `ComputerNotices.txt` from `ios/Okou/Resources` back to the application checkout. Review the sources and all three resources together. The compressed iroh module is copied byte for byte from the web package. The worker is inlined because a local WebKit document cannot use Vite's worker loader.
 
-Check the signed-in app with the workspace's `computers` switch off and on. Use a disposable computer. Check viewing from chat before enabling input, verify terminal ownership on two clients, close and reconnect, and confirm that interactive use leaves agent grants unchanged.
+Check the signed-in app with the workspace's `computers` switch off and on. Use a disposable computer registered with verified V3 presence. Check the directory capabilities, a Control connection and one iroh pairing for each operation. Check viewing from chat before enabling input, verify terminal ownership on two clients, close and reconnect, and confirm that interactive use leaves agent grants unchanged.
