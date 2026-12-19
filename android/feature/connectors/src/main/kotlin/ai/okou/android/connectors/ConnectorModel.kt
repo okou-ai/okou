@@ -481,7 +481,7 @@ class ConnectorModel(
                 try {
                     reads.load(service::customConnectors) { read ->
                         val unavailable = read.failure == ConnectorReadFailure.Unavailable
-                        val restoredEditorSession =
+                        val confirmedEditorUpdate =
                             read.data?.let { list ->
                                 val editorSession = mutableState.value.customEditor?.session
                                 if (editorSession != null && editorSession.isEditing) {
@@ -504,9 +504,9 @@ class ConnectorModel(
                                         unavailable && it.isCustom
                                     },
                                 customEditor =
-                                    clearRestoredForbiddenProblem(
-                                        state.customEditor,
-                                        restoredEditorSession,
+                                    reconcileCustomEditorAfterRead(
+                                        editor = state.customEditor,
+                                        confirmed = confirmedEditorUpdate,
                                     ),
                             )
                         }
@@ -746,17 +746,32 @@ class ConnectorModel(
                             cached.copy(detail = read, permissions = deniedPermissions)
                         }
                     }
-                    val restoredEditorSession =
+                    val confirmedEditorUpdate =
                         read.data?.customDefinition?.let(::receiveConfirmedCustomEditor)
+                    val unavailableCustom =
+                        (target as? ConnectorTarget.Custom)?.takeIf { unavailable }
+                    if (
+                        unavailableCustom != null &&
+                            mutableState.value.customEditor?.let {
+                                !it.saving &&
+                                    it.session.editingId?.equals(
+                                        unavailableCustom.id,
+                                        ignoreCase = true,
+                                    ) == true
+                            } == true
+                    ) {
+                        pendingOAuthWrite = null
+                    }
                     mutableState.update { state ->
                         state.copy(
                             detail = read.retaining(state.detail),
                             selectedPreview = state.selectedPreview.takeUnless { unavailable },
                             permissions = deniedPermissions ?: state.permissions,
                             customEditor =
-                                clearRestoredForbiddenProblem(
-                                    state.customEditor,
-                                    restoredEditorSession,
+                                reconcileCustomEditorAfterRead(
+                                    editor = state.customEditor,
+                                    confirmed = confirmedEditorUpdate,
+                                    unavailableTarget = unavailableCustom,
                                 ),
                         )
                     }
@@ -1354,29 +1369,65 @@ class ConnectorModel(
         }
     }
 
+    private data class ConfirmedCustomEditorUpdate(
+        val session: CustomConnectorEditorSession,
+        val restoredEditAccess: Boolean,
+        val canEdit: Boolean,
+    )
+
     private fun receiveConfirmedCustomEditor(
         definition: CustomConnectorDefinition,
-    ): CustomConnectorEditorSession? {
+    ): ConfirmedCustomEditorUpdate? {
         val session = mutableState.value.customEditor?.session ?: return null
         val wasRevoked = session.baseline?.canEdit == false
         if (!session.receiveConfirmed(definition)) return null
-        return session.takeIf { wasRevoked && definition.canEdit }
+        if (!definition.canEdit && pendingOAuthWrite?.first === session) {
+            pendingOAuthWrite = null
+        }
+        return ConfirmedCustomEditorUpdate(
+            session = session,
+            restoredEditAccess = wasRevoked && definition.canEdit,
+            canEdit = definition.canEdit,
+        )
     }
 
-    private fun clearRestoredForbiddenProblem(
+    private fun reconcileCustomEditorAfterRead(
         editor: CustomConnectorEditorState?,
-        restoredSession: CustomConnectorEditorSession?,
-    ): CustomConnectorEditorState? =
+        confirmed: ConfirmedCustomEditorUpdate? = null,
+        unavailableTarget: ConnectorTarget.Custom? = null,
+    ): CustomConnectorEditorState? {
+        if (editor == null) return null
         if (
-            editor != null &&
-                restoredSession != null &&
-                editor.session === restoredSession &&
-                editor.problem == CustomConnectorSaveProblem.Forbidden
+            unavailableTarget != null &&
+                !editor.saving &&
+                editor.session.editingId?.equals(unavailableTarget.id, ignoreCase = true) == true
         ) {
-            editor.copy(problem = null)
-        } else {
-            editor
+            return editor.copy(
+                oauthConfirmPending = false,
+                problem = CustomConnectorSaveProblem.Unavailable,
+            )
         }
+        if (confirmed == null || editor.session !== confirmed.session) return editor
+        if (!confirmed.canEdit) {
+            val nextProblem =
+                if (editor.problem == CustomConnectorSaveProblem.Unavailable) null
+                else editor.problem
+            return if (
+                !editor.saving && (editor.oauthConfirmPending || nextProblem != editor.problem)
+            ) {
+                editor.copy(oauthConfirmPending = false, problem = nextProblem)
+            } else {
+                editor
+            }
+        }
+        val clearedProblem =
+            when (editor.problem) {
+                CustomConnectorSaveProblem.Forbidden -> confirmed.restoredEditAccess
+                CustomConnectorSaveProblem.Unavailable -> true
+                else -> false
+            }
+        return if (clearedProblem) editor.copy(problem = null) else editor
+    }
 
     private fun mapCustomEditorSaveProblem(error: Exception): CustomConnectorSaveProblem =
         when {

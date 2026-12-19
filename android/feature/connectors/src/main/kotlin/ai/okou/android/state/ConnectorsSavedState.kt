@@ -68,5 +68,4 @@ internal fun rememberConnectorPermissionsOpen(targetKey: String): MutableState<B
 @Composable
 internal fun rememberConnectorEditorDiscardConfirmation(
     editorKey: String,
-    active: Boolean,
-): MutableState<Boolean> = rememberSaveable(editorKey, active) { mutableStateOf(false) }
+): MutableState<Boolean> = rememberSaveable(editorKey) { mutableStateOf(false) }

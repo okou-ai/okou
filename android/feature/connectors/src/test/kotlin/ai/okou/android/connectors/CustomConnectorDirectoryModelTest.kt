@@ -1106,4 +1106,110 @@ internal class CustomConnectorDirectoryModelTest {
                 refreshed.detail.data?.customDefinition?.endpoint,
             )
         }
+
+    @Test
+    fun realtimeRevocationAndUnavailableDismissOAuthConfirmationAndRecoverWhenRestored() =
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_HTTP_ID,
+                        slug = "_oauth_shared",
+                        displayName = "Shared OAuth",
+                        kind = "http",
+                        prefixTemplates = listOf("https://shared.example.com/v1"),
+                        authMode = "oauth",
+                        providerAdapter = "standard",
+                        accessMode = "editor",
+                        accessOwner = false,
+                        oauthConfig =
+                            FixtureCustomOAuthConfig(
+                                clientId = "client-shared",
+                                authorizationUrl = "https://auth.example.com/authorize",
+                                tokenUrl = "https://auth.example.com/token",
+                                scopes = listOf("read"),
+                            ),
+                    ),
+                )
+            },
+        ) { fixture, model ->
+            val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
+            model.select(target)
+            model.await { it.target == target && it.detail.data?.customDefinition != null }
+
+            assertTrue(model.openCustomEdit(CUSTOM_HTTP_ID))
+            val session = checkNotNull(model.uiState.value.customEditor?.session)
+            session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("read write")
+            assertTrue(model.requestCustomEditorSave())
+            model.await { it.customEditor?.oauthConfirmPending == true }
+
+            // Live revocation to viewer dismisses the OAuth confirmation dialog immediately.
+            fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessMode = "viewer") }
+            model.invalidateRealtime(
+                targets = setOf(target),
+                accountAccessChanged = false,
+                resync = false,
+            )
+            model.await {
+                it.customEditor?.session?.baseline?.canEdit == false &&
+                    it.customEditor.oauthConfirmPending == false
+            }
+            assertFalse(model.confirmCustomEditorOAuthSave())
+
+            // Restore editor access, re-open OAuth confirmation, then lose access (404).
+            fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessMode = "editor") }
+            model.invalidateRealtime(
+                targets = setOf(target),
+                accountAccessChanged = false,
+                resync = false,
+            )
+            model.await { it.customEditor?.session?.baseline?.canEdit == true }
+            assertTrue(model.requestCustomEditorSave())
+            model.await { it.customEditor?.oauthConfirmPending == true }
+
+            fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+            model.invalidateRealtime(
+                targets = setOf(target),
+                accountAccessChanged = false,
+                resync = false,
+            )
+            val unavailable = model.await {
+                it.customEditor?.problem == CustomConnectorSaveProblem.Unavailable &&
+                    it.customEditor.oauthConfirmPending == false
+            }
+            assertEquals(ConnectorReadFailure.Unavailable, unavailable.detail.failure)
+            assertFalse(model.requestCustomEditorSave())
+            assertFalse(model.confirmCustomEditorOAuthSave())
+
+            // Re-sharing the connector restores confirmed detail and clears Unavailable.
+            fixture.addCustomConnector(
+                FixtureCustomConnector(
+                    id = CUSTOM_HTTP_ID,
+                    slug = "_oauth_shared",
+                    displayName = "Shared OAuth",
+                    kind = "http",
+                    prefixTemplates = listOf("https://shared.example.com/v1"),
+                    authMode = "oauth",
+                    providerAdapter = "standard",
+                    accessMode = "editor",
+                    accessOwner = false,
+                    oauthConfig =
+                        FixtureCustomOAuthConfig(
+                            clientId = "client-shared",
+                            authorizationUrl = "https://auth.example.com/authorize",
+                            tokenUrl = "https://auth.example.com/token",
+                            scopes = listOf("read"),
+                        ),
+                ),
+            )
+            model.invalidateRealtime(
+                targets = setOf(target),
+                accountAccessChanged = false,
+                resync = false,
+            )
+            model.await {
+                it.customEditor?.session?.baseline?.canEdit == true &&
+                    it.customEditor.problem == null
+            }
+        }
 }

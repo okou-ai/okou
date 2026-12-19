@@ -237,6 +237,11 @@ internal class CustomConnectorEditorSessionTest {
         assertFalse(session.isDirty)
         assertFalse(session.canSubmit)
 
+        // Duplicate scopes deduplicate in order and match canonical baseline cleanly.
+        session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("read write read\nwrite")
+        assertFalse(session.isDirty)
+        assertEquals(listOf("read", "write"), session.buildWriteInput().oauthConfig?.scopes)
+
         // Display name edit preserves stored secret, unknown params, and does NOT disconnect OAuth.
         session.displayName.setTextAndPlaceCursorAtEnd("OAuth API v2")
         assertTrue(session.canSubmit)
@@ -247,6 +252,14 @@ internal class CustomConnectorEditorSessionTest {
             nonBreaking.oauthConfig?.authorizationParams,
         )
         assertFalse(session.disconnectsOAuthConnections(nonBreaking))
+
+        // Overlong authorization parameter blocks submission.
+        session.oauthResource.setTextAndPlaceCursorAtEnd(
+            "https://api.example.com/" + "a".repeat(CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT),
+        )
+        assertFalse(session.canSubmit)
+        session.oauthResource.setTextAndPlaceCursorAtEnd("https://api.example.com")
+        assertTrue(session.canSubmit)
 
         // Changing clientId invalidates stored secret retention until a new secret is entered.
         session.oauthClientId.setTextAndPlaceCursorAtEnd("client-456")

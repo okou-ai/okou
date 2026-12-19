@@ -144,8 +144,9 @@ internal fun CustomConnectorEditorScreen(
     val copiedRedirectMessage = stringResource(R.string.connector_custom_oauth_redirect_copied)
     val failedRedirectMessage = stringResource(R.string.connector_custom_oauth_redirect_copy_failed)
 
+    val appContentResolver = remember(context) { context.applicationContext.contentResolver }
     val effectiveNormalize: suspend (Uri) -> CustomConnectorIconResult =
-        normalizeIcon ?: { uri -> normalizeCustomConnectorIcon(context.contentResolver, uri) }
+        normalizeIcon ?: { uri -> normalizeCustomConnectorIcon(appContentResolver, uri) }
     val handlePickedUri: (Uri?) -> Unit = { uri ->
         if (uri != null) {
             model.pickCustomEditorIcon { effectiveNormalize(uri) }
@@ -167,8 +168,7 @@ internal fun CustomConnectorEditorScreen(
         }
     }
 
-    var confirmDiscard by
-        rememberConnectorEditorDiscardConfirmation(session.editingId ?: "create", active = true)
+    var confirmDiscard by rememberConnectorEditorDiscardConfirmation(session.editingId ?: "create")
     LaunchedEffect(session.isDirty) {
         if (!session.isDirty) confirmDiscard = false
     }

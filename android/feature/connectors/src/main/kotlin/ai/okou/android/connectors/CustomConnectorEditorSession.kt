@@ -20,6 +20,7 @@ internal const val CUSTOM_CONNECTOR_INJECTION_TEMPLATE_LIMIT = 2048
 internal const val CUSTOM_CONNECTOR_OAUTH_CLIENT_ID_LIMIT = 255
 internal const val CUSTOM_CONNECTOR_OAUTH_CLIENT_SECRET_LIMIT = 4096
 internal const val CUSTOM_CONNECTOR_OAUTH_URL_LIMIT = 2048
+internal const val CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT = 2048
 internal const val CUSTOM_CONNECTOR_OAUTH_SCOPES_MAX_COUNT = 100
 internal const val CUSTOM_CONNECTOR_OAUTH_SCOPE_MAX_LENGTH = 256
 
@@ -302,6 +303,15 @@ private constructor(
                     val clientId = oauthClientId.text.toString().trim()
                     val clientSecret = oauthClientSecret.text.toString()
                     val scopes = splitWhitespaceTokens(oauthScopesRaw.text.toString())
+                    val paramsValid =
+                        oauthResource.text.toString().trim().length <=
+                            CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT &&
+                            oauthAudience.text.toString().trim().length <=
+                                CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT &&
+                            oauthAccessType.text.toString().trim().length <=
+                                CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT &&
+                            oauthPrompt.text.toString().trim().length <=
+                                CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
                     authUrl.isNotEmpty() &&
                         authUrl.length <= CUSTOM_CONNECTOR_OAUTH_URL_LIMIT &&
                         tokenUrl.isNotEmpty() &&
@@ -310,6 +320,7 @@ private constructor(
                         clientId.length <= CUSTOM_CONNECTOR_OAUTH_CLIENT_ID_LIMIT &&
                         scopes.size <= CUSTOM_CONNECTOR_OAUTH_SCOPES_MAX_COUNT &&
                         scopes.all { it.length <= CUSTOM_CONNECTOR_OAUTH_SCOPE_MAX_LENGTH } &&
+                        paramsValid &&
                         clientSecret.length <= CUSTOM_CONNECTOR_OAUTH_CLIENT_SECRET_LIMIT &&
                         (oauthClientAuth == CustomConnectorOAuthTokenEndpointAuthMethod.None ||
                             canKeepStoredClientSecret ||
@@ -940,7 +951,7 @@ internal fun splitNonEmptyLines(raw: String): List<String> =
     raw.split('\n').map(String::trim).filter(String::isNotEmpty)
 
 internal fun splitWhitespaceTokens(raw: String): List<String> =
-    raw.split(WHITESPACE_SPLIT_REGEX).map(String::trim).filter(String::isNotEmpty)
+    raw.split(WHITESPACE_SPLIT_REGEX).map(String::trim).filter(String::isNotEmpty).distinct()
 
 internal fun hasDuplicateInjectionNames(rows: List<CustomConnectorInjectionRow>): Boolean {
     val headers = mutableSetOf<String>()
