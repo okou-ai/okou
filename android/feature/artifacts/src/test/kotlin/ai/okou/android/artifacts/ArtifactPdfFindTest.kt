@@ -58,7 +58,7 @@ internal class ArtifactPdfFindTest {
             pdfView.javaClass.getDeclaredField("appliedHighlights").apply {
                 isAccessible = true
             }
-        @Suppress("UNCHECKED_CAST") (field.get(pdfView) as? List<Highlight>).orEmpty()
+        (field.get(pdfView) as? List<*>)?.filterIsInstance<Highlight>().orEmpty()
     }
 
     private fun findPdfView(view: View): PdfView? {

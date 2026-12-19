@@ -42,6 +42,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -380,6 +381,17 @@ class PreviewFindController {
         restoreTriggerFocusOnClose = false
     }
 
+    fun disable() {
+        bindingOwner = null
+        mode = null
+        if (!isOpen) return
+        isOpen = false
+        focusOnOpen = false
+        resetSearchState()
+        if (restoreTriggerFocusOnClose) pendingRestoreTriggerFocus = true
+        restoreTriggerFocusOnClose = false
+    }
+
     fun consumeOpenFocus() {
         focusOnOpen = false
     }
@@ -411,6 +423,13 @@ class PreviewFindController {
         debouncedQuery = value
         activeMatchIndex = 0
         if (value.isBlank()) status = PreviewFindStatus.Idle
+    }
+
+    internal fun flushDebounce(): Boolean {
+        if (queryInput.state.composition != null) return false
+        if (debouncedQuery == committedQuery) return false
+        applyDebouncedQuery(committedQuery)
+        return true
     }
 
     fun updateStatus(newStatus: PreviewFindStatus) {
@@ -452,7 +471,6 @@ class PreviewFindStore {
     fun controllerFor(pageKey: Any): PreviewFindController {
         val existing = controller
         if (existing != null && activeKey == pageKey) return existing
-        existing?.close()
         val created = PreviewFindController()
         activeKey = pageKey
         controller = created
@@ -486,6 +504,11 @@ fun rememberPreviewFindController(
 }
 
 @Composable
+fun DisablePreviewFind(find: PreviewFindController?) {
+    LaunchedEffect(find) { find?.disable() }
+}
+
+@Composable
 fun BindPreviewFindMode(
     find: PreviewFindController?,
     enabled: Boolean,
@@ -493,8 +516,8 @@ fun BindPreviewFindMode(
 ) {
     val owner = remember { Any() }
     LaunchedEffect(find, enabled) {
-        if (find != null && !enabled && find.isOpen) {
-            find.close()
+        if (find != null && !enabled) {
+            find.disable()
         }
     }
     DisposableEffect(find, enabled, mode) {
@@ -513,9 +536,15 @@ fun BringTextRangeIntoView(
     navigationKey: Any?,
 ) {
     val density = LocalDensity.current
+    var lastBroughtKey by remember { mutableStateOf<Any?>(null) }
     LaunchedEffect(textLayout, activeRange, navigationKey) {
+        val range = activeRange
+        if (range == null) {
+            lastBroughtKey = null
+            return@LaunchedEffect
+        }
         val layout = textLayout ?: return@LaunchedEffect
-        val range = activeRange ?: return@LaunchedEffect
+        if (lastBroughtKey == navigationKey) return@LaunchedEffect
         val textLength = layout.layoutInput.text.length
         if (textLength <= 0 || range.first !in 0 until textLength) return@LaunchedEffect
         val endOffset = range.last.coerceIn(range.first, textLength - 1)
@@ -543,6 +572,7 @@ fun BringTextRangeIntoView(
                 right = (targetBox.right + horizontalPad).coerceAtMost(maxW),
                 bottom = (targetBox.bottom + verticalPad).coerceAtMost(maxH),
             )
+        lastBroughtKey = navigationKey
         bringIntoView.bringIntoView(padded)
     }
 }
@@ -592,7 +622,9 @@ fun PreviewFindBar(
     val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val colors = MaterialTheme.colorScheme
 
-    LiveDestinationBackHandler(enabled = controller.isOpen, onBack = controller::close)
+    key(wide && expanded) {
+        LiveDestinationBackHandler(enabled = controller.isOpen, onBack = controller::close)
+    }
     ObserveCommittedSearchInput(
         controller.queryInput.state,
         controller::onComposingChange,
@@ -739,14 +771,11 @@ fun PreviewFindBar(
             modifier
                 .fillMaxWidth()
                 .onPreviewKeyEvent { event ->
-                    if (
-                        event.key == Key.Escape &&
-                            event.type == KeyEventType.KeyUp &&
-                            !event.nativeKeyEvent.isCanceled
-                    ) {
+                    if (!interactive || event.key != Key.Escape) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled) {
                         controller.close()
-                        true
-                    } else false
+                    }
+                    true
                 }
                 .testTag("artifact_find_bar"),
         color = colors.surface,
@@ -780,10 +809,18 @@ fun PreviewFindBar(
                             onSearchAction =
                                 if (isNavigateMode) {
                                     {
-                                        if (navEnabled) controller.navigateMatch(forward = true)
-                                        else keyboard?.hide()
+                                        if (!controller.flushDebounce()) {
+                                            if (navEnabled) controller.navigateMatch(forward = true)
+                                            else keyboard?.hide()
+                                        }
                                     }
-                                } else null,
+                                } else {
+                                    {
+                                        if (!controller.flushDebounce()) {
+                                            keyboard?.hide()
+                                        }
+                                    }
+                                },
                             modifier =
                                 Modifier.focusRequester(inputFocus)
                                     .semantics {

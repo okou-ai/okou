@@ -4,6 +4,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.core.ui.R as UiR
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
@@ -13,6 +14,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -28,7 +32,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -380,9 +387,10 @@ class ArtifactPreviewFindBarTest {
                 compose.activity.getString(UiR.string.conversation_table_copy),
             )
             .performClick()
-        val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
-        compose.waitUntil(5_000) { clipboard?.primaryClip != null }
-        val copied = clipboard.primaryClip!!.getItemAt(0).text.toString()
+        val clipboard =
+            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+        compose.waitUntil(5_000) { clipboard.primaryClip != null }
+        val copied = checkNotNull(clipboard.primaryClip).getItemAt(0).text.toString()
         assertTrue(copied.contains("Ada"))
         assertTrue(copied.contains("Bob"))
 
@@ -469,5 +477,51 @@ class ArtifactPreviewFindBarTest {
             compose.onNodeWithContentDescription("Close find").getUnclippedBoundsInRoot()
         val inputBounds = compose.onNodeWithTag("artifact_find_input").getUnclippedBoundsInRoot()
         assertTrue(closeBounds.left >= inputBounds.right - 1.dp)
+    }
+
+    @Test
+    fun escapeConsumesKeyDownAndKeyUpWithoutLeakingToParentAndImeSearchFlushesQuery() {
+        var parentObservedEscape = false
+        lateinit var controller: PreviewFindController
+        compose.setContent {
+            OkouTheme(dark = false) {
+                controller = rememberPreviewFindController(pageKey = "keys-1")
+                Box(
+                    Modifier.fillMaxSize().onKeyEvent { event ->
+                        if (event.key == Key.Escape) {
+                            parentObservedEscape = true
+                            true
+                        } else false
+                    },
+                ) {
+                    Column(Modifier.fillMaxSize()) {
+                        PreviewFindToolbarHost(
+                            find = controller,
+                            wide = false,
+                            expanded = false,
+                            wideDetailInset = true,
+                        ) {}
+                        ArtifactTextPreviewBody(
+                            text = "alpha one alpha two",
+                            markdown = null,
+                            interactiveActive = true,
+                            documentActions = null,
+                            active = true,
+                            find = controller,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.runOnIdle { controller.open() }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
+        compose.onNodeWithTag("artifact_find_input").performImeAction()
+        compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+
+        compose.onNodeWithTag("artifact_find_input").performKeyInput { pressKey(Key.Escape) }
+        compose.waitUntil(5_000) { !controller.isOpen }
+        assertFalse(parentObservedEscape)
     }
 }

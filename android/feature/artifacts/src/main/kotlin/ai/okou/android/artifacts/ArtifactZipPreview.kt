@@ -27,9 +27,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -115,6 +116,8 @@ fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
     )
 }
 
+private data class ZipFilterState(val query: String, val groups: List<ZipDirectoryGroup>)
+
 @Composable
 fun ArtifactZipArchiveBody(
     index: ZipArchiveIndex,
@@ -134,36 +137,32 @@ fun ArtifactZipArchiveBody(
         enabled = active && find != null && index.entries.isNotEmpty(),
         mode = PreviewFindMode.FilterFiles,
     )
-    val findOpen = active && find?.isOpen == true
-    val filterQuery = if (findOpen) find?.debouncedQuery.orEmpty() else ""
-    val filteredGroups by
-        produceState(initialValue = index.groups, index, filterQuery) {
-            value =
-                if (filterQuery.isBlank()) {
-                    index.groups
-                } else {
-                    withContext(Dispatchers.Default) {
-                        filterZipArchiveGroups(index.groups, filterQuery)
-                    }
-                }
+    val activeFind = find?.takeIf { active && it.isOpen }
+    val filterQuery = activeFind?.debouncedQuery.orEmpty()
+    var filterState by remember(index) { mutableStateOf(ZipFilterState("", index.groups)) }
+    LaunchedEffect(index, activeFind, filterQuery) {
+        if (activeFind == null || filterQuery.isBlank()) {
+            filterState = ZipFilterState("", index.groups)
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
         }
-    LaunchedEffect(find, findOpen, filterQuery, filteredGroups, index.entries.size) {
-        if (!findOpen || find == null) return@LaunchedEffect
-        if (filterQuery.isBlank()) {
-            find.updateStatus(PreviewFindStatus.Idle)
-        } else {
-            find.updateStatus(
-                PreviewFindStatus.Filtered(
-                    matched = filteredGroups.sumOf { it.entries.size },
-                    total = index.entries.size,
-                ),
-            )
-        }
+        val filtered =
+            withContext(Dispatchers.Default) { filterZipArchiveGroups(index.groups, filterQuery) }
+        filterState = ZipFilterState(filterQuery, filtered)
+        activeFind.updateStatus(
+            PreviewFindStatus.Filtered(
+                matched = filtered.sumOf { it.entries.size },
+                total = index.entries.size,
+            ),
+        )
     }
+    val filteredGroups = filterState.groups
+    val filterSettled = filterState.query == filterQuery
+    val activeHighlightQuery = if (activeFind != null && filterSettled) filterQuery else ""
     val hasReturnFocusRow =
         returnFocusKey != null &&
             filteredGroups.any { group -> group.entries.any { it.key == returnFocusKey } }
-    if (active && returnFocusKey != null && !hasReturnFocusRow) {
+    if (active && filterSettled && returnFocusKey != null && !hasReturnFocusRow) {
         LaunchedWhenInteractive(returnFocusKey, filterQuery) { currentOnReturnFocusConsumed() }
     }
     val colors = MaterialTheme.colorScheme
@@ -182,7 +181,7 @@ fun ArtifactZipArchiveBody(
                 color = colors.onSurfaceVariant,
             )
         }
-        if (filterQuery.isNotBlank() && filteredGroups.isEmpty()) {
+        if (filterQuery.isNotBlank() && filterSettled && filteredGroups.isEmpty()) {
             Text(
                 stringResource(R.string.artifact_find_no_matching_files),
                 modifier =
@@ -217,18 +216,37 @@ fun ArtifactZipArchiveBody(
                             modifier = Modifier.size(18.dp),
                             tint = colors.onSurfaceVariant,
                         )
-                        Text(
-                            highlightInlineMatches(
+                        if (activeHighlightQuery.isBlank()) {
+                            Text(
                                 group.directoryPath,
-                                filterQuery,
-                                colors.secondaryContainer,
-                                colors.onSecondaryContainer,
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            val highlightedDir =
+                                remember(
+                                    group.directoryPath,
+                                    activeHighlightQuery,
+                                    colors.secondaryContainer,
+                                    colors.onSecondaryContainer,
+                                ) {
+                                    highlightInlineMatches(
+                                        group.directoryPath,
+                                        activeHighlightQuery,
+                                        colors.secondaryContainer,
+                                        colors.onSecondaryContainer,
+                                    )
+                                }
+                            Text(
+                                highlightedDir,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -237,7 +255,7 @@ fun ArtifactZipArchiveBody(
                             val flatIndex = flatIndexByKey[entry.key] ?: 0
                             val focusRequester = remember { FocusRequester() }
                             val bringIntoView = remember { BringIntoViewRequester() }
-                            if (active && returnFocusKey == entry.key) {
+                            if (active && filterSettled && returnFocusKey == entry.key) {
                                 LaunchedWhenInteractive(entry.key) {
                                     bringIntoView.bringIntoView()
                                     focusRequester.requestFocus()
@@ -278,16 +296,33 @@ fun ArtifactZipArchiveBody(
                                     )
                                 },
                             ) {
-                                Text(
-                                    highlightInlineMatches(
+                                if (activeHighlightQuery.isBlank()) {
+                                    Text(
                                         entry.filename,
-                                        filterQuery,
-                                        colors.secondaryContainer,
-                                        colors.onSecondaryContainer,
-                                    ),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                } else {
+                                    val highlightedName =
+                                        remember(
+                                            entry.filename,
+                                            activeHighlightQuery,
+                                            colors.secondaryContainer,
+                                            colors.onSecondaryContainer,
+                                        ) {
+                                            highlightInlineMatches(
+                                                entry.filename,
+                                                activeHighlightQuery,
+                                                colors.secondaryContainer,
+                                                colors.onSecondaryContainer,
+                                            )
+                                        }
+                                    Text(
+                                        highlightedName,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }

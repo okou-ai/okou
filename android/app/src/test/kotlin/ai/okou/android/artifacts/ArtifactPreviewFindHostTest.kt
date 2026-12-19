@@ -8,6 +8,9 @@ import ai.okou.android.chat.LocalFileViewer
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -364,6 +367,44 @@ class ArtifactPreviewFindHostTest {
             5_000,
         )
         // Encrypted archive entry has no export actions and no Find action -> overflow menu absent.
+        compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
+    }
+
+    @Test
+    fun contentBecomingUnavailableClosesOpenFindBarAndHidesFind() {
+        val logFile = temporary.newFile("ephemeral.log").apply { writeText("alpha one alpha two") }
+        var fileState by mutableStateOf<LocalFileState>(LocalFileState.Ready(logFile))
+        compose.setContent {
+            OkouTheme(dark = false) {
+                val item =
+                    LocalFilePreviewItem(
+                        accessKey = "doc-revoke-1",
+                        kind = LocalFilePreviewKind.Document,
+                        filename = "ephemeral.log",
+                        contentType = "text/plain",
+                        size = logFile.length(),
+                        file = fileState,
+                    )
+                LocalFileViewer(
+                    item = item,
+                    wide = false,
+                    onBack = {},
+                    scopeTitle = "Attachments",
+                )
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_plain_text_source"), 5_000)
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Find"), 5_000)
+        compose.onNodeWithText("Find").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
+        compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+
+        compose.runOnIdle { fileState = LocalFileState.Unavailable }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_toolbar"), 5_000)
+        compose.onNodeWithTag("artifact_find_bar").assertDoesNotExist()
         compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
     }
 }

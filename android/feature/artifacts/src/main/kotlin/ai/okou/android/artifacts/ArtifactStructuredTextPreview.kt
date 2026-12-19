@@ -117,6 +117,10 @@ fun ArtifactStructuredTextPreview(
     }
 }
 
+private data class TableFilterState(val query: String, val rows: List<List<String>>)
+
+private data class CodeTextFindState(val query: String, val matches: TextFindMatches)
+
 @Composable
 private fun ArtifactTablePreview(
     table: ArtifactStructuredText.Table,
@@ -135,27 +139,25 @@ private fun ArtifactTablePreview(
         enabled = active && find != null && totalDataRows > 0,
         mode = PreviewFindMode.FilterRows,
     )
-    val findOpen = active && find?.isOpen == true
-    val filterQuery = if (findOpen) find?.debouncedQuery.orEmpty() else ""
-    val filteredDataRows by
-        produceState(initialValue = rows.drop(1), rows, filterQuery) {
-            value =
-                if (filterQuery.isBlank()) {
-                    rows.drop(1)
-                } else {
-                    withContext(Dispatchers.Default) { filterTableDataRows(rows, filterQuery) }
-                }
+    val activeFind = find?.takeIf { active && it.isOpen }
+    val filterQuery = activeFind?.debouncedQuery.orEmpty()
+    val allDataRows = remember(rows) { rows.drop(1) }
+    var filterState by remember(rows) { mutableStateOf(TableFilterState("", allDataRows)) }
+    LaunchedEffect(rows, allDataRows, activeFind, filterQuery, totalDataRows) {
+        if (activeFind == null || filterQuery.isBlank()) {
+            filterState = TableFilterState("", allDataRows)
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
         }
-    LaunchedEffect(find, findOpen, filterQuery, filteredDataRows, totalDataRows) {
-        if (!findOpen || find == null) return@LaunchedEffect
-        if (filterQuery.isBlank()) {
-            find.updateStatus(PreviewFindStatus.Idle)
-        } else {
-            find.updateStatus(
-                PreviewFindStatus.Filtered(matched = filteredDataRows.size, total = totalDataRows),
-            )
-        }
+        val filtered = withContext(Dispatchers.Default) { filterTableDataRows(rows, filterQuery) }
+        filterState = TableFilterState(filterQuery, filtered)
+        activeFind.updateStatus(
+            PreviewFindStatus.Filtered(matched = filtered.size, total = totalDataRows),
+        )
     }
+    val filteredDataRows = filterState.rows
+    val activeHighlightQuery =
+        if (activeFind != null && filterState.query == filterQuery) filterQuery else ""
     val copy =
         rememberStructuredCopyAction(
             text = { table.toClipboardTsv() },
@@ -168,7 +170,10 @@ private fun ArtifactTablePreview(
         val widths = structuredTableColumnWidths(rows = rows, available = maxWidth)
         val gridWidth = widths.fold(0.dp, Dp::plus)
         val headerRow = rows.first()
-        val emptyFilter = filterQuery.isNotBlank() && filteredDataRows.isEmpty()
+        val emptyFilter =
+            filterQuery.isNotBlank() &&
+                filterState.query == filterQuery &&
+                filteredDataRows.isEmpty()
         Surface(
             modifier = Modifier.width(minOf(gridWidth, maxWidth)).testTag("artifact_csv_table"),
             shape = RoundedCornerShape(12.dp),
@@ -209,19 +214,32 @@ private fun ArtifactTablePreview(
                             else Modifier,
                         ) {
                             for ((column, value) in row.withIndex()) {
-                                Text(
-                                    text =
-                                        highlightInlineMatches(
+                                val cellModifier =
+                                    Modifier.width(widths[column])
+                                        .padding(StructuredTableCellPadding)
+                                if (activeHighlightQuery.isBlank()) {
+                                    Text(text = value, modifier = cellModifier, style = bodyStyle)
+                                } else {
+                                    val highlightedCell =
+                                        remember(
                                             value,
-                                            filterQuery,
+                                            activeHighlightQuery,
                                             colors.secondaryContainer,
                                             colors.onSecondaryContainer,
-                                        ),
-                                    modifier =
-                                        Modifier.width(widths[column])
-                                            .padding(StructuredTableCellPadding),
-                                    style = bodyStyle,
-                                )
+                                        ) {
+                                            highlightInlineMatches(
+                                                value,
+                                                activeHighlightQuery,
+                                                colors.secondaryContainer,
+                                                colors.onSecondaryContainer,
+                                            )
+                                        }
+                                    Text(
+                                        text = highlightedCell,
+                                        modifier = cellModifier,
+                                        style = bodyStyle,
+                                    )
+                                }
                             }
                         }
                     }
@@ -280,35 +298,31 @@ private fun ArtifactCodePreview(
         enabled = active && find != null && displayText.isNotEmpty(),
         mode = PreviewFindMode.NavigateMatches,
     )
-    val findOpen = active && find?.isOpen == true
-    val findQuery = if (findOpen) find?.debouncedQuery.orEmpty() else ""
-    val matches by
-        produceState(initialValue = TextFindMatches(emptyList()), displayText, findQuery) {
-            value =
-                if (findQuery.isBlank()) {
-                    TextFindMatches(emptyList())
-                } else {
-                    withContext(Dispatchers.Default) {
-                        findTextMatchesSuspend(displayText, findQuery)
-                    }
-                }
+    val activeFind = find?.takeIf { active && it.isOpen }
+    val findQuery = activeFind?.debouncedQuery.orEmpty()
+    var findState by
+        remember(displayText) {
+            mutableStateOf(CodeTextFindState("", TextFindMatches(emptyList())))
         }
-    LaunchedEffect(find, findOpen, findQuery, matches) {
-        if (!findOpen || find == null) return@LaunchedEffect
-        if (findQuery.isBlank()) {
-            find.updateStatus(PreviewFindStatus.Idle)
-        } else {
-            val activeIdx =
-                if (matches.ranges.isEmpty()) 0
-                else find.activeMatchIndex.coerceIn(0, matches.ranges.lastIndex)
-            find.updateStatus(
-                PreviewFindStatus.Matches(
-                    activeIndex = activeIdx,
-                    count = matches.ranges.size,
-                    hasMore = matches.hasMore,
-                ),
-            )
+    LaunchedEffect(displayText, activeFind, findQuery) {
+        if (activeFind == null || findQuery.isBlank()) {
+            findState = CodeTextFindState("", TextFindMatches(emptyList()))
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
         }
+        val found =
+            withContext(Dispatchers.Default) { findTextMatchesSuspend(displayText, findQuery) }
+        findState = CodeTextFindState(findQuery, found)
+        val activeIdx =
+            if (found.ranges.isEmpty()) 0
+            else activeFind.activeMatchIndex.coerceIn(0, found.ranges.lastIndex)
+        activeFind.updateStatus(
+            PreviewFindStatus.Matches(
+                activeIndex = activeIdx,
+                count = found.ranges.size,
+                hasMore = found.hasMore,
+            ),
+        )
     }
     val copy =
         rememberStructuredCopyAction(
@@ -349,15 +363,18 @@ private fun ArtifactCodePreview(
         } else {
             AnnotatedString(displayText)
         }
-    val activeMatchIndex = find?.activeMatchIndex ?: 0
+    val currentMatches =
+        if (activeFind != null && findState.query == findQuery) findState.matches.ranges
+        else emptyList()
+    val activeMatchIndex = activeFind?.activeMatchIndex ?: 0
     val shownText =
-        remember(baseText, findOpen, matches, activeMatchIndex, colors) {
-            if (!findOpen || matches.ranges.isEmpty()) {
+        remember(baseText, currentMatches, activeMatchIndex, colors) {
+            if (currentMatches.isEmpty()) {
                 baseText
             } else {
                 applyTextFindHighlights(
                     base = baseText,
-                    matches = matches.ranges,
+                    matches = currentMatches,
                     activeIndex = activeMatchIndex,
                     matchBackground = colors.secondaryContainer,
                     matchForeground = colors.onSecondaryContainer,
@@ -369,14 +386,14 @@ private fun ArtifactCodePreview(
     val bringIntoView = remember { BringIntoViewRequester() }
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val activeRange =
-        if (findOpen && matches.ranges.isNotEmpty()) {
-            matches.ranges.getOrNull(activeMatchIndex.coerceIn(0, matches.ranges.lastIndex))
+        if (currentMatches.isNotEmpty()) {
+            currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
         } else null
     BringTextRangeIntoView(
         bringIntoView = bringIntoView,
         textLayout = textLayout,
         activeRange = activeRange,
-        navigationKey = Pair(findQuery, find?.navigationEpoch ?: 0),
+        navigationKey = Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0),
     )
     Surface(
         modifier = modifier.fillMaxWidth().testTag(previewTag),

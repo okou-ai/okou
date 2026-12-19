@@ -20,6 +20,7 @@ import ai.okou.android.artifacts.ArtifactZipArchiveBody
 import ai.okou.android.artifacts.AudioMediaPreview
 import ai.okou.android.artifacts.AudioPreviewHeight
 import ai.okou.android.artifacts.ChatArtifactDocumentActions
+import ai.okou.android.artifacts.DisablePreviewFind
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
@@ -757,7 +758,10 @@ internal fun LocalFileViewer(
                     },
                     canExportArchive = { canExport(entry.openerArtifactId) },
                     isCurrentOverlay = { zipStack.lastOrNull() === entry },
-                    findStore = zipFindStores.getOrPut(entry.overlayId) { PreviewFindStore() },
+                    findStore =
+                        if (zipStack.any { it.overlayId == entry.overlayId }) {
+                            zipFindStores.getOrPut(entry.overlayId) { PreviewFindStore() }
+                        } else null,
                 )
             } else {
                 rootViewer()
@@ -1041,6 +1045,13 @@ private fun LocalDocumentPreviewPage(
         if ((loadState as? LocalDocumentLoadState.Ready)?.markdown != null) {
             rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
         } else null
+    if (
+        active &&
+            loadState !is LocalDocumentLoadState.Loading &&
+            loadState !is LocalDocumentLoadState.Ready
+    ) {
+        DisablePreviewFind(find)
+    }
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
@@ -1193,6 +1204,11 @@ private fun LocalZipPreviewPage(
         latestOnUnsafeChanged(nextState == LocalZipLoadState.Unsafe)
     }
     val showLoading = rememberPreparationSkeleton(loadState == LocalZipLoadState.Loading)
+    if (
+        active && loadState !is LocalZipLoadState.Loading && loadState !is LocalZipLoadState.Ready
+    ) {
+        DisablePreviewFind(find)
+    }
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(

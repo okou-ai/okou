@@ -109,8 +109,9 @@ internal fun ZipEntrySequenceScreen(
     val expandedState = rememberImageViewerExpanded(overlay.initiallyExpanded)
     val settledIndex = pager.settledPage.coerceIn(0, entries.lastIndex)
     val settledEntry = entries[settledIndex]
+    val activeFindStore = remember(overlay.overlayId) { findStore ?: PreviewFindStore() }
     val findPageKey = Pair(overlay.overlayId, settledIndex)
-    val find = rememberPreviewFindController(pageKey = findPageKey, store = findStore)
+    val find = rememberPreviewFindController(pageKey = findPageKey, store = activeFindStore)
 
     LaunchedEffect(overlay, settledIndex) { overlay.settledEntryIndex = settledIndex }
 
@@ -592,6 +593,13 @@ private fun ZipEntryReadingPage(
         if ((prepared as? ZipEntryPrepared.TextReady)?.markdown != null) {
             rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
         } else null
+    val supportsFindBranch =
+        prepared is ZipEntryPrepared.Loading ||
+            prepared is ZipEntryPrepared.TextReady ||
+            prepared is ZipEntryPrepared.NestedZipReady
+    if (active && !supportsFindBranch) {
+        DisablePreviewFind(find)
+    }
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(

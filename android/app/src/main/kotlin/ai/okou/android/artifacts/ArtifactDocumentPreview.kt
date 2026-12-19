@@ -191,7 +191,10 @@ internal fun ArtifactDocumentHost(
                         live.access?.save != null
                 },
                 isCurrentOverlay = { model.previewStore.zipEntryStack.lastOrNull() === entry },
-                findStore = zipFindStores.getOrPut(entry.overlayId) { PreviewFindStore() },
+                findStore =
+                    if (zipStack.any { it.overlayId == entry.overlayId }) {
+                        zipFindStores.getOrPut(entry.overlayId) { PreviewFindStore() }
+                    } else null,
             )
             return@OkouNavDisplay
         }

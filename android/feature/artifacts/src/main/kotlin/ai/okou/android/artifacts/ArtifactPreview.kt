@@ -64,7 +64,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -463,6 +462,13 @@ private fun PreviewContent(
     // A page can briefly show a placeholder while leaving or reentering the pager's
     // prepared range. Keep block state until the document itself is composed again.
     val documentState = rememberArtifactPageHolder()
+    val supportsFindBranch =
+        content is ArtifactContent.Text ||
+            content is ArtifactContent.Zip ||
+            content is ArtifactContent.LocalZip
+    if (active && !waiting && !supportsFindBranch) {
+        DisablePreviewFind(find)
+    }
     when {
         content is ArtifactContent.WebsiteCover -> {
             val cover = content.bitmap ?: return
@@ -618,7 +624,8 @@ fun ArtifactTextPreviewBody(
         SelectionContainer(bodyModifier) {
             val style = MaterialTheme.typography.bodyLarge
             when {
-                markdown != null ->
+                markdown != null -> {
+                    if (active) DisablePreviewFind(find)
                     wrapDocument {
                         CompositionLocalProvider(
                             LocalDestinationInteractive provides interactiveActive,
@@ -626,6 +633,7 @@ fun ArtifactTextPreviewBody(
                             markdown.Content(style, documentActions)
                         }
                     }
+                }
                 structured != null ->
                     wrapDocument {
                         CompositionLocalProvider(
@@ -664,6 +672,8 @@ fun ArtifactTextPreviewBody(
     }
 }
 
+private data class PlainTextFindState(val query: String, val matches: TextFindMatches)
+
 @Composable
 private fun ArtifactPlainTextPreview(
     text: String,
@@ -677,44 +687,42 @@ private fun ArtifactPlainTextPreview(
         enabled = active && find != null && text.isNotEmpty(),
         mode = PreviewFindMode.NavigateMatches,
     )
-    val findOpen = active && find?.isOpen == true
-    val findQuery = if (findOpen) find?.debouncedQuery.orEmpty() else ""
-    val matches by
-        produceState(initialValue = TextFindMatches(emptyList()), text, findQuery) {
-            value =
-                if (findQuery.isBlank()) {
-                    TextFindMatches(emptyList())
-                } else {
-                    withContext(Dispatchers.Default) { findTextMatchesSuspend(text, findQuery) }
-                }
+    val activeFind = find?.takeIf { active && it.isOpen }
+    val findOpen = activeFind != null
+    val findQuery = activeFind?.debouncedQuery.orEmpty()
+    var findState by
+        remember(text) { mutableStateOf(PlainTextFindState("", TextFindMatches(emptyList()))) }
+    LaunchedEffect(text, activeFind, findQuery) {
+        if (activeFind == null || findQuery.isBlank()) {
+            findState = PlainTextFindState("", TextFindMatches(emptyList()))
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
         }
-    LaunchedEffect(find, findOpen, findQuery, matches) {
-        if (!findOpen || find == null) return@LaunchedEffect
-        if (findQuery.isBlank()) {
-            find.updateStatus(PreviewFindStatus.Idle)
-        } else {
-            val activeIdx =
-                if (matches.ranges.isEmpty()) 0
-                else find.activeMatchIndex.coerceIn(0, matches.ranges.lastIndex)
-            find.updateStatus(
-                PreviewFindStatus.Matches(
-                    activeIndex = activeIdx,
-                    count = matches.ranges.size,
-                    hasMore = matches.hasMore,
-                ),
-            )
-        }
+        val found = withContext(Dispatchers.Default) { findTextMatchesSuspend(text, findQuery) }
+        findState = PlainTextFindState(findQuery, found)
+        val activeIdx =
+            if (found.ranges.isEmpty()) 0
+            else activeFind.activeMatchIndex.coerceIn(0, found.ranges.lastIndex)
+        activeFind.updateStatus(
+            PreviewFindStatus.Matches(
+                activeIndex = activeIdx,
+                count = found.ranges.size,
+                hasMore = found.hasMore,
+            ),
+        )
     }
-    val activeMatchIndex = find?.activeMatchIndex ?: 0
+    val currentMatches =
+        if (findOpen && findState.query == findQuery) findState.matches.ranges else emptyList()
+    val activeMatchIndex = activeFind?.activeMatchIndex ?: 0
+    val baseText = remember(text) { AnnotatedString(text) }
     val shownText =
-        remember(text, findOpen, matches, activeMatchIndex, colors) {
-            val base = AnnotatedString(text)
-            if (!findOpen || matches.ranges.isEmpty()) {
-                base
+        remember(baseText, currentMatches, activeMatchIndex, colors) {
+            if (currentMatches.isEmpty()) {
+                baseText
             } else {
                 applyTextFindHighlights(
-                    base = base,
-                    matches = matches.ranges,
+                    base = baseText,
+                    matches = currentMatches,
                     activeIndex = activeMatchIndex,
                     matchBackground = colors.secondaryContainer,
                     matchForeground = colors.onSecondaryContainer,
@@ -726,14 +734,14 @@ private fun ArtifactPlainTextPreview(
     val bringIntoView = remember { BringIntoViewRequester() }
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val activeRange =
-        if (findOpen && matches.ranges.isNotEmpty()) {
-            matches.ranges.getOrNull(activeMatchIndex.coerceIn(0, matches.ranges.lastIndex))
+        if (currentMatches.isNotEmpty()) {
+            currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
         } else null
     BringTextRangeIntoView(
         bringIntoView = bringIntoView,
         textLayout = textLayout,
         activeRange = activeRange,
-        navigationKey = Pair(findQuery, find?.navigationEpoch ?: 0),
+        navigationKey = Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0),
     )
     Text(
         text = shownText,
