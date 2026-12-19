@@ -2,7 +2,6 @@ import {
   contentBundleSchema,
   type ContentBundle,
 } from "@okouai/api-contracts/contracts/content-bundle";
-import type { StoredTemplateGuidanceBundle } from "@okouai/api-contracts/contracts/template-guidance-bundle";
 import { logger } from "../../lib/log";
 import type {
   ExecutionPackageScope,
@@ -20,7 +19,6 @@ export interface CapturedExecutionPackages {
 
 export interface ExecutionPackageMounts {
   readonly seedSkillBundles: readonly NamedSkillBundle[];
-  readonly templateGuidanceBundles: readonly StoredTemplateGuidanceBundle[];
 }
 
 export function resolveOrdinaryAutomationWorkflowName(
@@ -94,7 +92,6 @@ export function prepareRunPackageMounts(sources: {
   readonly customConnectorSkills: readonly NamedSkillBundle[];
   readonly systemSkills: readonly NamedSkillBundle[];
   readonly builtinConnectorSkills: readonly NamedSkillBundle[];
-  readonly templateGuidanceBundles: ExecutionPackageMounts["templateGuidanceBundles"];
 }): ExecutionPackageMounts {
   const seedSkills = new Map<string, NamedSkillBundle>();
   // Built-in connector Skills win over system Skills, then custom connector
@@ -111,6 +108,5 @@ export function prepareRunPackageMounts(sources: {
   }
   return {
     seedSkillBundles: [...seedSkills.values()],
-    templateGuidanceBundles: sources.templateGuidanceBundles,
   };
 }

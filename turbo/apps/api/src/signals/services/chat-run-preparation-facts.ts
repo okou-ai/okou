@@ -24,19 +24,12 @@ export type PickedChatThread = Readonly<
   }
 >;
 
-export interface ThreadWorkspaceFacts {
-  readonly connectionId: string;
-  readonly deviceId: string;
-  readonly computerName: string;
-  readonly path: string;
-}
-
 /** Preparation facts only: neither a connector grant nor commit-time authority. */
 export interface ChatRunPreparationFacts {
   readonly isPlatformTaskThread: boolean;
+  readonly hasWorkspace: boolean;
   readonly promptHistory: "completed_predecessor" | "no_run_events" | "read";
   readonly captureNetworkBodies: boolean;
-  readonly threadWorkspace: ThreadWorkspaceFacts | null;
   readonly currentProject: ProjectReferenceRow | null;
   readonly projectReferences: readonly ProjectReferenceRow[];
 }

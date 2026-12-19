@@ -1,3 +1,4 @@
+import { pullTemplate } from "./helpers/run-resources";
 import { randomUUID } from "node:crypto";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
@@ -644,13 +645,12 @@ describe("template guidance publication in Runs", () => {
       headLaunched.runId,
       headExecution.sandboxToken,
     );
-    const headBundles =
-      headExecution.startupInputs.contentBundles.templates ?? [];
-    expect(headBundles).toHaveLength(1);
-    const headBundle = headBundles[0];
-    if (!headBundle) {
-      throw new Error("Expected head Run template bundle");
-    }
+    const headBundle = await pullTemplate(
+      context,
+      headExecution,
+      headTemplate.id,
+      kind === "user-template" ? "custom" : "presentation",
+    );
     expect(readTemplateFiles(fixture, headBundle)).toStrictEqual({
       "SKILL.md": "# Head template guidance",
       "design-system.md": "Head palette.",
@@ -671,13 +671,12 @@ describe("template guidance publication in Runs", () => {
     }
     const laterExecution = await runs.executionInput(laterLaunched.runId);
     tracker.track(actor, laterLaunched.runId, laterExecution.sandboxToken);
-    const laterBundles =
-      laterExecution.startupInputs.contentBundles.templates ?? [];
-    expect(laterBundles).toHaveLength(1);
-    const laterBundle = laterBundles[0];
-    if (!laterBundle) {
-      throw new Error("Expected later Run template bundle");
-    }
+    const laterBundle = await pullTemplate(
+      context,
+      laterExecution,
+      laterTemplate.id,
+      kind === "user-template" ? "custom" : "presentation",
+    );
     expect(readTemplateFiles(fixture, laterBundle)).toStrictEqual({
       "SKILL.md": "# Later template guidance",
       "design-system.md": "Later palette.",
@@ -685,7 +684,7 @@ describe("template guidance publication in Runs", () => {
   }
 
   it(
-    "template-guidance-publication-011 user-template uses the FIFO head template when a later send supplies a different prefetch candidate",
+    "template-guidance-publication-011 user-template uses the FIFO head template when a later send supplies a different selection",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
@@ -695,7 +694,7 @@ describe("template guidance publication in Runs", () => {
   );
 
   it(
-    "template-guidance-publication-016 presentation-template uses the FIFO head template when a later send supplies a different prefetch candidate",
+    "template-guidance-publication-016 presentation-template uses the FIFO head template when a later send supplies a different selection",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       await expect(
@@ -705,7 +704,7 @@ describe("template guidance publication in Runs", () => {
   );
 
   it(
-    "template-guidance-publication-022 mounts every user-template kind and presentation guidance once in selection order",
+    "template-guidance-publication-022 resolves each selected template on demand in message order",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, fixture, sendTemplateRun } = await setupMember();
@@ -849,23 +848,21 @@ describe("template guidance publication in Runs", () => {
         },
       });
 
-      const bundles =
-        launched.execution.startupInputs.contentBundles.templates ?? [];
-      expect(bundles).toHaveLength(4);
-
-      const userBundles = bundles.filter((entry) => {
-        return entry.ownerKind === "user-template";
-      });
-      expect(
-        userBundles.map((entry) => {
-          return entry.templateId;
-        }),
-      ).toStrictEqual([
+      const order = [
         docTemplate.body.id,
         illusTemplate.body.id,
         presUser.id,
-      ]);
-
+        presLegacy.id,
+      ];
+      expect(
+        [
+          ...launched.execution.prompt.matchAll(
+            /okou template pull ([a-f0-9-]+)/gu,
+          ),
+        ].map((match) => {
+          return match[1];
+        }),
+      ).toStrictEqual([...order, ...order]);
       const expectedByTemplateId = new Map<string, Record<string, string>>([
         [
           presLegacy.id,
@@ -897,10 +894,14 @@ describe("template guidance publication in Runs", () => {
         ],
       ]);
 
-      for (const bundle of bundles) {
-        expect(readTemplateFiles(fixture, bundle)).toStrictEqual(
-          expectedByTemplateId.get(bundle.templateId),
+      for (const [id, expected] of expectedByTemplateId) {
+        const bundle = await pullTemplate(
+          context,
+          launched.execution,
+          id,
+          id === presLegacy.id ? "presentation" : "custom",
         );
+        expect(readTemplateFiles(fixture, bundle)).toStrictEqual(expected);
       }
     },
   );
@@ -991,13 +992,12 @@ describe("template guidance publication in Runs", () => {
         ),
       });
 
-      const bundles =
-        launched.execution.startupInputs.contentBundles.templates ?? [];
-      expect(bundles).toHaveLength(1);
-      const bundle = bundles[0];
-      if (!bundle) {
-        throw new Error("Expected replaced template bundle");
-      }
+      const bundle = await pullTemplate(
+        context,
+        launched.execution,
+        published.id,
+        "custom",
+      );
       expect(readTemplateFiles(fixture, bundle)).toStrictEqual({
         "SKILL.md": "# Guidance B",
         "design-system.md": "Palette B.",

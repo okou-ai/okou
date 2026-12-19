@@ -1,4 +1,3 @@
-import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import type {
   UserTemplateKind,
   UserTemplateSummary,
@@ -201,32 +200,4 @@ export function userTemplateSummary(args: {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-/**
- * One selected custom template, reduced to what a run needs: where to mount it
- * and what the package inside will turn out to be.
- */
-export interface MountedUserTemplate {
-  readonly templateId: string;
-  readonly kind: UserTemplateKind;
-}
-
-/**
- * The custom templates one message names.
- *
- * Syntax only, and no database yet: the prompt builder rejects a selection
- * this run does not mount, so the candidate set has to be known before the
- * rows are read.
- */
-export function selectedUserTemplateIds(
-  generationTemplates: readonly GenerationTemplateRequest[],
-): readonly string[] {
-  const templateIds = new Set<string>();
-  for (const template of generationTemplates) {
-    if (template.type === "custom") {
-      templateIds.add(template.selection.userTemplateId);
-    }
-  }
-  return [...templateIds];
 }

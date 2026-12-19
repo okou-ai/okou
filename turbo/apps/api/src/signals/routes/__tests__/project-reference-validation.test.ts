@@ -416,7 +416,7 @@ describe("project reference admission through chat send", () => {
     },
   );
 
-  it("resolves computer references at dispatch without substituting an inaccessible computer or binding a folder", async () => {
+  it("passes selected computer and workspace references without exposing live device metadata", async () => {
     const actor = bdd.user();
     prepareRunEnvironment();
     const cleanup = registerRunCleanup(actor);
@@ -453,6 +453,12 @@ describe("project reference admission through chat send", () => {
                 deviceId: other.hostId,
                 nameSnapshot: "Missing Mac",
               },
+              {
+                type: "workspace_file",
+                workspaceId: randomUUID(),
+                path: "src/index.ts",
+                entryKind: "file",
+              },
               { type: "text", text: " Check disk space" },
             ],
           },
@@ -462,10 +468,12 @@ describe("project reference admission through chat send", () => {
     );
     const execution = await runs.nextReceivedExecution(runnerGroup);
     cleanup.track(execution.runId, execution.sandboxToken);
-    expect(execution.prompt).toContain(
-      `Computer: "Build Mac" (Desktop connection ${host.hostId}, device ${host.hostId})`,
-    );
-    expect(execution.prompt).toContain('"Missing Mac" is unavailable');
+    expect(execution.prompt).toContain(`"deviceId":"${host.hostId}"`);
+    expect(execution.prompt).toContain(`"deviceId":"${other.hostId}"`);
+    expect(execution.prompt).toContain("okou remote show");
+    expect(execution.prompt).toContain("okou project get");
+    expect(execution.prompt).toContain('"path":"src/index.ts"');
+    expect(execution.prompt).not.toContain("Build Mac");
     expect(execution.prompt).not.toContain("Private workstation");
     expect(execution.appendSystemPrompt ?? "").not.toContain(
       "# Thread workspace",

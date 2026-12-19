@@ -1,3 +1,4 @@
+import { pullTemplate } from "./helpers/run-resources";
 import { randomUUID } from "node:crypto";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
@@ -510,7 +511,7 @@ describe("chat enqueue preparation receipts", () => {
     await cancelChatRun(actor, queuedRunId, queuedExecution.sandboxHeaders);
   });
 
-  it("mounts user template guidance on an idle existing-thread send with folded environment", async () => {
+  it("retrieves selected user template guidance on an idle existing-thread send with folded environment", async () => {
     const { actor } = await entitledNativeChatActor();
     const s3Fixture = installS3Fixture(context);
     const sourceFileId = await uploadTemplateFile(
@@ -596,13 +597,12 @@ describe("chat enqueue preparation receipts", () => {
       userMessage,
     });
     const execution = await runExecution(sent.runId);
-    const templateBundles =
-      execution.execution.startupInputs.contentBundles.templates ?? [];
-    expect(templateBundles).toHaveLength(1);
-    const templateBundle = templateBundles[0];
-    if (!templateBundle) {
-      throw new Error("Expected mounted template bundle");
-    }
+    const templateBundle = await pullTemplate(
+      context,
+      execution.execution,
+      published.body.id,
+      "custom",
+    );
     const archive = s3Fixture.readSignedObject(templateBundle.downloadUrl);
     const decodedFiles = Object.fromEntries(
       readTemplateGuidanceBundle(archive, {

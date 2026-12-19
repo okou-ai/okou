@@ -1,3 +1,4 @@
+import { pullTemplate, resources } from "./helpers/run-resources";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import { readPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -18,7 +19,7 @@ import { chatEventsRoutes } from "../chat-events";
 import { presentationTemplatesRoutes } from "../presentation-templates";
 import { userPreferencesRoutes } from "../user-preferences";
 import { userTemplatesRoutes } from "../user-templates";
-import type { ApiTestUser } from "./helpers/api-bdd";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createAuthDeviceApiActions,
@@ -65,13 +66,13 @@ function formatSelection(shelf: Shelf, id: string): GenerationTemplateRequest {
   };
 }
 
-function archived(fixture: Fixture, execution: RunnerExecutionInput) {
-  const bundles = execution.startupInputs.contentBundles.templates ?? [];
-  expect(bundles).toHaveLength(1);
-  const bundle = bundles[0];
-  if (!bundle) {
-    throw new Error("Expected the Runner to receive the selected template");
-  }
+async function archived(
+  fixture: Fixture,
+  execution: RunnerExecutionInput,
+  id: string,
+  shelf: Shelf,
+) {
+  const bundle = await pullTemplate(context, execution, id, shelf);
   const object = fixture.readSignedObject(bundle.downloadUrl);
   return {
     size: bundle.archiveBytes,
@@ -83,7 +84,7 @@ function archived(fixture: Fixture, execution: RunnerExecutionInput) {
   };
 }
 
-function namesAndGuidance(archive: ReturnType<typeof archived>) {
+function namesAndGuidance(archive: Awaited<ReturnType<typeof archived>>) {
   return Object.fromEntries(
     archive.files.map(({ path, content }) => {
       return [path, content.toString("utf8")];
@@ -240,18 +241,18 @@ async function guideFixtures(engine: Engine, deckFormat?: "pptx" | "html") {
         threadId: stale.body.threadId,
         headers: signIn(actor),
       });
-      const expected =
-        shelf === "custom"
-          ? "Custom template not found"
-          : "Presentation template not found";
-      expect(JSON.stringify(events)).toContain(expected);
       expect(
-        events.filter((event) => {
-          return (
-            event.eventType === "input.prompt" && event.runId !== undefined
-          );
+        events.some((event) => {
+          return event.eventType === "input.prompt" && !!event.runId;
         }),
-      ).toStrictEqual([]);
+      ).toBeTruthy();
+      await accept(
+        resources(context).template({
+          headers: signIn(actor),
+          params: { kind: shelf, templateId: id },
+        }),
+        [404],
+      );
     },
   };
 }
@@ -298,7 +299,11 @@ async function importedHtml(format: "pptx" | "html") {
   expect(execution.appendSystemPrompt ?? "").not.toContain(
     "semantic HTML, CSS, and SVG",
   );
-  expect(namesAndGuidance(archived(fixture.store, execution))).toStrictEqual({
+  expect(
+    namesAndGuidance(
+      await archived(fixture.store, execution, id, "presentation"),
+    ),
+  ).toStrictEqual({
     "SKILL.md": "# Release deck guidance",
     "design-system.md": "Keep charts aligned to the baseline.",
   });
@@ -312,13 +317,21 @@ async function publicationLifecycle(shelf: Shelf, engine: Engine) {
     { path: "design-system.md", content: "Keep the current palette." },
   ];
   const id = await fixture.publish(shelf, tarGz(original));
+  const other = createBddApi(context).user({ orgId: fixture.actor.orgId });
+  await accept(
+    resources(context).template({
+      headers: signIn(other),
+      params: { kind: shelf, templateId: id },
+    }),
+    [404],
+  );
   const first = await fixture.dispatch(
     shelf,
     id,
     "Plan a release with the current template",
   );
   expect(first.execution.startupInputs.memory).not.toBeNull();
-  const before = archived(fixture.store, first.execution);
+  const before = await archived(fixture.store, first.execution, id, shelf);
   if (shelf === "custom") {
     await fixture.replace(
       id,
@@ -333,16 +346,16 @@ async function publicationLifecycle(shelf: Shelf, engine: Engine) {
     id,
     "Plan a second release with the selected template",
   );
-  const after = archived(fixture.store, second.execution);
-  expect(
-    namesAndGuidance(archived(fixture.store, first.execution)),
-  ).toStrictEqual({
+  const after = await archived(fixture.store, second.execution, id, shelf);
+  expect(namesAndGuidance(before)).toStrictEqual({
     "SKILL.md": "# Original release guidance",
     "retired.txt": "Old campaign palette",
     "design-system.md": "Keep the current palette.",
   });
   if (shelf === "custom") {
     expect(after.sha).not.toBe(before.sha);
+    const refreshed = await archived(fixture.store, first.execution, id, shelf);
+    expect(refreshed.sha).toBe(after.sha);
     expect(namesAndGuidance(after)).toStrictEqual({
       "SKILL.md": "# Updated release guidance",
       "design-system.md": "Use the updated palette.",
@@ -370,7 +383,7 @@ test(
 );
 
 test(
-  "template-guidance-publication-012 pins Claude Code guidance across a custom template replacement and deletion",
+  "template-guidance-publication-012 fetches Claude Code guidance across a custom template replacement and deletion",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(
@@ -380,7 +393,7 @@ test(
 );
 
 test(
-  "template-guidance-publication-013 pins Codex guidance across a custom template replacement and deletion",
+  "template-guidance-publication-013 fetches Codex guidance across a custom template replacement and deletion",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(
@@ -390,7 +403,7 @@ test(
 );
 
 test(
-  "template-guidance-publication-014 pins Pi guidance across a custom template replacement and deletion",
+  "template-guidance-publication-014 fetches Pi guidance across a custom template replacement and deletion",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(publicationLifecycle("custom", "pi")).resolves.toBeUndefined();
@@ -398,7 +411,7 @@ test(
 );
 
 test(
-  "template-guidance-publication-017 reuses imported presentation guidance in Claude Code and rejects a stale selection",
+  "template-guidance-publication-017 reuses imported presentation guidance in Claude Code and rejects a stale pull",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(
@@ -408,7 +421,7 @@ test(
 );
 
 test(
-  "template-guidance-publication-018 reuses imported presentation guidance in Codex and rejects a stale selection",
+  "template-guidance-publication-018 reuses imported presentation guidance in Codex and rejects a stale pull",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(
@@ -418,7 +431,7 @@ test(
 );
 
 test(
-  "template-guidance-publication-019 reuses imported presentation guidance in Pi and rejects a stale selection",
+  "template-guidance-publication-019 reuses imported presentation guidance in Pi and rejects a stale pull",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(
@@ -477,7 +490,9 @@ test("a Run receives both the selected template and a pending attachment verifie
   });
   const execution = await scene.owner.executionInput(runId);
   expect(execution.prompt).toContain("[Web file] notes.txt (text/plain)");
-  expect(namesAndGuidance(archived(scene.store, execution))).toStrictEqual({
+  expect(
+    namesAndGuidance(await archived(scene.store, execution, id, "custom")),
+  ).toStrictEqual({
     "SKILL.md": "# Release guidance",
     "design-system.md": "Use green headings.",
   });
@@ -498,7 +513,9 @@ test("a queued follow-up resolves its selected template when the thread becomes 
   await scene.replace(id, releaseGuidance("Use green headings."));
   const { runId } = await waiting.launch();
   const execution = await scene.owner.executionInput(runId);
-  expect(namesAndGuidance(archived(scene.store, execution))).toStrictEqual({
+  expect(
+    namesAndGuidance(await archived(scene.store, execution, id, "custom")),
+  ).toStrictEqual({
     "SKILL.md": "# Release guidance",
     "design-system.md": "Use green headings.",
   });
@@ -526,10 +543,7 @@ test(
       const { execution, receipt } = await scene.dispatch("custom", id, prompt);
       expect(execution.appendSystemPrompt).toContain("okou host screenshot");
       expect(execution.appendSystemPrompt).toContain("previewImageUrl");
-      expect(execution.startupInputs.contentBundles.templates).toStrictEqual([
-        expect.objectContaining({ ownerKind: "user-template", templateId: id }),
-      ]);
-      const archive = archived(scene.store, execution);
+      const archive = await archived(scene.store, execution, id, "custom");
       await runs.requestCancelRun(scene.actor, receipt.runId, [200]);
       await flushWaitUntilForTest();
       return archive;

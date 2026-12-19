@@ -1103,7 +1103,7 @@ export function createThreadClaimRunObjects(
       if ("status" in model) {
         return reject(model.body.error);
       }
-      if ("error" in templates) {
+      if (templates.error) {
         return reject(templates.error);
       }
       const runPrompt = await get(preparedRunPrompt$);
@@ -1197,7 +1197,7 @@ export function createThreadClaimRunObjects(
     if (!material.ok) {
       throw material.error;
     }
-    return !("error" in templates);
+    return !templates.error;
   });
   const promptIdentity$ = computed(async (get) => {
     if (await get(earlyPromptAssembly$)) {
@@ -2004,7 +2004,7 @@ export function createThreadClaimRunObjects(
         get(promptReady$),
         get(runTemplates$),
       ]);
-      if (!ready || "error" in templates) {
+      if (!ready || templates.error) {
         return null;
       }
     }

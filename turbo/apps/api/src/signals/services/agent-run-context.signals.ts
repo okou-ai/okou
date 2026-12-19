@@ -74,7 +74,6 @@ import type { ConnectorExecutionRuntimeSelection } from "./connector-catalog-run
 import type { CustomConnectorExecutionDefinition } from "./custom-connector-definition-selection";
 import { customConnectorPermissionBundleDependencySlug } from "./custom-connector-permission-bundle.service";
 import type { ExecutionConnectorSelection } from "./execution-connector-selection";
-import type { ConnectorMember } from "./member-connector-selection";
 import {
   memberConnectorContextColumns,
   createExecutionConnectorContext,
@@ -118,7 +117,6 @@ import {
   cappedBaseConcurrencyLimit,
   totalConcurrencyLimit,
 } from "./org-concurrency-entitlements.service";
-import { createRunTemplateSources } from "./run-template-sources.service";
 import { usagePricingByKey } from "./built-in-route-pricing";
 
 export interface BootstrapFeatureSwitchContext {
@@ -134,19 +132,12 @@ type ChatRunContextIdentity = Pick<
 >;
 
 const globalModelOwner = Symbol("agentRunGlobalModelOwner");
-const requestTemplateConfig = Symbol("agentRunRequestTemplateConfig");
-
-type RequestTemplateConfig = Pick<
-  RunContextRequestInputs,
-  "inputId" | "presentationIds" | "userTemplateIds"
->;
 
 /** The only cross-graph read-only signal interface; no state or commands. */
 export interface AgentRunContextSignals {
   readonly [globalModelOwner]: ReturnType<
     typeof createExecutionOrgMemberContext
   >["globalModels"];
-  readonly [requestTemplateConfig]: RequestTemplateConfig | undefined;
   readonly userId: string;
   readonly orgId: string;
   readonly chatThreadId: string;
@@ -168,9 +159,6 @@ export interface AgentRunContextSignals {
   readonly threadConnectorSources$: Computed<
     Promise<BootstrapEnvironmentSnapshot["threadSources"]>
   >;
-  /** Request candidate rows are consumed only by this exact picked input. */
-  readonly requestTemplateInputId$: Computed<Promise<string | undefined>>;
-  readonly requestTemplateSources$: ReturnType<typeof createRunTemplateSources>;
   readonly memberConnectorSelection$: Computed<
     Promise<ExecutionConnectorSelection>
   >;
@@ -287,12 +275,9 @@ export interface BootstrapConnectorAccount extends ConnectorSourceRow {
 }
 
 interface RunContextRequestInputs {
-  readonly inputId: string;
   readonly newThread: boolean;
   readonly warmRunnerGroup?: string;
   readonly requireVisibleThread?: boolean;
-  readonly presentationIds: readonly string[];
-  readonly userTemplateIds: readonly string[];
   readonly observeExecutionSnapshotTiming?: ExecutionSnapshotTimingObserver;
 }
 
@@ -469,48 +454,6 @@ function createOrgContext(
   };
 }
 
-function createRequestInputSources(
-  scope: ConnectorMember,
-  requestInputs: RequestTemplateConfig | undefined,
-  sharedMember: AgentRunContextSignals | undefined,
-  foldedExecutionPackageSources$:
-    AgentRunContextSignals["executionPackageSources$"] | undefined,
-) {
-  if (sharedMember) {
-    return {
-      requestTemplateInputId$: sharedMember.requestTemplateInputId$,
-      requestTemplateSources$: sharedMember.requestTemplateSources$,
-    };
-  }
-  const requestTemplateInputId$ = computed(() => {
-    return Promise.resolve(requestInputs?.inputId);
-  });
-  const requestTemplateSources$ = createRunTemplateSources(
-    computed(() => {
-      return Promise.resolve(
-        requestInputs
-          ? {
-              userId: scope.userId,
-              orgId: scope.orgId,
-              presentationIds: requestInputs.presentationIds,
-              userTemplateIds: requestInputs.userTemplateIds,
-            }
-          : null,
-      );
-    }),
-    foldedExecutionPackageSources$
-      ? {
-          requestTemplateInputId$,
-          executionPackageSources$: foldedExecutionPackageSources$,
-        }
-      : undefined,
-  );
-  return {
-    requestTemplateInputId$,
-    requestTemplateSources$,
-  };
-}
-
 function createIdentityContext(
   scope: ChatRunContextIdentity,
   supplied?: AgentRunContextSignals,
@@ -559,18 +502,6 @@ function createIdentityContext(
         : requestInputs !== undefined,
       preloadedEnvironment,
     );
-  const templateConfig: RequestTemplateConfig | undefined = requestInputs
-    ? {
-        inputId: requestInputs.inputId,
-        presentationIds: requestInputs.presentationIds,
-        userTemplateIds: requestInputs.userTemplateIds,
-      }
-    : sharedMember?.[requestTemplateConfig];
-  // Rebind request templates to the folded execution packages so a folded
-  // environment never triggers a standalone environment query.
-  const rebindRequestTemplates =
-    preloadedEnvironment !== undefined &&
-    foldedExecutionPackageSources$ !== undefined;
   const disabledPaidTools$ =
     sharedMember?.disabledPaidTools$ ??
     computed(async (get) => {
@@ -584,7 +515,6 @@ function createIdentityContext(
     });
   const context: AgentRunContextSignals = {
     [globalModelOwner]: globalReferences,
-    [requestTemplateConfig]: templateConfig,
     ...scope,
     orgRows$,
     orgMetadata$,
@@ -595,17 +525,10 @@ function createIdentityContext(
     memberModels$,
     ...modelSources,
     memberMetadata$,
-    ...createRequestInputSources(
-      scope,
-      templateConfig,
-      rebindRequestTemplates ? undefined : sharedMember,
-      foldedExecutionPackageSources$,
-    ),
-    executionPackageSources$: rebindRequestTemplates
-      ? foldedExecutionPackageSources$
-      : (sharedMember?.executionPackageSources$ ??
-        foldedExecutionPackageSources$ ??
-        createExecutionPackageSources(scope)),
+    executionPackageSources$:
+      foldedExecutionPackageSources$ ??
+      sharedMember?.executionPackageSources$ ??
+      createExecutionPackageSources(scope),
     ...connectorContext,
     featureSwitches$: featureSwitchContext$,
     disabledPaidTools$,

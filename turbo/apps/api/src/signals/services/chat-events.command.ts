@@ -201,8 +201,6 @@ import { env, optionalEnv } from "../../lib/env";
 import type { ModelCatalog } from "./model-catalog.service";
 import { isCatalogCodexServiceTierSupported } from "./model-route-capabilities.service";
 import type { ExecutionOrgPlan } from "./execution-org-context.service";
-import { selectedUserPresentationTemplateIds } from "./presentation-template-data.service";
-import { selectedUserTemplateIds } from "./user-template-data.service";
 import {
   shouldDispatchCancelSideEffects,
   dispatchCancelSideEffects$,
@@ -593,23 +591,13 @@ type NormalSendChatRunSourceRead = ReturnType<
   >
 >;
 /**
- * Reject a template selection that can never resolve. Only the selection's
- * own syntax is checked here; whether the caller may use an uploaded
- * template is decided when the input is picked, which mounts only the
- * templates the caller may read.
+ * Check selection syntax here. Private packages are authorized on retrieval.
  */
 function invalidGenerationTemplateSelection(
   templates: readonly LiveGenerationTemplate[],
 ): ReturnType<typeof badRequestMessage> | undefined {
-  const mountedUserPresentationTemplateIds =
-    selectedUserPresentationTemplateIds(templates);
   for (const template of templates) {
-    if (template.type === "custom") {
-      continue;
-    }
-    const validation = buildGenerationTemplatePrompt(template, {
-      mountedUserPresentationTemplateIds,
-    });
+    const validation = buildGenerationTemplatePrompt(template);
     if (validation.status === "invalid") {
       return badRequestMessage(validation.message);
     }
@@ -1961,15 +1949,6 @@ function normalSendPublicationQuery(
   };
 }
 
-// Only a send can speculate on its own template. A pick already knows the
-// FIFO head and loads that input's template through its input resources.
-const preloadNormalSendContext$ = command(
-  ({ get, set }, context: AgentRunContextSignals, signal: AbortSignal) => {
-    set(preloadAgentRunContext$, context, signal);
-    waitUntil(settle(get(context.requestTemplateSources$)));
-  },
-);
-
 const executeNormalSendPublication$ = command(
   async (
     { set },
@@ -2006,7 +1985,7 @@ const executeNormalSendPublication$ = command(
           return;
         }
         args.enqueueTiming?.setPublicationAdmitPrefetchStart("on_acquire");
-        set(preloadNormalSendContext$, args.context, signal);
+        set(preloadAgentRunContext$, args.context, signal);
       };
     }
     const executePublication = async () => {
@@ -2678,18 +2657,12 @@ const startSpareIdleAdmitPrefetches$ = command(
       readonly context: AgentRunContextSignals;
       readonly existingThread:
         Promise<ExistingSendThreadRow | null> | undefined;
-      readonly hasRequestTemplates: boolean;
       readonly mandatoryEnqueueReads: number;
       readonly attachmentRecords: IncomingAttachmentRecords | undefined;
     },
     signal: AbortSignal,
   ): NormalSendAdmitPrefetch => {
-    const {
-      context,
-      existingThread,
-      hasRequestTemplates,
-      mandatoryEnqueueReads,
-    } = args;
+    const { context, existingThread, mandatoryEnqueueReads } = args;
     // Existing-thread sends fold environment reads into publication; skip
     // speculative spare-idle prefetches so busy or rejected sends do not
     // contend for pool clients or execute redundant reads.
@@ -2701,31 +2674,20 @@ const startSpareIdleAdmitPrefetches$ = command(
           }
           const environmentPending =
             !args.attachmentRecords?.environmentCaptured;
-          return Number(environmentPending) + Number(hasRequestTemplates);
+          return Number(environmentPending);
         },
       };
     }
     // Drizzle queries invoke pool.connect() inside a thenable microtask, so
     // subtract mandatory enqueue reads started in this turn explicitly.
-    let initialSpare = availableIdleDbConnections() - mandatoryEnqueueReads;
-    let templatePending = hasRequestTemplates;
-    if (templatePending && initialSpare >= 1) {
-      waitUntil(settle(get(context.requestTemplateSources$)));
-      templatePending = false;
-      initialSpare -= 1;
-    }
-    // Attachment verification and the catalog share the same environment.
-    // Either can have captured it by the time publication takes its client.
-    let catalogStarted = false;
+    const initialSpare = availableIdleDbConnections() - mandatoryEnqueueReads;
     const remainingReads = () => {
-      const environmentPending =
-        !catalogStarted && !args.attachmentRecords?.environmentCaptured;
-      return Number(environmentPending) + Number(templatePending);
+      return Number(!args.attachmentRecords?.environmentCaptured);
     };
     let publicationStarted = false;
     let preloaded = initialSpare >= remainingReads();
     if (preloaded) {
-      set(preloadNormalSendContext$, context, signal);
+      set(preloadAgentRunContext$, context, signal);
     } else {
       waitUntil(
         settle(
@@ -2739,12 +2701,8 @@ const startSpareIdleAdmitPrefetches$ = command(
             // appendNormalSendInput$.
             const spare = availableIdleDbConnections() - 1;
             if (spare >= remainingReads()) {
-              set(preloadNormalSendContext$, context, signal);
+              set(preloadAgentRunContext$, context, signal);
               preloaded = true;
-            } else if (spare >= 1) {
-              // Both reads remain. Start only the shared environment.
-              waitUntil(settle(get(context.catalog$)));
-              catalogStarted = true;
             }
           })(),
         ),
@@ -2773,13 +2731,10 @@ const startNormalSendReads$ = command(
   ): NormalSendBootstrap => {
     signal.throwIfAborted();
     const { body, auth } = args;
-    // Shared input and template reads match PostgreSQL's canonical UUID form.
     const inputId = body.clientEventId?.toLowerCase() ?? randomUUID();
     const templates = projectUserMessage(
       withoutPresentationPreferenceContext(body.userMessage),
     ).templates;
-    const presentationIds = selectedUserPresentationTemplateIds(templates);
-    const userTemplateIds = selectedUserTemplateIds(templates);
     const graph = createAgentRunContextSignals(
       {
         userId: auth.userId,
@@ -2787,14 +2742,11 @@ const startNormalSendReads$ = command(
         chatThreadId: body.threadId ?? body.clientThreadId ?? randomUUID(),
       },
       {
-        inputId,
         newThread: body.threadId === undefined,
         warmRunnerGroup: currentRunnerDispatchTransport()?.warmOrigin
           ? optionalEnv("RUNNER_DEFAULT_GROUP")
           : undefined,
         requireVisibleThread: args.requireVisibleThread,
-        presentationIds,
-        userTemplateIds,
         observeExecutionSnapshotTiming:
           args.enqueueTiming?.recordExecutionSnapshotTiming,
       },
@@ -2841,8 +2793,6 @@ const startNormalSendReads$ = command(
       {
         context,
         existingThread,
-        hasRequestTemplates:
-          presentationIds.length > 0 || userTemplateIds.length > 0,
         attachmentRecords: attachmentPreparation.attachmentRecords,
         mandatoryEnqueueReads: mandatoryNormalSendEnqueueReads({
           concurrentEnqueueReads: args.concurrentEnqueueReads,

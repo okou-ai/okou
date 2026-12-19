@@ -1,4 +1,3 @@
-import type { MountedUserTemplate } from "../signals/services/user-template-data.service";
 import {
   buildGenerationTemplatePrompt,
   buildGenerationTemplatesPrompt,
@@ -20,24 +19,12 @@ export function resolveThreadGenerationTemplates(args: {
   readonly explicit: LiveGenerationTemplate | null | undefined;
   readonly explicitTemplates?: readonly LiveGenerationTemplate[];
   readonly includeManagedImageInstructions: boolean;
-  /**
-   * Private template row ids whose packages the run being built will mount.
-   * Required rather than optional so every caller states what its run carries.
-   */
-  readonly mountedUserPresentationTemplateIds: readonly string[];
-  /**
-   * Custom templates the run being built will mount, with the kind each row
-   * says it is. Required for the same reason as the ids above.
-   */
-  readonly mountedUserTemplates: readonly MountedUserTemplate[];
 }): {
   readonly prompt: string;
   readonly identities: readonly TemplateUsageIdentity[];
 } {
   const options = {
     includeManagedImageInstructions: args.includeManagedImageInstructions,
-    mountedUserPresentationTemplateIds: args.mountedUserPresentationTemplateIds,
-    mountedUserTemplates: args.mountedUserTemplates,
   };
   const explicitTemplates = args.explicitTemplates ?? [];
   const templates =
@@ -60,6 +47,6 @@ export function resolveThreadGenerationTemplates(args: {
   }
   return {
     prompt: built.prompt,
-    identities: templateUsageIdentities(templates, args.mountedUserTemplates),
+    identities: templateUsageIdentities(templates),
   };
 }
