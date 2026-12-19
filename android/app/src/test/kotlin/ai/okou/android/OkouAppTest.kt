@@ -664,6 +664,10 @@ class OkouAppTest {
         compose.onNodeWithText("Display mode").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose
+            .onNodeWithTag("chat_filter_heading_row")
+            .assertIsDisplayed()
+            .assertHeightIsEqualTo(56.dp)
+        compose
             .onNodeWithTag("chat_filter_heading_icon")
             .assertIsDisplayed()
             .assertWidthIsEqualTo(18.dp)
@@ -703,6 +707,7 @@ class OkouAppTest {
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNode(hasText("Archived").and(isSelected())).assertIsDisplayed()
         compose.onNodeWithText("Inbox").performClick()
+        compose.onNodeWithTag("chat_filter_heading_row").assertDoesNotExist()
         compose.onNodeWithTag("chat_filter_heading_icon").assertDoesNotExist()
         compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
         compose.onNodeWithText("Back to Inbox").assertDoesNotExist()
