@@ -425,8 +425,11 @@ Group by workflow in server order. Use the workflow name as a heading and
 the [automation row](workflows.md#automations) for each rule. Include the
 last run when available. Use the
 [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
-per chat, loading only when the page opens. Show the full-page empty state
-when no rules deliver here.
+per chat, loading only when the page opens. Apply confirmed changes from
+workflow management without extending the cache lifetime. Remove rules that
+were deleted, moved to another chat or are no longer accessible. Keep system
+rules when refreshing the user workflow directory. Show the full-page empty
+state when no rules deliver here.
 
 - `View rule` opens the workflow's Automations tab at that rule for management
   and connection recovery. Back returns to the originating row, then the
