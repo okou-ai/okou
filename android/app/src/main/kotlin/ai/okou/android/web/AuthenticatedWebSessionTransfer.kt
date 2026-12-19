@@ -9,14 +9,7 @@ internal data class AuthenticatedWebSessionScope(
     val userId: String,
     val sessionId: String,
     val workspaceId: String,
-) {
-    fun toOwner(): AuthenticatedWebOwner =
-        AuthenticatedWebOwner(
-            apiOrigin = apiOrigin,
-            userId = userId,
-            workspaceId = workspaceId,
-        )
-}
+)
 
 internal enum class AuthenticatedWebTransferResult {
     Success,

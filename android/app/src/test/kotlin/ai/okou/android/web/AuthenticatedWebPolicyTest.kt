@@ -53,24 +53,38 @@ class AuthenticatedWebPolicyTest {
     }
 
     @Test
-    fun decideMainFrameNavigationPrioritizesClerkTransferFailureBeforeOriginRules() {
+    fun decideMainFrameNavigationFailsClosedOnTransferFailuresAndAuthForms() {
         assertEquals(
-            AuthenticatedWebNavigationDecision.TransferFailed(CLERK_ERROR_OTHER_USER_SIGNED_IN),
+            AuthenticatedWebNavigationDecision.FailClosed,
             policy.decideMainFrameNavigation(
                 "https://app.okou.ai/browsers/t-1?__clerk_status=session_transfer_failed&__clerk_error_code=other_user_signed_in",
             ),
         )
         assertEquals(
-            AuthenticatedWebNavigationDecision.TransferFailed("expired"),
+            AuthenticatedWebNavigationDecision.FailClosed,
             policy.decideMainFrameNavigation(
                 "https://app.okou.ai/sign-in?__clerk_status=session_transfer_failed&__clerk_error_code=expired",
             ),
         )
         assertEquals(
-            AuthenticatedWebNavigationDecision.TransferFailed(null),
+            AuthenticatedWebNavigationDecision.FailClosed,
             policy.decideMainFrameNavigation(
                 "https://clerk.okou.ai/v1/client?__clerk_status=session_transfer_failed",
             ),
+        )
+        assertEquals(
+            AuthenticatedWebNavigationDecision.FailClosed,
+            policy.decideMainFrameNavigation("https://app.okou.ai/sign-in"),
+        )
+        assertEquals(
+            AuthenticatedWebNavigationDecision.FailClosed,
+            policy.decideMainFrameNavigation(
+                "https://app.okou.ai/sign-in/tasks/choose-organization",
+            ),
+        )
+        assertEquals(
+            AuthenticatedWebNavigationDecision.FailClosed,
+            policy.decideMainFrameNavigation("https://app.okou.ai/sign-up/continue"),
         )
     }
 
@@ -85,20 +99,6 @@ class AuthenticatedWebPolicyTest {
             policy.decideMainFrameNavigation(
                 "https://clerk.okou.ai/v1/client/sessions/sess_1/transfer?token=abc",
             ),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.AuthRedirect,
-            policy.decideMainFrameNavigation("https://app.okou.ai/sign-in"),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.AuthRedirect,
-            policy.decideMainFrameNavigation(
-                "https://app.okou.ai/sign-in/tasks/choose-organization",
-            ),
-        )
-        assertEquals(
-            AuthenticatedWebNavigationDecision.BlockAuthForm,
-            policy.decideMainFrameNavigation("https://app.okou.ai/sign-up/continue"),
         )
         assertEquals(
             AuthenticatedWebNavigationDecision.OpenExternal(

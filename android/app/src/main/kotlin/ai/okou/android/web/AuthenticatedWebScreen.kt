@@ -4,7 +4,6 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
@@ -16,7 +15,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
-import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.showFeedbackFailure
 import android.annotation.SuppressLint
@@ -95,9 +93,7 @@ internal fun AuthenticatedWebScreen(
     profileStore: AuthenticatedWebProfileStore,
     sessionTransfer: AuthenticatedWebSessionTransfer,
     onClose: () -> Unit,
-    onCanGoBackChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    interactive: Boolean = LocalDestinationInteractive.current,
     webViewFactory: (Context) -> WebView = ::WebView,
     openExternalLink: (Context, HttpUrl) -> Boolean = ::openWebLink,
     openMailtoLink: (Context, String) -> Boolean = ::openMailLink,
@@ -110,7 +106,6 @@ internal fun AuthenticatedWebScreen(
     val browserUnavailable = stringResource(UiR.string.browser_unavailable)
     val mailUnavailable = stringResource(UiR.string.mail_app_unavailable)
     val snackbar = remember { SnackbarHostState() }
-    val latestOnCanGoBackChanged by rememberUpdatedState(onCanGoBackChanged)
     val latestOpenExternalLink by rememberUpdatedState(openExternalLink)
     val latestOpenMailtoLink by rememberUpdatedState(openMailtoLink)
 
@@ -149,33 +144,21 @@ internal fun AuthenticatedWebScreen(
     DisposableEffect(fileChooserState) { onDispose { fileChooserState.cancel() } }
 
     val effectiveCanGoBack = webCanGoBack && loadStage != AuthenticatedWebLoadStage.Failed
-    LaunchedEffect(effectiveCanGoBack) { latestOnCanGoBackChanged(effectiveCanGoBack) }
-    DisposableEffect(Unit) { onDispose { latestOnCanGoBackChanged(false) } }
-
     LiveDestinationBackHandler(enabled = effectiveCanGoBack) { activeWebView?.goBack() }
-
-    fun reportBrowserUnavailable() {
-        scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
-    }
-
-    fun reportMailUnavailable() {
-        scope.launch { snackbar.showFeedbackFailure(mailUnavailable) }
-    }
 
     fun openExternally(url: HttpUrl) {
         if (!latestOpenExternalLink(context, url)) {
-            reportBrowserUnavailable()
+            scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
         }
     }
 
     fun openMailto(uri: String) {
         if (!latestOpenMailtoLink(context, uri)) {
-            reportMailUnavailable()
+            scope.launch { snackbar.showFeedbackFailure(mailUnavailable) }
         }
     }
 
-    val active = interactive && rememberDestinationResumed()
-    val canMountWebView = rememberDestinationActivated(enabled = active)
+    val active = rememberDestinationResumed()
 
     LaunchedWhenInteractive(menuOpen, restoreMenuFocus) {
         if (!menuOpen && restoreMenuFocus) {
@@ -260,10 +243,6 @@ internal fun AuthenticatedWebScreen(
                             sessionTransfer = sessionTransfer,
                             scope = scope,
                             webViewFactory = webViewFactory,
-                            onLoading = {
-                                loadStage = AuthenticatedWebLoadStage.Loading
-                                loadingProgress = 0
-                            },
                             onProgressChanged = { progress -> loadingProgress = progress },
                             onTitleChanged = { title -> pageTitle = title },
                             onCanGoBackChanged = { canBack -> webCanGoBack = canBack },
@@ -297,7 +276,7 @@ internal fun AuthenticatedWebScreen(
                             },
                         )
                     }
-                if (loadStage != AuthenticatedWebLoadStage.Failed && canMountWebView) {
+                if (loadStage != AuthenticatedWebLoadStage.Failed) {
                     var mountedWebView by remember(attempt) { mutableStateOf<WebView?>(null) }
                     LaunchedEffect(attempt, mountedWebView) {
                         val view = mountedWebView ?: return@LaunchedEffect
@@ -333,8 +312,7 @@ internal fun AuthenticatedWebScreen(
                             view.destroy()
                         },
                     )
-                }
-                if (loadStage == AuthenticatedWebLoadStage.Failed) {
+                } else {
                     ContentReadFailure(
                         message = R.string.authenticated_web_load_failed,
                         modifier = Modifier.fillMaxSize().testTag("authenticated-web-error"),
@@ -414,7 +392,6 @@ internal class AuthenticatedWebAttempt(
     private val sessionTransfer: AuthenticatedWebSessionTransfer,
     private val scope: CoroutineScope,
     private val webViewFactory: (Context) -> WebView,
-    private val onLoading: () -> Unit,
     private val onProgressChanged: (Int) -> Unit,
     private val onTitleChanged: (String) -> Unit,
     private val onCanGoBackChanged: (Boolean) -> Unit,
@@ -430,9 +407,7 @@ internal class AuthenticatedWebAttempt(
     private var released = false
     private var failed = false
     private var started = false
-    private var awaitingSsoCommit = false
-    private var retriedAuthRedirect = false
-    private var retriedOtherUser = false
+    private var destinationCommitted = false
     private var transferJob: Job? = null
     private val transportWebViews = mutableSetOf<WebView>()
 
@@ -442,7 +417,6 @@ internal class AuthenticatedWebAttempt(
     private fun failAttempt(view: WebView? = null) {
         if (inactive) return
         failed = true
-        awaitingSsoCommit = false
         transferJob?.cancel()
         transferJob = null
         view?.stopLoading()
@@ -458,47 +432,20 @@ internal class AuthenticatedWebAttempt(
         }
         transferJob?.cancel()
         transferJob = scope.launch {
-            val mode =
-                try {
-                    profileStore.prepareForOpen(sessionScope.toOwner())
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    failAttempt()
-                    return@launch
+            try {
+                profileStore.clearForTransfer()
+                if (inactive) return@launch
+                val result =
+                    sessionTransfer.loadInWebView(sessionScope, webView, destinationUrl.toString())
+                if (inactive) return@launch
+                if (result != AuthenticatedWebTransferResult.Success) {
+                    failAttempt(webView)
                 }
-            if (inactive) return@launch
-            when (mode) {
-                AuthenticatedWebLoadMode.ReuseSession -> webView.loadUrl(destinationUrl.toString())
-                AuthenticatedWebLoadMode.TransferSso ->
-                    runSsoTransfer(webView, clearCookiesFirst = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failAttempt(webView)
             }
-        }
-    }
-
-    private fun launchSsoTransfer(webView: WebView, clearCookiesFirst: Boolean) {
-        transferJob?.cancel()
-        transferJob = scope.launch { runSsoTransfer(webView, clearCookiesFirst) }
-    }
-
-    private suspend fun runSsoTransfer(webView: WebView, clearCookiesFirst: Boolean) {
-        if (inactive) return
-        try {
-            if (clearCookiesFirst) {
-                profileStore.clearCookiesForRetry()
-            }
-            if (inactive) return
-            awaitingSsoCommit = true
-            val result =
-                sessionTransfer.loadInWebView(sessionScope, webView, destinationUrl.toString())
-            if (inactive) return
-            if (result != AuthenticatedWebTransferResult.Success) {
-                failAttempt()
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            failAttempt()
         }
     }
 
@@ -513,25 +460,7 @@ internal class AuthenticatedWebAttempt(
         if (stopCurrentLoadFirst) view.stopLoading()
         val viewToStop = if (stopCurrentLoadFirst) null else view
         when (decision) {
-            is AuthenticatedWebNavigationDecision.TransferFailed -> {
-                if (decision.errorCode == CLERK_ERROR_OTHER_USER_SIGNED_IN && !retriedOtherUser) {
-                    retriedOtherUser = true
-                    onLoading()
-                    launchSsoTransfer(view, clearCookiesFirst = true)
-                } else {
-                    failAttempt(viewToStop)
-                }
-            }
-            AuthenticatedWebNavigationDecision.AuthRedirect -> {
-                if (!awaitingSsoCommit && !retriedAuthRedirect) {
-                    retriedAuthRedirect = true
-                    onLoading()
-                    launchSsoTransfer(view, clearCookiesFirst = false)
-                } else {
-                    failAttempt(viewToStop)
-                }
-            }
-            AuthenticatedWebNavigationDecision.BlockAuthForm -> failAttempt(viewToStop)
+            AuthenticatedWebNavigationDecision.FailClosed -> failAttempt(viewToStop)
             AuthenticatedWebNavigationDecision.AllowInWebView -> Unit
             is AuthenticatedWebNavigationDecision.OpenExternal -> onOpenExternal(decision.url)
             is AuthenticatedWebNavigationDecision.OpenMailto -> onOpenMailto(decision.uri)
@@ -543,22 +472,11 @@ internal class AuthenticatedWebAttempt(
     private fun recordDestinationCommitted(view: WebView, rawUrl: String?) {
         if (inactive) return
         val parsed = rawUrl?.toHttpUrlOrNull()
-        if (parsed == null || !policy.isAllowedDestination(parsed)) {
-            onCanGoBackChanged(view.canGoBack())
-            return
-        }
-        onDestinationLoaded(policy.stripClerkQueryParams(parsed))
-        if (awaitingSsoCommit) {
-            awaitingSsoCommit = false
-            view.clearHistory()
-            scope.launch {
-                try {
-                    profileStore.recordAuthenticatedOwner(sessionScope.toOwner())
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // Failure to persist lastOwner safely degrades to fresh SSO on next open.
-                }
+        if (parsed != null && policy.isAllowedDestination(parsed)) {
+            onDestinationLoaded(policy.stripClerkQueryParams(parsed))
+            if (!destinationCommitted) {
+                destinationCommitted = true
+                view.clearHistory()
             }
         }
         onCanGoBackChanged(view.canGoBack())
@@ -578,8 +496,6 @@ internal class AuthenticatedWebAttempt(
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 if (inactive || url == null || url.equals("about:blank", ignoreCase = true)) return
-                // Fail closed if a blocked/transfer-failed URL ever reaches page start without a
-                // prior shouldOverrideUrlLoading callback, stopping it before any retry loads.
                 if (handleNavigationUrl(view, url, stopCurrentLoadFirst = true)) {
                     return
                 }
@@ -600,11 +516,7 @@ internal class AuthenticatedWebAttempt(
                 isReload: Boolean,
             ) {
                 if (inactive) return
-                if (
-                    url != null &&
-                        !url.equals("about:blank", ignoreCase = true) &&
-                        transferJob?.isActive != true
-                ) {
+                if (url != null && !url.equals("about:blank", ignoreCase = true)) {
                     if (handleNavigationUrl(view, url, stopCurrentLoadFirst = true)) {
                         return
                     }
@@ -621,7 +533,7 @@ internal class AuthenticatedWebAttempt(
                 request: WebResourceRequest,
                 error: WebResourceError,
             ) {
-                if (inactive || !request.isForMainFrame || transferJob?.isActive == true) return
+                if (inactive || !request.isForMainFrame) return
                 failAttempt(view)
             }
 
@@ -630,7 +542,7 @@ internal class AuthenticatedWebAttempt(
                 request: WebResourceRequest,
                 errorResponse: WebResourceResponse,
             ) {
-                if (inactive || !request.isForMainFrame || transferJob?.isActive == true) return
+                if (inactive || !request.isForMainFrame) return
                 if (errorResponse.statusCode >= 400) {
                     failAttempt(view)
                 }
@@ -642,7 +554,7 @@ internal class AuthenticatedWebAttempt(
                 error: SslError,
             ) {
                 handler.cancel()
-                if (inactive || transferJob?.isActive == true) return
+                if (inactive) return
                 val failingUrl = error.url?.toHttpUrlOrNull()
                 if (
                     failingUrl != null &&

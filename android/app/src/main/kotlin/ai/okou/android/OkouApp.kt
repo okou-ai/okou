@@ -29,20 +29,10 @@ import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.updates.UpdateToolbarAction
-import ai.okou.android.web.AuthenticatedWebOpener
-import ai.okou.android.web.AuthenticatedWebPolicy
-import ai.okou.android.web.AuthenticatedWebProfileStore
-import ai.okou.android.web.AuthenticatedWebScreen
-import ai.okou.android.web.AuthenticatedWebSessionScope
-import ai.okou.android.web.AuthenticatedWebSessionTransfer
-import ai.okou.android.web.ClerkAuthenticatedWebSessionTransfer
-import ai.okou.android.web.LocalAuthenticatedWebOpener
-import ai.okou.android.web.canOpenInAppAuthWeb
 import ai.okou.android.workflows.WorkflowModel
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -56,7 +46,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.TimeZone
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Stable
 internal data class OkouAppModels(
@@ -97,13 +86,6 @@ internal data class OkouAppConfig(
     val pendingNotification: WorkspaceNotificationTap? = null,
     val pendingAppEntry: WorkspaceAppEntry? = null,
     val cameraCapture: ChatCameraCapture? = null,
-    val authenticatedWebProfileStore: AuthenticatedWebProfileStore? = null,
-    val authenticatedWebSessionTransfer: AuthenticatedWebSessionTransfer =
-        ClerkAuthenticatedWebSessionTransfer,
-    val authenticatedWebSessionScope: AuthenticatedWebSessionScope? = null,
-    val authenticatedWebPolicy: AuthenticatedWebPolicy =
-        AuthenticatedWebPolicy.forApp(BuildConfig.WEB_ORIGIN, BuildConfig.CLERK_PUBLISHABLE_KEY),
-    val authenticatedWebSupported: Boolean? = null,
 )
 
 @Stable
@@ -223,34 +205,7 @@ internal fun OkouApp(
             workflowDetailReadAnnouncements = config.workflowDetailReadAnnouncements,
             dismissHostOverlays = dismissHostOverlays,
             cancelNotificationRouting = cancelNotificationRouting,
-            authenticatedWebPolicy = config.authenticatedWebPolicy,
         )
-    val deviceSupportsAuthenticatedWeb =
-        remember(renderContext) { canOpenInAppAuthWeb(renderContext) }
-    val authenticatedWebEnabled =
-        config.authenticatedWebProfileStore != null &&
-            config.authenticatedWebSessionScope != null &&
-            (config.authenticatedWebSupported ?: deviceSupportsAuthenticatedWeb)
-    val authenticatedWebOpener =
-        remember(
-            authenticatedWebEnabled,
-            config.authenticatedWebPolicy,
-            state.actions,
-        ) {
-            if (authenticatedWebEnabled) {
-                AuthenticatedWebOpener(
-                    canOpen = config.authenticatedWebPolicy::isAllowedDestination,
-                    open = state.actions::openAuthenticatedWeb,
-                )
-            } else {
-                null
-            }
-        }
-    LaunchedEffect(authenticatedWebEnabled, state.authenticatedWebVisit) {
-        if (!authenticatedWebEnabled && state.authenticatedWebVisit != null) {
-            state.actions.closeAuthenticatedWeb()
-        }
-    }
     val voicePlayback =
         remember(models.composer, config.workspaceReady) {
             if (config.workspaceReady)
@@ -264,16 +219,11 @@ internal fun OkouApp(
                 }
             else null
         }
-    CompositionLocalProvider(
-        LocalVoicePlayback provides voicePlayback,
-        LocalAuthenticatedWebOpener provides authenticatedWebOpener,
-    ) {
+    CompositionLocalProvider(LocalVoicePlayback provides voicePlayback) {
         WorkspaceDerivedStateHost(state) {
             WorkspaceContentHost(
                 state = state,
                 host = host,
-                config = config,
-                authenticatedWebEnabled = authenticatedWebEnabled,
                 incomingShare = config.incomingShare,
                 pendingNotification = config.pendingNotification,
                 pendingAppEntry = config.pendingAppEntry,
@@ -286,8 +236,6 @@ internal fun OkouApp(
 private fun WorkspaceContentHost(
     state: WorkspaceState,
     host: OkouAppHost,
-    config: OkouAppConfig,
-    authenticatedWebEnabled: Boolean,
     incomingShare: IncomingShare?,
     pendingNotification: WorkspaceNotificationTap?,
     pendingAppEntry: WorkspaceAppEntry?,
@@ -299,9 +247,7 @@ private fun WorkspaceContentHost(
     }
     host.settingsVisibility(
         state.navigation.settings.takeUnless {
-            state.showingDirectConnector ||
-                state.hub.showingDirectWorkflow ||
-                state.showingAuthenticatedWeb
+            state.showingDirectConnector || state.hub.showingDirectWorkflow
         },
     )
 
@@ -368,28 +314,6 @@ private fun WorkspaceContentHost(
                     settingsActions = host.settingsActions,
                     settingsContent = host.settingsContent,
                 )
-            is WorkspaceScreen.AuthenticatedWeb -> {
-                val destination = page.visit.url.toHttpUrlOrNull()
-                val profileStore = config.authenticatedWebProfileStore
-                val sessionScope = config.authenticatedWebSessionScope
-                if (
-                    authenticatedWebEnabled &&
-                        destination != null &&
-                        profileStore != null &&
-                        sessionScope != null
-                ) {
-                    AuthenticatedWebScreen(
-                        destinationUrl = destination,
-                        initialTitle = page.visit.title,
-                        sessionScope = sessionScope,
-                        policy = config.authenticatedWebPolicy,
-                        profileStore = profileStore,
-                        sessionTransfer = config.authenticatedWebSessionTransfer,
-                        onClose = state.actions::closeAuthenticatedWeb,
-                        onCanGoBackChanged = { state.authenticatedWebCanGoBack = it },
-                    )
-                }
-            }
         }
     }
 

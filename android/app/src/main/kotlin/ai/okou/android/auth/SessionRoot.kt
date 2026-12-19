@@ -13,6 +13,8 @@ import ai.okou.android.OkouAppConfig
 import ai.okou.android.OkouAppHost
 import ai.okou.android.OkouAppModels
 import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.OkouColorPalette
+import ai.okou.android.OkouThemeMode
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
@@ -43,6 +45,8 @@ import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
+import ai.okou.android.preferences.toUiColorPalette
+import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.settings.BuiltInToolsPage
@@ -66,10 +70,9 @@ import ai.okou.android.state.rememberWorkspacePresentationState
 import ai.okou.android.state.rememberWorkspaceSwitchTarget
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.updates.UpdateToolbarAction
-import ai.okou.android.web.AuthenticatedWebProfileStore
 import ai.okou.android.web.AuthenticatedWebSessionScope
-import ai.okou.android.web.AuthenticatedWebSessionTransfer
-import ai.okou.android.web.ClerkAuthenticatedWebSessionTransfer
+import ai.okou.android.web.LocalAuthenticatedWebOpener
+import ai.okou.android.web.rememberAuthenticatedWebOpener
 import ai.okou.android.workspaceSearchControlHeight
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -148,9 +151,6 @@ internal fun SessionRoot(
     notificationSwitchFailureId: String? = null,
     dismissNotificationSwitchFailure: (String) -> Unit = {},
     dismissHostOverlays: () -> Unit = {},
-    authenticatedWebProfileStore: AuthenticatedWebProfileStore? = null,
-    authenticatedWebSessionTransfer: AuthenticatedWebSessionTransfer =
-        ClerkAuthenticatedWebSessionTransfer,
 ) {
     var switchTarget by rememberWorkspaceSwitchTarget()
     val workspaceSwitch = state.workspaceSwitch
@@ -418,15 +418,6 @@ internal fun SessionRoot(
                                 pendingNotification = pendingNotification,
                                 pendingAppEntry = pendingAppEntry,
                                 cameraCapture = cameraCapture,
-                                authenticatedWebProfileStore = authenticatedWebProfileStore,
-                                authenticatedWebSessionTransfer = authenticatedWebSessionTransfer,
-                                authenticatedWebSessionScope =
-                                    AuthenticatedWebSessionScope(
-                                        apiOrigin = identity.apiOrigin,
-                                        userId = identity.userId,
-                                        sessionId = identity.sessionId,
-                                        workspaceId = identity.workspaceId,
-                                    ),
                             ),
                         dismissHostOverlays = {
                             avatarDismissToken++
@@ -440,11 +431,32 @@ internal fun SessionRoot(
                     val applicationContext = LocalContext.current.applicationContext
                     val mathRenderer =
                         remember(applicationContext) { RaTeXMathRenderer(applicationContext) }
+                    val authenticatedWebOpener =
+                        rememberAuthenticatedWebOpener(
+                            sessionScope =
+                                AuthenticatedWebSessionScope(
+                                    apiOrigin = identity.apiOrigin,
+                                    userId = identity.userId,
+                                    sessionId = identity.sessionId,
+                                    workspaceId = identity.workspaceId,
+                                ),
+                            themeMode = {
+                                (ready?.preferences?.uiState?.value?.theme
+                                        ?: state.cachedPreferences?.theme)
+                                    ?.toUiThemeMode() ?: OkouThemeMode.SYSTEM
+                            },
+                            colorPalette = {
+                                (ready?.preferences?.uiState?.value?.colorTheme
+                                        ?: state.cachedPreferences?.colorTheme)
+                                    ?.toUiColorPalette() ?: OkouColorPalette.DEFAULT
+                            },
+                        )
                     CompositionLocalProvider(
                         LocalConversationMathRenderer provides mathRenderer,
                         LocalConversationCardModelsPending provides
                             (ready == null && cached != null),
                         LocalConversationActionCards provides actionCards,
+                        LocalAuthenticatedWebOpener provides authenticatedWebOpener,
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
                     }

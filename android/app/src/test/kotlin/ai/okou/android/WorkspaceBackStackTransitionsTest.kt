@@ -15,7 +15,6 @@ import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.state.ArtifactsDestination
-import ai.okou.android.state.AuthenticatedWebVisit
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.RetainedExternalImagePreview
@@ -727,59 +726,6 @@ internal class WorkspaceBackStackTransitionsTest {
             hasDraftPreview = false,
             workflowGuards = guards,
         )
-
-    @Test
-    fun authenticatedWebStacksAboveWorkspaceAndSuppressesFallbackBack() {
-        val visit = AuthenticatedWebVisit("https://app.okou.ai/browsers/chat-1", "Cloud Browser")
-        val screen =
-            resolveOuterScreen(
-                workflowConnectorVisit = null,
-                showingDirectWorkflow = false,
-                workflowRoute = WorkflowsRoute(WorkflowsMode.Closed, null),
-                settings = SettingsDestination.Overview,
-                workflowDepth = 1,
-                workspaceDepth = 0,
-                searchOpen = false,
-                authenticatedWebVisit = visit,
-            )
-        assertEquals(WorkspaceScreen.AuthenticatedWeb(visit, 11), screen)
-
-        val root = WorkspaceScreen.Workspace(0)
-        val settingsOverview = WorkspaceScreen.Settings(SettingsDestination.Overview, 0)
-        assertEquals(
-            listOf(root, settingsOverview, screen),
-            buildOuterBackStack(
-                screen = screen,
-                workflowRoute = WorkflowsRoute(WorkflowsMode.Closed, null),
-                workflowOriginSearchOpen = false,
-                searchOpen = false,
-                workflowDepth = 1,
-                workspaceDepth = 0,
-                settingsReturnDirectly = false,
-                chatFromWorkflows = false,
-                wide = false,
-                underlyingScreen = settingsOverview,
-            ),
-        )
-        assertFalse(
-            isFallbackBackEnabled(
-                directTool = false,
-                hasActiveShare = false,
-                hasOuterBackAction = false,
-                hasPanePredictiveBack = false,
-                hasDetailBackAction = false,
-                searchPredictiveBackEnabled = false,
-                connectorPermissionsOpen = false,
-                hubWorkflowHandlesBack = false,
-                codeVisible = false,
-                hasSettings = false,
-                showWorkspaceBack = true,
-                searchActive = false,
-                hasFindVisit = false,
-                showingAuthenticatedWeb = true,
-            ),
-        )
-    }
 
     private fun fallbackBack(
         outer: Boolean = false,

@@ -333,10 +333,6 @@ class MainActivity : AppCompatActivity() {
                                 updateInstall.dismissExplanation(attempt)
                             }
                         },
-                        authenticatedWebProfileStore =
-                            (application as OkouApplication).authenticatedWebProfileStore,
-                        authenticatedWebSessionTransfer =
-                            (application as OkouApplication).authenticatedWebSessionTransfer,
                     )
                 }
                 if (

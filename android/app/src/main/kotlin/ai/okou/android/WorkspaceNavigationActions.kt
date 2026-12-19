@@ -40,13 +40,11 @@ import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactsDestination
-import ai.okou.android.state.AuthenticatedWebVisit
 import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.HubArtifactVisit
-import ai.okou.android.state.MAX_SAVED_AUTHENTICATED_WEB_TITLE_CHARS
 import ai.okou.android.state.SavedStatePolicy
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
@@ -63,7 +61,6 @@ import ai.okou.android.state.inlineArtifactPageKey
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.input.InputMode
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Stable
@@ -1072,8 +1069,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         resetHubTransientState()
         dismissComposerOptionsFor(shareOriginComposerKey)
         state.workflowConnectorVisit = null
-        state.authenticatedWebVisit = null
-        state.authenticatedWebCanGoBack = false
         state.workflowConnectionReturn = null
         models.connectors?.select(null)
         clearConversationLinks()
@@ -1247,24 +1242,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             state.workflowConnectionReturn = state.workflowConnectorVisit
             state.workflowConnectorVisit = null
         }
-    }
-
-    fun openAuthenticatedWeb(url: HttpUrl, title: String) {
-        platform.focus.clearFocus()
-        platform.keyboard?.hide()
-        state.authenticatedWebCanGoBack = false
-        state.authenticatedWebVisit =
-            AuthenticatedWebVisit(
-                url = url.toString(),
-                title = title.trim().take(MAX_SAVED_AUTHENTICATED_WEB_TITLE_CHARS),
-            )
-    }
-
-    fun closeAuthenticatedWeb() {
-        platform.focus.clearFocus()
-        platform.keyboard?.hide()
-        state.authenticatedWebCanGoBack = false
-        state.authenticatedWebVisit = null
     }
 
     fun rowAction(id: String, action: ChatRowAction, fromConversation: Boolean = false): Boolean {

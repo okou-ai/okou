@@ -87,32 +87,33 @@ original attempt on return.
 
 Approved first-party interactive web surfaces that require the active Okou
 session and workspace (such as Cloud Browser sessions at `/browsers/<threadId>`)
-open in a full-screen authenticated WebView destination pushed above the
-workspace when Android WebView supports `MULTI_PROFILE` and Chromium `>= 138`.
-Devices that do not meet both checks fall back directly to
-[External links](#external-links) (Custom Tabs).
+open in a private full-screen authenticated WebView activity
+(`AuthenticatedWebActivity`) above the workspace when Android WebView supports
+`MULTI_PROFILE` and Chromium `>= 138`. Devices that do not meet both checks fall
+back directly to [External links](#external-links) (Custom Tabs). The activity
+is transient: it does not restore after process death (returning to the
+underlying conversation instead).
 
 - **Session & storage isolation:** Bind the WebView to a dedicated AndroidX
   WebKit profile (`okou-auth-web`) isolated from hosted presentation previews,
-  signing in via Clerk Native to Web SSO (`Clerk.auth.loadInWebView`). Clear the
-  profile's cookies and web storage on sign-out, account switch, or pre-open
-  account mismatch; reuse an active session for the same account and workspace
-  and refresh via SSO on workspace change or `/sign-in` redirects.
+  clearing the profile's cookies and web storage before each fresh Clerk Native
+  to Web SSO handoff (`Clerk.auth.loadInWebView`) and on sign-out or account
+  reset.
 - **Navigation safety:** Permit in-WebView top-level navigation only for
   `WEB_ORIGIN` (blocking `/sign-in*` and `/sign-up*` forms) and the configured
-  Clerk Frontend API host during SSO handoff. Handle session-transfer failures
-  in-app (one-shot cookie-clear retry on `other_user_signed_in`, otherwise the
-  shared error illustration with `Try again`) without ever exposing Web login
-  forms or logging/persisting transfer URLs. Route external links and popups to
-  Custom Tabs (and `mailto:` to email apps).
+  Clerk Frontend API host during SSO handoff. Fail closed to the shared error
+  illustration with `Try again` on session-transfer failure, auth-form redirect,
+  main-frame HTTP/network/TLS error, or renderer crash without ever exposing
+  Web login forms or logging/persisting transfer URLs. Route external links and
+  popups to Custom Tabs (and `mailto:` to email apps).
 - **Chrome & Back:** Use the small Material 3 `TopAppBar` (`close` button,
   page title, `more_horiz` overflow menu with `Open in browser` using only an
   allowed destination URL), an overlay `LinearProgressIndicator` while loading
   with no layout shift, and a theme-matched WebView background to avoid white
   flashes. Honor `safeDrawing`/IME `adjustResize`, file chooser intents,
   render-process crash recovery, and Back precedence `IME → WebView history →
-  predictive Back pop`. Sign-out, workspace switch, or required updates tear
-  down the destination immediately.
+  close activity`. Sign-out, workspace switch, or required updates close the
+  activity immediately.
 
 ## Back and restoration
 

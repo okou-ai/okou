@@ -798,8 +798,6 @@ class SessionModel(
             clearWorkspaceMemory()
             workspaceSetup = null
             authenticatedWebProfileStore?.clearAllAsync()
-        } else if (previousSession == null && snapshot.initialized && !snapshot.failed) {
-            authenticatedWebProfileStore?.reconcileAccountAsync(apiOrigin, session?.userId)
         }
         retire(retainWorkspaceMemory = !resetWorkspaceMemory)
         when {

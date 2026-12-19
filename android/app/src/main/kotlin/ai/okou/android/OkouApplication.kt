@@ -44,6 +44,7 @@ import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
+import ai.okou.android.web.AuthenticatedWebPolicy
 import ai.okou.android.web.AuthenticatedWebProfileStore
 import ai.okou.android.web.AuthenticatedWebSessionTransfer
 import ai.okou.android.web.ClerkAuthenticatedWebSessionTransfer
@@ -56,6 +57,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Process
+import android.webkit.WebView
 import androidx.core.app.LocaleManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -250,14 +252,17 @@ open class OkouApplication :
             noBackupFilesDir.resolve("workspace-settings.preferences_pb")
         }
     }
-    internal val authenticatedWebProfileStore by lazy {
-        AuthenticatedWebProfileStore(
-            dataStore = localPreferences("authenticated-web-profile"),
-            scope = applicationScope,
-        )
+    internal val authenticatedWebLaunchToken: String = UUID.randomUUID().toString()
+    internal open val authenticatedWebPolicy: AuthenticatedWebPolicy by lazy {
+        AuthenticatedWebPolicy.forApp(BuildConfig.WEB_ORIGIN, BuildConfig.CLERK_PUBLISHABLE_KEY)
+    }
+    internal open val authenticatedWebProfileStore by lazy {
+        AuthenticatedWebProfileStore(scope = applicationScope)
     }
     internal open val authenticatedWebSessionTransfer: AuthenticatedWebSessionTransfer
         get() = ClerkAuthenticatedWebSessionTransfer
+
+    internal open fun createAuthenticatedWebView(context: Context): WebView = WebView(context)
 
     open val composerJournal by lazy { ComposerJournalStore(this) }
     val incomingShares = IncomingShareInbox()

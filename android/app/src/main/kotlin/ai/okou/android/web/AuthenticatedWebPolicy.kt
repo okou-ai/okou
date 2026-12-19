@@ -9,15 +9,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal const val CLERK_TRANSFER_STATUS_PARAM = "__clerk_status"
 internal const val CLERK_TRANSFER_FAILED_STATUS = "session_transfer_failed"
-internal const val CLERK_ERROR_CODE_PARAM = "__clerk_error_code"
-internal const val CLERK_ERROR_OTHER_USER_SIGNED_IN = "other_user_signed_in"
 
 internal sealed interface AuthenticatedWebNavigationDecision {
-    data class TransferFailed(val errorCode: String?) : AuthenticatedWebNavigationDecision
-
-    data object AuthRedirect : AuthenticatedWebNavigationDecision
-
-    data object BlockAuthForm : AuthenticatedWebNavigationDecision
+    data object FailClosed : AuthenticatedWebNavigationDecision
 
     data object AllowInWebView : AuthenticatedWebNavigationDecision
 
@@ -96,7 +90,7 @@ internal data class AuthenticatedWebPolicy(
             return false
         }
         val path = url.encodedPath.lowercase(Locale.ROOT)
-        return !isSignInPath(path) && !isSignUpPath(path)
+        return !isAuthFormPath(path)
     }
 
     fun stripClerkQueryParams(url: HttpUrl): HttpUrl {
@@ -132,19 +126,16 @@ internal data class AuthenticatedWebPolicy(
         if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) {
             return AuthenticatedWebNavigationDecision.BlockUnsafe
         }
-        // Inspect Clerk session-transfer failure before any redirect to /sign-in strips query
-        // parameters.
+        // Inspect Clerk session-transfer failure before any redirect strips query parameters.
         if (parsed.queryParameter(CLERK_TRANSFER_STATUS_PARAM) == CLERK_TRANSFER_FAILED_STATUS) {
-            return AuthenticatedWebNavigationDecision.TransferFailed(
-                parsed.queryParameter(CLERK_ERROR_CODE_PARAM),
-            )
+            return AuthenticatedWebNavigationDecision.FailClosed
         }
         if (isSameWebOrigin(parsed)) {
             val path = parsed.encodedPath.lowercase(Locale.ROOT)
-            return when {
-                isSignInPath(path) -> AuthenticatedWebNavigationDecision.AuthRedirect
-                isSignUpPath(path) -> AuthenticatedWebNavigationDecision.BlockAuthForm
-                else -> AuthenticatedWebNavigationDecision.AllowInWebView
+            return if (isAuthFormPath(path)) {
+                AuthenticatedWebNavigationDecision.FailClosed
+            } else {
+                AuthenticatedWebNavigationDecision.AllowInWebView
             }
         }
         if (isClerkFrontendApiOrigin(parsed)) {
@@ -179,10 +170,10 @@ internal data class AuthenticatedWebPolicy(
                 clerkFrontendApiHost = extractClerkFrontendApiHost(publishableKey),
             )
 
-        private fun isSignInPath(lowercasePath: String): Boolean =
-            lowercasePath == "/sign-in" || lowercasePath.startsWith("/sign-in/")
-
-        private fun isSignUpPath(lowercasePath: String): Boolean =
-            lowercasePath == "/sign-up" || lowercasePath.startsWith("/sign-up/")
+        private fun isAuthFormPath(lowercasePath: String): Boolean =
+            lowercasePath == "/sign-in" ||
+                lowercasePath.startsWith("/sign-in/") ||
+                lowercasePath == "/sign-up" ||
+                lowercasePath.startsWith("/sign-up/")
     }
 }

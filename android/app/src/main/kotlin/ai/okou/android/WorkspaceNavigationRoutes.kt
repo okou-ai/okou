@@ -23,7 +23,6 @@ import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberListedChat
 import ai.okou.android.chat.rowActions
-import ai.okou.android.state.AuthenticatedWebVisit
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowConnectorVisit
@@ -137,7 +136,6 @@ internal sealed interface WorkspaceScreen {
                 is DirectConnector -> "direct-connector:$slug"
                 is DirectWorkflow -> "direct-workflow:${route.id}"
                 is Settings -> "settings-${page.overviewKey().name}"
-                is AuthenticatedWeb -> "authenticated-web:${visit.url}"
             }
 
     data class Workspace(override val depth: Int) : WorkspaceScreen
@@ -158,11 +156,6 @@ internal sealed interface WorkspaceScreen {
                         else -> 2
                     }
     }
-
-    data class AuthenticatedWeb(
-        val visit: AuthenticatedWebVisit,
-        override val depth: Int,
-    ) : WorkspaceScreen
 }
 
 internal fun SettingsDestination.overviewKey() =
@@ -404,7 +397,6 @@ internal data class NotificationRouteOrigin(
     val navigation: WorkspaceNavigation,
     val workflowMode: WorkflowsMode,
     val workflowConnectorVisit: WorkflowConnectorVisit?,
-    val authenticatedWebVisit: AuthenticatedWebVisit?,
     val findVisit: ConversationFindVisit?,
     val codeVisit: ConversationCodeVisit?,
     val draftPreviewVisit: ChatDraftPreviewVisit?,
