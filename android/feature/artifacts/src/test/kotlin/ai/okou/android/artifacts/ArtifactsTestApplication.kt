@@ -102,6 +102,10 @@ open class ArtifactsTestApplication :
 
     override fun createZipExtractDir(layerId: Long): File = File(zipReadDirectory, "layer-$layerId")
 
+    override fun deleteZipExtractDirs(dirs: List<File>) {
+        dirs.forEach { it.deleteRecursively() }
+    }
+
     @OptIn(DelicateCoilApi::class)
     override fun onCreate() {
         // Robolectric recreates applications within a JVM; Coil's singleton is process-global.

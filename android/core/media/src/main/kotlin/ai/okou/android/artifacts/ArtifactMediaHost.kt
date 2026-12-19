@@ -19,4 +19,6 @@ interface ArtifactMediaHost {
     fun createZipReadFile(): File
 
     fun createZipExtractDir(layerId: Long): File
+
+    fun deleteZipExtractDirs(dirs: List<File>)
 }

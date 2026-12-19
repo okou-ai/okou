@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -18,18 +17,12 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -227,33 +220,19 @@ fun rememberArtifactExportControls(
 ): ArtifactExportControls =
     key(id) {
         val context = LocalContext.current
-        val snackbar = remember { SnackbarHostState() }
-        val actionFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
-        var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
         val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
         val saveResult = activeSaveResult?.takeIf { it.first == id }
         val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
-        LaunchedEffect(saveResult) {
-            if (saveResult?.second?.toSaveFailureMessageRes() != null) copyResult = null
-        }
-
-        ArtifactExportFeedback(
-            snackbar = snackbar,
-            failure = actionFailures.firstOrNull(),
-            dismissFailure = { actionFailures.remove(it) },
-            saveResult = saveResult,
-            dismissSaveResult = model.previewStore::dismissSaveResult,
-            copyResult = copyResult,
-            dismissCopied = { if (copyResult === it) copyResult = null },
-        )
-
-        fun reportFailure(@StringRes message: Int) {
-            copyResult = null
-            model.saveResult.value
-                ?.takeIf { it.first == id && it.second != ArtifactSaveResult.Saving }
-                ?.let(model.previewStore::dismissSaveResult)
-            actionFailures.add(FeedbackReceipt(message))
-        }
+        val feedback =
+            rememberPreviewExportFeedback(
+                saveResult = saveResult,
+                dismissSaveResult = model.previewStore::dismissSaveResult,
+                onBeforeFailure = {
+                    model.saveResult.value
+                        ?.takeIf { it.first == id && it.second != ArtifactSaveResult.Saving }
+                        ?.let(model.previewStore::dismissSaveResult)
+                },
+            )
 
         fun isSaveBusyNow(): Boolean =
             model.saveResult.value?.second == ArtifactSaveResult.Saving ||
@@ -265,10 +244,9 @@ fun rememberArtifactExportControls(
                 canStart = { !isSaveBusyNow() },
                 onStarted = {
                     model.previewStore.clearSaveResult()
-                    copyResult = null
-                    actionFailures.clear()
+                    feedback.clearTransient()
                 },
-                onFailure = { _, message -> reportFailure(message) },
+                onFailure = { _, message -> feedback.reportFailure(message) },
             )
 
         val canOpenWith = allowOpenWith && shareableOriginal != null
@@ -326,7 +304,7 @@ fun rememberArtifactExportControls(
                     page.pickerArtifactId == null,
             sharing = handoff.isActive(PreviewHandoffKind.Share),
             opening = handoff.isActive(PreviewHandoffKind.Open),
-            snackbar = snackbar,
+            snackbar = feedback.snackbar,
             result = saveResult?.second,
             save = { file ->
                 if (!isSaveBusyNow() && !handoff.active && !packageConfirmation.active) {
@@ -334,23 +312,19 @@ fun rememberArtifactExportControls(
                     page.pickerArtifactId = id
                     if (!launchDocumentPicker(saveLauncher, file.filename, file.contentType)) {
                         page.pickerArtifactId = null
-                        reportFailure(MediaR.string.artifact_save_failed)
+                        feedback.reportFailure(MediaR.string.artifact_save_failed)
                     }
                 }
             },
             share = share,
             openWith = openWith,
-            onLinkCopyFeedback = { notice ->
-                if (notice.isError) reportFailure(notice.message)
-                else copyResult = FeedbackReceipt(notice.message)
-            },
-            onBrowserLaunchFailure = { reportFailure(UiR.string.browser_unavailable) },
+            onLinkCopyFeedback = feedback::reportNotice,
+            onBrowserLaunchFailure = { feedback.reportFailure(UiR.string.browser_unavailable) },
             leavePreview = {
                 model.previewStore.clearSaveResult()
                 packageConfirmation.dismiss()
                 handoff.cancel()
-                actionFailures.clear()
-                copyResult = null
+                feedback.clearTransient()
             },
         )
     }

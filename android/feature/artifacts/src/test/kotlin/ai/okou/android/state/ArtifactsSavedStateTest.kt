@@ -5,6 +5,8 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactsTestApplication
+import ai.okou.android.artifacts.ExternalImagePreviewPrefix
+import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,6 +100,26 @@ class ArtifactsSavedStateTest {
                 ),
                 page.catalogOpening,
             )
+        }
+    }
+
+    @Test
+    fun artifactPageStateDropsInMemoryOnlyArtifactLinksAndOversizedIds() {
+        val restoration = StateRestorationTester(compose)
+        lateinit var page: ArtifactPageState
+        restoration.setContent { page = rememberArtifactPageState() }
+        compose.runOnIdle {
+            page.selectedId = "${ExternalImagePreviewPrefix}https://cdn.example/secret.png"
+            page.restoreSourceArtifactId = "https://pv-capability-slug.okou.app/"
+            page.pickerArtifactId = "a".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1)
+        }
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.runOnIdle {
+            assertNull(page.selectedId)
+            assertNull(page.restoreSourceArtifactId)
+            assertNull(page.pickerArtifactId)
         }
     }
 

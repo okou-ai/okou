@@ -20,7 +20,7 @@ import java.util.zip.ZipException
 
 const val MAX_ZIP_ENTRIES = 2_000
 const val MAX_ZIP_ENTRY_EXTRACT_BYTES = 64L * 1024 * 1024
-const val MAX_ZIP_TEXT_BYTES = 256L * 1024
+const val MAX_ZIP_TEXT_BYTES = MAX_ARTIFACT_TEXT_BYTES
 const val MAX_ZIP_COMPRESSION_RATIO = 100L
 const val ZIP_RATIO_CHECK_THRESHOLD_BYTES = 1L * 1024 * 1024
 const val ZIP_UNKNOWN_COMPRESSED_DEFLATE_LIMIT_BYTES = 4L * 1024 * 1024
@@ -282,97 +282,20 @@ object ZipArchiveReader {
         runCatching { Charset.forName("GB18030") }.getOrElse { Charsets.UTF_8 }
     }
 
-    private val documentExtensions =
-        setOf(
-            "md",
-            "markdown",
-            "txt",
-            "log",
-            "csv",
-            "tsv",
-            "json",
-            "xml",
-            "yaml",
-            "yml",
-            "toml",
-            "ini",
-            "cfg",
-            "conf",
-            "properties",
-            "html",
-            "htm",
-            "css",
-            "scss",
-            "js",
-            "mjs",
-            "cjs",
-            "ts",
-            "tsx",
-            "jsx",
-            "kt",
-            "kts",
-            "java",
-            "py",
-            "rb",
-            "rs",
-            "go",
-            "c",
-            "h",
-            "cpp",
-            "hpp",
-            "cc",
-            "cxx",
-            "cs",
-            "swift",
-            "sh",
-            "bash",
-            "zsh",
-            "sql",
-            "diff",
-            "patch",
-            "mk",
-            "gradle",
-            "env",
-        )
-
-    private val extensionlessTextNames =
-        setOf("readme", "license", "licence", "makefile", "dockerfile", "changelog", "authors")
-
-    private val documentExtensionMimeTypes =
-        mapOf(
-            "pdf" to "application/pdf",
-            "md" to "text/markdown",
-            "markdown" to "text/markdown",
-            "txt" to "text/plain",
-            "log" to "text/plain",
-            "csv" to "text/csv",
-            "tsv" to "text/tab-separated-values",
-            "json" to "application/json",
-            "xml" to "application/xml",
-            "yaml" to "text/yaml",
-            "yml" to "text/yaml",
-            "html" to "text/html",
-            "htm" to "text/html",
-            "css" to "text/css",
-            "js" to "text/javascript",
-            "mjs" to "text/javascript",
-            "cjs" to "text/javascript",
-        )
-
     private val windowsDrivePrefix = Regex("^[A-Za-z]:")
 
     fun classifyEntry(filename: String): ZipEntryKind {
         if (archiveFormatForFilename(filename) != null) return ZipEntryKind.Zip
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isEmpty() || ext == filename.lowercase(Locale.ROOT)) {
-            return if (filename.lowercase(Locale.ROOT) in extensionlessTextNames) {
+            return if (filename.lowercase(Locale.ROOT) in extensionlessDocumentNames) {
                 ZipEntryKind.Document
             } else {
                 ZipEntryKind.Other
             }
         }
         if (ext == "pdf") return ZipEntryKind.Pdf
-        if (ext in documentExtensions) return ZipEntryKind.Document
+        if (isArchiveDocumentExtension(ext)) return ZipEntryKind.Document
         val mime = supplementalMediaMimeTypeForExtension(ext) ?: platformMediaMimeTypeFromOs(ext)
         return when {
             mime == null -> ZipEntryKind.Other
@@ -389,17 +312,16 @@ object ZipArchiveReader {
         }
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext.isNotEmpty() && ext != filename.lowercase(Locale.ROOT)) {
-            documentExtensionMimeTypes[ext]?.let {
+            archiveDocumentMimeTypeForExtension(ext)?.let {
                 return it
             }
-            if (ext in documentExtensions) return "text/plain"
             supplementalMediaMimeTypeForExtension(ext)?.let {
                 return it
             }
             platformMediaMimeTypeFromOs(ext)?.let {
                 return it
             }
-        } else if (filename.lowercase(Locale.ROOT) in extensionlessTextNames) {
+        } else if (filename.lowercase(Locale.ROOT) in extensionlessDocumentNames) {
             return "text/plain"
         }
         return "application/octet-stream"
