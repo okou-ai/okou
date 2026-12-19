@@ -1,5 +1,5 @@
-//! A dedicated, single-use encrypted byte stream to the native screen helper.
-//! Pairing material is exchanged via the authenticated host API.
+//! Native QUIC streams connect directly to the authorized helper.
+//! Installed V3 peers without stream grants use paired records.
 use aws_lc_rs::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     agreement::{self, ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey},
@@ -12,6 +12,12 @@ use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     time::timeout,
 };
+
+#[derive(Clone, Copy)]
+pub(super) enum InteractiveAuth {
+    Quic(uuid::Uuid),
+    Paired([u8; 32]),
+}
 
 const MAX_RECORD: usize = 16384;
 const TAG: usize = 16;
@@ -107,50 +113,53 @@ async fn handshake(
 /// capture and close the private stream on either transport or helper exit.
 pub(super) async fn serve(
     mut stream: super::session::TunnelStream,
-    secret: [u8; 32],
+    auth: InteractiveAuth,
     connection: iroh::endpoint::Connection,
     opened: impl FnOnce(tokio::sync::mpsc::Sender<super::session::TunnelStream>),
 ) -> io::Result<()> {
+    let (sender, streams) = tokio::sync::mpsc::channel(1);
+    let InteractiveAuth::Paired(secret) = auth else {
+        opened(sender);
+        return super::screen::serve(stream, streams, auth, connection).await;
+    };
     let (rx, tx) = timeout(
         Duration::from_secs(10),
         handshake(&mut stream, secret, b"okou-screen-v2"),
     )
     .await??;
     let (client, host) = tokio::io::duplex(64 * 1024);
-    let (sender, streams) = tokio::sync::mpsc::channel(1);
     opened(sender);
     tokio::select! {
         result = bridge(stream, rx, tx, client) => result,
-        result = super::screen::serve(host, streams, secret, connection) => result,
+        result = super::screen::serve(host, streams, auth, connection) => result,
     }
 }
 
-// Run at most one clipboard helper at a time. Capture termination drops this
-// future, including the child and any queued stream. Each new control interval
-// proves the pairing again with fresh ephemeral keys and a distinct HKDF label.
+// The screen owns its clipboard helper. Dropping the screen closes queued streams.
 pub(super) async fn clipboard(
     mut streams: tokio::sync::mpsc::Receiver<super::session::TunnelStream>,
-    secret: [u8; 32],
+    auth: InteractiveAuth,
 ) {
     while let Some(stream) = streams.recv().await {
-        // EOF, rejected pairing and helper exit only close this optional
-        // stream. The viewer reports failure without losing desktop input.
-        let _ = clipboard_link(stream, secret).await;
+        let _ = clipboard_link(stream, auth).await;
     }
 }
 
 async fn clipboard_link(
     mut stream: super::session::TunnelStream,
-    secret: [u8; 32],
+    auth: InteractiveAuth,
 ) -> io::Result<()> {
     use std::process::Stdio;
-    let (rx, tx) = timeout(
-        Duration::from_secs(10),
-        handshake(&mut stream, secret, b"okou-clipboard-v1"),
-    )
-    .await??;
-    // The clipboard can outlive an individual paste. Keep staging files
-    // private until control ends, including on cancellation or helper failure.
+    let records = match auth {
+        InteractiveAuth::Quic(_) => None,
+        InteractiveAuth::Paired(secret) => Some(
+            timeout(
+                Duration::from_secs(10),
+                handshake(&mut stream, secret, b"okou-clipboard-v1"),
+            )
+            .await??,
+        ),
+    };
     let staging = tempfile::tempdir()?;
     let mut child = super::screen::clipboard_helper()?
         .arg(staging.path())
@@ -158,11 +167,16 @@ async fn clipboard_link(
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
-    let socket = tokio::io::join(
-        child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?,
-        child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?,
-    );
-    bridge(stream, rx, tx, socket).await
+    let mut output = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    let mut input = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    if let Some((rx, tx)) = records {
+        return bridge(stream, rx, tx, tokio::io::join(output, input)).await;
+    }
+    let (mut send, mut recv) = stream.into_split();
+    tokio::select! {
+        result = tokio::io::copy(&mut recv, &mut input) => result.map(|_| ()),
+        result = tokio::io::copy(&mut output, &mut send) => result.map(|_| ()),
+    }
 }
 
 pub(super) async fn terminal_link(

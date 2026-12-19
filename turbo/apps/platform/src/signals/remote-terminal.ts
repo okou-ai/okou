@@ -1,4 +1,4 @@
-import { pairBrowserStream$ } from "./pair-browser-stream.ts";
+import { openBrowserStream$ } from "./open-browser-stream.ts";
 import { reverify$ } from "./reverification.ts";
 
 import {
@@ -84,7 +84,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
             return;
           }
           const response = await set(
-            pairBrowserStream$,
+            openBrowserStream$,
             connectionId,
             "terminal",
             signal,
@@ -100,7 +100,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
             return;
           }
 
-          const { stream, close, pairingKey } = response.body;
+          const { stream, close, access } = response.body;
           signal.addEventListener("abort", close, { once: true });
           const owner = set(resetView$, signal);
           const [outcome] = await Promise.allSettled([
@@ -127,7 +127,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
                   set(client$, { send });
                 },
               },
-              terminalChannel(stream, pairingKey),
+              terminalChannel(stream, access),
               owner,
             ),
           ]);

@@ -6,12 +6,12 @@ The only transport is iroh over QUIC. Registration uses `node.tunnel.v3`
 and `node.v3.presence.v1`. Grouped sessions additionally require
 `node.service.v1` and `node.resources.v1`. A V3 host joins the authenticated
 Ably channel returned by registration. The API verifies endpoint ownership,
-issues endpoint-bound tickets and authorizes single-use interactive pairings.
+issues endpoint-bound tickets and authorizes individual interactive streams.
 Each registration has a fresh generation. The browser and CLI dial with
 ALPN `okou/tunnel/3`, directly or via an authenticated iroh
 relay. Each operation uses a QUIC bidirectional stream. The control handshake
 requires version 3 and the expected endpoint ID. A missing capability, failed
-dial, rejected pairing or expired authorization fails that operation. There is
+dial, rejected grant or expired authorization fails that operation. There is
 no protocol downgrade. Upgrade the API, host, Web, CLI and Guest together.
 
 Flow control, FIN, STOP_SENDING and RESET_STREAM belong to QUIC. A full stdin
@@ -39,9 +39,11 @@ nonce with its registered iroh key. The existing connect request verifies
 the proof against the user's non-revoked host in the current organization.
 The browser waits for that nonce in the API response before sending credentials.
 The node verifies the ticket and nonce and dials only the signed endpoint and
-routes. QUIC terminates at the local process, which sees the ticket and
-unwrapped service traffic. Interactive records stay encrypted between the
-browser and the remote host. Only those two peers receive the pairing key.
+routes. The browser trusts the local machine and its verified adapter.
+The loopback WebSocket carries service traffic in the clear, including
+interactive traffic for peers supporting stream grants. Authenticated
+iroh QUIC protects all traffic between machines, including relay paths.
+With browser WASM the QUIC connection starts in the browser itself.
 
 The initial socket owns the QUIC connection, carries cancellation IDs and
 answers `stats` requests with the selected path, RTT and relay hostnames.
@@ -50,7 +52,7 @@ listener key before carrying one bidirectional stream. Binary messages contain
 up to 64 KiB of stream bytes. An empty binary message closes one direction.
 A reset interrupts both halves even when the data socket is blocked.
 
-### Presence and pairing
+### Presence and access
 
 Registration returns a generation-specific `v3Channel`. The host authenticates
 with the API to attach and publish presence.
@@ -75,11 +77,17 @@ cannot restore an old ticket. Removing a recipient retires the member ID,
 including for interactive sessions. Interactive access is independent of
 agent service grants. Sandbox tickets use their publication's authorization.
 
-The V3 browser sends its `pairId` in the iroh stream header. The node constructs
-the ticket ID from the signed subject, live session, requested service and
-pair ID. The authenticated host API atomically consumes the matching grant
-within 45 seconds and returns the key. The browser includes `transport: "iroh"`
-on the pairing request.
+When the host advertises `streamGrants: true`, the browser sends
+`connectionId`, `sessionId` and `operation` (`terminal` or `desktop`) to
+`POST /api/node-tunnel/v3/authorize-stream`. The API checks the signed-in
+user's access and organization reverification policy and audits the result.
+The private, no-store response contains an `id` and a signed `ticket`.
+The ticket type is `okou-node-stream`. Its `jti` is the returned ID.
+The host verifies the signature, issuer, host, endpoint, subject, registration
+generation, sharing membership, session ID, operation and expiry. It consumes
+the ID once on that QUIC session. The 45-second window applies to opening
+the stream. It does not limit an established session. A stream grant cannot
+open or renew a tunnel. A connection ticket alone cannot open a shell or screen.
 
 ## Computer service sessions
 
@@ -104,12 +112,11 @@ credentials.
 Both sides use the existing framing and operation payloads. The Node checks
 the signed operation before dispatch. The browser and an agent have different
 identities and tickets. Browser Control excludes raw exec and TCP. For
-Terminal or Desktop, the browser also requests a single-use pairing through
-`POST /api/node-tunnel/pair-stream`. The API checks interactive access and
-stores a single-use pairing key bound to the subject, session ID, operation and
-`pairId`. The primary stream supplies that ID. The clipboard side stream
-uses the active desktop's key. Shared desktop video travels in encrypted
-frames on the same QUIC stream as input.
+Terminal or Desktop, include the stream grant in the opening header, e.g.
+`{"target":"svc:control","operation":"desktop","authorization":{"ticket":"..."}}`.
+The host verifies it locally without a pairing record or key exchange.
+Desktop video and input share one QUIC stream. Clipboard identifies its
+active desktop on that same Control session.
 
 Concurrent consumers of the same device, identity and service share a dial and
 ticket renewal. Closing a stream leaves siblings running. The browser drops
@@ -161,6 +168,7 @@ opening target streams. On failure the node sends `error` and closes the link.
   },
   "sessionId": "<uuid>",
   "sessionHttp": true,
+  "streamGrants": true,
   "ticketExp": 1767225600
 }
 ```
@@ -253,15 +261,15 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 
 ## Device targets and operation payloads
 
-| Target                | Service       | Operation   | Who                |
-| --------------------- | ------------- | ----------- | ------------------ |
-| `svc:resources`       | `svc:control` | `resources` | web, cli           |
-| `svc:meta`            | `svc:control` | `meta`      | web, cli           |
-| `svc:fs`              | `svc:control` | `fs`        | web, cli           |
-| `svc:terminal`        | `svc:control` | `terminal`  | paired web session |
-| `svc:screen`          | `svc:control` | `desktop`   | paired web session |
-| `svc:exec`            | `svc:control` | `exec`      | cli                |
-| `tcp://<host>:<port>` | `svc:network` | `tcp`       | cli                |
+| Target                | Service       | Operation   | Who              |
+| --------------------- | ------------- | ----------- | ---------------- |
+| `svc:resources`       | `svc:control` | `resources` | web, cli         |
+| `svc:meta`            | `svc:control` | `meta`      | web, cli         |
+| `svc:fs`              | `svc:control` | `fs`        | web, cli         |
+| `svc:terminal`        | `svc:control` | `terminal`  | web stream grant |
+| `svc:screen`          | `svc:control` | `desktop`   | web stream grant |
+| `svc:exec`            | `svc:control` | `exec`      | cli              |
+| `tcp://<host>:<port>` | `svc:network` | `tcp`       | cli              |
 
 The `forward` permission grants `tcp` access to any TCP port reachable from
 the device, including local, private network and public destinations. This also
@@ -279,7 +287,7 @@ Each target stream begins with a request such as
 `{"type":"opened"}` or `{"type":"error","code":"refused","message":"..."}`.
 HTTP and Exec clients can send the request immediately after the stream
 header. The client reads the acceptance or error before exposing response
-bytes. Interactive clients wait for acceptance before pairing. TCP clients
+bytes. Interactive clients wait for acceptance before sending data. TCP clients
 wait for the result of the target connection. A QUIC FIN closes one direction.
 A reset terminates the stream. The client and node use these error codes.
 
@@ -296,15 +304,26 @@ A reset terminates the stream. The client and node use these error codes.
 Except for `svc:terminal` and `svc:screen`, device service streams carry exactly one HTTP/1.1 request and its response; the node
 sends FIN after the response. `tcp://` streams carry raw bytes.
 
-### Paired screen sharing
+### Interactive streams
 
-The browser requests a `desktop` pairing for its Control session through
-`POST /api/node-tunnel/pair-stream`. The caller must own the device or be
-a current sharing recipient. The host must advertise `node.screen.v2`.
-The no-store response contains a pair ID and a fresh 32-byte base64url
-pairing key. The authenticated host redeems that ID through the API.
-The key stays out of tickets, relay URLs and control frames. A reconnect
-requires a new pairing. The screen codec has its own protocol version.
+A signed-in owner or current sharing recipient can open a desktop on a host
+advertising `node.screen.v2`. A reconnect needs a new grant. For a stream
+authorized by a ticket, the application protocol starts immediately after
+`opened`. The screen codec has its own protocol version.
+
+#### Installed V3 clients with paired records
+
+Older Web clients use the original pairing route. Updated Web clients use
+it only for hosts without `streamGrants`. A refusal ends the attempt.
+Retire this path after the supported Web, Desktop and Node builds all
+understand stream grants.
+
+For these peers, `POST /api/node-tunnel/pair-stream` includes
+`transport: "iroh"`. The same interactive access checks apply. The API
+returns a `pairId` and a fresh 32-byte base64url key. The primary header
+carries only the `pairId` for authorization. The authenticated host redeems
+the ID once within 45 seconds for the subject, session and operation.
+The key stays out of tickets, relay URLs and control frames.
 
 After `opened`, the browser and node exchange ephemeral uncompressed P-256
 public keys (65 bytes each, client first). HKDF-SHA256 takes the ECDH secret
@@ -319,13 +338,13 @@ first. The v2 key purpose requires both endpoints to update together.
 
 ### Native video
 
-After pairing the node sends ASCII `OKS2`. The browser sends a capability
+The first application bytes from the node are ASCII `OKS2`. The browser sends a capability
 byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). At least one video
 codec must be offered. Bits 3–4 select the capture ceiling. Zero preserves
 the automatic choice, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
 requests 3840 × 2160. Fit the source within both bounds without upscaling
 or changing the host display. Keep bits 5–7 zero. Changing the ceiling
-requires a fresh paired session.
+requires a fresh desktop stream.
 
 The node replies with
 big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC) and u8 local
@@ -378,20 +397,21 @@ Only coalesce adjacent unsent moves with unchanged buttons or adjacent
 unsent pixel scrolls. Keep the newest position and sum both scroll axes.
 Preserve button and key transitions in order.
 
-The endpoints trust the HTTPS API and authenticated host for pairing.
 An iroh relay sees routing metadata, sizes and timing. View-only mode
 governs browser input and grants no authorization. Closing the stream
 closes the helper pipes. Loss of Mac screen permissions ends active capture.
 
-### Paired clipboard
+### Clipboard
 
-The host accepts a second `svc:screen` stream on
-the same browser tunnel after screen pairing. The browser opens it only
-while controlling the desktop. Repeat the pairing proof with the same
-secret, fresh ephemeral keys and HKDF label `okou-clipboard-v1`. Keep
-the encrypted records and QUIC flow control unchanged. At most one
-clipboard helper runs per capture. Closing the primary stream or revoking
-screen access also terminates that helper and its private staging directory.
+The browser opens a second `svc:screen` stream on the same Control session
+only while controlling the desktop. It supplies
+`"authorization":{"desktop":"<active desktop grant ID>"}`. The host accepts
+this ID only while the corresponding desktop is running. This opens no new
+capture and requires no separate API call. Installed paired peers instead
+repeat the proof with the same secret, fresh ephemeral keys and HKDF label
+`okou-clipboard-v1`. At most one clipboard helper runs per capture. Closing
+the primary stream or revoking screen access also terminates that helper
+and removes its private staging directory.
 
 Each message has a u8 kind, a big-endian u32 body length and the body.
 All integers below are big-endian. The browser sends one request at a
@@ -485,17 +505,17 @@ The browser opens a Control stream on hosts advertising `node.terminal.v1`.
 A signed-in owner or current sharing recipient may connect without approving an agent.
 Here the signed `owner` bit identifies a user action, including a recipient.
 The signed subject identifies the actual caller. An agent requires
-the shell capability, a running Run and a current exec grant. The browser pairs each terminal stream on its Control session. There are no
+the shell capability, a running Run and a current exec grant. There are no
 per-terminal permissions. Sharing gives full access to every local shell.
 
-Terminal streams use the single-use pairing and encrypted
-records described for screen sharing, with HKDF label `okou-terminal-v1`. One stream
-represents one viewer. Established terminal and desktop streams have no
-fixed lifetime. Revocation and explicit grant deadlines still end them.
-Reconnect with a fresh pairing. Never resend input or repeat an operation
+Each viewer opens one authorized terminal stream on a Control session.
+Installed paired peers use the record format described for screen sharing
+with HKDF label `okou-terminal-v1`. Established terminal and desktop streams
+have no fixed lifetime. Revocation and explicit grant deadlines still end
+them. Reconnect with a fresh grant. Never resend input or repeat an operation
 after an uncertain outcome.
 
-Inside the encrypted stream, frames use a big-endian u32 length and at most
+Frames use a big-endian u32 length and at most
 64 KiB of UTF-8 JSON with a `type` discriminator. Send `list` for `ids`,
 `create` for a new controlling view or `attach` with an `id` to watch.
 The host atomically subscribes and sends `snapshot` (id, cols, rows),

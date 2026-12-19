@@ -1,4 +1,4 @@
-import { pairBrowserStream$ } from "./pair-browser-stream.ts";
+import { openBrowserStream$ } from "./open-browser-stream.ts";
 import type {
   ClipboardOperation,
   ClipboardAction,
@@ -93,15 +93,15 @@ function desktopMount(
           update("denied");
           return;
         }
-        const [pair] = await Promise.allSettled([
-          set(pairBrowserStream$, connectionId, "desktop", signal),
+        const [opened] = await Promise.allSettled([
+          set(openBrowserStream$, connectionId, "desktop", signal),
         ]);
         signal.throwIfAborted();
-        if (pair.status === "rejected") {
+        if (opened.status === "rejected") {
           update("connectionFailed");
           return;
         }
-        const issued = pair.value;
+        const issued = opened.value;
         if (issued.status !== 200) {
           if (issued.body.error.code === "HOST_UNSUPPORTED") {
             update("unsupported");

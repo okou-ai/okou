@@ -152,7 +152,7 @@ test("hosted consent logs the server identity decision without asserting consent
   ]);
 });
 
-test("stale Team sessions cannot grant a device service or pair a desktop directly", async () => {
+test("stale Team sessions cannot grant a device service or authorize an interactive stream", async () => {
   const signIn = await workspace("team");
   signIn();
   await accept(change(true), [200]);
@@ -186,6 +186,18 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
     [403],
   );
   expect(desktop.body.error.code).toBe("REVERIFICATION_REQUIRED");
+  const terminal = await accept(
+    tunnel.authorizeStream({
+      headers,
+      body: {
+        connectionId: deviceId,
+        operation: "terminal",
+        sessionId: randomUUID(),
+      },
+    }),
+    [403],
+  );
+  expect(terminal.body.error.code).toBe("REVERIFICATION_REQUIRED");
   const audit = setupApp({ context, routes: auditEventsRoutes })(
     auditEventsContract,
   );
@@ -198,6 +210,7 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
       return [details.operation, outcome];
     }),
   ).toStrictEqual([
+    ["terminal", "denied"],
     ["remoteDesktop", "denied"],
     ["serviceAccess", "denied"],
   ]);

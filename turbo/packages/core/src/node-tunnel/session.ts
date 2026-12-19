@@ -13,6 +13,7 @@ export interface NodeTunnelWelcome {
   readonly kind: NodeKind;
   readonly nodeVersion: string;
   readonly screenFeatures?: readonly string[];
+  readonly streamGrants?: boolean;
   readonly services: string[];
   readonly limits: {
     readonly maxStreams: number;
@@ -84,6 +85,7 @@ export interface NodeTunnelSession {
     options?: NodeActivityLabels & {
       readonly signal?: AbortSignal;
       readonly pairId?: string;
+      readonly authorization?: { ticket: string } | { desktop: string };
       /**
        * When true on a native stream transport (Tunnel v3 QUIC), return the
        * stream immediately after sending the Open header without waiting 1 RTT
@@ -162,6 +164,7 @@ function parseWelcome(
     nodeId: value.nodeId,
     kind,
     nodeVersion: value.nodeVersion,
+    streamGrants: value.streamGrants === true,
     screenFeatures: Array.isArray(value.screenFeatures)
       ? value.screenFeatures.filter((feature): feature is string => {
           return typeof feature === "string";
@@ -319,6 +322,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     options: NodeActivityLabels & {
       readonly signal?: AbortSignal;
       readonly pairId?: string;
+      readonly authorization?: { ticket: string } | { desktop: string };
       readonly pipelined?: boolean;
     } = {},
   ): Promise<NodeTunnelStream> {
@@ -350,6 +354,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
       await channel.sendHeader({
         ...route,
         pairId: options.pairId,
+        authorization: options.authorization,
         ...definedLabels(options),
       });
       const opened = channel.readHeader().then((reply) => {

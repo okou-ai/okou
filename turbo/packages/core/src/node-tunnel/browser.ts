@@ -29,21 +29,62 @@ function counter() {
   };
 }
 
-/** Matches okou-node/node/desktop.rs. The one-time pairing secret authenticates
- * both ephemeral keys. Neither it nor the traffic keys traverse the relay.
- * Exactly one reader and one serialized writer own the two counters. */
-export async function secureDesktopStream(
+export type InteractiveAccess =
+  { kind: "quic"; id: string } | { kind: "paired"; key: string };
+
+type Purpose = "okou-screen-v2" | "okou-terminal-v1" | "okou-clipboard-v1";
+
+export async function interactiveChannel(
   stream: NodeTunnelStream,
-  pairingKey: string,
-  purpose: "okou-screen-v2" | "okou-terminal-v1" | "okou-clipboard-v1",
+  access: InteractiveAccess,
+  purpose: Purpose,
 ) {
   const reader = stream.readable.getReader();
-  const read = exactReader(async () => {
-    const chunk = await reader.read();
-    if (chunk.done) throw new Error("Desktop stream closed");
-    return chunk.value;
-  });
   const writer = stream.writable.getWriter();
+  const next = async () => {
+    const chunk = await reader.read();
+    if (chunk.done) throw new Error("Interactive stream closed");
+    return chunk.value;
+  };
+  const records =
+    access.kind === "paired"
+      ? await pairedRecords(exactReader(next), writer, access.key, purpose)
+      : undefined;
+  let sent = 0;
+  let received = 0;
+  const read = exactReader(records?.receive ?? next);
+  return {
+    get sent() {
+      return sent;
+    },
+    get received() {
+      return received;
+    },
+    async read(size: number) {
+      const bytes = await read(size);
+      received += bytes.byteLength;
+      return bytes;
+    },
+    async write(bytes: Uint8Array<ArrayBuffer>) {
+      if (records) {
+        for (let start = 0; start < bytes.length; start += MAX_RECORD) {
+          await records.send(bytes.subarray(start, start + MAX_RECORD));
+        }
+      } else {
+        await writer.write(bytes);
+      }
+      sent += bytes.byteLength;
+    },
+  };
+}
+
+// Only installed peers without stream grants require the paired record protocol.
+async function pairedRecords(
+  read: ReturnType<typeof exactReader>,
+  writer: WritableStreamDefaultWriter<Uint8Array>,
+  pairingKey: string,
+  purpose: Purpose,
+) {
   const ec = { name: "ECDH", namedCurve: "P-256" };
   const pair = await crypto.subtle.generateKey(ec, false, ["deriveBits"]);
   const client = new Uint8Array(
@@ -90,9 +131,6 @@ export async function secureDesktopStream(
     false,
     ["decrypt"],
   );
-  // Count only successfully transferred desktop payload, excluding pairing and AEAD framing.
-  let sent = 0;
-  let received = 0;
   const nextWrite = counter();
   const nextRead = counter();
   async function send(bytes: Uint8Array<ArrayBuffer>) {
@@ -101,7 +139,6 @@ export async function secureDesktopStream(
     new DataView(record.buffer).setUint16(0, encrypted.byteLength);
     record.set(new Uint8Array(encrypted), 2);
     await writer.write(record);
-    sent += bytes.byteLength;
   }
   async function receive() {
     const length = new DataView((await read(2)).buffer).getUint16(0);
@@ -112,27 +149,10 @@ export async function secureDesktopStream(
       rx,
       await read(length),
     );
-    received += bytes.byteLength;
-    return bytes;
+    return new Uint8Array(bytes);
   }
   await send(new Uint8Array());
   if ((await receive()).byteLength !== 0)
     throw new Error("Invalid desktop confirmation");
-  return {
-    get sent() {
-      return sent;
-    },
-    get received() {
-      return received;
-    },
-    receive,
-    read: exactReader(async () => {
-      return new Uint8Array(await receive());
-    }),
-    async write(bytes: Uint8Array<ArrayBuffer>) {
-      for (let start = 0; start < bytes.length; start += MAX_RECORD) {
-        await send(bytes.subarray(start, start + MAX_RECORD));
-      }
-    },
-  };
+  return { send, receive };
 }

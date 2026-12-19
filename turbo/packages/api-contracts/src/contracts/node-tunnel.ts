@@ -104,6 +104,12 @@ export const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
     { message: "Services must be unique" },
   );
 
+const interactiveStream = object({
+  connectionId: uuid(),
+  sessionId: uuid(),
+  operation: zEnum(["terminal", "desktop"]),
+}).strict();
+
 const pairingKeySchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 const sandboxAuthorizationSchema = object({
@@ -221,16 +227,24 @@ export const nodeTunnelContract = initContract().router({
     },
     summary: "List the Ed25519 public keys nodes use to verify node tickets",
   },
+  authorizeStream: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/authorize-stream",
+    headers: authHeadersSchema,
+    body: interactiveStream,
+    responses: {
+      200: object({ id: uuid(), ticket: string().min(1) }),
+      ...sandboxErrors,
+      503: apiErrorSchema,
+    },
+    summary:
+      "Authorize one terminal or desktop on an authenticated QUIC session",
+  },
   pairStream: {
     method: "POST",
     path: "/api/node-tunnel/pair-stream",
     headers: authHeadersSchema,
-    body: object({
-      connectionId: uuid(),
-      sessionId: uuid(),
-      transport: literal("iroh"),
-      operation: zEnum(["terminal", "desktop"]),
-    }).strict(),
+    body: interactiveStream.extend({ transport: literal("iroh") }),
     responses: {
       200: object({ pairId: uuid(), pairingKey: pairingKeySchema }),
       ...sandboxErrors,

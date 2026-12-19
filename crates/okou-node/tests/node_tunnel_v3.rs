@@ -281,7 +281,7 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     tokio::time::timeout(Duration::from_secs(15), async {
         use okou_node::node::exec_codec::{self, Decoder};
         let mut stream = session.open_target(&OpenPayload {
-            target: "svc:control".into(), pair_id: None, operation: Some("exec".into()),
+            target: "svc:control".into(), authorization: None, pair_id: None, operation: Some("exec".into()),
             address: None, reason: None, thread_id: None, thread_title: None,
         }).await.unwrap();
         let body = json!({"argv":["sh","-c","head -c 2097152 /dev/zero; wc -c"]}).to_string();
@@ -737,6 +737,7 @@ async fn desktop_node_emits_iroh_transport() {
             .open_target(&OpenPayload {
                 target: "svc:control".into(),
                 pair_id: None,
+                authorization: None,
                 operation: Some("meta".into()),
                 address: None,
                 reason: None,
@@ -1066,6 +1067,7 @@ async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
         .open_target(&OpenPayload {
             target: "svc:network".into(),
             pair_id: None,
+            authorization: None,
             operation: Some("tcp".into()),
             address: Some(format!("127.0.0.1:{echo_port}")),
             reason: None,
@@ -2306,6 +2308,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         .open_target_pipelined(&OpenPayload {
             target: "svc:network".into(),
             pair_id: None,
+            authorization: None,
             operation: Some("tcp".into()),
             address: Some(format!("127.0.0.1:{closed_port}")),
             reason: None,
@@ -2338,6 +2341,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         .open_target(&OpenPayload {
             target: "svc:network".into(),
             pair_id: None,
+            authorization: None,
             operation: Some("tcp".into()),
             address: Some(format!("127.0.0.1:{hold_port}")),
             reason: None,
@@ -2352,6 +2356,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         .open_target(&OpenPayload {
             target: "svc:network".into(),
             pair_id: None,
+            authorization: None,
             operation: Some("tcp".into()),
             address: Some(format!("127.0.0.1:{hold_port}")),
             reason: None,
@@ -2507,6 +2512,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
         let open_meta = OpenPayload {
             target: "svc:control".into(),
             pair_id: None,
+            authorization: None,
             operation: Some("meta".into()),
             address: None,
             reason: None,

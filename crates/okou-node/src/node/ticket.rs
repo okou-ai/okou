@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use tokio::sync::Mutex;
 
 pub const TICKET_TYPE: &str = "okou-node-ticket";
@@ -169,6 +169,44 @@ pub fn now_unix() -> u64 {
         .as_secs()
 }
 
+/// A short-lived, single-operation approval for an existing browser session.
+/// A stream grant can never be used as a session ticket or vice versa.
+#[derive(Deserialize)]
+pub(super) struct StreamGrant {
+    iss: String,
+    aud: String,
+    sub: String,
+    eid: String,
+    access_version: AccessVersion,
+    #[serde(rename = "sessionId")]
+    session_id: uuid::Uuid,
+    operation: String,
+    pub jti: uuid::Uuid,
+    pub exp: u64,
+}
+
+impl StreamGrant {
+    pub fn matches(
+        &self,
+        host: &str,
+        session: uuid::Uuid,
+        claims: &TicketClaims,
+        scope: &str,
+    ) -> bool {
+        self.iss == "okou-api"
+            && self.aud == host
+            && claims.owner
+            && self.sub == claims.sub
+            && Some(self.eid.as_str()) == claims.endpoint_id.as_deref()
+            && self.session_id == session
+            && Service::Control.operation(&self.operation) == Some(scope)
+            && claims.access_version.as_ref().is_some_and(|current| {
+                current.generation == self.access_version.generation
+                    && current.member_id == self.access_version.member_id
+            })
+    }
+}
+
 /// Verifies a ticket against a fixed key set. Pure and synchronous so both the
 /// session and every HTTP service can call it.
 pub fn verify_with_keys(
@@ -177,20 +215,28 @@ pub fn verify_with_keys(
     node_id: &str,
     now: u64,
 ) -> Result<TicketClaims, TicketError> {
-    let kid = ticket_key_id(ticket)?;
-    let key = keys.get(&kid).ok_or(TicketError::Invalid)?;
-    let mut validation = Validation::new(Algorithm::EdDSA);
-    // check_claims uses the session clock, exact expiry and typed audience errors.
-    validation.validate_exp = false;
-    validation.validate_aud = false;
-    let verified = decode::<Payload>(ticket, &DecodingKey::from_ed_der(key), &validation)
-        .map_err(|_| TicketError::Invalid)?;
-    check_claims(verified.claims, node_id, now)
+    let kid = ticket_key_id(ticket, TICKET_TYPE)?;
+    check_claims(decode_signed(keys, &kid, ticket)?, node_id, now)
 }
 
-fn ticket_key_id(ticket: &str) -> Result<String, TicketError> {
+fn decode_signed<T: DeserializeOwned>(
+    keys: &HashMap<String, Vec<u8>>,
+    kid: &str,
+    ticket: &str,
+) -> Result<T, TicketError> {
+    let key = keys.get(kid).ok_or(TicketError::Invalid)?;
+    let mut validation = Validation::new(Algorithm::EdDSA);
+    // Each caller checks its audience and expiry against the live session clock.
+    validation.validate_exp = false;
+    validation.validate_aud = false;
+    decode::<T>(ticket, &DecodingKey::from_ed_der(key), &validation)
+        .map(|verified| verified.claims)
+        .map_err(|_| TicketError::Invalid)
+}
+
+fn ticket_key_id(ticket: &str, expected_type: &str) -> Result<String, TicketError> {
     let header = decode_header(ticket).map_err(|_| TicketError::Invalid)?;
-    if header.alg != Algorithm::EdDSA || header.typ.as_deref() != Some(TICKET_TYPE) {
+    if header.alg != Algorithm::EdDSA || header.typ.as_deref() != Some(expected_type) {
         return Err(TicketError::Invalid);
     }
     header.kid.ok_or(TicketError::Invalid)
@@ -334,13 +380,25 @@ impl TicketKeys {
         node_id: &str,
         now: impl FnOnce() -> u64,
     ) -> Result<TicketClaims, TicketError> {
-        let kid = ticket_key_id(ticket)?;
+        check_claims(self.decode(ticket, TICKET_TYPE).await?, node_id, now())
+    }
+
+    pub(super) async fn verify_stream(&self, ticket: &str) -> Result<StreamGrant, TicketError> {
+        self.decode(ticket, "okou-node-stream").await
+    }
+
+    async fn decode<T: DeserializeOwned>(
+        &self,
+        ticket: &str,
+        expected_type: &str,
+    ) -> Result<T, TicketError> {
+        let kid = ticket_key_id(ticket, expected_type)?;
         let known = self.state.lock().await.keys.contains_key(&kid);
         if !known {
             self.refresh(&kid).await;
         }
         let state = self.state.lock().await;
-        verify_with_keys(&state.keys, ticket, node_id, now())
+        decode_signed(&state.keys, &kid, ticket)
     }
 
     async fn refresh(&self, kid: &str) {

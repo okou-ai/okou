@@ -11,7 +11,7 @@ import {
   acquireControl$,
   setPureBrowserIrohDialer$,
 } from "../node-tunnel-transport.ts";
-import { pairBrowserStream$ } from "../pair-browser-stream.ts";
+import { openBrowserStream$ } from "../open-browser-stream.ts";
 import { createDeferredPromise } from "../utils.ts";
 import { testContext } from "./test-helpers.ts";
 
@@ -25,6 +25,7 @@ function createFakeNativeLink(
   options: {
     readonly nodeId: string;
     readonly endpointId: string;
+    readonly streamGrants?: boolean;
     readonly onOpenStream?: (header: Record<string, unknown>) => void;
   },
   signal: AbortSignal,
@@ -81,7 +82,8 @@ function createFakeNativeLink(
               nodeVersion: "1.27.0",
               services: ["svc:control"],
               limits: { maxStreams: 128 },
-              sessionId: "v3-control-session",
+              sessionId: "33333333-3333-4333-8333-333333333333",
+              streamGrants: options.streamGrants,
               ticketExp: Math.floor(now() / 1000) + 300,
               endpointId: options.endpointId,
               transportPath: "relay",
@@ -115,6 +117,23 @@ function createFakeNativeLink(
   };
 }
 
+function allowControl() {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
+    return respond(200, {
+      service: "control",
+      ticket: "v3-control-ticket",
+      ticketExp: Math.floor(now() / 1000) + 300,
+      target: {
+        nodeId: HOST_ID,
+        endpointId: ENDPOINT_ID,
+        relayUrls: ["https://wnam.relay.okou.site"],
+        relayToken: "okr1.browser-payload.sig",
+        directAddrs: [],
+      },
+    });
+  });
+}
+
 describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
   it.each([
     [400, "BAD_REQUEST"],
@@ -140,24 +159,46 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     },
   );
 
-  it("dials pure-browser iroh-wasm and pairs desktop/terminal over V3", async () => {
-    const openedStreams: Record<string, unknown>[] = [];
-    const ticketExp = Math.floor(now() / 1000) + 300;
-
-    context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
-      return respond(200, {
-        service: "control",
-        ticket: "v3-control-ticket",
-        ticketExp,
-        target: {
+  it.each(["terminal", "desktop"] as const)(
+    "returns a reverification request before opening a %s stream on an authorized Control connection",
+    async (operation) => {
+      allowControl();
+      context.mocks.api(nodeTunnelContract.authorizeStream, ({ respond }) => {
+        return respond(403, {
+          error: { code: "REVERIFICATION_REQUIRED", message: "Reverify" },
+        });
+      });
+      await setupPage({ context, path: "/" });
+      const onOpenStream = vi.fn<(header: Record<string, unknown>) => void>();
+      const link = createFakeNativeLink(
+        {
           nodeId: HOST_ID,
           endpointId: ENDPOINT_ID,
-          relayUrls: ["https://wnam.relay.okou.site"],
-          relayToken: "okr1.browser-payload.sig",
-          directAddrs: [],
+          streamGrants: true,
+          onOpenStream,
         },
+        context.signal,
+      );
+      context.store.set(setPureBrowserIrohDialer$, () => {
+        return Promise.resolve({ link });
       });
-    });
+      const response = await context.store.set(
+        openBrowserStream$,
+        HOST_ID,
+        operation,
+        context.signal,
+      );
+      expect(response).toMatchObject({
+        status: 403,
+        body: { error: { code: "REVERIFICATION_REQUIRED" } },
+      });
+      expect(onOpenStream).not.toHaveBeenCalled();
+    },
+  );
+
+  it("dials pure-browser iroh-wasm and pairs desktop/terminal over V3", async () => {
+    const openedStreams: Record<string, unknown>[] = [];
+    allowControl();
     context.mocks.api(nodeTunnelContract.pairStream, ({ respond }) => {
       return respond(200, {
         pairId: PAIR_ID,
@@ -181,7 +222,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     context.store.set(setPureBrowserIrohDialer$, dialer);
 
     const pairedTerminal = await context.store.set(
-      pairBrowserStream$,
+      openBrowserStream$,
       HOST_ID,
       "terminal",
       context.signal,
@@ -206,7 +247,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     );
 
     const pairedDesktop = await context.store.set(
-      pairBrowserStream$,
+      openBrowserStream$,
       HOST_ID,
       "desktop",
       context.signal,
@@ -222,20 +263,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
   });
 
   it("surfaces the transport error when pure-browser iroh-wasm dialer fails", async () => {
-    context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
-      return respond(200, {
-        service: "control",
-        ticket: "v3-control-ticket",
-        ticketExp: Math.floor(now() / 1000) + 300,
-        target: {
-          nodeId: HOST_ID,
-          endpointId: ENDPOINT_ID,
-          relayUrls: ["https://wnam.relay.okou.site"],
-          relayToken: "okr1.browser-payload.sig",
-          directAddrs: [],
-        },
-      });
-    });
+    allowControl();
     await setupPage({ context, path: "/" });
 
     const failingDialer = vi

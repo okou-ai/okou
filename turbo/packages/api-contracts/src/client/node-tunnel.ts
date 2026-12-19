@@ -65,6 +65,19 @@ export const nodeTunnelContract: ClientDescriptor<
       200: true,
     },
   },
+  authorizeStream: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/authorize-stream",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
   pairStream: {
     method: "POST",
     path: "/api/node-tunnel/pair-stream",

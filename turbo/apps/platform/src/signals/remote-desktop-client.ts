@@ -4,7 +4,10 @@ import {
 } from "../lib/desktop/clipboard.ts";
 import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
 import { desktopCapabilities } from "./remote-desktop-video.ts";
-import { secureDesktopStream } from "@okouai/core/node-tunnel/browser";
+import {
+  interactiveChannel,
+  type InteractiveAccess,
+} from "@okouai/core/node-tunnel/browser";
 import type {
   NodeTunnelStream,
   NodeTunnelSession,
@@ -33,9 +36,9 @@ export interface DesktopClient {
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
 
-// Serialize AES-GCM counters and bound queued input if the link stops draining.
+// Serialize input and bound the queue if the link stops draining.
 function sender(
-  secure: Awaited<ReturnType<typeof secureDesktopStream>>,
+  channel: Awaited<ReturnType<typeof interactiveChannel>>,
   stop: () => void,
   signal: AbortSignal,
 ) {
@@ -52,7 +55,7 @@ function sender(
       tail = undefined;
     }
     if (!signal.aborted) {
-      const [outcome] = await Promise.allSettled([secure.write(data)]);
+      const [outcome] = await Promise.allSettled([channel.write(data)]);
       if (outcome.status === "rejected") {
         stop();
       }
@@ -74,16 +77,16 @@ function sender(
   };
 }
 
-type Channel = Awaited<ReturnType<typeof secureDesktopStream>>;
+type Channel = Awaited<ReturnType<typeof interactiveChannel>>;
 
-async function negotiate(secure: Channel, resolution: CaptureHeight) {
-  if (new TextDecoder().decode(await secure.read(4)) !== "OKS2") {
+async function negotiate(channel: Channel, resolution: CaptureHeight) {
+  if (new TextDecoder().decode(await channel.read(4)) !== "OKS2") {
     throw new Error("Unsupported desktop protocol");
   }
   const flags =
     (await desktopCapabilities()) | (captureHeights.indexOf(resolution) << 3);
-  await secure.write(Uint8Array.of(flags));
-  const header = new DataView((await secure.read(6)).buffer);
+  await channel.write(Uint8Array.of(flags));
+  const header = new DataView((await channel.read(6)).buffer);
   const width = header.getUint16(0);
   const height = header.getUint16(2);
   const codec = header.getUint8(4);
@@ -101,22 +104,22 @@ async function negotiate(secure: Channel, resolution: CaptureHeight) {
 }
 
 async function receiveFrames(
-  secure: Channel,
+  channel: Channel,
   worker: Worker,
   input: ReturnType<typeof desktopInput>,
   send: ReturnType<typeof sender>,
   lifetime: AbortSignal,
 ) {
   while (!lifetime.aborted) {
-    const packet = new DataView((await secure.read(5)).buffer);
+    const packet = new DataView((await channel.read(5)).buffer);
     const kind = packet.getUint8(0);
     const size = packet.getUint32(1);
     if (kind === 0 && !size) {
       send(Uint8Array.of(0));
     } else if (kind === 3 && size <= 65_536) {
-      input.shape(await secure.read(size));
+      input.shape(await channel.read(size));
     } else if ((kind === 1 || kind === 2) && size && size <= 16 * 1024 * 1024) {
-      const data = (await secure.read(size)).buffer;
+      const data = (await channel.read(size)).buffer;
       worker.postMessage({ data, key: kind === 1 }, [data]);
     } else {
       throw new Error("Invalid desktop packet");
@@ -147,7 +150,7 @@ function createDisplay(width: number, height: number, lifetime: AbortSignal) {
 }
 
 function desktopTraffic(
-  secure: Channel,
+  channel: Channel,
   { width, height, codec }: { width: number; height: number; codec: number },
 ) {
   return {
@@ -155,10 +158,10 @@ function desktopTraffic(
     height,
     codec: codec === 1 ? "H.264" : "HEVC",
     get received() {
-      return secure.received;
+      return channel.received;
     },
     get sent() {
-      return secure.sent;
+      return channel.sent;
     },
   };
 }
@@ -187,7 +190,7 @@ interface DesktopOptions {
   readonly stream: NodeTunnelStream;
   close(): void;
   ensureFresh(): Promise<void>;
-  readonly pairingKey: string;
+  readonly access: InteractiveAccess;
   readonly resolution: CaptureHeight;
   readonly watching: boolean;
 }
@@ -207,20 +210,20 @@ export async function runDesktopClient(
     }
     lifetime.addEventListener("abort", close, { once: true });
     failure = "nativeUnavailable";
-    const secure = await secureDesktopStream(
+    const channel = await interactiveChannel(
       stream,
-      options.pairingKey,
+      options.access,
       "okou-screen-v2",
     );
     const { resolution } = options;
     const { codec, width, height, localCursor } = await negotiate(
-      secure,
+      channel,
       resolution,
     );
     lifetime.throwIfAborted();
-    const send = sender(secure, stop, lifetime);
+    const send = sender(channel, stop, lifetime);
     // OKS2 selects the in-stream video channel with a zero-length offer.
-    await secure.write(new Uint8Array(4));
+    await channel.write(new Uint8Array(4));
     lifetime.throwIfAborted();
     const { canvas, worker } = createDisplay(width, height, lifetime);
     const input = desktopInput(
@@ -231,7 +234,7 @@ export async function runDesktopClient(
       // Linux uses X11 wheel buttons. Only macOS accepts pixel deltas.
       session.welcome.screenFeatures?.includes("pixelScroll") ?? false,
     );
-    const traffic = desktopTraffic(secure, {
+    const traffic = desktopTraffic(channel, {
       width,
       height,
       codec,
@@ -242,7 +245,7 @@ export async function runDesktopClient(
         startClipboard(
           {
             session,
-            pairingKey: options.pairingKey,
+            access: options.access,
             ensureFresh: options.ensureFresh,
             canvas,
             input,
@@ -279,7 +282,7 @@ export async function runDesktopClient(
     input.control(!options.watching);
     failure = "disconnected";
     update(options.watching ? "watching" : "controlling", client);
-    await receiveFrames(secure, worker, input, send, lifetime);
+    await receiveFrames(channel, worker, input, send, lifetime);
   }
   await Promise.allSettled([run()]);
   stop();

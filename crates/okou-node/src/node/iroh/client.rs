@@ -256,6 +256,7 @@ impl IrohSession {
             .open_target_pipelined(&OpenPayload {
                 target: "svc:control".into(),
                 pair_id: None,
+                authorization: None,
                 operation: Some(
                     target
                         .strip_prefix("svc:")

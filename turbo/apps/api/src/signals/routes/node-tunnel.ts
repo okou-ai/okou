@@ -31,7 +31,11 @@ import {
   resolveIrohRelaySession$,
 } from "../services/iroh-transport";
 
-import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
+import {
+  nodeTicketPublicKeys,
+  signNodeTicket,
+  signStreamGrant,
+} from "../services/node-ticket";
 import type { RouteEntry } from "../route-entry";
 
 /** Services a browser session may use; exec and TCP stay CLI-only. */
@@ -443,7 +447,7 @@ const authorizeInteractive$ = command(
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
-    // The API observes pairing issuance, not subsequent stream activity.
+    // Audit each interactive grant at issuance.
     const recordAccess = async (status: number) => {
       if (auth.tokenType !== "session") {
         return;
@@ -498,9 +502,54 @@ const authorizeInteractive$ = command(
       return { error: access.response };
     }
 
+    if (!access.serviceSessions || !access.ownerSession) {
+      await recordAccess(409);
+      signal.throwIfAborted();
+      return { error: hostUnsupported };
+    }
     return { access, auth, recordAccess };
   },
 );
+const authorizeStreamBody$ = bodyResultOf(nodeTunnelContract.authorizeStream);
+const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const body = await get(authorizeStreamBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const { connectionId, operation, sessionId } = body.data;
+  const result = await set(
+    authorizeInteractive$,
+    connectionId,
+    operation === "terminal",
+    signal,
+  );
+  signal.throwIfAborted();
+  if (result.error) {
+    return result.error;
+  }
+  const { auth, access, recordAccess } = result;
+  if (!access.irohTransport || !access.accessVersion) {
+    await recordAccess(409);
+    signal.throwIfAborted();
+    return hostUnsupported;
+  }
+  const grant = signStreamGrant({
+    nodeId: access.hostId,
+    orgId: auth.orgId,
+    userId: auth.userId,
+    endpointId: access.irohTransport.endpointId,
+    accessVersion: access.accessVersion,
+    sessionId,
+    operation,
+  });
+  await recordAccess(200);
+  signal.throwIfAborted();
+  return { status: 200 as const, body: grant };
+});
+
+// Installed V3 hosts without stream grants require the paired record protocol.
 const pairBody$ = bodyResultOf(nodeTunnelContract.pairStream);
 const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
@@ -521,9 +570,6 @@ const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     return result.error;
   }
   const { auth, access, recordAccess } = result;
-  if (!access.serviceSessions || !access.ownerSession) {
-    return hostUnsupported;
-  }
   const pairId = randomUUID();
   const target = terminal ? "svc:terminal" : "svc:screen";
   const ticketId = `${auth.orgId}:${auth.userId}:owner/${body.data.sessionId}/${target}/${pairId}`;
@@ -549,6 +595,10 @@ const sessionTunnelAuth = {
 export const nodeTunnelRoutes: readonly RouteEntry[] = [
   ...sandboxNodeRoutes,
   { route: nodeTunnelContract.keys, handler: keysInner$ },
+  {
+    route: nodeTunnelContract.authorizeStream,
+    handler: authRoute(sessionTunnelAuth, authorizeStream$),
+  },
   {
     route: nodeTunnelContract.pairStream,
     handler: authRoute(sessionTunnelAuth, pairStream$),

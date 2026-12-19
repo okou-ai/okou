@@ -15,7 +15,7 @@ import {
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
 import { describe, expect, it } from "vitest";
-import { object, string } from "zod";
+import { number as zNumber, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
@@ -436,6 +436,75 @@ describe("node tunnel routes", () => {
         directAddrs: identity.transport.directAddrs,
       },
     });
+  });
+
+  it("signs a terminal grant for one browser session on the current host generation", async () => {
+    const owner = member();
+    const installationId = randomUUID();
+    const { transport } = makeIrohTransport(installationId);
+    const { connection } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      installationId,
+      supportedCapabilities: serviceCapabilities("node.terminal.v1"),
+      irohTransport: transport,
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const sessionId = randomUUID();
+    const before = Math.floor(now() / 1000);
+    const grant = await accept(
+      nodeTunnelApi.authorizeStream({
+        headers,
+        body: {
+          connectionId: connection.hostId,
+          sessionId,
+          operation: "terminal",
+        },
+      }),
+      [200],
+    );
+    const [header, claims, signature] = grant.body.ticket.split(".");
+    const keys = await accept(nodeTunnelApi.keys({}), [200]);
+    const [key] = keys.body.keys;
+    if (!key || !signature) {
+      throw new Error("Missing ticket signature or key");
+    }
+    expect(decodeSegment(header)).toMatchObject({
+      typ: "okou-node-stream",
+      kid: key.kid,
+    });
+    expect(
+      verify(
+        null,
+        Buffer.from(`${header}.${claims}`),
+        createPublicKey({
+          key: Buffer.concat([
+            ED25519_SPKI_PREFIX,
+            Buffer.from(key.publicKey, "base64url"),
+          ]),
+          format: "der",
+          type: "spki",
+        }),
+        Buffer.from(signature, "base64url"),
+      ),
+    ).toBeTruthy();
+    const payload = decodeSegment(claims);
+    expect(payload).toMatchObject({
+      iss: "okou-api",
+      aud: connection.hostId,
+      eid: transport.endpointId,
+      sub: `${owner.orgId}:${owner.userId}:owner`,
+      access_version: { generation: connection.connectionGeneration },
+      operation: "terminal",
+      sessionId,
+      jti: grant.body.id,
+    });
+    const expires = object({ exp: zNumber() }).parse(payload).exp;
+    expect(expires).toBeGreaterThanOrEqual(before + 45);
+    expect(expires).toBeLessThanOrEqual(Math.floor(now() / 1000) + 45);
   });
 
   it("uses independent presence and a generation-bound single-use pairing on a V3-only host", async () => {

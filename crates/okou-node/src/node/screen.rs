@@ -1,4 +1,4 @@
-//! One paired screen protocol. The helper writes a display header followed
+//! One screen protocol. The helper writes a display header followed
 //! by complete access units, never a network socket. See docs/node-tunnel-protocol.md.
 mod iroh_rate;
 use iroh_rate::IrohRate;
@@ -6,7 +6,7 @@ use std::io;
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -139,9 +139,9 @@ fn decode_header(mut header: [u8; 5], flags: u8) -> io::Result<([u8; 5], Size, u
 }
 
 pub(super) async fn serve(
-    mut stream: DuplexStream,
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
     streams: mpsc::Receiver<super::session::TunnelStream>,
-    secret: [u8; 32],
+    auth: super::desktop::InteractiveAuth,
     connection: iroh::endpoint::Connection,
 ) -> io::Result<()> {
     stream.write_all(b"OKS2").await?;
@@ -170,7 +170,7 @@ pub(super) async fn serve(
             let _ = child.kill().await;
         }
     });
-    serve_after_flags(stream, flags, input, output, streams, secret, connection).await
+    serve_after_flags(stream, flags, input, output, streams, auth, connection).await
 }
 
 async fn serve_after_flags(
@@ -179,7 +179,7 @@ async fn serve_after_flags(
     mut input: impl AsyncWrite + Unpin,
     mut output: impl AsyncRead + Unpin,
     streams: mpsc::Receiver<super::session::TunnelStream>,
-    secret: [u8; 32],
+    auth: super::desktop::InteractiveAuth,
     connection: iroh::endpoint::Connection,
 ) -> io::Result<()> {
     input.write_all(format!("{flags}\n").as_bytes()).await?;
@@ -203,7 +203,7 @@ async fn serve_after_flags(
     input.write_all(b"V\n").await?;
     let (reader, writer) = tokio::io::split(stream);
     tokio::select! {
-        _ = super::desktop::clipboard(streams, secret) => Ok(()),
+        _ = super::desktop::clipboard(streams, auth) => Ok(()),
         result = events(reader, input, size, pending, requests, feedback) => result,
         result = frames(output, writer, sent, next_frame) => result,
     }
@@ -418,8 +418,15 @@ mod tests {
         let (input, mut commands) = duplex(64);
         let (mut helper, output) = duplex(64);
         let (_sender, streams) = mpsc::channel(1);
-        let capture =
-            serve_after_flags(host, flags, input, output, streams, [0; 32], server.clone());
+        let capture = serve_after_flags(
+            host,
+            flags,
+            input,
+            output,
+            streams,
+            crate::node::desktop::InteractiveAuth::Quic(uuid::Uuid::new_v4()),
+            server.clone(),
+        );
         let client = async {
             helper.write_all(&[0, 8, 0, 8, AVC]).await.unwrap();
             let mut header = [0; 6];

@@ -1,10 +1,11 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
+import type { InteractiveAccess } from "@okouai/core/node-tunnel/browser";
 import { command } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { acquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
 
-export const pairBrowserStream$ = command(
+export const openBrowserStream$ = command(
   async (
     { get, set },
     connectionId: string,
@@ -22,36 +23,51 @@ export const pairBrowserStream$ = command(
       throw control.reason;
     }
     const lease = control.value;
-    signal.throwIfAborted();
     const { session, release } = lease;
-    const pair = async () => {
-      const response = await accept(
-        get(apiClient$)(nodeTunnelContract).pairStream({
-          body: {
-            connectionId,
-            operation,
-            sessionId: session.welcome.sessionId,
-            transport: "iroh",
-          },
-          fetchOptions: { signal },
-        }),
-        [200, 400, 403, 404, 409, 503],
-        signal,
-        { showErrorToast: false },
-      );
+    const api = get(apiClient$)(nodeTunnelContract);
+    async function open() {
+      const body = {
+        connectionId,
+        operation,
+        sessionId: session.welcome.sessionId,
+      };
+      const fetchOptions = { signal };
+      const response = session.welcome.streamGrants
+        ? await accept(
+            api.authorizeStream({ body, fetchOptions }),
+            [200, 400, 403, 404, 409, 503],
+            signal,
+            { showErrorToast: false },
+          )
+        : await accept(
+            api.pairStream({
+              body: { ...body, transport: "iroh" },
+              fetchOptions,
+            }),
+            [200, 400, 403, 404, 409, 503],
+            signal,
+            { showErrorToast: false },
+          );
       signal.throwIfAborted();
       if (response.status !== 200) {
         return response;
       }
+      const grant = response.body;
       const target = operation === "terminal" ? "svc:terminal" : "svc:screen";
       const stream = await session.openStream(target, {
         signal,
-        pairId: response.body.pairId,
+        ...("ticket" in grant
+          ? { authorization: { ticket: grant.ticket } }
+          : { pairId: grant.pairId }),
       });
+      const access: InteractiveAccess =
+        "ticket" in grant
+          ? { kind: "quic", id: grant.id }
+          : { kind: "paired", key: grant.pairingKey };
       return {
         status: 200 as const,
         body: {
-          pairingKey: response.body.pairingKey,
+          access,
           session,
           stream,
           ensureFresh: lease.ensureFresh,
@@ -61,8 +77,8 @@ export const pairBrowserStream$ = command(
           },
         },
       };
-    };
-    const [result] = await Promise.allSettled([pair()]);
+    }
+    const [result] = await Promise.allSettled([open()]);
     signal.throwIfAborted();
     if (result.status === "rejected") {
       release();
