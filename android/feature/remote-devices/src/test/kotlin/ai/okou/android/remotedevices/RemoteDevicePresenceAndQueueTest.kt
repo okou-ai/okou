@@ -88,6 +88,38 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
     }
 
     @Test
+    fun multiConnectionDeviceRequiresAllHostsOfflineBeforeReportingOffline() {
+        val device = ownedDevice(id = "dev-multi", hostIds = listOf("host-a", "host-b"))
+        val offline = RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline, null)
+        val unavailable = RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Unavailable, null)
+
+        val partiallyProbed =
+            RemoteDeviceDirectoryUiState(presenceByHostId = mapOf("host-a" to offline))
+        assertEquals(
+            RemoteDeviceHostLiveState.Checking,
+            partiallyProbed.presenceFor(device)?.state,
+        )
+
+        val mixedUnavailable =
+            RemoteDeviceDirectoryUiState(
+                presenceByHostId = mapOf("host-a" to offline, "host-b" to unavailable),
+            )
+        assertEquals(
+            RemoteDeviceHostLiveState.Unavailable,
+            mixedUnavailable.presenceFor(device)?.state,
+        )
+
+        val allOffline =
+            RemoteDeviceDirectoryUiState(
+                presenceByHostId = mapOf("host-a" to offline, "host-b" to offline),
+            )
+        assertEquals(
+            RemoteDeviceHostLiveState.Offline,
+            allOffline.presenceFor(device)?.state,
+        )
+    }
+
+    @Test
     fun cloudUsageComputesActiveForCurrentUserAndOthersIndependently() = runHarness { h ->
         h.service.listDevicesHandler = { listOf(ownedDevice()) }
         h.service.cloudUsageHandler = {
@@ -283,9 +315,15 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
             }
             val pendingProbe = CompletableDeferred<RemoteDeviceHostPresence>()
             h.service.hostStatusHandler = { pendingProbe.await() }
+            h.service.orgMembersHandler = {
+                listOf(WorkspaceMemberSummary("u2", "bob@example.com", "Bob", null, "", false))
+            }
 
             h.model.setOpen(open = true, catalogOpen = true)
             runCurrent()
+            h.model.loadOrgMembers()
+            runCurrent()
+            assertTrue(h.model.uiState.value.orgMembers?.isNotEmpty() == true)
             h.model.requestRemoteUpdate(device.id)
             runCurrent()
             assertEquals(
@@ -303,6 +341,8 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
 
             val state = h.model.uiState.value
             assertNull(state.devices)
+            assertNull(state.orgMembers)
+            assertNull(state.releases)
             assertEquals(RemoteDeviceReadFailure.Unavailable, state.directoryFailure)
             assertTrue(state.presenceByHostId.isEmpty())
             assertTrue(state.updatingDeviceVersions.isEmpty())

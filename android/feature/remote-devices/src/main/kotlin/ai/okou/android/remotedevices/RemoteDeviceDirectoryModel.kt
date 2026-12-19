@@ -103,9 +103,10 @@ data class RemoteDeviceDirectoryUiState(
             when {
                 statuses.any { it.state == RemoteDeviceHostLiveState.Online } ->
                     RemoteDeviceHostLiveState.Online
-                statuses.any { it.state == RemoteDeviceHostLiveState.Checking } ->
+                statuses.size < device.connections.size ||
+                    statuses.any { it.state == RemoteDeviceHostLiveState.Checking } ->
                     RemoteDeviceHostLiveState.Checking
-                statuses.any { it.state == RemoteDeviceHostLiveState.Offline } ->
+                statuses.all { it.state == RemoteDeviceHostLiveState.Offline } ->
                     RemoteDeviceHostLiveState.Offline
                 else -> RemoteDeviceHostLiveState.Unavailable
             }
@@ -264,6 +265,7 @@ class RemoteDeviceDirectoryModel(
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
                     val members = readWithBoundedRetry({ authorized() }) { service.orgMembers() }
+                    if (!authorized() || orgMembersJob !== coroutineContext[Job]) return@launch
                     mutableState.update {
                         it.copy(
                             orgMembers = members,
@@ -275,6 +277,7 @@ class RemoteDeviceDirectoryModel(
                     throw cancelled
                 } catch (error: Exception) {
                     reportIfSessionFailure(error)
+                    if (orgMembersJob !== coroutineContext[Job]) return@launch
                     val clearData =
                         error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
                     mutableState.update {
@@ -375,7 +378,9 @@ class RemoteDeviceDirectoryModel(
                             current.devices?.map { item ->
                                 if (item.id == deviceId) item.copy(sharing = audience) else item
                             },
-                        directoryConfirmedAt = snapshotClock.markNow(),
+                        directoryConfirmedAt =
+                            if (current.devices != null) snapshotClock.markNow()
+                            else current.directoryConfirmedAt,
                     )
                 }
                 onDirectoryMutated()
@@ -438,7 +443,9 @@ class RemoteDeviceDirectoryModel(
                                 if (item.id == deviceId) item.copy(displayName = confirmedName)
                                 else item
                             },
-                        directoryConfirmedAt = snapshotClock.markNow(),
+                        directoryConfirmedAt =
+                            if (current.devices != null) snapshotClock.markNow()
+                            else current.directoryConfirmedAt,
                     )
                 }
                 onDirectoryMutated()
@@ -487,6 +494,9 @@ class RemoteDeviceDirectoryModel(
                 mutableState.update { current ->
                     current.copy(
                         devices = current.devices?.filterNot { it.id == deviceId },
+                        directoryConfirmedAt =
+                            if (current.devices != null) snapshotClock.markNow()
+                            else current.directoryConfirmedAt,
                         directoryRefreshing = false,
                         directoryStartedAt = null,
                         presenceByHostId = current.presenceByHostId - removedHostIds,
@@ -577,6 +587,8 @@ class RemoteDeviceDirectoryModel(
                 directoryFailureRound = if (keepDirectory) current.directoryFailureRound else null,
                 presenceByHostId = if (keepDirectory) current.presenceByHostId else emptyMap(),
                 releases = if (keepDirectory) current.releases else null,
+                orgMembers = if (keepDirectory) current.orgMembers else null,
+                orgMembersFailed = if (keepDirectory) current.orgMembersFailed else false,
                 cloudUsage = if (keepCloud) current.cloudUsage else null,
                 cloudConfirmedAt = if (keepCloud) current.cloudConfirmedAt else null,
                 cloudFailed = if (keepCloud) current.cloudFailed else false,
@@ -675,6 +687,7 @@ class RemoteDeviceDirectoryModel(
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
                     val devices = readWithBoundedRetry({ canLoad() }) { service.listDevices() }
+                    if (!canLoad() || directoryJob !== coroutineContext[Job]) return@launch
                     applyConfirmedDevices(devices)
                     if (canLoad()) {
                         if (catalogOpen) {
@@ -692,6 +705,7 @@ class RemoteDeviceDirectoryModel(
                     throw cancelled
                 } catch (error: Exception) {
                     reportIfSessionFailure(error)
+                    if (directoryJob !== coroutineContext[Job]) return@launch
                     val failure =
                         if (error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()) {
                             RemoteDeviceReadFailure.Unavailable
@@ -700,6 +714,7 @@ class RemoteDeviceDirectoryModel(
                         }
                     val clearData = failure == RemoteDeviceReadFailure.Unavailable
                     if (clearData) {
+                        cancelOrgMembersRead()
                         releasesJob?.cancel()
                         releasesJob = null
                         presenceJobs.values.forEach { it.cancel() }
@@ -718,6 +733,8 @@ class RemoteDeviceDirectoryModel(
                             presenceByHostId =
                                 if (clearData) emptyMap() else current.presenceByHostId,
                             releases = if (clearData) null else current.releases,
+                            orgMembers = if (clearData) null else current.orgMembers,
+                            orgMembersFailed = if (clearData) false else current.orgMembersFailed,
                             updatingDeviceVersions =
                                 if (clearData) emptyMap() else current.updatingDeviceVersions,
                         )
@@ -896,6 +913,9 @@ class RemoteDeviceDirectoryModel(
                         readWithBoundedRetry({ canLoad() && catalogOpen }) {
                             service.cloudComputersUsage()
                         }
+                    if (!canLoad() || !catalogOpen || cloudJob !== coroutineContext[Job]) {
+                        return@launch
+                    }
                     mutableState.update {
                         it.copy(
                             cloudUsage = usage,
@@ -910,6 +930,7 @@ class RemoteDeviceDirectoryModel(
                     throw cancelled
                 } catch (error: Exception) {
                     reportIfSessionFailure(error)
+                    if (cloudJob !== coroutineContext[Job]) return@launch
                     val clearData =
                         error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
                     mutableState.update { current ->

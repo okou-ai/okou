@@ -1,11 +1,13 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
@@ -220,6 +222,94 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertEquals("2.0.0", h.model.uiState.value.releases?.desktop)
         assertEquals(2, h.service.releaseCalls)
     }
+
+    @Test
+    fun orgMembersExpireWithDirectoryTtlAndSupersededReadsCannotPublishStaleState() =
+        runHarness { h ->
+            val device = ownedDevice()
+            h.service.listDevicesHandler = { listOf(device) }
+            h.model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
+
+            // First orgMembers call stays in flight; a forced refresh supersedes it. Even if the
+            // cancelled call surfaces a non-cancellation error, it must not clobber the newer read.
+            val firstMembers = CompletableDeferred<List<WorkspaceMemberSummary>>()
+            val secondMembers = CompletableDeferred<List<WorkspaceMemberSummary>>()
+            var memberAttempts = 0
+            h.service.orgMembersHandler = {
+                memberAttempts++
+                if (memberAttempts == 1) {
+                    try {
+                        firstMembers.await()
+                    } catch (_: CancellationException) {
+                        throw ApiFailure.Http(400, "BAD", "Stale", null)
+                    }
+                } else {
+                    secondMembers.await()
+                }
+            }
+            h.model.loadOrgMembers(force = true)
+            runCurrent()
+            h.model.loadOrgMembers(force = true)
+            runCurrent()
+
+            assertTrue(h.model.uiState.value.orgMembersLoading)
+            assertFalse(h.model.uiState.value.orgMembersFailed)
+
+            val freshMembers =
+                listOf(WorkspaceMemberSummary("u2", "bob@example.com", "Bob", null, "", false))
+            secondMembers.complete(freshMembers)
+            runCurrent()
+            assertEquals(freshMembers, h.model.uiState.value.orgMembers)
+            assertFalse(h.model.uiState.value.orgMembersLoading)
+
+            // Expiring the directory after 10m also clears cached orgMembers.
+            h.model.setOpen(open = false)
+            h.clock += 11.minutes
+            h.model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
+            assertNull(h.model.uiState.value.orgMembers)
+            assertFalse(h.model.uiState.value.orgMembersFailed)
+
+            // Deleting a device cancels an in-flight directory read; even if that stale read
+            // finishes with the pre-delete snapshot, it must not resurrect the deleted device.
+            val staleListGate = CompletableDeferred<List<RemoteDeviceItem>>()
+            h.service.listDevicesHandler = {
+                try {
+                    staleListGate.await()
+                } catch (_: CancellationException) {
+                    listOf(device)
+                }
+            }
+            h.model.foregroundChanged(false)
+            h.model.foregroundChanged(true)
+            runCurrent()
+            var deleted = false
+            h.model.deleteDevice(device.id) { deleted = it }
+            runCurrent()
+            assertTrue(deleted)
+            assertEquals(emptyList<RemoteDeviceItem>(), h.model.uiState.value.devices)
+            assertNotNull(h.model.uiState.value.directoryConfirmedAt)
+
+            // Closing cancels an in-flight cloud read; a late non-cancellation failure must not
+            // publish stale cloudFailed state.
+            val cloudGate = CompletableDeferred<CloudComputersUsage>()
+            h.service.cloudUsageHandler = {
+                try {
+                    cloudGate.await()
+                } catch (_: CancellationException) {
+                    throw ApiFailure.Http(400, "BAD", "Stale", null)
+                }
+            }
+            h.model.foregroundChanged(false)
+            h.model.foregroundChanged(true)
+            runCurrent()
+            h.model.setOpen(open = false)
+            runCurrent()
+
+            assertNull(h.model.uiState.value.directoryFailure)
+            assertFalse(h.model.uiState.value.cloudFailed)
+        }
 
     @Test
     fun externalChangeInvalidatesCacheAndRefreshesWhenOpen() = runHarness { h ->
