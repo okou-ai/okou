@@ -7,10 +7,13 @@ import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.remotedevices.ActiveCloudChat
 import ai.okou.android.remotedevices.CloudComputersUsage
+import ai.okou.android.remotedevices.ComputersCatalogBody
 import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.remotedevices.RemoteDeviceHostPresence
 import ai.okou.android.remotedevices.RemoteDeviceItem
@@ -20,7 +23,14 @@ import ai.okou.android.remotedevices.RemoteDeviceSharingAudience
 import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
 import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
+import ai.okou.android.remotedevices.activeCloudChatRowKey
+import ai.okou.android.state.ComputersDirectoryScope
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
@@ -311,6 +321,83 @@ class WorkspaceComputersModalsScreenTest {
 
         compose.onNodeWithText("Couldn’t load computers.").assertIsDisplayed()
     }
+
+    @Test
+    fun activeCloudChatReturnFocusRestoresRowAndFallsBackWhenChatStopsDuringRefresh() =
+        compose.withKeyboardInput {
+            val activeChats =
+                mutableStateOf(
+                    listOf(
+                        ActiveCloudChat("chat-1", "Deploy build"),
+                        ActiveCloudChat("chat-2", "Run benchmarks"),
+                    ),
+                )
+            val directoryState =
+                mutableStateOf(
+                    RemoteDeviceDirectoryUiState(
+                        devices = listOf(ownedDevice()),
+                        directoryRefreshing = true,
+                        cloudUsage = CloudComputersUsage(limit = 4, active = 2, available = 2),
+                    ),
+                )
+            val returnFocus = DirectoryReturnFocus()
+            compose.setContent {
+                OkouTheme(false) {
+                    val position = rememberLazyListState()
+                    val announcements = remember { PaneReadAnnouncements() }
+                    val fallbackFocus = remember { FocusRequester() }
+                    val filterFocus = remember { FocusRequester() }
+                    ComputersCatalogBody(
+                        state = directoryState.value,
+                        scope = ComputersDirectoryScope.All,
+                        query = "",
+                        hasPendingInput = false,
+                        currentUserId = "user-1",
+                        computerLimit = 5,
+                        isWorkspaceAdmin = false,
+                        activeChats = activeChats.value,
+                        runningIndicator = {},
+                        position = position,
+                        announcements = announcements,
+                        selectedId = null,
+                        returnFocus = returnFocus,
+                        fallbackFocus = fallbackFocus,
+                        filterFocus = filterFocus,
+                        rowStillPresent = { true },
+                        waitingForWorkspace = false,
+                        onClearQuery = {},
+                        onScope = {},
+                        onSelectDevice = {},
+                        onOpenChat = {},
+                        onManageLimit = { false },
+                    )
+                }
+            }
+            compose.waitForIdle()
+
+            // Return from chat-1 while a directory refresh is still in flight: focus restores to
+            // chat-1.
+            compose.runOnIdle {
+                returnFocus.returningFrom(
+                    activeCloudChatRowKey("chat-1"),
+                    InputMode.Keyboard,
+                    keyboardOnly = false,
+                    previousIndex = 2,
+                    rowOffset = 0,
+                )
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag(activeCloudChatRowKey("chat-1")).assertIsFocused()
+
+            // chat-1 stops running while the refresh finishes: focus transfers to chat-2 instead
+            // of getting dropped by a stale activeChats capture on disposal.
+            compose.runOnIdle {
+                activeChats.value = listOf(ActiveCloudChat("chat-2", "Run benchmarks"))
+                directoryState.value = directoryState.value.copy(directoryRefreshing = false)
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag(activeCloudChatRowKey("chat-2")).assertIsFocused()
+        }
 
     companion object {
         private fun ownedDevice() =

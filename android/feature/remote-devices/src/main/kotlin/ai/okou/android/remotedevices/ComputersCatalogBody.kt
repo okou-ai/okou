@@ -73,6 +73,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -270,6 +271,7 @@ fun ComputersCatalogBody(
     val showEmptyActiveChats = showCloudCard && activeChats.isEmpty() && cloudMine == 0
     val showActiveChatsScopeHint =
         showCloudCard && directory.cloudUsage != null && cloudMine != activeChats.size
+    val latestActiveChats by rememberUpdatedState(activeChats)
 
     val restoreFocus = remember { FocusRequester() }
     val returnRequest = returnFocus.pending
@@ -403,7 +405,7 @@ fun ComputersCatalogBody(
                                 onClick = { onOpenChat(chat.id) },
                                 modifier =
                                     focusableRowModifier(rowKey) {
-                                        activeChats.any { it.id == chat.id }
+                                        latestActiveChats.any { it.id == chat.id }
                                     },
                                 leadingContent = {
                                     Box(
