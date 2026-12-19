@@ -405,16 +405,16 @@ class OkouSharedPrimitivesTest {
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val expectedOutsidePillPx = with(compose.density) { 8.dp.roundToPx() }
+        val expectedTouchMarginPx = with(compose.density) { 4.dp.roundToPx() }
 
         val outlineHost = compose.onNodeWithTag("outline_action_host")
         val outlineButton = compose.onNodeWithTag("outline_action_btn")
         val outlineHostBefore = outlineHost.captureToImage().toPixelMap()
         val outlineButtonBefore = outlineButton.captureToImage().toPixelMap()
-        val outlineOutsidePillPx = (outlineHostBefore.height - outlineButtonBefore.height) / 2
+        val outlineTouchMarginPx = (outlineHostBefore.height - outlineButtonBefore.height) / 2
         assertTrue(
-            "Outline host (${outlineHostBefore.height}px) should wrap the centered pill (${outlineButtonBefore.height}px) with host and touch margins",
-            outlineOutsidePillPx >= expectedOutsidePillPx,
+            "Outline host (${outlineHostBefore.height}px) should wrap the centered 40dp pill (${outlineButtonBefore.height}px) with a 4dp touch margin",
+            outlineTouchMarginPx >= expectedTouchMarginPx,
         )
         outlineButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val outlineHostAfter = outlineHost.captureToImage().toPixelMap()
@@ -429,7 +429,7 @@ class OkouSharedPrimitivesTest {
                 outlineHostBefore,
                 outlineHostAfter,
                 colors.onSurface.toArgb(),
-                outlineOutsidePillPx,
+                outlineTouchMarginPx,
             ),
         )
 
@@ -452,10 +452,10 @@ class OkouSharedPrimitivesTest {
         val primaryButton = compose.onNodeWithTag("primary_action_btn")
         val primaryHostBefore = primaryHost.captureToImage().toPixelMap()
         val primaryButtonBefore = primaryButton.captureToImage().toPixelMap()
-        val primaryOutsidePillPx = (primaryHostBefore.height - primaryButtonBefore.height) / 2
+        val primaryTouchMarginPx = (primaryHostBefore.height - primaryButtonBefore.height) / 2
         assertTrue(
-            "Primary host (${primaryHostBefore.height}px) should wrap the centered pill (${primaryButtonBefore.height}px) with host and touch margins",
-            primaryOutsidePillPx >= expectedOutsidePillPx,
+            "Primary host (${primaryHostBefore.height}px) should wrap the centered 40dp pill (${primaryButtonBefore.height}px) with a 4dp touch margin",
+            primaryTouchMarginPx >= expectedTouchMarginPx,
         )
         primaryButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val enabledPrimaryImage = primaryHost.captureToImage()
@@ -476,7 +476,7 @@ class OkouSharedPrimitivesTest {
                 primaryHostBefore,
                 enabledPrimaryHostPixels,
                 colors.onPrimary.toArgb(),
-                primaryOutsidePillPx,
+                primaryTouchMarginPx,
             ),
         )
 
