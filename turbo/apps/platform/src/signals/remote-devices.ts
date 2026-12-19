@@ -473,6 +473,18 @@ export function createFolderAccess() {
     show$: command(({ set }, pane: "actions" | "device") => {
       set(pane$, pane);
     }),
+    updateAccess$: command(
+      async (
+        { set },
+        deviceId: string,
+        access: RemoteDeviceAccess,
+        signal: AbortSignal,
+      ) => {
+        await set(updateRemoteDeviceAccess$, deviceId, access, signal);
+        signal.throwIfAborted();
+        set(pane$, "actions");
+      },
+    ),
     mount$: onRef(
       command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
         setLoop(

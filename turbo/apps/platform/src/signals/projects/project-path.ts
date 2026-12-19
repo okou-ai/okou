@@ -45,3 +45,9 @@ export function formatDisplayPath(
     ? `~${path.slice(home.length)}`
     : path;
 }
+
+export function folderBasename(rawPath: string): string {
+  const trimmed = rawPath.trim().replace(/\/+$/, "");
+  const parts = trimmed.split("/").filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1]! : trimmed;
+}

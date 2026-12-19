@@ -129,7 +129,6 @@ import {
   revealWorkflowWebhookSecret$,
   resetWorkflowMetadataForm$,
   selectedWorkflowFilePath$,
-  setCreatedWorkflowWebhookAutomation$,
   setEditingWorkflowAutomation$,
   setRevealWebhookSecretAutomationId$,
   setSelectedWorkflowFilePath$,
@@ -5433,8 +5432,6 @@ function CreateWebhookAutomationDialog({
 }) {
   const pageSignal = useGet(pageSignal$);
   const createdAutomation = useGet(createdWorkflowWebhookAutomation$);
-  const setCreatedAutomation = useSet(setCreatedWorkflowWebhookAutomation$);
-  const reloadWorkflows = useSet(reloadWorkflows$);
   const [createLoadable, createWebhookAutomation] = useLoadableSet(
     createWorkflowWebhookAutomation$,
   );
@@ -5445,19 +5442,7 @@ function CreateWebhookAutomationDialog({
       upgradeDialogSource.workflowId === workflowId);
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) {
-          if (createdAutomation) {
-            reloadWorkflows();
-          }
-          // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-          setCreatedAutomation(null);
-        }
-        onOpenChange(nextOpen);
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent maxWidth="2xl">
         <DialogHeader>
           <DialogTitle>
@@ -5478,9 +5463,6 @@ function CreateWebhookAutomationDialog({
               <Button
                 type="button"
                 onClick={() => {
-                  reloadWorkflows();
-                  // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-                  setCreatedAutomation(null);
                   onOpenChange(false);
                 }}
               >

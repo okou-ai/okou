@@ -2,7 +2,10 @@ import { computersEnabled$ } from "../../signals/computers.ts";
 import { useDeviceHost } from "../okou-page/remote-device-directory.tsx";
 import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
-import { formatDisplayPath } from "../../signals/projects/project-path.ts";
+import {
+  folderBasename,
+  formatDisplayPath,
+} from "../../signals/projects/project-path.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -39,11 +42,10 @@ import type {
   WorkspaceDirectoryBrowseState,
 } from "../../signals/okou-page/thread-workspace.ts";
 import {
+  confirmProjectEditorFolder$,
   projectEditorFolder$,
   projectEditorFolderBrowser,
-  projectEditorName$,
   setProjectEditorFolder$,
-  setProjectEditorName$,
   type ProjectEditorFolder,
 } from "../../signals/projects/project-ui.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -76,12 +78,6 @@ function desktopDeviceOptions(
     });
   }
   return options;
-}
-
-function folderBasename(rawPath: string): string {
-  const trimmed = rawPath.trim().replace(/\/+$/, "");
-  const parts = trimmed.split("/").filter(Boolean);
-  return parts.length > 0 ? parts[parts.length - 1]! : trimmed;
 }
 
 function activeBrowseListing(
@@ -720,18 +716,7 @@ export function ProjectFolderPicker() {
   const options = useDeviceOptions();
   const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
   const selectedId = useGet(projectEditorFolderBrowser.selectedConnectionId$);
-  const projectName = useGet(projectEditorName$);
-  const setProjectName = useSet(setProjectEditorName$);
-  const setFolder = useSet(setProjectEditorFolder$);
-  const reset = useSet(projectEditorFolderBrowser.reset$);
-  function onConfirm(next: ProjectEditorFolder) {
-    setFolder(next);
-    if (!projectName.trim()) {
-      // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-      setProjectName(folderBasename(next.path).slice(0, 120));
-    }
-    reset();
-  }
+  const confirmFolder = useSet(confirmProjectEditorFolder$);
   return (
     <div ref={mountRemoteDirectory} className="grid min-w-0 grid-cols-1 gap-3">
       <ActiveFolderPickerStep
@@ -739,7 +724,7 @@ export function ProjectFolderPicker() {
         selectedDeviceOption={options.find((item) => {
           return item.connection.id === selectedId;
         })}
-        onConfirm={onConfirm}
+        onConfirm={confirmFolder}
       />
     </div>
   );
