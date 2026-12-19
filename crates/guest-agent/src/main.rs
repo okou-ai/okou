@@ -216,8 +216,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
     record_sandbox_op("heartbeat_start", t.elapsed(), true, None);
 
     let t = Instant::now();
-    let telemetry =
-        Telemetry::spawn_for_paths(runtime.config.run_id.clone(), &runtime.paths, http.clone());
+    let telemetry = Telemetry::spawn_for_config(&runtime.config, &runtime.paths, http.clone());
     log_info!(LOG_TAG, "Telemetry upload started");
     record_sandbox_op("telemetry_upload_start", t.elapsed(), true, None);
 

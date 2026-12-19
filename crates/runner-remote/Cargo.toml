@@ -7,6 +7,7 @@ description = "Runner guest RPC, browser and usage services"
 [dependencies]
 ably-subscriber.workspace = true
 api-contracts.workspace = true
+guest-contracts.workspace = true
 runner-browser.workspace = true
 runner-host.workspace = true
 runner-network.workspace = true

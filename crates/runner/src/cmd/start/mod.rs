@@ -712,6 +712,7 @@ async fn run_start_observed(
         if let Some(browser) = browser {
             runtime = runtime.with_browser(browser);
         }
+        runtime.telemetry = runner_remote::telemetry::Sink::from_env();
         runtime.debug_events = debug_events.as_ref().map(|(sink, _)| sink.clone());
         runtime
     });

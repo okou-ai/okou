@@ -1,7 +1,7 @@
 # Guest-to-Runner RPC
 
 The shared Runner-side owner lives in `crates/runner-remote/src/guest_rpc` and
-serves browser and usage consumers for official API-backed Runs. The transport has no API
+serves assignment-bound services for official API-backed Runs. The transport has no API
 calls or business validators. Local and default mock sandboxes expose no capability.
 Guest RPC uses its own **52001 listener**, with one-operation lifetimes and
 bounded admission under the sandbox assignment and authoritative
@@ -251,6 +251,22 @@ guarantee remote process termination.
 This dedicated guest-initiated channel does not change the ordinary
 host-to-guest control protocol. `process-control-ipc` remains guest-local
 process control/placement IPC, not this cross-VM transport.
+
+## Receipt-confirmed Guest telemetry
+
+An assignment with a configured telemetry sink advertises `OKOU_TELEMETRY_RPC=1`
+at Guest bootstrap. The ordinary `run.telemetry` method accepts one of
+`systemLog`, `metrics`, `sandboxOperations`, or `oomEvidence` per request.
+The Runner selects the dataset and stamps identity from the assignment.
+Credentials remain on the host. Each call uses the standard 400 KiB request
+limit, cancellation and terminal response checks. An independent incident
+slot keeps memory evidence deliverable during an ordinary upload.
+
+The Runner acknowledges a batch only after Axiom confirms every row.
+The Guest advances a source cursor after all parts of that source succeed.
+A lost reply can leave an already ingested batch eligible for a later flush.
+The Guest selects the webhook at startup for assignments without the service
+and never switches transports in response to a failed delivery.
 
 ## Current-run usage consumer
 

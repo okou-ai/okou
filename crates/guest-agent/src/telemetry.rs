@@ -12,6 +12,7 @@
 //! [`Telemetry::final_flush_and_shutdown`].
 
 mod delta;
+mod rpc;
 
 use self::delta::{read_file_delta, read_jsonl_delta};
 use crate::constants;
@@ -62,6 +63,11 @@ impl IncidentReporter {
     }
 }
 
+enum Destination {
+    Webhook(HttpClient),
+    Runner,
+}
+
 struct IncidentUploads {
     rx: watch::Receiver<Option<(guest_contracts::oom_evidence::OomEvidence, Option<String>)>>,
     last: Option<Vec<guest_contracts::oom_evidence::OomIncident>>,
@@ -69,7 +75,7 @@ struct IncidentUploads {
 }
 
 impl IncidentUploads {
-    async fn flush(&mut self, http: &HttpClient, run_id: &str) {
+    async fn flush(&mut self, destination: &Destination, run_id: &str) {
         let Some((evidence, sandbox_id)) = self.rx.borrow_and_update().clone() else {
             return;
         };
@@ -88,20 +94,23 @@ impl IncidentUploads {
         if paths::write_private(&self.path, &encoded).is_err() {
             log_warn!(LOG_TAG, "OOM evidence local persistence unavailable");
         }
-        let Ok(url) = http.telemetry_url() else {
-            return;
-        };
-        let mut payload = serde_json::Map::from_iter([
-            ("runId".into(), json!(run_id)),
-            ("oomEvidence".into(), json!(evidence)),
-        ]);
-        if let Some(sandbox_id) = sandbox_id {
-            payload.insert("sandboxId".into(), sandbox_id.into());
-        }
         for _ in 0..INCIDENT_ATTEMPTS {
-            let result =
-                tokio::time::timeout(INCIDENT_UPLOAD_TIMEOUT, http.post_json(url, &payload, 1))
-                    .await;
+            let send = async {
+                match destination {
+                    Destination::Runner => rpc::incident(&evidence).await.map(Some),
+                    Destination::Webhook(http) => {
+                        let mut payload = serde_json::Map::from_iter([
+                            ("runId".into(), json!(run_id)),
+                            ("oomEvidence".into(), json!(evidence)),
+                        ]);
+                        if let Some(id) = &sandbox_id {
+                            payload.insert("sandboxId".into(), json!(id));
+                        }
+                        http.post_json(http.telemetry_url()?, &payload, 1).await
+                    }
+                }
+            };
+            let result = tokio::time::timeout(INCIDENT_UPLOAD_TIMEOUT, send).await;
             // Old receivers strip unknown fields. A successful HTTP status alone
             // must never acknowledge evidence they did not ingest.
             if let Ok(Ok(Some(body))) = result
@@ -184,7 +193,7 @@ fn save_position(pos_path: impl AsRef<Path>, pos: u64) -> std::io::Result<()> {
 
 /// Persist each advanced read position and return the first error after
 /// attempting every required write.
-fn save_positions(positions: [Option<(&str, u64)>; 3]) -> std::io::Result<()> {
+fn save_positions<const N: usize>(positions: [Option<(&str, u64)>; N]) -> std::io::Result<()> {
     let mut first_error = None;
     for (path, pos) in positions.into_iter().flatten() {
         if let Err(error) = save_position(path, pos) {
@@ -200,7 +209,10 @@ fn save_positions(positions: [Option<(&str, u64)>; 3]) -> std::io::Result<()> {
 
 /// Persist positions while keeping the upload result successful if the local
 /// replay cursor cannot be recorded.
-fn save_positions_with_warning(positions: [Option<(&str, u64)>; 3], warning: &str) -> bool {
+fn save_positions_with_warning<const N: usize>(
+    positions: [Option<(&str, u64)>; N],
+    warning: &str,
+) -> bool {
     match save_positions(positions) {
         Ok(()) => true,
         Err(error) => {
@@ -222,7 +234,7 @@ fn save_positions_with_warning(positions: [Option<(&str, u64)>; 3], warning: &st
 /// `UploadMode::Live` so a later pass can safely pick up the tail once the
 /// producer completes the line.
 async fn upload_telemetry(
-    http: &HttpClient,
+    destination: &Destination,
     run_id: &str,
     telemetry_paths: &TelemetryPaths,
     mode: UploadMode,
@@ -277,6 +289,25 @@ async fn upload_telemetry(
         });
     }
 
+    let Destination::Webhook(http) = destination else {
+        let result = rpc::upload(
+            [
+                ("systemLog", system_log.content.into(), position_updates[0]),
+                ("metrics", metrics.entries.into(), position_updates[1]),
+                (
+                    "sandboxOperations",
+                    sandbox_ops.entries.into(),
+                    position_updates[2],
+                ),
+            ],
+            runner_rpc_client::connect_vsock,
+        )
+        .await;
+        if let Err(error) = &result {
+            log_warn!(LOG_TAG, "Telemetry upload failed: {error}");
+        }
+        return result;
+    };
     let payload = json!({
         "runId": run_id,
         "systemLog": system_log.content,
@@ -327,7 +358,7 @@ enum Cmd {
 ///
 /// Dropping this handle, including by cancelling a consuming shutdown, closes
 /// the command channel. The worker finishes queued and in-flight uploads under
-/// the existing HTTP timeouts before exiting. Cancelling a borrowed
+/// the configured upload timeouts before exiting. Cancelling a borrowed
 /// [`Self::flush`] future alone leaves the worker running.
 pub struct Telemetry {
     tx: mpsc::Sender<Cmd>,
@@ -342,6 +373,28 @@ impl Telemetry {
         telemetry_paths: TelemetryPaths,
         http: HttpClient,
     ) -> Self {
+        Self::spawn(run_id, telemetry_paths, Destination::Webhook(http))
+    }
+
+    /// Select delivery once, before sending any data for the current assignment.
+    pub fn spawn_for_config(
+        config: &crate::env::GuestConfig,
+        paths: &GuestPaths,
+        http: HttpClient,
+    ) -> Self {
+        let destination = if config.telemetry_rpc && http.has_api() {
+            Destination::Runner
+        } else {
+            Destination::Webhook(http)
+        };
+        Self::spawn(
+            config.run_id.clone(),
+            TelemetryPaths::from_guest_paths(paths),
+            destination,
+        )
+    }
+
+    fn spawn(run_id: String, telemetry_paths: TelemetryPaths, destination: Destination) -> Self {
         let (tx, rx) = mpsc::channel(COMMAND_CHANNEL_CAPACITY);
         let (incident_tx, incident_rx) = watch::channel(None);
         let incidents = IncidentUploads {
@@ -349,7 +402,7 @@ impl Telemetry {
             last: None,
             path: format!("{}.oom-evidence.json", telemetry_paths.metrics_log_file),
         };
-        let handle = tokio::spawn(run(rx, run_id, telemetry_paths, http, incidents));
+        let handle = tokio::spawn(run(rx, run_id, telemetry_paths, destination, incidents));
         Self {
             tx,
             handle,
@@ -456,7 +509,7 @@ async fn run(
     mut rx: mpsc::Receiver<Cmd>,
     run_id: String,
     telemetry_paths: TelemetryPaths,
-    http: HttpClient,
+    destination: Destination,
     mut incidents: IncidentUploads,
 ) {
     let mut interval =
@@ -472,12 +525,12 @@ async fn run(
             biased;
             cmd = rx.recv() => match cmd {
                 Some(Cmd::Flush { mode, reply }) => {
-                    let result = upload_with_incidents(&http, &run_id, &telemetry_paths, mode, &mut incidents).await;
+                    let result = upload_with_incidents(&destination, &run_id, &telemetry_paths, mode, &mut incidents).await;
                     let _ = reply.send(result);
                 }
                 Some(Cmd::FinalFlushAndShutdown { reply }) => {
                     let result = upload_with_incidents(
-                        &http,
+                        &destination,
                         &run_id,
                         &telemetry_paths,
                         UploadMode::Final,
@@ -487,33 +540,33 @@ async fn run(
                     let _ = reply.send(result);
                     break;
                 }
-                Some(Cmd::Shutdown) | None => { incidents.flush(&http, &run_id).await; break; },
+                Some(Cmd::Shutdown) | None => { incidents.flush(&destination, &run_id).await; break; },
             },
             Ok(()) = incidents.rx.changed() => {
-                incidents.flush(&http, &run_id).await;
+                incidents.flush(&destination, &run_id).await;
             }
             _ = interval.tick() => {
-                let _ = upload_with_incidents(&http, &run_id, &telemetry_paths, UploadMode::Live, &mut incidents).await;
+                let _ = upload_with_incidents(&destination, &run_id, &telemetry_paths, UploadMode::Live, &mut incidents).await;
             }
         }
     }
 }
 
 async fn upload_with_incidents(
-    http: &HttpClient,
+    destination: &Destination,
     run_id: &str,
     paths: &TelemetryPaths,
     mode: UploadMode,
     incidents: &mut IncidentUploads,
 ) -> Result<FlushReport, AgentError> {
-    incidents.flush(http, run_id).await;
-    if !http.has_api() {
+    incidents.flush(destination, run_id).await;
+    if matches!(destination, Destination::Webhook(http) if !http.has_api()) {
         return Ok(FlushReport {
             uploaded: false,
             position_persisted: true,
         });
     }
-    let upload = upload_telemetry(http, run_id, paths, mode);
+    let upload = upload_telemetry(destination, run_id, paths, mode);
     tokio::pin!(upload);
     loop {
         tokio::select! {
@@ -521,7 +574,7 @@ async fn upload_with_incidents(
             // Disable this branch on closure. Looping on its ready error can
             // starve the upload and its HTTP timeout of cooperative budget.
             Ok(()) = incidents.rx.changed() => {
-                incidents.flush(http, run_id).await;
+                incidents.flush(destination, run_id).await;
             }
             result = &mut upload => return result,
         }

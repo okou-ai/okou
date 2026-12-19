@@ -1,0 +1,164 @@
+//! Guest diagnostics use the assignment's identity and fixed host-owned destinations.
+mod events;
+mod evidence;
+
+use crate::guest_rpc::{Scope, standard_request_deadline};
+use runner_network::axiom_ingest::AxiomIngest;
+use runner_rpc_proto::{Delivery, ErrorCode, Request, Response, ResponseWriter};
+use runner_types::{ids::RunId, types::ExecutionContext};
+use sandbox::GuestRpcStream;
+use serde_json::value::to_raw_value;
+use std::{sync::Arc, time::Duration};
+use tokio::{sync::Semaphore, time::Instant};
+
+#[derive(Clone)]
+pub struct Sink(Arc<Destinations>);
+
+struct Destinations {
+    system: AxiomIngest,
+    metrics: AxiomIngest,
+    operations: AxiomIngest,
+}
+
+struct Assignment {
+    run: RunId,
+    user: String,
+    sandbox: String,
+    framework: String,
+    subscription: Option<String>,
+    // One ordinary flush plus an independent, time-sensitive OOM upload.
+    ordinary: Semaphore,
+    incident: Semaphore,
+}
+
+#[derive(Clone)]
+pub(crate) struct RunSink {
+    destinations: Arc<Destinations>,
+    assignment: Arc<Assignment>,
+}
+
+impl Sink {
+    pub fn from_env() -> Option<Self> {
+        let token = std::env::var("AXIOM_TOKEN_TELEMETRY").ok()?;
+        let suffix = std::env::var("AXIOM_DATASET_SUFFIX").ok()?;
+        if token.is_empty() || !matches!(suffix.as_str(), "prod" | "dev") {
+            return None;
+        }
+        Self::new("https://api.axiom.co", &token, &suffix)
+            .map_err(|_| {
+                tracing::warn!("guest telemetry Axiom client initialization failed");
+            })
+            .ok()
+    }
+
+    pub(crate) fn new(origin: &str, token: &str, suffix: &str) -> Result<Self, reqwest::Error> {
+        let destination = |dataset: &str| {
+            AxiomIngest::new(
+                format!("{origin}/v1/datasets/vm0-{dataset}-{suffix}/ingest"),
+                token.to_owned(),
+                4 * 1024 * 1024,
+                8192,
+                |failure| tracing::warn!(?failure, "guest telemetry ingest failed"),
+            )
+        };
+        Ok(Self(Arc::new(Destinations {
+            system: destination("sandbox-telemetry-system")?,
+            metrics: destination("sandbox-telemetry-metrics")?,
+            operations: destination("sandbox-op-log")?,
+        })))
+    }
+
+    pub(crate) fn for_run(&self, context: &ExecutionContext, sandbox: &str) -> Option<RunSink> {
+        let identity = context.subscription_usage_identity.as_ref()?;
+        if identity.user_id.is_empty() {
+            return None;
+        }
+        Some(RunSink {
+            destinations: self.0.clone(),
+            assignment: Arc::new(Assignment {
+                run: context.run_id,
+                user: identity.user_id.clone(),
+                sandbox: sandbox.to_owned(),
+                framework: context.cli_agent_type.clone(),
+                subscription: identity.provider_type.clone(),
+                ordinary: Semaphore::new(1),
+                incident: Semaphore::new(1),
+            }),
+        })
+    }
+}
+
+impl RunSink {
+    pub(crate) async fn dispatch(
+        &self,
+        input: Box<dyn GuestRpcStream>,
+        request: Request,
+        started: Instant,
+        scope: Scope,
+    ) {
+        let Some(deadline) =
+            standard_request_deadline(request.remaining_ms, started, scope.deadline)
+        else {
+            scope.error(input, ErrorCode::InvalidRequest).await;
+            return;
+        };
+        let scope = Scope { deadline, ..scope };
+        let Ok(batch) = serde_json::from_str::<events::Batch>(request.params.get()) else {
+            scope.error(input, ErrorCode::InvalidRequest).await;
+            return;
+        };
+        let incident = matches!(batch, events::Batch::OomEvidence(_));
+        let admission = if incident {
+            &self.assignment.incident
+        } else {
+            &self.assignment.ordinary
+        };
+        let Ok(_permit) = admission.try_acquire() else {
+            scope.error(input, ErrorCode::ResourceExhausted).await;
+            return;
+        };
+        let Some((destination, rows)) = batch.prepare(&self.destinations, &self.assignment) else {
+            scope.error(input, ErrorCode::InvalidRequest).await;
+            return;
+        };
+        // An incident has a shorter independent Guest timeout. Release its
+        // slot before another bounded evidence attempt can arrive.
+        let work_deadline = if incident {
+            let budget = Duration::from_millis(
+                api_contracts::generated::constants::runners::AGENT_TELEMETRY_INCIDENT_TIMEOUT_MS,
+            );
+            (deadline - Duration::from_secs(1)).min(started + budget - Duration::from_millis(100))
+        } else {
+            deadline - Duration::from_secs(1)
+        };
+        if Instant::now() >= work_deadline {
+            scope.error(input, ErrorCode::TimedOut).await;
+            return;
+        }
+        let Some(result) = scope
+            .wait(tokio::time::timeout_at(
+                work_deadline,
+                destination.ingest_confirmed(&rows),
+            ))
+            .await
+        else {
+            return;
+        };
+        let response = match result {
+            Ok(true) => {
+                let receipt = if incident {
+                    serde_json::json!({"oomEvidenceVersion": 1})
+                } else {
+                    serde_json::json!({"ingested": true})
+                };
+                let Ok(data) = to_raw_value(&receipt) else {
+                    return;
+                };
+                Response::Result { data }
+            }
+            Ok(false) => Response::error(ErrorCode::Unavailable, Delivery::Unknown),
+            Err(_) => Response::error(ErrorCode::TimedOut, Delivery::Unknown),
+        };
+        let _ = scope.wait(ResponseWriter::new(input).send(&response)).await;
+    }
+}

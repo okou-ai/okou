@@ -13,6 +13,7 @@ use serde_json::value::RawValue;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const VERSION: u16 = 1;
+pub const TELEMETRY_METHOD: &str = "run.telemetry";
 pub const VSOCK_PORT: u32 = 52001;
 /// Dedicated Guest-to-Runner byte stream for the Browser CDP proxy.
 pub const BROWSER_CDP_VSOCK_PORT: u32 = 52002;

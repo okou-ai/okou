@@ -177,39 +177,64 @@ impl AxiomIngest {
         }
         let expected = std::mem::take(&mut self.events);
         self.body.push(b']');
+        let body = std::mem::take(&mut self.body);
+        if let Err(failure) = self.send(body, expected).await {
+            (self.report_failure)(failure);
+        }
+    }
+
+    /// Send a complete batch now. RPC callers may acknowledge only a matching receipt.
+    pub async fn ingest_confirmed(&self, events: &[serde_json::Value]) -> bool {
+        if events.is_empty() || events.len() > self.max_events {
+            return false;
+        }
+        let Ok(body) = serde_json::to_vec(events) else {
+            return false;
+        };
+        if body.len() > self.max_bytes {
+            return false;
+        }
+        match self.send(body, events.len()).await {
+            Ok(()) => true,
+            Err(failure) => {
+                (self.report_failure)(failure);
+                false
+            }
+        }
+    }
+
+    async fn send(&self, body: Vec<u8>, expected: usize) -> Result<(), IngestFailure> {
         let result = self
             .client
             .post(&self.url)
             .bearer_auth(&self.token)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(std::mem::take(&mut self.body))
+            .body(body)
             .send()
             .await;
         let response = match result {
             Ok(response) if response.status().is_success() => response,
             Ok(response) => {
-                (self.report_failure)(IngestFailure::Rejected(response.status()));
-                return;
+                return Err(IngestFailure::Rejected(response.status()));
             }
             Err(error) => {
-                (self.report_failure)(IngestFailure::Request {
+                return Err(IngestFailure::Request {
                     timeout: error.is_timeout(),
                 });
-                return;
             }
         };
         let Some(receipt) = read_receipt(response).await else {
-            (self.report_failure)(IngestFailure::UnverifiedReceipt { expected });
-            return;
+            return Err(IngestFailure::UnverifiedReceipt { expected });
         };
         if receipt.ingested != expected || receipt.failed != 0 || !receipt.failures.is_empty() {
-            (self.report_failure)(IngestFailure::IncompleteReceipt {
+            return Err(IngestFailure::IncompleteReceipt {
                 expected,
                 ingested: receipt.ingested,
                 failed: receipt.failed,
                 failure_details: receipt.failures.len(),
             });
         }
+        Ok(())
     }
 }
 
