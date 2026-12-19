@@ -87,6 +87,10 @@ private object UnusedWorkflowOperations : WorkflowOperations {
 
     override suspend fun workflowAutomation(id: String) = error("unused")
 
+    override suspend fun chatAutomations(threadId: String) = error("unused")
+
+    override suspend fun runAutomation(id: String) = error("unused")
+
     override suspend fun updateWorkflow(id: String, request: UpdateWorkflowRequest) =
         error("unused")
 

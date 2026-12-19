@@ -47,6 +47,7 @@ import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberConversationQueueFlag
+import ai.okou.android.workflows.ChatAutomationsPage
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -460,6 +461,13 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
                 ?.id
                 ?.takeIf { models.chatArtifacts != null }
                 ?.let { id -> { restore -> actions.openResources(id, restore) } },
+        openAutomations =
+            actionableThread
+                ?.id
+                ?.takeIf { models.workflows != null && models.chats != null }
+                ?.let { id ->
+                    { restore -> actions.openResources(id, restore, automations = true) }
+                },
         actionsFocus = chrome.resourcesFocus,
         onFind =
             actionableThread?.let { selected ->
@@ -641,6 +649,35 @@ internal fun WorkspaceConversationSubpageHost(
             )
         }
         is WorkspaceDetailPage.Resources -> {
+            if (page.automations) {
+                val workflows = models.workflows ?: return
+                val id = page.threadId
+                chrome.resourcesPageState.Content(
+                    resourcesPageKey(id),
+                    retain = { actions.retainResourcesPage(id) },
+                ) {
+                    ChatAutomationsPage(
+                        model = workflows,
+                        threadId = id,
+                        timezone = models.workflowTimezone,
+                        wide = listWidth != null,
+                        enabled = frame.workspaceReady,
+                        onClose = { actions.closeResources(returnToActions = true) },
+                        onOpenRule = { workflowId, ruleId ->
+                            actions.openWorkflows(
+                                workflowId,
+                                WorkflowTab.Automations,
+                                "automation:$ruleId",
+                            )
+                        },
+                        returnRow =
+                            chrome.linkFocusKey?.removePrefix("automation:").takeIf { interactive },
+                        onFocusRestored = { chrome.linkFocusKey = null },
+                        handleRootBack = detailBackAction == null,
+                    )
+                }
+                return
+            }
             val chatArtifacts = models.chatArtifacts ?: return
             val chats = models.chats ?: return
             val resourcesId = page.threadId

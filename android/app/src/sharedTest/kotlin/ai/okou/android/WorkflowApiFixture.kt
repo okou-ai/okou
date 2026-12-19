@@ -142,6 +142,18 @@ internal class WorkflowApiFixture(
                 sharedAutomation = confirmed
                 jsonResponse(confirmed.response()).setResponseCode(201)
             }
+            "/api/chat-threads/$CHAT_PERSONAL/workflow-automations" ->
+                jsonResponse(
+                    listOf(
+                            chatRule(release(), schedule()),
+                            chatRule(release(), gmail()),
+                            chatRule(feedback(), schedule(id = "feedback", enabled = true)),
+                        )
+                        .joinToString(prefix = "[", postfix = "]"),
+                )
+            "/api/workflow-automations/weekday/run" ->
+                jsonResponse("""{"chatThreadId":"$CHAT_PERSONAL","runId":null}""")
+                    .setResponseCode(201)
             "/api/workflow-automations" -> {
                 val rules = buildList {
                     releaseRules().forEach { add(automationEntry(release(), it)) }
@@ -322,6 +334,14 @@ internal class WorkflowApiFixture(
 
     private fun SharedSchedule.response() = schedule("shared-weekday", enabled, cron, timezone)
 
+    private fun chatRule(workflow: String, rule: String): String {
+        val summary =
+            Json.parseToJsonElement(workflow).jsonObject.filterKeys {
+                it in setOf("id", "name", "displayName", "description")
+            }
+        return rule.dropLast(1) + ""","workflow":${JsonObject(summary)}}"""
+    }
+
     private fun automationEntry(workflow: String, rule: String) =
         """{"workflow":$workflow,"automation":$rule}"""
 
@@ -338,7 +358,7 @@ internal class WorkflowApiFixture(
     }
 
     private fun gmail() =
-        """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":${fixtureJson.encodeToString(gmailConfig)},"schedule":null,"scheduleSummary":null}"""
+        """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":${fixtureJson.encodeToString(gmailConfig)},"schedule":null,"scheduleSummary":null}"""
 
     private fun github() =
         """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""

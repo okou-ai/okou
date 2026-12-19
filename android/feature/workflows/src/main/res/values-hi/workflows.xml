@@ -3,6 +3,13 @@
     <string name="workflow_add_automation">ऑटोमेशन जोड़ें</string>
     <string name="workflow_all">सभी</string>
     <string name="workflow_automations">ऑटोमेशन</string>
+    <string name="workflow_last_run">पिछली बार चला · %1$s</string>
+    <string name="workflow_view_rule">नियम देखें</string>
+    <string name="workflow_run_now">अभी चलाएँ</string>
+    <string name="workflow_queueing">कतार में जोड़ा जा रहा है</string>
+    <string name="workflow_queued">कतार में जोड़ा गया</string>
+    <string name="workflow_run_rejected">यह ऑटोमेशन नहीं चल सका।</string>
+    <string name="workflow_run_unconfirmed">चलने की पुष्टि नहीं हुई। फिर से कोशिश करने से पहले चैट देखें।</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">कैलेंडर आईडी</string>
     <string name="workflow_chat">चैट</string>

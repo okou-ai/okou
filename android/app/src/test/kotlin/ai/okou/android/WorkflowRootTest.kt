@@ -30,6 +30,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -86,6 +87,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -204,6 +206,11 @@ internal abstract class WorkflowRootTestFixture {
         text("Edit instructions").performClick()
     }
 
+    protected fun fillerGithubRules(count: Int): List<String> =
+        List(count) { index ->
+            """{"id":"filler-$index","ownerUserId":"user-a","enabled":false,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/repo-$index","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
+        }
+
     protected fun scrollToRule(id: String) {
         node(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("workflow_detail")))
             .performScrollToKey(id)
@@ -274,6 +281,55 @@ internal abstract class WorkflowRootTestFixture {
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
+    @Test
+    fun chatShowsBoundRulesBeforeAnyTriggerAndOpensTheMatchingRule() {
+        app.fixture.additionalRules = fillerGithubRules(10)
+        app.gate.countDown()
+        awaitText("Personal chat").performClick()
+        val actions = hasContentDescription("Chat actions")
+        awaitNode(actions).assertIsDisplayed()
+        val draft = "Review these changes before sending"
+        val editor = hasTestTag("message_input") and hasSetTextAction() and isEnabled()
+        awaitNode(editor).performTextReplacement(draft)
+        waitExists(editor and hasText(draft))
+        node(actions).performClick()
+        val path = "/api/chat-threads/$CHAT_PERSONAL/workflow-automations"
+        assertEquals(0, requestCount(path))
+        inMenu("Automations").performClick()
+        awaitTag("chat_run_weekday").assertIsEnabled().performClick()
+        waitFor("Added to queue")
+        assertEquals(1, requestCount("/api/workflow-automations/weekday/run", "POST"))
+        assertFalse(app.fixture.active.get())
+        tag("chat_automation_list").performScrollToKey("gmail")
+        node(hasText("View rule") and ruleAncestor("gmail"), useUnmergedTree = true).performClick()
+        awaitTag("workflow_rule_gmail").assertIsDisplayed()
+        tag("workflow_tab_automations").assertIsSelected()
+        assertTrue(requestCount("/api/workflows/$WORKFLOW_RELEASE", "GET") > 0)
+        back()
+        awaitTag("chat_automation_list")
+        awaitTag("chat_run_gmail").assertIsDisplayed()
+        await { requestCount(path, "GET") >= 2 }
+        back()
+        awaitNode(actions).assertIsDisplayed()
+        awaitNode(editor and hasText(draft)).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1120dp-h800dp-night")
+    fun emptyAutomationsPageSurvivesRecreationInTheDetailPane() {
+        interceptPath("/api/chat-threads/$CHAT_PERSONAL/workflow-automations") { _, _ ->
+            jsonResponse("[]")
+        }
+        awaitText("Personal chat").performClick()
+        awaitNode(hasContentDescription("Chat actions")).performClick()
+        inMenu("Automations").performClick()
+        awaitText("No automations yet").assertIsDisplayed()
+        compose.activityRule.scenario.recreate()
+        awaitText("No automations yet").assertIsDisplayed()
+        back()
+        awaitNode(hasContentDescription("Chat actions")).assertIsDisplayed()
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w1120dp-h800dp")
     fun closingSearchWithASelectedWorkflowRestoresHomeAfterRecreation() {

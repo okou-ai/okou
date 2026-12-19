@@ -16,7 +16,7 @@
     <string name="chat_resources_related">Chat terkait</string>
     <string name="chat_resources_related_access_lost">Chat terkait sudah tidak tersedia</string>
     <string name="chat_resources_origin">Sumber</string>
-    <string name="chat_resources_workflows">Alur kerja dan automasi</string>
+    <string name="chat_resources_workflows">Alur kerja yang pernah dipicu</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Pesan</string>

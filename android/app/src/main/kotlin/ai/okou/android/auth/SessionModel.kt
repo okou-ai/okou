@@ -1711,6 +1711,7 @@ class SessionModel(
                         service,
                         authorized = { current(ticket, snapshot) },
                         onFailure = { workspaceFailure(ticket, snapshot, it) },
+                        onRunAccepted = chats.history::invalidate,
                     )
                 }
             }

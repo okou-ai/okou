@@ -77,6 +77,8 @@ internal fun WorkspaceDirectWorkflowHost(
             WorkflowDetailHost(
                 model = models.workflows,
                 state = input,
+                initialRuleId =
+                    route.sourceReturnRow?.substringAfter("automation:", "")?.ifEmpty { null },
                 actionsEnabled = state.workspaceReady,
                 startupRecovery = startupRecovery.takeIf { models.chats == null },
                 workflowId = route.id,

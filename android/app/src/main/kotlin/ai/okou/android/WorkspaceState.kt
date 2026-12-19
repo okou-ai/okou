@@ -563,7 +563,8 @@ internal class WorkspaceState(
 
     internal fun resourcesIdFor(thread: ConfirmedChat?): String? =
         thread?.id?.takeIf {
-            models.chatArtifacts != null &&
+            (if (navigation.chatAutomations) models.workflows != null
+            else models.chatArtifacts != null) &&
                 !hub.hubShowingDirectoryDetail &&
                 navigation.chatResourcesId == it
         }
