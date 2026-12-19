@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1003.0](https://github.com/okou-ai/okou/compare/core-v8.1002.0...core-v8.1003.0) (2026-12-19)
+
+
+### Features
+
+* **app:** open account settings in a standalone clerk dialog ([#57710](https://github.com/okou-ai/okou/issues/57710)) ([c4d54e0](https://github.com/okou-ai/okou/commit/c4d54e03f104f6d20756de711334d0f941e8f603))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.77.0
+
 ## [8.1002.0](https://github.com/okou-ai/okou/compare/core-v8.1001.0...core-v8.1002.0) (2026-12-19)
 
 

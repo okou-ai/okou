@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.111.2](https://github.com/okou-ai/okou/compare/ios-v0.111.1...ios-v0.111.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* restore live plan updates and scope member events by workspace ([#57697](https://github.com/okou-ai/okou/issues/57697)) ([fedf570](https://github.com/okou-ai/okou/commit/fedf570f6bc9b2e8c5143425a95daa35cd2f0c5d))
+
 ## [0.111.1](https://github.com/okou-ai/okou/compare/ios-v0.111.0...ios-v0.111.1) (2026-12-19)
 
 
