@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.36.3](https://github.com/okou-ai/okou/compare/desktop-v1.36.2...desktop-v1.36.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **desktop:** retry dmg verification only on transient resource errors ([#57689](https://github.com/okou-ai/okou/issues/57689)) ([84de5d9](https://github.com/okou-ai/okou/commit/84de5d92855ec1071b8012b7fda539a2198c2be8))
+* **desktop:** upgrade clerk-ios to 1.8.2 to reduce main-thread keychain writes ([#57685](https://github.com/okou-ai/okou/issues/57685)) ([c29894b](https://github.com/okou-ai/okou/commit/c29894b103807d9de4be2f0557fbb8c5f6bbe195)) [#57446](https://github.com/okou-ai/okou/issues/57446)
+
 ## [1.36.2](https://github.com/okou-ai/okou/compare/desktop-v1.36.1...desktop-v1.36.2) (2026-12-18)
 
 ### Release Dependencies

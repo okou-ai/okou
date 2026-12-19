@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1329.0](https://github.com/okou-ai/okou/compare/app-v0.1328.0...app-v0.1329.0) (2026-12-19)
+
+
+### Features
+
+* **lint:** disallow multiple ccstate command calls in a single view handler ([#57637](https://github.com/okou-ai/okou/issues/57637)) ([f34f360](https://github.com/okou-ai/okou/commit/f34f3603f12ba8f199618071283a2101b3aef283))
+
+
+### Bug Fixes
+
+* **app:** defer terminal verification until the terminal opens ([#57693](https://github.com/okou-ai/okou/issues/57693)) ([9f064ca](https://github.com/okou-ai/okou/commit/9f064ca82ecdea4966a72a8ce794e103fdb0d37a))
+* **chat:** show instant status only after optimistic send ([#57695](https://github.com/okou-ai/okou/issues/57695)) ([4b5ca8d](https://github.com/okou-ai/okou/commit/4b5ca8d71b2219cee5d518c1d9b584bc12c51296))
+* use ably only to notify clients of draft changes ([#57686](https://github.com/okou-ai/okou/issues/57686)) ([fffa65d](https://github.com/okou-ai/okou/commit/fffa65df4afd026322d0d0e99be9526d79b2bdb5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.76.1
+    * @okouai/core bumped to 8.1002.0
+    * @okouai/ui bumped to 1.32.17
+
 ## [0.1328.0](https://github.com/okou-ai/okou/compare/app-v0.1327.0...app-v0.1328.0) (2026-12-18)
 
 

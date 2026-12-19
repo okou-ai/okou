@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.111.1](https://github.com/okou-ai/okou/compare/ios-v0.111.0...ios-v0.111.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ios:** upgrade clerk-ios to 1.8.2 for session reverification ([#57688](https://github.com/okou-ai/okou/issues/57688)) ([cbe273b](https://github.com/okou-ai/okou/commit/cbe273b489e7274de8fd4393cb87a71eeb3be654))
+
 ## [0.111.0](https://github.com/okou-ai/okou/compare/ios-v0.110.0...ios-v0.111.0) (2026-12-18)
 
 
