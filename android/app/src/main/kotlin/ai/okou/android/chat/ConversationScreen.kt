@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadProgress

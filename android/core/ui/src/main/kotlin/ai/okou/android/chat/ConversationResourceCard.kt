@@ -40,7 +40,7 @@ val ConversationResourceCardMediaMaxWidth = 480.dp
 fun ConversationResourceCard(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
-    onClick: (() -> Unit)?,
+    onClick: (() -> Unit)? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     val shape = ConversationResourceCardShape

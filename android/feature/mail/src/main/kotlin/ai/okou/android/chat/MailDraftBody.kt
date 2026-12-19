@@ -133,7 +133,7 @@ private fun deleteMailPreviewFile(file: File?) {
 interface MailAttachmentHost {
     @DrawableRes fun icon(contentType: String, filename: String): Int
 
-    fun summary(contentType: String, size: Long?, filename: String): String
+    @Composable fun summary(contentType: String, size: Long?, filename: String): String
 
     @Composable
     fun Preview(

@@ -82,6 +82,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
     override fun icon(contentType: String, filename: String): Int =
         attachmentIcon(resolveAttachmentContentType(contentType, filename), filename)
 
+    @Composable
     override fun summary(contentType: String, size: Long?, filename: String): String =
         attachmentSummary(resolveAttachmentContentType(contentType, filename), size, filename)
 
