@@ -434,6 +434,29 @@ class ForYouPredictiveBackRootTest : ForYouRootFixture() {
 }
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ForYouPagerContainmentRootTest : ForYouRootFixture() {
+    @Test
+    fun keyboardSwipeToNextCardSettlesWithoutSnappingBackAndKeepsInactiveCardUnfocusable() =
+        withHardwareKeyboard {
+            openFeed()
+            val firstTitle = compose.onNodeWithText(FIRST_SUGGESTION_TITLE)
+            firstTitle.assertIsFocused()
+
+            val cards = compose.onNodeWithTag("for_you_card_pager")
+            cards.performTouchInput { swipeLeft() }
+            awaitText(NEXT_SUGGESTION_TITLE)
+            compose.waitUntil(10_000) {
+                feed.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION)
+            }
+
+            compose.onNodeWithText(NEXT_SUGGESTION_TITLE).assertIsFocused()
+            firstTitle.assertDoesNotExist()
+        }
+}
+
+@RunWith(RobolectricTestRunner::class)
 @Config(application = ForYouRootApplication::class, sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ForYouRootTest : ForYouRootFixture() {

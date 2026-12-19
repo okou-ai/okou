@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalPagerSettled
 import ai.okou.android.core.media.R
 import ai.okou.android.rememberSystemAnimationScale
 import androidx.annotation.StringRes
@@ -112,20 +113,21 @@ fun ViewportFocusEffects(
     onFocusRestored: (() -> Unit)? = null,
     focusOnCondition: Boolean = false,
 ) {
+    val settled = LocalPagerSettled.current
     val latestFocusOnEntry by rememberUpdatedState(focusOnEntry)
     val latestOnFocusRestored by rememberUpdatedState(onFocusRestored)
     if (focusOnEntry != null) {
-        LaunchedWhenInteractive(focus) {
+        LaunchedWhenInteractive(focus, enabled = settled) {
             if (latestFocusOnEntry?.invoke() == true) focus.requestFocus()
         }
     }
     if (onFocusRestored != null) {
-        LaunchedWhenInteractive(focus) {
+        LaunchedWhenInteractive(focus, enabled = settled) {
             if (focus.requestFocus()) latestOnFocusRestored?.invoke()
         }
     }
     if (focusOnCondition) {
-        LaunchedWhenInteractive(focus) { focus.requestFocus() }
+        LaunchedWhenInteractive(focus, enabled = settled) { focus.requestFocus() }
     }
 }
 

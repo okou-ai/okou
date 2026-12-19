@@ -16,14 +16,18 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,8 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.zIndex
@@ -43,9 +51,40 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 
 val LocalDestinationInteractive = compositionLocalOf { true }
+
+val LocalPagerSettled = compositionLocalOf { true }
+
+private const val PagerSettledOffsetEpsilon = 0.005f
+
+@Immutable data class PagerSettlement(val settledPage: Int, val isSettled: Boolean)
+
+/**
+ * Tracks a pager's truly at-rest page without flipping prematurely during >50% drag-to-snap
+ * handoffs and without per-frame recomposition while scrolling.
+ */
+@Composable
+fun rememberPagerSettlement(pager: PagerState): PagerSettlement {
+    val isSettled by
+        remember(pager) {
+            derivedStateOf {
+                !pager.isScrollInProgress &&
+                    pager.currentPage == pager.settledPage &&
+                    abs(pager.currentPageOffsetFraction) < PagerSettledOffsetEpsilon
+            }
+        }
+    var lastSettledPage by remember(pager) { mutableIntStateOf(pager.currentPage) }
+    val pageCount = pager.pageCount
+    val rawPage = if (isSettled) pager.currentPage else lastSettledPage
+    val settledPage = if (pageCount > 0) rawPage.coerceIn(0, pageCount - 1) else 0
+    if (lastSettledPage != settledPage) {
+        SideEffect { lastSettledPage = settledPage }
+    }
+    return PagerSettlement(settledPage = settledPage, isSettled = isSettled)
+}
 
 private data class ScopedLifecycleState(val lifecycle: Lifecycle, val state: Lifecycle.State)
 
@@ -98,14 +137,18 @@ private class InteractiveEffectCompletion {
 }
 
 /**
- * Runs [block] while this destination is interactive and resumed until it completes once per
- * [keys]. Losing interactivity or leaving [Lifecycle.State.RESUMED] cancels unfinished work and
- * lets it retry when the destination becomes resumed and interactive again.
+ * Runs [block] while [enabled] is true and this destination is interactive and resumed until it
+ * completes once per [keys]. Disabling, losing interactivity, or leaving [Lifecycle.State.RESUMED]
+ * cancels unfinished work while preserving completed status so aborted transitions do not replay.
  */
 @Composable
-fun LaunchedWhenInteractive(vararg keys: Any?, block: suspend () -> Unit) {
+fun LaunchedWhenInteractive(
+    vararg keys: Any?,
+    enabled: Boolean = true,
+    block: suspend () -> Unit,
+) {
     val completion = remember(*keys) { InteractiveEffectCompletion() }
-    if (rememberDestinationResumed()) {
+    if (enabled && rememberDestinationResumed()) {
         LaunchedEffect(completion) {
             if (!completion.completed) {
                 block()
@@ -181,6 +224,65 @@ fun ScopedEntryLifecycleOwner(
 
 private class FocusPresence {
     var hasFocus = false
+}
+
+private data object StopPagerBringIntoView : ModifierNodeElement<PagerBringIntoViewBoundaryNode>() {
+    override fun create() = PagerBringIntoViewBoundaryNode()
+
+    override fun update(node: PagerBringIntoViewBoundaryNode) = Unit
+}
+
+private class PagerBringIntoViewBoundaryNode : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(
+        childCoordinates: LayoutCoordinates,
+        boundsProvider: () -> Rect?,
+    ) = Unit
+}
+
+/**
+ * Full-viewport pager page container (pager sibling to [LiveTransitionLayer]): stops child
+ * BringIntoView requests at the page boundary so descendants cannot cancel or reverse the parent
+ * pager while inner scrollables stay functional, fences and clears focus on inactive pages, hides
+ * inactive pages from accessibility, and scopes lifecycle and settlement state.
+ */
+@Composable
+fun LivePagerPage(
+    active: Boolean,
+    settled: Boolean,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+    parentLifecycleOwner: LifecycleOwner = LocalLifecycleOwner.current,
+    content: @Composable () -> Unit,
+) {
+    val interactive = active && LocalDestinationInteractive.current
+    val focus = LocalFocusManager.current
+    val focusPresence = remember { FocusPresence() }
+    LaunchedEffect(interactive) {
+        if (!interactive && focusPresence.hasFocus) focus.clearFocus(force = true)
+    }
+    val semantics =
+        if (interactive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+    val maxLifecycle = if (active) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
+    Box(
+        modifier
+            .then(StopPagerBringIntoView)
+            .then(semantics)
+            .onFocusChanged { focusPresence.hasFocus = it.hasFocus }
+            .focusProperties {
+                canFocus = false
+                if (!interactive) onEnter = { cancelFocusChange() }
+            }
+            .focusGroup(),
+        contentAlignment = contentAlignment,
+    ) {
+        ScopedEntryLifecycleOwner(maxLifecycle, parentOwner = parentLifecycleOwner) {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides interactive,
+                LocalPagerSettled provides (active && settled),
+                content = content,
+            )
+        }
+    }
 }
 
 // An inert hit target. Detaching it cancels the entire pointer path below it, including
