@@ -585,6 +585,7 @@ dependencies {
     implementation(project(":core:realtime"))
     implementation(project(":core:ui"))
     implementation(project(":feature:artifacts"))
+    implementation(project(":feature:banking"))
     implementation(project(":feature:browser"))
     implementation(project(":feature:connectors"))
     implementation(project(":feature:mail"))

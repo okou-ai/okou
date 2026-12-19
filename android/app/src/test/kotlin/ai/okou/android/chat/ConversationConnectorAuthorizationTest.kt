@@ -260,11 +260,10 @@ class ConversationConnectorAuthorizationTest {
                                 bankingActions =
                                     BankingActionModel(
                                         api.service,
-                                        api.composer.service,
+                                        ChatActionContinuation(api.composer.service, history),
                                         {},
                                         { throw it },
                                         scope,
-                                        history = history,
                                     ),
                             )
                         }

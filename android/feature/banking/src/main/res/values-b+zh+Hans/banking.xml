@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="banking_title">个人银行访问</string>
+    <string name="banking_scope">只读访问 · 自动化运行已关闭</string>
+    <string name="banking_connect">连接银行</string>
+    <string name="banking_review">选择账户</string>
+    <string name="banking_manage">管理</string>
+    <string name="banking_write_failed">无法更新访问权限。已保留你的选择。</string>
+    <string name="banking_connect_start_failed">无法开始银行连接。请重试。</string>
+    <string name="banking_revoke_failed">无法撤销银行访问权限。请重试。</string>
+    <string name="banking_read_failed">无法加载银行访问权限。</string>
+    <string name="banking_connecting">正在开始银行连接…</string>
+    <string name="banking_revoking">正在撤销银行访问权限…</string>
+    <string name="banking_pending">正在等待银行连接…</string>
+    <string name="banking_connect_failed">银行连接失败。请重新连接以继续。</string>
+    <string name="banking_repair_needed">银行连接需要修复。</string>
+    <string name="banking_active">已授权 %1$d 个账户</string>
+    <string name="banking_expires">到期时间：%1$s</string>
+    <string name="banking_allow">允许访问</string>
+    <string name="banking_institution">银行机构</string>
+    <string name="banking_repair">修复</string>
+    <string name="banking_no_accounts">没有可用的正常账户。请连接或修复银行后继续。</string>
+    <string name="banking_last_four">尾号 %1$s</string>
+    <string name="banking_change">更改</string>
+    <string name="banking_revoke">撤销</string>
+    <string name="banking_revoke_title">撤销银行访问权限？</string>
+    <string name="banking_revoke_body">Okou 将无法访问此工作区中所选的账户。银行连接将保留。</string>
+    <string name="banking_month">30 天</string>
+</resources>

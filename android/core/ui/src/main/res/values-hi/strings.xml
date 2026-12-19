@@ -72,4 +72,5 @@
     <string name="okou_label_password">पासवर्ड</string>
     <string name="okou_action_open">खोलें</string>
     <string name="chat_connector_followup_failed">अगला संदेश नहीं भेजा जा सका।</string>
+    <string name="settings_account">खाता</string>
 </resources>

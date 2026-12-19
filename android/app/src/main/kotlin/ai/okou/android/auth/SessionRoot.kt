@@ -842,7 +842,7 @@ private fun WorkspaceSettingsContent(
                     }
                 },
                 account = {
-                    SettingsSection(stringResource(R.string.settings_account)) {
+                    SettingsSection(stringResource(UiR.string.settings_account)) {
                         SettingsGroup {
                             SettingsRow(
                                 stringResource(SettingsR.string.settings_account_security),

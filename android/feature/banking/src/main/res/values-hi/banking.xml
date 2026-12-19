@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="banking_title">व्यक्तिगत बैंकिंग ऐक्सेस</string>
+    <string name="banking_scope">केवल पढ़ने का ऐक्सेस · ऑटोमेशन बंद</string>
+    <string name="banking_connect">बैंक कनेक्ट करें</string>
+    <string name="banking_review">खाते चुनें</string>
+    <string name="banking_manage">प्रबंधित करें</string>
+    <string name="banking_write_failed">ऐक्सेस अपडेट नहीं हुआ। आपका चयन सुरक्षित है।</string>
+    <string name="banking_connect_start_failed">बैंक कनेक्शन शुरू नहीं हो सका। फिर से कोशिश करें।</string>
+    <string name="banking_revoke_failed">बैंकिंग ऐक्सेस रद्द नहीं हो सका। फिर से कोशिश करें।</string>
+    <string name="banking_read_failed">बैंकिंग ऐक्सेस लोड नहीं हुआ।</string>
+    <string name="banking_connecting">बैंक कनेक्शन शुरू हो रहा है…</string>
+    <string name="banking_revoking">बैंकिंग ऐक्सेस रद्द हो रहा है…</string>
+    <string name="banking_pending">बैंक कनेक्शन की प्रतीक्षा है…</string>
+    <string name="banking_connect_failed">बैंक कनेक्शन विफल रहा। फिर कनेक्ट करें।</string>
+    <string name="banking_repair_needed">बैंक कनेक्शन सुधारना ज़रूरी है।</string>
+    <string name="banking_active">%1$d खाते के लिए ऐक्सेस सक्रिय</string>
+    <string name="banking_expires">समाप्ति: %1$s</string>
+    <string name="banking_allow">ऐक्सेस दें</string>
+    <string name="banking_institution">बैंक संस्थान</string>
+    <string name="banking_repair">सुधारें</string>
+    <string name="banking_no_accounts">कोई उपलब्ध खाता नहीं है। जारी रखने के लिए बैंक कनेक्ट करें या सुधारें।</string>
+    <string name="banking_last_four">अंतिम अंक %1$s</string>
+    <string name="banking_change">बदलें</string>
+    <string name="banking_revoke">रद्द करें</string>
+    <string name="banking_revoke_title">बैंकिंग ऐक्सेस रद्द करें?</string>
+    <string name="banking_revoke_body">इस कार्यक्षेत्र में चुने गए खातों का ऐक्सेस Okou के पास नहीं रहेगा। बैंक कनेक्शन बना रहेगा।</string>
+    <string name="banking_month">30 दिन</string>
+</resources>

@@ -164,6 +164,7 @@ export type KotlinApiDomain =
   | "common"
   | "core"
   | "artifacts"
+  | "banking"
   | "browser"
   | "connectors"
   | "mail"
@@ -492,23 +493,27 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: browserUserActionsContract.cancel,
   },
   {
+    domain: "banking",
     name: "bankingStatus",
     response: "BankingWorkspaceStatus",
     route: bankingWorkspaceContract.accessRequestStatus,
   },
   {
+    domain: "banking",
     name: "createBankingConnectSession",
     request: "CreateBankingConnectSessionRequest",
     response: "BankingConnectSession",
     route: bankingWorkspaceContract.createConnectSession,
   },
   {
+    domain: "banking",
     name: "saveBankingGrant",
     request: "SaveBankingGrantRequest",
     response: "BankingWorkspaceStatus",
     route: bankingWorkspaceContract.saveGrant,
   },
   {
+    domain: "banking",
     name: "revokeBankingGrant",
     request: "RevokeBankingGrantRequest",
     response: "BankingWorkspaceStatus",
@@ -1694,26 +1699,31 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    domain: "banking",
     name: "BankingWorkspaceStatus",
     schema: bankingWorkspaceContract.accessRequestStatus.responses[200],
     direction: "output",
   },
   {
+    domain: "banking",
     name: "CreateBankingConnectSessionRequest",
     schema: bankingWorkspaceContract.createConnectSession.body,
     direction: "input",
   },
   {
+    domain: "banking",
     name: "BankingConnectSession",
     schema: bankingWorkspaceContract.createConnectSession.responses[200],
     direction: "output",
   },
   {
+    domain: "banking",
     name: "SaveBankingGrantRequest",
     schema: bankingWorkspaceContract.saveGrant.body,
     direction: "input",
   },
   {
+    domain: "banking",
     name: "RevokeBankingGrantRequest",
     schema: bankingWorkspaceContract.revokeGrant.body,
     direction: "input",

@@ -72,4 +72,5 @@
     <string name="okou_label_password">비밀번호</string>
     <string name="okou_action_open">열기</string>
     <string name="chat_connector_followup_failed">후속 메시지를 보낼 수 없습니다.</string>
+    <string name="settings_account">계정</string>
 </resources>

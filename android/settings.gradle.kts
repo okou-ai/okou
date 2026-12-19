@@ -30,6 +30,8 @@ include(":core:api")
 
 include(":core:api-artifacts")
 
+include(":core:api-banking")
+
 include(":core:api-browser")
 
 include(":core:api-common")
@@ -61,6 +63,8 @@ include(":core:realtime")
 include(":core:ui")
 
 include(":feature:artifacts")
+
+include(":feature:banking")
 
 include(":feature:browser")
 

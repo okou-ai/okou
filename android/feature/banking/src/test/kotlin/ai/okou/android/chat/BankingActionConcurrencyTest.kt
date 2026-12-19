@@ -1,23 +1,23 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.*
@@ -25,57 +25,49 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BankingActionConcurrencyTest {
-    private val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
-    private val other =
-        BankingCardKey.forCard(bankingRequest, "other-message", bankingBlock.originalUrl)
+    private val key = BankingCardKey.forCard(bankingRequest, "message", bankingUrl)
+    private val other = BankingCardKey.forCard(bankingRequest, "other-message", bankingUrl)
 
     private fun bankingTest(
         changes: Flow<ChatChanges> = emptyFlow(),
         clock: Clock = Clock.System,
-        configure: (BankingApiFixture) -> Unit = {},
-        block: suspend TestScope.(BankingApiFixture, BankingActionModel, ViewModelStore) -> Unit,
+        configure: (BankingTestServer) -> Unit = {},
+        block: suspend TestScope.(BankingTestServer, BankingActionModel, () -> Unit) -> Unit,
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val jobs = mutableListOf<Job>()
+        val ownerJob = SupervisorJob()
         try {
-            BankingApiFixture().use { api ->
+            BankingTestServer().use { api ->
                 configure(api)
-                val store = ViewModelStore()
+                val scope = CoroutineScope(ownerJob + Dispatchers.Main)
+                val model =
+                    BankingActionModel(
+                        api.service,
+                        api.continuation,
+                        {},
+                        { throw it },
+                        scope,
+                        clock = clock,
+                    )
+                scope.launch { changes.collect(model::onChatChanges) }
                 try {
-                    val cards =
-                        ConversationActionCards.forTesting(changes) { scope ->
-                            ConversationActionCardStores(
-                                bankingActions =
-                                    BankingActionModel(
-                                        api.service,
-                                        api.composer.service,
-                                        {},
-                                        { throw it },
-                                        scope,
-                                        clock = clock,
-                                    ),
-                            )
-                        }
-                    jobs += checkNotNull(cards.viewModelScope.coroutineContext[Job])
-                    store.put("cards", cards)
-                    block(api, checkNotNull(cards.bankingActions), store)
+                    block(api, model) { ownerJob.cancel() }
                 } finally {
-                    store.clear()
+                    ownerJob.cancel()
                 }
             }
         } finally {
-            try {
-                jobs.forEach { it.join() }
-            } finally {
-                Dispatchers.resetMain()
-            }
+            ownerJob.cancel()
+            runCurrent()
+            ownerJob.join()
+            Dispatchers.resetMain()
         }
     }
 
     private suspend fun withHeldWrite(
-        api: BankingApiFixture,
-        block: suspend (TestGate) -> Unit,
-    ) = withGate { gate ->
+        api: BankingTestServer,
+        block: suspend (BankingTestGate) -> Unit,
+    ) = withBankingGate { gate ->
         api.beforeWrite = { gate.hold() }
         block(gate)
     }
@@ -115,7 +107,7 @@ class BankingActionConcurrencyTest {
             assertTrue(model.state.value.grantExpired)
             assertFalse(model.state.value.matches(bankingRequest))
             assertEquals(2, api.requests.size)
-            assertTrue(api.composer.inputs.isEmpty())
+            assertTrue(api.continuation.inputs.isEmpty())
 
             renew(5)
             model.refresh()
@@ -133,10 +125,10 @@ class BankingActionConcurrencyTest {
     @Test
     fun mountedCardsShareReadsAndDemandDuringAReadIsNotLost() {
         val changes = MutableSharedFlow<ChatChanges>()
-        bankingTest(changes = changes) { api, model, store ->
+        bankingTest(changes = changes) { api, model, clearOwner ->
             val secondRead = CompletableDeferred<Unit>()
             val reads = AtomicInteger()
-            withGate { gate ->
+            withBankingGate { gate ->
                 api.beforeRead = {
                     when (reads.incrementAndGet()) {
                         1 -> gate.hold()
@@ -159,7 +151,7 @@ class BankingActionConcurrencyTest {
                 changes.emit(ChatChanges(bankingAccess = true))
                 model.state.first { it.status?.connection == null && !it.reading }
                 assertEquals(3, reads.get())
-                store.clear()
+                clearOwner()
             }
         }
     }
@@ -170,7 +162,7 @@ class BankingActionConcurrencyTest {
         bankingTest(
             changes = changes,
             configure = { it.status = bankingStatusFixture(granted = true) },
-        ) { api, model, store ->
+        ) { api, model, clearOwner ->
             withHeldWrite(api) { gate ->
                 model.activate(key)
                 model.activate(other)
@@ -178,7 +170,7 @@ class BankingActionConcurrencyTest {
                 model.saveGrant(
                     bankingRequest,
                     setOf(BANK_ACCOUNT),
-                    SaveBankingGrantRequestDuration.VALUE_7D,
+                    BankingGrantDuration.VALUE_7D,
                 )
                 gate.awaitEntered()
                 model.revokeGrant(grant)
@@ -191,7 +183,7 @@ class BankingActionConcurrencyTest {
                 model.state.first { !it.busy }
                 assertTrue(model.state.value.matches(bankingRequest))
                 assertNotEquals(grant, model.state.value.activeGrant)
-                store.clear()
+                clearOwner()
             }
         }
     }
@@ -203,7 +195,7 @@ class BankingActionConcurrencyTest {
                 it.status = bankingStatusFixture(connected = false)
                 it.connectUrl = "https://credential@connect.finicity.com/fixture"
             },
-        ) { api, model, store ->
+        ) { api, model, clearOwner ->
             withHeldWrite(api) { gate ->
                 model.activate(key)
                 model.state.first { !it.reading }
@@ -218,7 +210,7 @@ class BankingActionConcurrencyTest {
                 model.activate(key)
                 model.state.first { !it.reading && !it.writeFailed }
                 assertFalse(model.state.value.writeFailed)
-                store.clear()
+                clearOwner()
             }
         }
 }
