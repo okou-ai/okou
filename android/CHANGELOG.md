@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.174.0](https://github.com/okou-ai/okou/compare/android-v0.173.0...android-v0.174.0) (2026-12-19)
+
+
+### Features
+
+* **android,api:** support native app authorization for strava ([#57834](https://github.com/okou-ai/okou/issues/57834)) ([2033ba3](https://github.com/okou-ai/okou/commit/2033ba340f97fc01d38e2f3355a2ea0f8f5f5e9a))
+* **android:** animate unread mark-read and in-filter chat list swipes ([#57822](https://github.com/okou-ai/okou/issues/57822)) ([2854e50](https://github.com/okou-ai/okou/commit/2854e5059c635bc5f55c1ab1172c0c9252b5f9d4))
+* **android:** prompt to name newly connected connector accounts ([#57799](https://github.com/okou-ai/okou/issues/57799)) ([2f37fbe](https://github.com/okou-ai/okou/commit/2f37fbebfc0472598f089f68d46e397888ba526d))
+* **android:** support native options preview and confirmation chat card ([#57802](https://github.com/okou-ai/okou/issues/57802)) ([e605f70](https://github.com/okou-ai/okou/commit/e605f7062ce4456926041783b464283bc5e69e16))
+
+
+### Bug Fixes
+
+* **android:** align computers directory and detail flows with design principles ([#57808](https://github.com/okou-ai/okou/issues/57808)) ([f26dc0d](https://github.com/okou-ai/okou/commit/f26dc0da228f08e9c5df7831fda0716f8ed768ca))
+
+
+### Refactoring
+
+* **android:** extract :feature:banking and :core:api-banking from :app ([#57837](https://github.com/okou-ai/okou/issues/57837)) ([0abcbe7](https://github.com/okou-ai/okou/commit/0abcbe7e7e75a315a14497c9e2581440616937c4))
+* **android:** extract :feature:browser and :core:api-browser from :app ([#57789](https://github.com/okou-ai/okou/issues/57789)) ([5e7c1af](https://github.com/okou-ai/okou/commit/5e7c1af0ea4d8ddf029d003b19ceeeb2757eeae6))
+* **android:** unify date formatting, expand guardrails, and clean up copy and leftovers ([#57784](https://github.com/okou-ai/okou/issues/57784)) ([a986832](https://github.com/okou-ai/okou/commit/a986832dc8dd26062f71fba589d0a2e4e380b74f))
+* **chat:** remove instant mode and its stored data ([#57793](https://github.com/okou-ai/okou/issues/57793)) ([e0653a8](https://github.com/okou-ai/okou/commit/e0653a8bc2198d1ba017d8a23f9562c7c2fe1ddb))
+* **node:** make tunnel v3 the only transport ([#57767](https://github.com/okou-ai/okou/issues/57767)) ([48c9af8](https://github.com/okou-ai/okou/commit/48c9af8ece6abbfaae13172686da0d2495260c80))
+* remove expired deployment compatibility ([#57872](https://github.com/okou-ai/okou/issues/57872)) ([3bedc5d](https://github.com/okou-ai/okou/commit/3bedc5d776f7a9c689bcf2781fe61279833d568e))
+
 ## [0.173.0](https://github.com/okou-ai/okou/compare/android-v0.172.1...android-v0.173.0) (2026-12-19)
 
 

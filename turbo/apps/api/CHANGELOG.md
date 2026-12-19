@@ -11,6 +11,43 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.86.0](https://github.com/okou-ai/okou/compare/api-v3.85.1...api-v3.86.0) (2026-12-19)
+
+
+### Features
+
+* **android,api:** support native app authorization for strava ([#57834](https://github.com/okou-ai/okou/issues/57834)) ([2033ba3](https://github.com/okou-ai/okou/commit/2033ba340f97fc01d38e2f3355a2ea0f8f5f5e9a))
+* enable connector inner voice hints for everyone ([#57810](https://github.com/okou-ai/okou/issues/57810)) ([17fcdae](https://github.com/okou-ai/okou/commit/17fcdae594c4add8c907222c177f3d36ff936fab))
+
+
+### Bug Fixes
+
+* stop repeated tunnel renewals and simplify v3 session handling ([#57817](https://github.com/okou-ai/okou/issues/57817)) ([1d80bb8](https://github.com/okou-ai/okou/commit/1d80bb8d5d0e56ca0de4636280e19bcd6e38af9c))
+
+
+### Refactoring
+
+* **chat:** remove instant mode and its stored data ([#57793](https://github.com/okou-ai/okou/issues/57793)) ([e0653a8](https://github.com/okou-ai/okou/commit/e0653a8bc2198d1ba017d8a23f9562c7c2fe1ddb))
+* **chat:** resolve selected run resources on demand through the cli ([#57815](https://github.com/okou-ai/okou/issues/57815)) ([12e4cc7](https://github.com/okou-ai/okou/commit/12e4cc78b3dfd19c84cc19ab95cde27e8ad39663))
+* **node:** make tunnel v3 the only transport ([#57767](https://github.com/okou-ai/okou/issues/57767)) ([48c9af8](https://github.com/okou-ai/okou/commit/48c9af8ece6abbfaae13172686da0d2495260c80))
+* remove expired deployment compatibility ([#57872](https://github.com/okou-ai/okou/issues/57872)) ([3bedc5d](https://github.com/okou-ai/okou/commit/3bedc5d776f7a9c689bcf2781fe61279833d568e))
+* **runner:** send dispatch timings to axiom and remove the legacy telemetry webhook ([#57813](https://github.com/okou-ai/okou/issues/57813)) ([bea99cd](https://github.com/okou-ai/okou/commit/bea99cdc155f06db9cb9d10f79393942671d6343))
+
+
+### Performance Improvements
+
+* publish session output from the runner behind a beta switch ([#57816](https://github.com/okou-ai/okou/issues/57816)) ([33b4284](https://github.com/okou-ai/okou/commit/33b4284076d20b76c8f59562f237eef9b14cab17))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.80.0
+    * @okouai/core bumped to 8.1005.0
+    * @okouai/db bumped to 3.42.3
+    * @okouai/pi-agent-runtime bumped to 1.59.6
+
 ## [3.85.1](https://github.com/okou-ai/okou/compare/api-v3.85.0...api-v3.85.1) (2026-12-19)
 
 
