@@ -456,7 +456,7 @@ export const resolveIrohRelaySession$ = command(
   },
 );
 
-function verifyEd25519Hex(
+export function verifyEd25519Hex(
   endpointIdHex: string,
   message: string,
   signatureBase64Url: string,

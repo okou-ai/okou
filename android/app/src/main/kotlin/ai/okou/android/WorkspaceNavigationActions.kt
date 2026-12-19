@@ -56,7 +56,6 @@ import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.input.InputMode
-import kotlin.time.Clock
 
 @Stable
 internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
@@ -272,7 +271,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun guardHubEdit(action: () -> Unit): Boolean {
         val currentConnector = activeHubConnectorPermissions()
         if (currentConnector?.permissionSave == ConnectorPermissionSave.Saving) return false
-        if (currentConnector?.permissionSavePlan(Clock.System.now()) != null) {
+        if (currentConnector != null && models.connectors?.hasPendingPermissionChanges() == true) {
             chrome.pendingPermissionExit = action
             return false
         }
@@ -1421,7 +1420,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun selectHubSearchType(next: WorkspaceSearchType): Boolean {
         val defersUntilDiscard =
             models.workflows?.state?.value?.hasUnsavedEdits == true ||
-                activeHubConnectorPermissions()?.permissionSavePlan(Clock.System.now()) != null ||
+                (activeHubConnectorPermissions() != null &&
+                    models.connectors?.hasPendingPermissionChanges() == true) ||
                 activeHubCustomEditor()?.session?.isDirty == true
         return guardHubEdit {
             val activeHubSearch = state.activeHubSearch

@@ -67,7 +67,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         block: suspend Env.() -> Unit,
     ) = runTest { withRefreshedModel(wrapped) { Env(this, service, it).block() } }
 
-    private inner class ProjectService : Service() {
+    private open inner class ProjectService : Service() {
         private val names =
             linkedMapOf(CHAT_PROJECT to "Research", projectB to "Operations", projectC to "Archive")
         private val projectTail = mutableListOf<ProjectEventsEventsItem>()
@@ -446,5 +446,36 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         assertNull(st().renamingProjectId)
         assertEquals("Planning", st().projects.single().name)
         assertTrue(list().deleteFeedback.isEmpty())
+    }
+
+    @Test
+    fun projectPersistenceAndHistoryWarmingUseInjectedWallClock() = runTest {
+        var wallNow = 1_700_000_000_000L
+        val service =
+            object : ProjectService() {
+                override suspend fun historyCatchUp(
+                    cursors: Map<String, HistoryCursor>,
+                ): HistoryBatch =
+                    HistoryBatch(
+                        mapOf(
+                            CHAT_IN_PROJECT to
+                                listOf(
+                                    HistoryEvent.decode(
+                                        historyEventWire(thread = CHAT_IN_PROJECT, seq = 42),
+                                    ),
+                                ),
+                        ),
+                        emptyList(),
+                    )
+            }
+        withCatchUpModel(service, wallMillis = { wallNow }) { model ->
+            model.refresh()
+            runCurrent()
+            assertEquals(1_700_000_000_000L, model.cache.loadProjects()?.confirmedAt)
+
+            wallNow = 1_700_000_123_000L
+            model.warming.warmThread(CHAT_IN_PROJECT)
+            assertEquals(1_700_000_123_000L, model.cache.loadHistory(CHAT_IN_PROJECT)?.confirmedAt)
+        }
     }
 }

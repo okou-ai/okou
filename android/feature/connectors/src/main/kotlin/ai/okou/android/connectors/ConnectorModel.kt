@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlin.time.Clock
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -110,6 +111,7 @@ class ConnectorModel(
     private val onPermissionsSaved: () -> Unit = {},
     private val onAccountChanged: ((target: ConnectorTarget, connectionId: String?) -> Unit)? =
         null,
+    private val wallClock: Clock = Clock.System,
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ConnectorUiState())
@@ -144,6 +146,12 @@ class ConnectorModel(
     val isForeground: Boolean
         get() = foreground
 
+    val isSessionAuthorized: Boolean
+        get() = authorized()
+
+    fun hasPendingPermissionChanges(): Boolean =
+        uiState.value.permissionSavePlan(wallClock.now()) != null
+
     private var filter: ConnectorBrowseFilter? = null
 
     private val reads: ConnectorReadRunner =
@@ -161,6 +169,7 @@ class ConnectorModel(
             scope = viewModelScope,
             onSessionFailure = { error -> reportSessionFailure(error) },
             clock = clock,
+            authorized = authorized,
         )
 
     val memberPolicies: ConnectorMemberPolicyStore =
@@ -168,6 +177,7 @@ class ConnectorModel(
             service,
             viewModelScope,
             authorized,
+            wallClock = wallClock,
             onUnauthenticated = { callerJob ->
                 evictConnectorSnapshots(callerJob, evictPolicies = false)
             },
@@ -191,6 +201,7 @@ class ConnectorModel(
             onError = { error ->
                 notifySessionFailure(error)
                 authorization.clearIfUnauthorized()
+                if (!authorized()) customAuthorization.clear()
             },
         )
 
@@ -200,6 +211,7 @@ class ConnectorModel(
             reads = reads,
             mutableState = mutableState,
             snapshotClock = snapshotClock,
+            wallClock = wallClock,
             authorized = authorized,
             canLoad = ::canLoad,
             onPermissionsSaved = onPermissionsSaved,
@@ -212,7 +224,7 @@ class ConnectorModel(
     private val authorization: ConnectorAuthorizationController =
         ConnectorAuthorizationController(
             service = service,
-            reads = reads,
+            scope = viewModelScope,
             mutableState = mutableState,
             clock = clock,
             authorized = authorized,
@@ -970,9 +982,7 @@ class ConnectorModel(
                         ConnectorProblem.ConnectorUnavailable
                     }
                     (error is ApiFailure.Http && error.status == 403) ||
-                        (error is ApiFailure &&
-                            error.hasUncertainResponse() &&
-                            !error.connectionFailed()) -> {
+                        error.hasUncertainResponse() -> {
                         refreshCustomDefinitionAfterFailure(target)
                         ConnectorProblem.Failed
                     }
@@ -1000,8 +1010,7 @@ class ConnectorModel(
             target = target,
             result = ConnectorResult.CustomDeleted,
             onFailure = { error ->
-                val uncertain =
-                    error is ApiFailure && error.hasUncertainResponse() && !error.connectionFailed()
+                val uncertain = error.hasUncertainResponse()
                 when {
                     (error is ApiFailure.Http && error.status == 403) || uncertain -> {
                         refreshCustomDefinitionAfterFailure(target, refreshAccounts = uncertain)
@@ -2090,6 +2099,7 @@ class ConnectorModel(
         }
         notifySessionFailure(error)
         authorization.clearIfUnauthorized()
+        if (!authorized()) customAuthorization.clear()
     }
 
     private fun notifySessionFailure(error: Exception) {

@@ -94,6 +94,11 @@ export function signNodeTicket(
     readonly accessVersion?: NodeAccessVersion;
     /** Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim). */
     readonly endpointId?: string;
+    readonly bridge?: {
+      readonly nonce: string;
+      readonly relayUrls: readonly string[];
+      readonly directAddrs: readonly string[];
+    };
   },
   iat = Math.floor(now() / 1000),
 ): { readonly ticket: string; readonly ticketExp: number } {
@@ -137,6 +142,7 @@ export function signNodeTicket(
         }
       : {}),
     ...(params.ownerSession ? { owner: true } : {}),
+    bridge: params.bridge,
     ...(params.endpointId ? { eid: params.endpointId } : {}),
     iat,
     exp,

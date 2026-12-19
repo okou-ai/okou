@@ -13,6 +13,7 @@ import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.api.retryUnexecutedWrite
+import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.markContentReadStart
 import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
@@ -1260,10 +1261,4 @@ private fun Map<String, List<WorkflowAutomation>>.withDirectoryUpdates(
     }
 }
 
-private fun Exception.toggleOutcomeUnknown(): Boolean =
-    when (this) {
-        is ApiFailure.Network -> !connectionFailed
-        is ApiFailure.IncompatibleResponse -> true
-        is ApiFailure.Http -> status == 408 || status in 500..599
-        else -> false
-    }
+private fun Exception.toggleOutcomeUnknown(): Boolean = this is ApiFailure && !writeDidNotExecute()

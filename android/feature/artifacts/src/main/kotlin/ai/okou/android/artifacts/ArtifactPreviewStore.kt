@@ -1,6 +1,5 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.feature.artifacts.R
@@ -1555,7 +1554,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val startedAt =
             before.readStartedAt.takeIf {
                 !refresh && (preparedImage != null || preparedPdf || preparedZip)
-            } ?: markContentReadStart(MemorySnapshotClock)
+            } ?: markContentReadStart(catalog.snapshotClock)
         previewJobs[id] = scope.launch {
             val target = parsePreviewTarget(id, service::parseArtifact)
             // Unverified URL metadata describes the URL. Only reading it establishes access.

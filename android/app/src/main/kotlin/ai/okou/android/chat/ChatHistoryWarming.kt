@@ -44,6 +44,7 @@ internal constructor(
     private val onFailure: (Exception) -> Unit,
     private val dispatcher: CoroutineDispatcher,
     private val monotonicMillis: () -> Long,
+    private val wallMillis: () -> Long = System::currentTimeMillis,
     private val onUnavailable: suspend (HistoryWarmBaseline, ApiFailure.Http) -> Unit,
 ) {
     private val mutable = MutableStateFlow(HistoryWarmingState())
@@ -135,7 +136,7 @@ internal constructor(
         if (closed || !authorized()) return
         // Selection stops further requests. The cache still needs a completed result to
         // supersede older denials, even when it skips writing the selected conversation.
-        cache.appendWarmedHistories(cached, batch.events, System.currentTimeMillis(), selected)
+        cache.appendWarmedHistories(cached, batch.events, wallMillis(), selected)
         if (threadId in batch.notFoundThreads) recoverSnapshot(baseline) { !closed && authorized() }
     }
 
@@ -146,7 +147,7 @@ internal constructor(
         val batch = service.historyCatchUp(cursors)
         withContext(dispatcher) { batch.validate(cursors) }
         requireCurrent(ticket)
-        cache.appendWarmedHistories(cached, batch.events, System.currentTimeMillis(), selected)
+        cache.appendWarmedHistories(cached, batch.events, wallMillis(), selected)
         if (batch.notFoundThreads.isEmpty()) return
 
         val failures = coroutineScope {
@@ -194,8 +195,7 @@ internal constructor(
                 return
             }
         currentCoroutineContext().ensureActive()
-        if (isCurrent())
-            cache.saveWarmedHistory(checkpoint, System.currentTimeMillis(), baseline, selected)
+        if (isCurrent()) cache.saveWarmedHistory(checkpoint, wallMillis(), baseline, selected)
     }
 
     fun close() {

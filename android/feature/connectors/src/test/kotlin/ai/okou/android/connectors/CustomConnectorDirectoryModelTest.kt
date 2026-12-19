@@ -558,7 +558,11 @@ internal class CustomConnectorDirectoryModelTest {
         ) { fixture, model ->
             val ownerTarget = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
             model.select(ownerTarget)
-            model.await { it.target == ownerTarget && it.detail.data?.customDefinition != null }
+            model.await {
+                it.target == ownerTarget &&
+                    it.detail.data?.customDefinition != null &&
+                    it.userCustomByTarget?.containsKey(ownerTarget) == true
+            }
 
             assertFalse(
                 model.shareCustomConnector(CUSTOM_HTTP_ID, CustomConnectorAccessMode.Private),
@@ -608,7 +612,11 @@ internal class CustomConnectorDirectoryModelTest {
         ) { fixture, model ->
             val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
             model.select(target)
-            model.await { it.target == target && it.detail.data?.customDefinition != null }
+            model.await {
+                it.target == target &&
+                    it.detail.data?.customDefinition != null &&
+                    it.userCustomByTarget?.containsKey(target) == true
+            }
 
             // 403 refreshes stale ownership without removing connector locally.
             fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessOwner = false) }
@@ -714,7 +722,11 @@ internal class CustomConnectorDirectoryModelTest {
         ) { fixture, model ->
             val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
             model.select(target)
-            model.await { it.target == target && it.detail.data?.customDefinition != null }
+            model.await {
+                it.target == target &&
+                    it.detail.data?.customDefinition != null &&
+                    it.userCustomByTarget?.containsKey(target) == true
+            }
 
             // 403 keeps local definition intact and refreshes ownership.
             fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessOwner = false) }

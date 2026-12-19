@@ -719,6 +719,7 @@ mod tests {
             jti: "jti-1".into(),
             loopback_only: false,
             managed_link: None,
+            bridge: None,
             endpoint_id: None,
         }
     }
