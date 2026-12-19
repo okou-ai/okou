@@ -8,7 +8,9 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.pdf.Highlight
 import androidx.pdf.content.PageMatchBounds
 import androidx.pdf.view.PdfView
@@ -79,12 +82,12 @@ internal class ArtifactPdfFindTest {
         attachRobolectricDisplay(compose.activity)
         val file = tempPdf("unsupported.pdf")
         val handle = FakePdfDocumentHandle(Uri.fromFile(file), pageCount = 3)
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         lateinit var controller: PreviewFindController
         compose.setContent {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
-                    LocalPdfDocumentOpener provides
-                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfDocumentOpener provides opener,
                     LocalPdfTextSearchSupported provides false,
                 ) {
                     controller = rememberPreviewFindController(pageKey = "pdf-unsupported")
@@ -130,13 +133,13 @@ internal class ArtifactPdfFindTest {
                     results
                 },
             )
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         val lockStates = mutableListOf<Boolean>()
         lateinit var controller: PreviewFindController
         compose.setContent {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
-                    LocalPdfDocumentOpener provides
-                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfDocumentOpener provides opener,
                     LocalPdfTextSearchSupported provides true,
                 ) {
                     controller = rememberPreviewFindController(pageKey = "pdf-chunked")
@@ -146,7 +149,9 @@ internal class ArtifactPdfFindTest {
                             wide = false,
                             expanded = false,
                             wideDetailInset = false,
-                        ) {}
+                        ) {
+                            Spacer(Modifier.height(64.dp))
+                        }
                         PdfViewerPage(
                             source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
                             description = "Chunked.pdf",
@@ -162,10 +167,11 @@ internal class ArtifactPdfFindTest {
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
         assertTrue(controller.canFind)
-        compose.waitUntil(5_000) { lockStates.lastOrNull() == false }
+        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == false } }
 
         compose.runOnIdle { controller.open() }
-        compose.waitUntil(5_000) { lockStates.lastOrNull() == true }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == true } }
         compose.onNodeWithTag("artifact_find_input").performTextInput("budget")
         compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
 
@@ -191,7 +197,7 @@ internal class ArtifactPdfFindTest {
         // Closing Find clears highlights and releases paging lock.
         compose.onNodeWithContentDescription("Close find").performClick()
         compose.waitUntil(5_000) { readAppliedHighlights().isEmpty() }
-        compose.waitUntil(5_000) { lockStates.lastOrNull() == false }
+        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == false } }
     }
 
     @Test
@@ -211,12 +217,12 @@ internal class ArtifactPdfFindTest {
                     results
                 },
             )
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         lateinit var controller: PreviewFindController
         compose.setContent {
             OkouTheme(dark = darkMode.value) {
                 CompositionLocalProvider(
-                    LocalPdfDocumentOpener provides
-                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfDocumentOpener provides opener,
                     LocalPdfTextSearchSupported provides true,
                 ) {
                     controller = rememberPreviewFindController(pageKey = "pdf-theme")
@@ -260,12 +266,12 @@ internal class ArtifactPdfFindTest {
         attachRobolectricDisplay(compose.activity)
         val file = tempPdf("empty-hits.pdf")
         val handle = FakePdfDocumentHandle(uri = Uri.fromFile(file), pageCount = 2)
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         lateinit var controller: PreviewFindController
         compose.setContent {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
-                    LocalPdfDocumentOpener provides
-                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfDocumentOpener provides opener,
                     LocalPdfTextSearchSupported provides true,
                 ) {
                     controller = rememberPreviewFindController(pageKey = "pdf-zero")
@@ -301,13 +307,13 @@ internal class ArtifactPdfFindTest {
         attachRobolectricDisplay(compose.activity)
         val file = tempPdf("empty-pages.pdf")
         val handle = FakePdfDocumentHandle(uri = Uri.fromFile(file), pageCount = 0)
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         val mounted = mutableStateOf(true)
         lateinit var controller: PreviewFindController
         compose.setContent {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
-                    LocalPdfDocumentOpener provides
-                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfDocumentOpener provides opener,
                     LocalPdfTextSearchSupported provides true,
                 ) {
                     controller = rememberPreviewFindController(pageKey = "pdf-zero-pages")
@@ -356,12 +362,12 @@ internal class ArtifactPdfFindTest {
                     results
                 },
             )
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         lateinit var controller: PreviewFindController
         compose.setContent {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
-                    LocalPdfDocumentOpener provides
-                        PdfDocumentOpener { _, _, _ -> handle.document },
+                    LocalPdfDocumentOpener provides opener,
                     LocalPdfTextSearchSupported provides true,
                 ) {
                     controller = rememberPreviewFindController(pageKey = "pdf-query-switch")

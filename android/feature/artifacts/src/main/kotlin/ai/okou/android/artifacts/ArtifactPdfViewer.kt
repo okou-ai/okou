@@ -519,6 +519,10 @@ fun PdfViewerPage(
         (loadState as? PdfDocumentLoadState.PasswordRequired)?.takeIf { it.promptOpen }
     val modalOpen = passwordDialogState != null || pendingExternalLink != null
 
+    val currentActive by rememberUpdatedState(active)
+    val currentModalOpen by rememberUpdatedState(modalOpen)
+    val currentFindOpen by rememberUpdatedState(findOpen)
+
     DisposableEffect(active) {
         if (!active) currentOnLockPagingChanged(false)
         onDispose { currentOnLockPagingChanged(false) }
@@ -585,11 +589,11 @@ fun PdfViewerPage(
                             }
                         if (widest > 0) visiblePageWidthPt = widest
                     }
-                    LaunchedEffect(pdfState, active, modalOpen, findOpen) {
+                    LaunchedEffect(pdfState) {
                         snapshotFlow {
-                            active &&
-                                (modalOpen ||
-                                    findOpen ||
+                            currentActive &&
+                                (currentModalOpen ||
+                                    currentFindOpen ||
                                     pdfZoomLocksPaging(
                                         zoom = pdfState.zoom,
                                         viewportWidthPx = currentViewportWidthPx,
