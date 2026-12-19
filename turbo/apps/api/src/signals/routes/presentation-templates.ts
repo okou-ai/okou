@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { presentationTemplatesContract } from "@okouai/api-contracts/contracts/presentation-templates";
 import { presentationTemplates } from "@okouai/db/runtime/presentation-template";
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 
 import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -25,6 +25,7 @@ import {
   resolveCatalogPreviewAssets$,
   templatePreviewAssetsForRow,
   templateReadAuth,
+  visiblePresentationTemplatesWhere,
   templateWriteAuth,
   updateOwnedPresentationTemplateMetadata$,
 } from "../services/template-package.service";
@@ -39,19 +40,6 @@ const templatePublishAuth = {
 
 function templateNotFound(templateId: string) {
   return notFound(`Presentation template not found: ${templateId}`);
-}
-
-function visiblePresentationTemplatesWhere(auth: {
-  readonly orgId: string;
-  readonly userId: string;
-}) {
-  return and(
-    eq(presentationTemplates.orgId, auth.orgId),
-    or(
-      eq(presentationTemplates.ownerUserId, auth.userId),
-      eq(presentationTemplates.visibility, "public"),
-    ),
-  );
 }
 
 const listVisiblePresentationTemplates$ = command(async ({ get }) => {

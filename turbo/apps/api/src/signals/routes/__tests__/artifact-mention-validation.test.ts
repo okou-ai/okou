@@ -1,3 +1,4 @@
+import { resources } from "./helpers/run-resources";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -30,6 +31,16 @@ import { createHostBddApi } from "./helpers/api-bdd-host";
 const context = testContext();
 const fixture = createChatEventsFixture(context);
 
+async function reference(token: string, artifactId: string) {
+  const response = await accept(
+    resources(context).artifact({
+      headers: { authorization: `Bearer ${token}` },
+      params: { artifactId },
+    }),
+    [200],
+  );
+  return response.body.reference;
+}
 function operation() {
   return createProjectOperationId(now(), randomUUID());
 }
@@ -207,15 +218,19 @@ test("offers a standalone Library reference and resolves it for the new chat onl
       throw new Error("Expected the new chat input to launch");
     }
     const prepared = await fixture.api.executionInput(input.runId);
-    expect(prepared.prompt).toContain(
-      artifactReferencePath(fileId, "report.pptx"),
-    );
+    expect(prepared.prompt).toContain(artifactId);
+    await expect(
+      reference(okouTokenFromExecution(prepared), artifactId),
+    ).resolves.toContain(artifactReferencePath(fileId, "report.pptx"));
     await fixture.cancelAndCompleteChatRun(actor, input.runId);
   }
 
   await deleteResource(actor, artifactId);
   await accept(click(), [404]);
-  await accept(send({ kind: "outside" }), [403]);
+  await accept(
+    resources(context).artifact({ headers, params: { artifactId } }),
+    [404],
+  );
 });
 
 describe("Project artifact reference send and materialization", () => {
@@ -251,9 +266,13 @@ describe("Project artifact reference send and materialization", () => {
     expect(item.artifactId).not.toBe(item.fileId);
     expect(prepared.prompt).toContain("[Artifact: Captured report]");
     expect(prepared.prompt).toContain("[Artifact: Report note]");
-    expect(prepared.prompt.split(canonical)).toHaveLength(2);
+    expect(prepared.prompt.split(item.artifactId)).toHaveLength(2);
+    expect(prepared.prompt).not.toContain(item.fileId);
+    await expect(
+      reference(okouTokenFromExecution(prepared), item.artifactId),
+    ).resolves.toBe(canonical);
     expect(prepared.prompt).toContain(
-      "okou artifact download <reference> -o <local-path>",
+      "okou artifact download <artifactId> --catalog-id -o <local-path>",
     );
     const events = await fixture.chat.listThreadEvents(
       item.actor,
@@ -280,7 +299,7 @@ describe("Project artifact reference send and materialization", () => {
     "foreign-user",
     "foreign-org",
   ] as const)(
-    "rejects %s cached references without enqueueing",
+    "denies %s at the destination or resource boundary",
     async (boundary) => {
       const item = await resource();
       let actor = item.actor;
@@ -303,51 +322,52 @@ describe("Project artifact reference send and materialization", () => {
           await fixture.chat.createThread(actor, { projectId: own.id })
         ).id;
       }
-      const eventId = randomUUID();
-      const response = await fixture.chat.requestSendEvent(
-        actor,
-        {
-          threadId: destinationId,
-          clientEventId: eventId,
-          prompt: "Use the report",
-          userMessage:
-            boundary === "mixed-missing"
-              ? {
-                  version: 1,
-                  parts: [
-                    mention(item.artifactId),
-                    {
-                      type: "feedback",
-                      quote: "Review",
-                      note: [mention(randomUUID())],
-                    },
-                  ],
-                }
-              : document(item.artifactId),
-        },
-        [403],
-      );
-      expect(response.body).toMatchObject({
-        error: {
-          code: "FORBIDDEN",
-          message: "Artifact reference is unavailable",
-        },
-      });
-      if (boundary !== "foreign-chat") {
-        const events = await fixture.chat.listThreadEvents(
+      if (boundary === "foreign-chat") {
+        await fixture.chat.requestSendEvent(
           actor,
-          destinationId,
+          {
+            threadId: destinationId,
+            clientEventId: randomUUID(),
+            prompt: "Use the report",
+            userMessage: document(item.artifactId),
+          },
+          [404],
         );
-        expect(
-          events.events.some((event) => {
-            return event.id === eventId;
-          }),
-        ).toBeFalsy();
+        return;
+      }
+      const missing =
+        boundary === "mixed-missing" ? randomUUID() : item.artifactId;
+      const headers = fixture.sessionHeaders(actor);
+      await accept(
+        resources(context).artifact({
+          headers,
+          params: { artifactId: missing },
+        }),
+        [404],
+      );
+      if (boundary === "mixed-missing") {
+        const run = await fixture.sendChatRun(actor, {
+          threadId: destinationId,
+          prompt: "Use the report",
+          userMessage: {
+            version: 1,
+            parts: [
+              mention(item.artifactId),
+              { type: "feedback", quote: "Review", note: [mention(missing)] },
+            ],
+          },
+        });
+        const execution = await fixture.api.executionInput(run.runId);
+        expect(execution.prompt).toContain(missing);
+        await expect(
+          reference(okouTokenFromExecution(execution), item.artifactId),
+        ).resolves.toContain(artifactReferencePath(item.fileId, "report.pptx"));
+        await fixture.cancelChatRun(actor, run.runId);
       }
     },
   );
 
-  it("accepts an Agent reference from a Project in a standalone active chat", async () => {
+  it("delivers Project artifacts and template references to an active chat without requiring a mount", async () => {
     const item = await resource();
     const destination = await fixture.chat.createThread(item.actor, {});
     const active = await fixture.sendChatRun(item.actor, {
@@ -356,13 +376,24 @@ describe("Project artifact reference send and materialization", () => {
     });
     const { execution } = await fixture.runExecution(active.runId);
     const eventId = randomUUID();
+    const userTemplateId = randomUUID();
     await fixture.requestSendEventWithBearer(
       okouTokenFromExecution(execution),
       {
         threadId: destination.id,
         clientEventId: eventId,
         prompt: "Read this report",
-        userMessage: document(item.artifactId),
+        userMessage: {
+          version: 1,
+          parts: [
+            mention(item.artifactId),
+            {
+              type: "template",
+              titleSnapshot: "Report style",
+              template: { type: "custom", selection: { userTemplateId } },
+            },
+          ],
+        },
       },
       [201],
     );
@@ -372,9 +403,12 @@ describe("Project artifact reference send and materialization", () => {
     );
     expect(delivered.input).toMatchObject({ eventId });
     expect(delivered.input?.prompt).toContain(
-      artifactReferencePath(item.fileId, "report.pptx"),
+      `okou template pull ${userTemplateId}`,
     );
-    expect(delivered.input?.prompt).toContain('"status":"available"');
+    expect(delivered.input?.prompt).toContain(item.artifactId);
+    await expect(
+      reference(okouTokenFromExecution(execution), item.artifactId),
+    ).resolves.toContain(artifactReferencePath(item.fileId, "report.pptx"));
     await fixture.cancelChatRun(item.actor, active.runId);
   });
 
@@ -422,9 +456,10 @@ describe("Project artifact reference send and materialization", () => {
         throw new Error("Expected the accepted first input to launch");
       }
       const prepared = await fixture.api.executionInput(input.runId);
-      expect(prepared.prompt).toContain(
-        artifactReferencePath(item.fileId, "report.pptx"),
-      );
+      expect(prepared.prompt).toContain(item.artifactId);
+      await expect(
+        reference(okouTokenFromExecution(prepared), item.artifactId),
+      ).resolves.toContain(artifactReferencePath(item.fileId, "report.pptx"));
       await fixture.cancelChatRun(item.actor, input.runId);
     },
   );
@@ -453,11 +488,17 @@ describe("Project artifact reference send and materialization", () => {
       active.runId,
     );
     expect(delivered.input).toMatchObject({ eventId });
-    expect(delivered.input?.prompt).toContain(
-      '"title":"Captured report","status":"unavailable"',
-    );
+    expect(delivered.input?.prompt).toContain(item.artifactId);
     expect(delivered.input?.prompt).not.toContain(item.fileId);
-    expect(delivered.input?.prompt).not.toContain(item.artifactId);
+    await accept(
+      resources(context).artifact({
+        headers: {
+          authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+        },
+        params: { artifactId: item.artifactId },
+      }),
+      [404],
+    );
     await fixture.cancelChatRun(item.actor, active.runId);
   });
 
@@ -488,12 +529,10 @@ describe("Project artifact reference send and materialization", () => {
     await fixture.completeChatRunOk(active.runId, sandboxHeaders);
     const run = await queued.launchedRun();
     const prepared = await fixture.api.executionInput(run.runId);
-    expect(prepared.prompt).toContain(
-      '"title":"Captured report","status":"available"',
-    );
-    expect(prepared.prompt).toContain(
-      artifactReferencePath(item.fileId, "report.pptx"),
-    );
+    expect(prepared.prompt).toContain(item.artifactId);
+    await expect(
+      reference(okouTokenFromExecution(prepared), item.artifactId),
+    ).resolves.toContain(artifactReferencePath(item.fileId, "report.pptx"));
     await fixture.cancelChatRun(item.actor, run.runId);
   });
 
@@ -596,10 +635,12 @@ describe("Project artifact reference send and materialization", () => {
       userMessage: document(hosted.id),
     });
     const input = await fixture.api.executionInput(run.runId);
-    expect(input.prompt).toContain(
+    await expect(
+      reference(okouTokenFromExecution(input), hosted.id),
+    ).resolves.toContain(
       artifactReferencePath(prepared.deploymentId, "index.html"),
     );
-    expect(input.prompt).toContain('"kind":"presentation"');
+    expect(input.prompt).toContain(hosted.id);
     expect(input.prompt).not.toContain(
       artifactReferencePath(hosted.id, "index.html"),
     );

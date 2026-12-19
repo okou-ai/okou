@@ -1,6 +1,6 @@
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createDeviceMentionPrompt } from "../device-mention.service";
+import { resourceReferencesPrompt } from "../resource-references-prompt";
 import { and, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { db$ } from "../../external/db";
@@ -25,15 +25,6 @@ import {
 } from "../run-prompt-and-skills";
 import type { PickedThreadInputEvent } from "./types";
 import type { ThreadProjectContext } from "../thread-project-context.service";
-import {
-  createArtifactMentionPrompt,
-  type ArtifactMentionInput,
-} from "../artifact-mention.service";
-import {
-  createWorkspaceMentionPrompt,
-  type WorkspaceMentionInput,
-} from "../workspace-mention.service";
-
 // Only claimed user messages and visible assistant output belong in a fork.
 // Read newest-first so long histories retain the reply the member chose.
 const FORK_MESSAGE_LIMIT = 64;
@@ -123,35 +114,6 @@ export function createWebThreadPrompt(
   actor: { readonly orgId: string; readonly userId: string },
 ): Computed<Promise<RunPrompt | null>> {
   const forkHistory$ = createForkHistory(pickedEvent$, actor);
-  const artifactInput$ = computed(
-    async (get): Promise<ArtifactMentionInput | null> => {
-      const picked = await get(pickedEvent$);
-      return picked?.userMessage &&
-        (picked.contextType === "web" || picked.contextType === "agent_run")
-        ? {
-            ...actor,
-            document: picked.userMessage,
-            destination: { threadId: picked.chatThreadId },
-          }
-        : null;
-    },
-  );
-  const artifactPrompt$ = createArtifactMentionPrompt(artifactInput$);
-  const workspaceMentionInput$ = computed(
-    async (get): Promise<WorkspaceMentionInput | null> => {
-      const picked = await get(pickedEvent$);
-      return picked?.userMessage &&
-        (picked.contextType === "web" || picked.contextType === "agent_run")
-        ? {
-            ...actor,
-            document: picked.userMessage,
-          }
-        : null;
-    },
-  );
-  const workspaceMentionPrompt$ = createWorkspaceMentionPrompt(
-    workspaceMentionInput$,
-  );
   return computed(async (get) => {
     const pickedEvent = await get(pickedEvent$);
     if (
@@ -168,31 +130,24 @@ export function createWebThreadPrompt(
     if (!message) {
       throw new Error("Queued input event is missing userMessage");
     }
-    const [
-      framework,
-      featureSwitchContext,
-      projectContext,
-      artifactPrompt,
-      forkHistory,
-      devicePrompt,
-    ] = await Promise.all([
-      get(framework$),
-      get(featureSwitches$),
-      get(projectContext$),
-      get(artifactPrompt$),
-      get(forkHistory$),
-      get(createDeviceMentionPrompt({ ...actor, document: message })),
-    ]);
-    const workspaceMentionPrompt = await get(workspaceMentionPrompt$);
+    const [framework, featureSwitchContext, projectContext, forkHistory] =
+      await Promise.all([
+        get(framework$),
+        get(featureSwitches$),
+        get(projectContext$),
+        get(forkHistory$),
+      ]);
+
     const triggerSource =
       pickedEvent.contextType === "agent_run" ? "agent" : "web";
     const projection = projectUserMessage(message);
+    const references = userMessageReferences(message);
     return {
       userPromptVariables: {
         turnContext: buildWebChatTurnContext({
           triggerSource,
           chatRunSource: chatRunSourceAnnotation(message),
-          references: userMessageReferences(message),
+          references,
           mentionedProjectsContext:
             buildMentionedProjectsContext(projectContext),
         }),
@@ -207,9 +162,10 @@ export function createWebThreadPrompt(
         message: [
           forkHistory,
           projection.agentPrompt,
-          artifactPrompt,
-          workspaceMentionPrompt,
-          devicePrompt,
+          resourceReferencesPrompt(references),
+          pickedEvent.preparation.hasWorkspace &&
+            projectContext?.current &&
+            `For work in the current Project's local folder, use okou project get ${projectContext.current.id} --json to check its Desktop connectionId and path. Use okou remote for that computer. Remote writes affect real files immediately. Folder selection grants no access.`,
         ]
           .filter(Boolean)
           .join("\n\n"),

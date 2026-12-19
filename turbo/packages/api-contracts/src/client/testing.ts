@@ -618,6 +618,8 @@ import { runModelsMainContract as OriginalRunModelsMainContract } from "../contr
 import { runModelsMainContract } from "./run-models";
 import { runPhaseTimingContract as OriginalRunPhaseTimingContract } from "../contracts/run-phase-timing";
 import { runPhaseTimingContract } from "./run-phase-timing";
+import { runResourcesContract as OriginalRunResourcesContract } from "../contracts/run-resources";
+import { runResourcesContract } from "./run-resources";
 import {
   runsCancelContract as OriginalRunsCancelContract,
   runsQueueContract as OriginalRunsQueueContract,
@@ -1275,6 +1277,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [runConnectorAccountsContract, OriginalRunConnectorAccountsContract],
   [runModelsMainContract, OriginalRunModelsMainContract],
   [runPhaseTimingContract, OriginalRunPhaseTimingContract],
+  [runResourcesContract, OriginalRunResourcesContract],
   [runsCancelContract, OriginalRunsCancelContract],
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],

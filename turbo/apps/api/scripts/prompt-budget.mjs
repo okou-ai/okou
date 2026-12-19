@@ -9,16 +9,9 @@ import {
 import { agentInstructions } from "../src/signals/services/thread-run-prompt/agent.ts";
 import { runtimeInstructions } from "../src/signals/services/thread-run-prompt/runtime.ts";
 import { userIdentity } from "../src/signals/services/thread-run-prompt/user.ts";
-import { renderThreadWorkspaceContext } from "../src/signals/services/thread-run-prompt/thread-workspace.ts";
 import { MCP_INSTRUCTION } from "../src/signals/services/connectors-context.service.ts";
 import { COMPUTER_USE_INSTRUCTION } from "../src/signals/services/thread-run-prompt/computer-use.ts";
 
-const workspace = renderThreadWorkspaceContext({
-  computerName: "MacBook Pro",
-  path: "/Users/alex/Projects/demo",
-  connectionId: "a6da56f5-2d65-43c1-aeb1-82fa2372e679",
-  deviceId: "e4300865-13b0-4a96-87d6-97e4eadaa782",
-});
 const surfaces = [
   "web",
   "agent_run",
@@ -38,7 +31,7 @@ const surfaces = [
   "proactive",
 ];
 const frameworks = ["claude-code", "codex", "pi", "antigravity"];
-function measure(surface, framework, limited, folder, onDemandConnectorSkills) {
+function measure(surface, framework, limited, onDemandConnectorSkills) {
   const channel = ["imessage", "whatsapp", "sms", "mms"].includes(surface)
     ? "agentphone"
     : surface === "lark"
@@ -68,7 +61,6 @@ function measure(surface, framework, limited, folder, onDemandConnectorSkills) {
       "Asia/Shanghai",
     ),
     computerUseContext: interactive ? COMPUTER_USE_INSTRUCTION : "",
-    threadWorkspaceContext: interactive && folder ? workspace : "",
     connectors: onDemandConnectorSkills ? "" : MCP_INSTRUCTION,
     codexImageUpload:
       (framework === "codex" || framework === "pi") &&
@@ -115,7 +107,6 @@ function measure(surface, framework, limited, folder, onDemandConnectorSkills) {
     surface,
     framework,
     limited,
-    folder,
     onDemandConnectorSkills,
     variables: {
       ...variables,
@@ -125,10 +116,8 @@ function measure(surface, framework, limited, folder, onDemandConnectorSkills) {
 }
 function deviceCases(surface, framework, limited) {
   const cases = [];
-  for (const folder of [false, true]) {
-    for (const onDemand of [false, true]) {
-      cases.push(measure(surface, framework, limited, folder, onDemand));
-    }
+  for (const onDemand of [false, true]) {
+    cases.push(measure(surface, framework, limited, onDemand));
   }
   return cases;
 }

@@ -47,20 +47,3 @@ export function parseUserPresentationTemplateId(
 export function isUserPresentationTemplateId(templateId: string): boolean {
   return templateId.startsWith(USER_PRESENTATION_TEMPLATE_ID_PREFIX);
 }
-
-/**
- * Where the guidance package is mounted for the run, relative to the working
- * directory.
- *
- * A directory rather than a skills-root mount, because the skills root is
- * chosen per framework inside run creation while this path has to appear in a
- * prompt built before a framework exists. It sits beside the built-in
- * templates' `./generated/resources/<slug>`, so both kinds of package are
- * somewhere the agent already looks.
- *
- * The leaf is the row id, not the user's title: a title is arbitrary text that
- * two templates can share, and one message may attach several templates.
- */
-export function userPresentationTemplateDirectory(templateId: string): string {
-  return `generated/presentation-template/${templateId}`;
-}

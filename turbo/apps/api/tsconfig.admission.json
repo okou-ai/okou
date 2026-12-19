@@ -232,7 +232,7 @@
     "src/signals/external/runner-ingress.ts",
     "src/signals/services/active-input-delivery.service.ts",
     "src/signals/services/active-input-prompt.service.ts",
-    "src/signals/services/device-mention.service.ts",
+    "src/signals/services/resource-references-prompt.ts",
     "src/signals/services/shared-thread-access.service.ts",
     "src/signals/services/agent-run-callback.service.ts",
     "src/signals/services/agent-run-completion-sql.ts",

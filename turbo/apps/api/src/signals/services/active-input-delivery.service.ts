@@ -433,14 +433,10 @@ export const declareSteeredInput$ = command(
           // Record the committed winner before the caller observes cancellation.
           if (source.eventType === "input.prompt") {
             const projection = projectUserMessage(source.userMessage);
-            // Reparse the immutable selection at declaration time, not the earlier
-            // GET's exact guidance. Steering cannot add mounts to the running run.
             const { identities } = resolveThreadGenerationTemplates({
               explicit: projection.primaryTemplate,
               explicitTemplates: projection.templates,
               includeManagedImageInstructions: false,
-              mountedUserPresentationTemplateIds: [],
-              mountedUserTemplates: [],
             });
             recordTemplateUsage(
               {

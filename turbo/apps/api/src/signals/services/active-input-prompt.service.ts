@@ -19,6 +19,7 @@ import type { SelectResultFields } from "drizzle-orm/query-builders/select.types
 import { and, eq } from "drizzle-orm";
 
 import { db$ } from "../external/db";
+import { usesManagedImageInstructions } from "../../lib/generation-template-prompt";
 import { resolveThreadGenerationTemplates } from "../../lib/thread-generation-template";
 import { loadAgentPhoneActivePrompt$ } from "./agentphone-queued-launch-context.service";
 import {
@@ -33,6 +34,7 @@ import {
 import { loadTeamsActivePrompt$ } from "./teams-queued-launch-context.service";
 import { loadTelegramActivePrompt$ } from "./telegram-queued-launch-context.service";
 import {
+  userMessageReferences,
   projectLeadingVoice,
   projectUserMessage,
   requiredUserMessageForEvent,
@@ -44,13 +46,7 @@ import {
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import type { PresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { presentationPreferencePrompt } from "@okouai/core/presentation-generation-instructions";
-import {
-  artifactMentionPrompt,
-  artifactMentionResourcesQuery,
-  materializeArtifactMentionRows,
-} from "./artifact-mention.service";
-import { createDeviceMentionPrompt } from "./device-mention.service";
-import { resolveWorkspaceMentionPrompt$ } from "./workspace-mention.service";
+import { resourceReferencesPrompt } from "./resource-references-prompt";
 import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
 
 type ChatEventContextType = NonNullable<
@@ -319,59 +315,26 @@ const materializeActiveInputPrompt$ = command(
       );
     }
     const projection = projectUserMessage(userMessage);
-    const artifactRows =
-      projection.artifacts.length > 0
-        ? await get(db$)
-            .select()
-            .from(
-              artifactMentionResourcesQuery({
-                orgId: args.orgId,
-                userId: args.userId,
-                document: userMessage,
-                destination: { threadId: args.event.chatThreadId },
-              }).as("artifact_mention_resources"),
-            )
-        : [];
-    signal.throwIfAborted();
-    const artifactPrompt = artifactMentionPrompt(
-      materializeArtifactMentionRows(projection.artifacts, artifactRows),
-    );
-    const mentionInput = {
-      orgId: args.orgId,
-      userId: args.userId,
-      document: userMessage,
-    };
-    const devicePrompt = await get(createDeviceMentionPrompt(mentionInput));
-    signal.throwIfAborted();
-    const workspacePrompt = await set(
-      resolveWorkspaceMentionPrompt$,
-      mentionInput,
-      signal,
-    );
-    signal.throwIfAborted();
-    const [disabledImageGeneration] =
-      projection.templates.length === 0
-        ? []
-        : await get(db$)
-            .select({ toolId: userDisabledPaidTools.toolId })
-            .from(userDisabledPaidTools)
-            .where(
-              and(
-                eq(userDisabledPaidTools.orgId, args.orgId),
-                eq(userDisabledPaidTools.userId, args.userId),
-                eq(userDisabledPaidTools.toolId, "image-generation"),
-              ),
-            )
-            .limit(1);
+    const [disabledImageGeneration] = !usesManagedImageInstructions(
+      projection.templates,
+    )
+      ? []
+      : await get(db$)
+          .select({ toolId: userDisabledPaidTools.toolId })
+          .from(userDisabledPaidTools)
+          .where(
+            and(
+              eq(userDisabledPaidTools.orgId, args.orgId),
+              eq(userDisabledPaidTools.userId, args.userId),
+              eq(userDisabledPaidTools.toolId, "image-generation"),
+            ),
+          )
+          .limit(1);
     signal.throwIfAborted();
     const templatePrompt = resolveThreadGenerationTemplates({
       explicit: projection.primaryTemplate,
       explicitTemplates: projection.templates,
       includeManagedImageInstructions: disabledImageGeneration === undefined,
-      // Steer cannot change the volumes fixed at Run creation, so private and
-      // custom templates contribute no guidance pointing at an unmounted path.
-      mountedUserPresentationTemplateIds: [],
-      mountedUserTemplates: [],
     }).prompt;
     const prompt = integration ? integration.prompt : projection.agentPrompt;
     const fromEmail = integration && "emailSource" in integration;
@@ -397,9 +360,7 @@ const materializeActiveInputPrompt$ = command(
         args.previousPresentationPreference,
       ),
       prompt,
-      artifactPrompt,
-      workspacePrompt,
-      devicePrompt,
+      resourceReferencesPrompt(userMessageReferences(userMessage)),
     ].filter((part) => {
       return part.length > 0;
     });

@@ -1,6 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { writeSkillDirectory } from "../../lib/write-skill-directory";
 import {
   type ContentBundleFile,
   readContentBundle,
@@ -48,27 +46,6 @@ export const skillCommand = new Command()
   .action(
     withErrorHandler(async (slug: string) => {
       const files = await skillFiles(slug);
-      if (
-        !files.some((file) => {
-          return file.path === "SKILL.md";
-        })
-      ) {
-        throw new Error("Connector skill archive is missing SKILL.md");
-      }
-      const directory = await mkdtemp(join(tmpdir(), "okou-connector-"));
-      try {
-        for (const file of files) {
-          const path = join(directory, file.path);
-          await mkdir(dirname(path), { recursive: true });
-          await writeFile(path, file.content, {
-            flag: "wx",
-            mode: file.mode ?? 0o600,
-          });
-        }
-      } catch (error) {
-        await rm(directory, { recursive: true, force: true });
-        throw error;
-      }
-      console.log(join(directory, "SKILL.md"));
+      console.log(await writeSkillDirectory(files, "connector"));
     }),
   );

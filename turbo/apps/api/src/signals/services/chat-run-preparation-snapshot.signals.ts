@@ -3,7 +3,6 @@ import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
 import { chatThreadSessionHashes } from "@okouai/db/schema/chat-thread-session-hash";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import {
   chatEventTerminalPredicate,
   chatEvents,
@@ -26,7 +25,6 @@ import {
   exists,
   inArray,
   isNotNull,
-  isNull,
   lt,
   not,
   notExists,
@@ -252,29 +250,6 @@ function currentProjectOwner(needed?: SQL) {
   );
 }
 
-const workspaceHost = alias(computerUseHosts, "workspace_host");
-
-const threadWorkspaceHostColumns = Object.freeze({
-  connectionId: workspaceHost.id,
-});
-
-const threadWorkspaceDeviceColumns = Object.freeze({
-  deviceId: workspaceHost.id,
-  computerName: workspaceHost.displayName,
-});
-
-function threadWorkspaceHostJoin(needed?: SQL) {
-  return and(
-    needed,
-    isNotNull(projects.connectionId),
-    isNotNull(projects.path),
-    eq(workspaceHost.id, projects.connectionId),
-    eq(workspaceHost.orgId, projects.orgId),
-    eq(workspaceHost.userId, projects.userId),
-    isNull(workspaceHost.revokedAt),
-  );
-}
-
 const currentProjectColumns = Object.freeze({
   id: projects.id,
   name: projects.name,
@@ -411,9 +386,9 @@ function preparationSnapshotQuery(
       predecessorRunId: lastThreadRunMeta.lastRunId,
       lastSessionHash: chatThreadSessionHashes.sessionHash,
       titled: threadTitled,
-      threadWorkspaceHost: threadWorkspaceHostColumns,
-      threadWorkspaceDevice: threadWorkspaceDeviceColumns,
-      threadWorkspacePath: projects.path,
+      hasWorkspace: sql`${isNotNull(projects.connectionId)}`.mapWith(
+        pgBooleanDecoder,
+      ),
       currentProject: currentProjectColumns,
       projectReferences: pickedProjectReferences(head, hasCapacity),
       head: headFields,
@@ -447,7 +422,6 @@ function preparationSnapshotQuery(
       eq(chatThreadSessionHashes.chatThreadId, chatThreads.id),
     )
     .leftJoin(projects, currentProjectOwner(hasCapacity))
-    .leftJoin(workspaceHost, threadWorkspaceHostJoin(hasCapacity))
     .leftJoin(
       memberMemories,
       and(
@@ -507,17 +481,8 @@ function materializePreparationSnapshot(
     preparation: {
       promptHistory,
       isPlatformTaskThread: row.isPlatformTaskThread,
+      hasWorkspace: row.hasWorkspace,
       captureNetworkBodies: row.captureNetworkBodies,
-      threadWorkspace:
-        row.threadWorkspaceHost &&
-        row.threadWorkspaceDevice &&
-        row.threadWorkspacePath !== null
-          ? {
-              ...row.threadWorkspaceHost,
-              ...row.threadWorkspaceDevice,
-              path: row.threadWorkspacePath,
-            }
-          : null,
       ...pickedProjectFacts(
         thread.projectId,
         row.currentProject,
@@ -544,13 +509,7 @@ export const enqueuedChatPreparationSchema = object({
   promptHistory: promptHistorySchema,
   runnerCandidates: nullableRunnerCandidatesSchema,
   isPlatformTaskThread: boolean(),
-  threadWorkspaceHost: contextProjectionSchema(
-    threadWorkspaceHostColumns,
-  ).nullable(),
-  threadWorkspaceDevice: contextProjectionSchema(
-    threadWorkspaceDeviceColumns,
-  ).nullable(),
-  threadWorkspacePath: string().nullable(),
+  hasWorkspace: boolean(),
   currentProject: contextProjectionSchema(currentProjectColumns).nullable(),
   memory: object({ storageId: uuid(), hasHead: boolean() }).nullable(),
   revision: contextProjectionSchema(memoryRevisionColumns)
@@ -613,17 +572,13 @@ export function enqueuedChatPreparationFactsSql(
         'predecessorRunId', ${lastThreadRunMeta.lastRunId},
         'lastSessionHash', ${chatThreadSessionHashes.sessionHash},
         'titled', ${threadTitled},
+        'hasWorkspace', ${isNotNull(projects.connectionId)},
         'promptHistory', ${threadPromptHistorySql()},
         'runnerCandidates', ${requestOwnedRunnerCandidatesSql(input.chatThreadId)},
         'isPlatformTaskThread', ${platformTaskThreadCondition({
           ...input,
           threadId: input.chatThreadId,
         })},
-        'threadWorkspaceHost', CASE WHEN ${isNotNull(workspaceHost.id)} THEN
-          ${contextJsonProjection(threadWorkspaceHostColumns)} END,
-        'threadWorkspaceDevice', CASE WHEN ${isNotNull(workspaceHost.id)} THEN
-          ${contextJsonProjection(threadWorkspaceDeviceColumns)} END,
-        'threadWorkspacePath', ${projects.path},
         'currentProject', CASE WHEN ${isNotNull(projects.id)} THEN ${contextJsonProjection(currentProjectColumns)} END,
         'memory', CASE WHEN ${isNotNull(memory.storageId)} THEN jsonb_build_object(
           'storageId', ${memory.storageId}, 'hasHead', ${memory.hasHead}) END,
@@ -643,7 +598,6 @@ export function enqueuedChatPreparationFactsSql(
       eq(chatThreadSessionHashes.chatThreadId, chatThreads.id),
     )
     .leftJoin(projects, currentProjectOwner())
-    .leftJoin(workspaceHost, threadWorkspaceHostJoin())
     .leftJoin(memberMemories, memberMemoryOwnerCondition(input))
     .leftJoin(memoryVersions, memberMemoryRevisionCondition)
     .leftJoin(systemStoragePresignedUrlCache, memberMemoryArchiveCondition())

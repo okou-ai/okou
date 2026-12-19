@@ -1586,6 +1586,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "run-resources",
+    contracts: ["runResourcesContract"],
+    bindings: [],
+  },
+  {
     module: "run-routes",
     contracts: ["runsCancelContract", "runsQueueContract"],
     bindings: [
