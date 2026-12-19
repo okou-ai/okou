@@ -716,6 +716,7 @@ describe("connector catalog preparation", () => {
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
       fixture.chatCallbacks.disableVapid();
       const catalogStorage = useCatalogR2Http();
+      const ablyBatches = captureAblyBatchPublications(context);
 
       createRouteMocks(context).clerk.session(
         actor.userId,
@@ -967,7 +968,6 @@ describe("connector catalog preparation", () => {
         }),
       };
       const rotatedDigest = catalogStorage.registerRelease(rotatedArtifact);
-      const ablyBatches = captureAblyBatchPublications(context);
       const rotatedSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
@@ -1093,6 +1093,7 @@ describe("connector catalog preparation", () => {
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
       fixture.chatCallbacks.disableVapid();
       const catalogStorage = useCatalogR2Http();
+      const ablyBatches = captureAblyBatchPublications(context);
 
       createRouteMocks(context).clerk.session(
         actor.userId,
@@ -1168,7 +1169,6 @@ describe("connector catalog preparation", () => {
         context,
         routes: cronConnectorCatalogRoutes,
       })(cronConnectorCatalogContract);
-      const ablyBatches = captureAblyBatchPublications(context);
       const initialSync = await accept(
         cron.sync({ headers: cronHeaders }),
         [200],
