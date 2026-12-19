@@ -327,6 +327,7 @@ private fun hasBoundedJsonDepth(json: String): Boolean {
     var escaped = false
     for (ch in json) {
         if (inString) {
+            if (ch < ' ') return false
             if (escaped) {
                 escaped = false
             } else if (ch == '\\') {

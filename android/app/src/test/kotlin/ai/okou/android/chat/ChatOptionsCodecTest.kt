@@ -181,6 +181,8 @@ class ChatOptionsCodecTest {
                 """{"v":1,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"},{"type":"confirm","label":"Go2"}]}""",
                 """{"v":1,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go"},{"type":"prefill","label":"Edit","text":"  "}]}""",
                 """{"v":1,"title":"T","options":[{"id":"1","label":"A","preview":"P"}],"actions":[{"type":"confirm","label":"Go","extra":"x"}]}""",
+                "{\"v\":1,\"title\":\"T\nline\",\"options\":[{\"id\":\"1\",\"label\":\"A\",\"preview\":\"P\"}],\"actions\":[{\"type\":\"confirm\",\"label\":\"Go\"}]}",
+                "{\"v\":1,\"title\":\"T\u0007bell\",\"options\":[{\"id\":\"1\",\"label\":\"A\",\"preview\":\"P\"}],\"actions\":[{\"type\":\"confirm\",\"label\":\"Go\"}]}",
                 "[".repeat(200) + "]".repeat(200),
                 "{not-json",
             )
@@ -220,6 +222,12 @@ class ChatOptionsCodecTest {
         assertNull(
             parseChatOptionsSelectionMessage(
                 "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\",\"extra\":1}\n```",
+                OptionsTestId,
+            ),
+        )
+        assertNull(
+            parseChatOptionsSelectionMessage(
+                "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\tB\"}\n```",
                 OptionsTestId,
             ),
         )
