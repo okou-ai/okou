@@ -494,6 +494,9 @@ internal class NativeCaseScope(
     val app: TestOkouApplication
         get() = instrumentation.targetContext.applicationContext as TestOkouApplication
 
+    val failed: Boolean
+        get() = failures.isNotEmpty()
+
     fun onCleanup(action: () -> Unit) {
         cleanups += action
     }

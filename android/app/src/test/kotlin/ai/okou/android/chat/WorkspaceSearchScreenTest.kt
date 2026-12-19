@@ -48,6 +48,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -551,6 +552,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         text("GitHub").assertIsDisplayed().performClick()
         text("Connector").assertIsDisplayed()
         text("Personal Git").assertIsDisplayed()
+        desc("View all Artifacts").performScrollTo().assertIsDisplayed()
         typeTab("Artifacts")
             .assert(
                 SemanticsMatcher.expectValue(
@@ -854,7 +856,9 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         }
         emptyMessages.assertDoesNotExist()
         advance(280)
-        skeleton.assertIsDisplayed()
+        skeleton
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ProgressBarRangeInfo))
         compose.runOnIdle {
             remote = remote.copy(messages = ready(refresh = SearchRefresh.Failed))
         }
@@ -878,6 +882,12 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         advance(280)
         emptyMessages.assertIsDisplayed()
         emptyArt.assertIsDisplayed()
+        compose
+            .onNode(
+                hasContentDescription("Searching…") and
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
+            )
+            .assertIsDisplayed()
         failure.assertDoesNotExist()
         compose.runOnIdle {
             remote = remote.copy(messages = ready(refresh = SearchRefresh.Failed))
