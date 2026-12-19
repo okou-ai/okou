@@ -562,7 +562,23 @@ test("chat-capability-browser-actions-005 the example page follows its live, sto
   expect(browser.openRequests).toBe(1);
   // Clicking an already-selected live card keeps the viewer without restarting.
   click(card);
+  browser.cdp.navigate(
+    browser.cdp.pageSession("example-page"),
+    "https://example.com/still-live",
+  );
+  await waitFor(() => {
+    expect(panel.getByLabelText("Address")).toHaveValue(
+      "https://example.com/still-live",
+    );
+  });
   expect(browser.openRequests).toBe(1);
+  browser.cdp.navigate(
+    browser.cdp.pageSession("example-page"),
+    "https://example.com",
+  );
+  await waitFor(() => {
+    expect(panel.getByLabelText("Address")).toHaveValue("https://example.com");
+  });
   browser.pause();
   browser.announce();
   await checkPreview("Stopped", "research-paused.png");

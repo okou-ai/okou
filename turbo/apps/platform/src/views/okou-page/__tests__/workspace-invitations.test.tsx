@@ -134,7 +134,7 @@ test("clerk-user-003 An invitation waiting through sign-in belongs to the first 
   await entry.ready;
 });
 
-test("A pending or failing billing redirect does not block the invitation redirect toast", async () => {
+test("A pending billing redirect does not block the invitation redirect toast, and its failure still surfaces", async () => {
   const checkoutStarted = context.mocks.deferred<void>();
   const finishCheckout = context.mocks.deferred<void>();
   context.mocks.api(
@@ -179,4 +179,7 @@ test("A pending or failing billing redirect does not block the invitation redire
     screen.findByText("Invitation accepted for Current Workspace"),
   ).resolves.toBeInTheDocument();
   finishCheckout.resolve();
+  await expect(
+    screen.findByText("Billing unavailable"),
+  ).resolves.toBeInTheDocument();
 });
