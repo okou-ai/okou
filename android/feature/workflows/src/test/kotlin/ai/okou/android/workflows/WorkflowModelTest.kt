@@ -210,10 +210,15 @@ internal abstract class WorkflowModelTestFixture {
 
         fun instructionDraft() = ui.editor as WorkflowEdit.Instructions
 
-        fun assertCatalogState(catalog: List<WorkflowSummary>?, refreshing: Boolean) {
+        fun assertCatalogState(
+            catalog: List<WorkflowSummary>?,
+            refreshing: Boolean,
+            failed: Boolean = false,
+        ) {
             assertEquals(catalog?.map(WorkflowSummary::toCatalogItem), ui.catalog)
             assertEquals(refreshing, ui.catalogRefreshing)
-            assertNull(ui.catalogFailure)
+            if (failed) assertTrue(ui.catalogFailure is WorkflowReadFailure.Failed)
+            else assertNull(ui.catalogFailure)
         }
 
         fun assertDisablingToggle(id: String, phase: WorkflowTogglePhase) =
@@ -578,11 +583,10 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         showDirectory()
 
         assertEquals(1, service.catalogReads)
-        assertNull(ui.catalogFailure)
-        assertNull(ui.catalog)
+        assertCatalogState(null, refreshing = true)
         advance(6_000)
         assertEquals(3, service.catalogReads)
-        assertTrue(ui.catalogFailure is WorkflowReadFailure.Failed)
+        assertCatalogState(null, refreshing = false, failed = true)
 
         val response = service.holdCatalog()
         reforeground()
@@ -590,8 +594,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertCatalogState(null, refreshing = true)
 
         completeAndRun(response, summaryList)
-        assertEquals(catalogList, ui.catalog)
-        assertNull(ui.catalogFailure)
+        assertCatalogState(summaryList, refreshing = false)
     }
 
     @Test
@@ -604,13 +607,13 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         openSearch()
         advance(6_000)
         assertEquals(4, service.catalogReads)
-        assertEquals(catalogList, ui.catalog)
+        assertCatalogState(summaryList, refreshing = false, failed = true)
         val first = ui.catalogFailure as WorkflowReadFailure.Failed
 
         reforeground()
         advance(6_000)
         assertEquals(7, service.catalogReads)
-        assertEquals(catalogList, ui.catalog)
+        assertCatalogState(summaryList, refreshing = false, failed = true)
         val second = ui.catalogFailure as WorkflowReadFailure.Failed
         assertTrue(second.sequence > first.sequence)
 
@@ -618,8 +621,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         service.catalogRead = { refreshed }
         reforeground()
         assertEquals(8, service.catalogReads)
-        assertEquals(refreshed.map(WorkflowSummary::toCatalogItem), ui.catalog)
-        assertNull(ui.catalogFailure)
+        assertCatalogState(refreshed, refreshing = false)
         assertEquals(0, service.ruleReads)
         assertEquals(0, service.connectionReads)
 
