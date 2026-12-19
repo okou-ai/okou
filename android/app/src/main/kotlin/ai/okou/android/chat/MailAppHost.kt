@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
@@ -141,6 +143,9 @@ internal fun mailSelectionQuoteModifier(
 ): (@Composable (SelectionState, String, MailDraftStatus?, String?) -> Modifier)? =
     onQuoteSelection?.let { onQuote ->
         { selectionState, draftId, effectiveStatus, gmailMessageId ->
+            val context = LocalContext.current
+            val inputModeManager = LocalInputModeManager.current
+            val selectAllLabel = stringResource(android.R.string.selectAll)
             val quoteLabel = stringResource(R.string.conversation_selection_quote)
             val mailSource =
                 remember(draftId, effectiveStatus, gmailMessageId) {
@@ -158,6 +163,9 @@ internal fun mailSelectionQuoteModifier(
                 }
             Modifier.conversationSelectionContextMenu(
                 selectionState = selectionState,
+                context = context,
+                selectAllLabel = selectAllLabel,
+                inputModeManager = inputModeManager,
                 quoteLabel = quoteLabel,
                 source = mailSource,
                 onQuote = onQuote,
