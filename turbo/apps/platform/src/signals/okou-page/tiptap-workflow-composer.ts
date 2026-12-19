@@ -293,6 +293,7 @@ export interface WorkflowComposerSignals {
   readonly setArtifactMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   /** Drops the typed `/token` for a row that does not insert one itself. */
   readonly clearSlashRange$: Command<void, []>;
+  readonly insertSlashText$: Command<void, [string]>;
   readonly insertWorkflow$: Command<void, [ComposerSlashWorkflow]>;
   readonly insertChatThread$: Command<void, [ComposerChatThreadSuggestion]>;
   readonly insertPromptMarkdown$: Command<void, [string]>;
@@ -3461,6 +3462,38 @@ function referenceChips(
   };
 }
 
+function createCloseSuggestionMenuCommand(
+  editor: Editor,
+  runtime: WorkflowComposerRuntime,
+  editorInteractionActiveState$: State<boolean>,
+  previewSuggestionIndexState$: State<number | null>,
+  caretIndex$: State<number>,
+) {
+  return command(({ set }, restoreEditorFocus = false) => {
+    if (restoreEditorFocus) {
+      // Focus synchronously before dismissing the token, so the focus event
+      // cannot reopen it on a later animation frame.
+      editor.view.focus();
+    }
+    set(editorInteractionActiveState$, editor.isFocused);
+    set(previewSuggestionIndexState$, null);
+    set(caretIndex$, -1);
+    runtime.mentionQueryChange();
+  });
+}
+
+function createInsertSlashTextCommand(
+  clearSlashRange$: Command<void, []>,
+  closeSuggestionMenu$: Command<void, [restoreEditorFocus?: boolean]>,
+  insertText$: Command<void, [string]>,
+) {
+  return command(({ set }, value: string) => {
+    set(clearSlashRange$);
+    set(closeSuggestionMenu$);
+    set(insertText$, value);
+  });
+}
+
 export function createWorkflowComposerSignals(
   draft: DraftSignals,
   options: WorkflowComposerOptions = {},
@@ -3514,18 +3547,12 @@ export function createWorkflowComposerSignals(
   const chatThreadSuggestions$ = createComposerChatThreadSuggestions(
     activeChatThreadSuggestionRange$,
   );
-  const closeSuggestionMenu$ = command(
-    ({ set }, restoreEditorFocus = false) => {
-      if (restoreEditorFocus) {
-        // Focus synchronously before dismissing the token, so the focus event
-        // cannot reopen it on a later animation frame.
-        editor.view.focus();
-      }
-      set(editorInteractionActiveState$, editor.isFocused);
-      set(previewSuggestionIndexState$, null);
-      set(caretIndex$, -1);
-      runtime.mentionQueryChange();
-    },
+  const closeSuggestionMenu$ = createCloseSuggestionMenuCommand(
+    editor,
+    runtime,
+    editorInteractionActiveState$,
+    previewSuggestionIndexState$,
+    caretIndex$,
   );
   const focus$ = command(() => {
     editor.commands.focus("end");
@@ -3585,6 +3612,11 @@ export function createWorkflowComposerSignals(
     closeSuggestionMenu$,
     ...createSuggestionMenuRefs(editor, suggestionMenu.ref$),
     ...suggestionInsertionCommands,
+    insertSlashText$: createInsertSlashTextCommand(
+      suggestionInsertionCommands.clearSlashRange$,
+      closeSuggestionMenu$,
+      textCommands.insertText$,
+    ),
     ...textCommands,
     ...templates.commands,
     insertUserMessage$,

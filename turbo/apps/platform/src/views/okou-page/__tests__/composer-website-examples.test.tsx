@@ -93,6 +93,10 @@ test("the purpose filters use the catalog's covers, full previews and template I
     within(gallery).findByText("No matching examples"),
   ).resolves.toBeInTheDocument();
   click(getNamedButton("Show all examples", gallery));
+  expect(search).toHaveValue("");
+  expect(
+    within(gallery).getByText("Enterprise software demo"),
+  ).toBeInTheDocument();
   await fill(search, "Blueprint Grid");
   click(
     await within(gallery).findByLabelText(`Preview template ${court.title}`),
