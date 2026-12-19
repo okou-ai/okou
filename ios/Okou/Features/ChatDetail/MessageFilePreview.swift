@@ -3,25 +3,34 @@ import ChatDomain
 import QuickLook
 import SwiftUI
 
-/// One presentation surface for uploaded attachments and generated results.
+extension View {
+  /// A sheet has its own interactive pull even when dismissal is disabled. Give the
+  /// image gesture sole ownership of the transition, including the navigation bar.
+  func messagePreview<Preview: View>(
+    kind: ChatArtifact.Kind?, dismiss: @escaping () -> Void,
+    @ViewBuilder preview: @escaping () -> Preview
+  ) -> some View {
+    func presented(_ active: Bool) -> Binding<Bool> {
+      Binding(get: { active }, set: { if !$0 { dismiss() } })
+    }
+    return self
+      .sheet(isPresented: presented(kind != nil && kind != .image), content: preview)
+      .fullScreenCover(isPresented: presented(kind == .image)) {
+        ImagePreviewSwipeDismiss(dismiss: dismiss, content: preview)
+      }
+  }
+}
+
+/// Shared navigation and actions for uploaded attachments and generated results.
 struct MessagePreviewSheet<Content: View, Actions: View>: View {
   let title: String
   let dismiss: () -> Void
-  let isImage: Bool
   var imageNavigation: MessageImageNavigation?
   var showsImageCount = false
   @ViewBuilder var content: () -> Content
   @ViewBuilder var actions: () -> Actions
 
   var body: some View {
-    if isImage {
-      ImagePreviewSwipeDismiss(dismiss: dismiss) { navigation }
-    } else {
-      navigation
-    }
-  }
-
-  private var navigation: some View {
     NavigationStack {
       pageContent
         .frame(maxWidth: .infinity, maxHeight: .infinity)

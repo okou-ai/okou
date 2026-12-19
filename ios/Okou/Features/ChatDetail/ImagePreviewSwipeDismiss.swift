@@ -14,20 +14,31 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
 
   var body: some View {
     GeometryReader { geometry in
+      let insets = geometry.safeAreaInsets
+      let height = geometry.size.height + insets.top + insets.bottom
+      let progress = reduceMotion ? 0 : min(1, abs(dragOffset) / max(1, height * 0.25))
       content()
-        .environment(\.imagePreviewPan, { handle($0, height: geometry.size.height) })
+        .environment(\.imagePreviewPan, { handle($0, height: height) })
         .background(OkouColor.background)
+        .mask {
+          RoundedRectangle(cornerRadius: OkouRadius.sheet * progress)
+            .ignoresSafeArea()
+        }
+        .scaleEffect(1 - 0.06 * progress)
         .offset(y: reduceMotion ? 0 : dragOffset)
         .opacity(reduceMotion && isLeaving ? 0 : 1)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+          OkouMediaColor.scrim.opacity(isLeaving ? 0 : 0.26 - 0.14 * progress)
+            .ignoresSafeArea()
+        }
         .contentShape(Rectangle())
         .gesture(
-          ImagePreviewPan { pan in handle(pan, height: geometry.size.height) }
+          ImagePreviewPan { pan in handle(pan, height: height) }
         )
         .allowsHitTesting(!isLeaving)
     }
     .presentationBackground(.clear)
-    .interactiveDismissDisabled()
     .accessibilityAction(.escape, dismiss)
   }
 
@@ -45,7 +56,10 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
           isLeaving = true
           dragOffset = translation.y < 0 ? -height : height
         } completion: {
-          dismiss()
+          // The preview has already left the screen. Do not slide the cover out a second time.
+          var transaction = Transaction()
+          transaction.disablesAnimations = true
+          withTransaction(transaction) { dismiss() }
         }
       } else {
         settle()
@@ -58,7 +72,7 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
   }
 
   private func settle() {
-    withAnimation(reduceMotion ? nil : OkouMotion.transition) { dragOffset = 0 }
+    withAnimation(reduceMotion ? nil : OkouMotion.disclosure) { dragOffset = 0 }
   }
 }
 

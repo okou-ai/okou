@@ -20,10 +20,8 @@ private struct MessageAttachmentPreviewPresentation: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    let isPresented = (presentation ?? viewer.presentation).preview != nil
-    content.sheet(
-      isPresented: Binding(get: { isPresented }, set: { if !$0 { viewer.dismiss() } })
-    ) {
+    let kind = (presentation ?? viewer.presentation).preview?.attachment.previewArtifact.kind
+    content.messagePreview(kind: kind, dismiss: viewer.dismiss) {
       MessageAttachmentPreview(viewer: viewer)
     }
   }
@@ -69,15 +67,13 @@ private struct MessageAttachmentPreviewValue: View {
   }
 
   var body: some View {
-    let artifact = ChatArtifact(
-      source: .file(preview.attachment.downloadID), filename: preview.attachment.filename,
-      contentType: preview.attachment.contentType, size: preview.attachment.size)
+    let artifact = preview.attachment.previewArtifact
     let file = download.data ?? nil
     let failure = download.error
     let navigation = imageNavigation
     MessagePreviewSheet(
-      title: artifact.filename, dismiss: viewer.dismiss, isImage: artifact.kind == .image,
-      imageNavigation: navigation, showsImageCount: true
+      title: artifact.filename, dismiss: viewer.dismiss, imageNavigation: navigation,
+      showsImageCount: true
     ) {
       MessageFilePreview(
         kind: artifact.kind, symbol: artifact.symbol, file: file,

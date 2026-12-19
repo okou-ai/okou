@@ -24,10 +24,8 @@ private struct MessageArtifactPreviewPresentation: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    let isPresented = (presentation ?? viewer.presentation).preview != nil
-    content.sheet(
-      isPresented: Binding(get: { isPresented }, set: { if !$0 { viewer.dismiss() } })
-    ) {
+    let preview = (presentation ?? viewer.presentation).preview
+    content.messagePreview(kind: preview?.artifact.kind, dismiss: viewer.dismiss) {
       MessageArtifactPreview(viewer: viewer, markdown: markdown)
     }
   }
@@ -128,8 +126,7 @@ private struct ArtifactPreviewContent: View {
 
   var body: some View {
     MessagePreviewSheet(
-      title: artifact.filename, dismiss: viewer.dismiss, isImage: artifact.kind == .image,
-      imageNavigation: imageNavigation
+      title: artifact.filename, dismiss: viewer.dismiss, imageNavigation: imageNavigation
     ) {
       VStack(spacing: 0) {
         content.frame(maxWidth: .infinity, maxHeight: .infinity)

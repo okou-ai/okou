@@ -51,9 +51,7 @@ final class MessageAttachmentPreviewResource: Identifiable {
         do {
           try Task.checkCancellation()
           guard self?.closed == false else { throw CancellationError() }
-          let artifact = ChatArtifact(
-            source: .file(attachment.downloadID), filename: attachment.filename,
-            contentType: attachment.contentType, size: attachment.size)
+          let artifact = attachment.previewArtifact
           let file: ChatAttachmentFile?
           if let uploaded = commands.artifacts.uploadedFile(artifact) {
             file = uploaded
