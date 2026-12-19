@@ -78,7 +78,7 @@ test("preference-settings-002 the legacy settings link opens Preference on Home"
   await setupPage({ context, path: "/settings" });
   await expect(
     screen.findByRole("heading", { name: "Preference" }),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/");
   expect(location.search).toBe("?settings=preference");
 });

@@ -33,7 +33,10 @@ import {
   DropdownMenuSubContent,
 } from "@okouai/ui";
 import { clerk$, currentUserInfo$ } from "../../signals/auth.ts";
-import { openClerkAccountSettings$ } from "../../signals/clerk-account-settings.ts";
+import {
+  accountSettingsDialogEnabled$,
+  openClerkAccountSettings$,
+} from "../../signals/clerk-account-settings.ts";
 import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
 import {
   confirmAccountMenuCodexUsageReset$,
@@ -425,7 +428,7 @@ function UnifiedSettingsGroup({
   labEnabled: boolean;
   onAccountAction: (action: AccountAction) => void;
   onOpenSettings: () => void;
-  onOpenAccountSettings: () => void;
+  onOpenAccountSettings?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -438,14 +441,19 @@ function UnifiedSettingsGroup({
           })}
         </span>
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={onOpenAccountSettings} className="gap-3 px-3">
-        <UserRoundCog size={18} />
-        <span>
-          {t(($) => {
-            return $.settings.accountMenu.accountSettings;
-          })}
-        </span>
-      </DropdownMenuItem>
+      {onOpenAccountSettings && (
+        <DropdownMenuItem
+          onClick={onOpenAccountSettings}
+          className="gap-3 px-3"
+        >
+          <UserRoundCog size={18} />
+          <span>
+            {t(($) => {
+              return $.settings.accountMenu.accountSettings;
+            })}
+          </span>
+        </DropdownMenuItem>
+      )}
       {labEnabled && (
         <DropdownMenuItem
           onClick={() => {
@@ -601,6 +609,7 @@ export function useAccountProfile() {
   const user =
     userInfoLoadable.state === "hasData" ? userInfoLoadable.data : undefined;
   const features = useLastResolved(featureSwitches$);
+  const accountSettingsEnabled = useLastResolved(accountSettingsDialogEnabled$);
   const labEnabled = features?.[FeatureSwitchKey.Lab] ?? false;
   const current = accounts.find((a) => {
     return a.isActive;
@@ -627,6 +636,7 @@ export function useAccountProfile() {
     others,
     subscriptionRowsCacheKey,
     labEnabled,
+    accountSettingsEnabled,
   };
 }
 
@@ -879,7 +889,11 @@ export function AccountDropdown({
             labEnabled={labEnabled}
             onAccountAction={handleAccountAction}
             onOpenSettings={handleOpenSettings}
-            onOpenAccountSettings={handleOpenAccountSettings}
+            onOpenAccountSettings={
+              profile.accountSettingsEnabled
+                ? handleOpenAccountSettings
+                : undefined
+            }
           />
           <AccountManagementGroup
             others={others}

@@ -5731,6 +5731,9 @@
       }
     },
     "preferences": {
+      "account": {
+        "manage": "Kelola"
+      },
       "appearance": {
         "colorTheme": {
           "description": "Terapkan palet yang cerah dan lembut ke setiap lapisan antarmuka.",

@@ -230,11 +230,16 @@ function MeNavigation({
         })}
       </MeAction>
 
-      <MeAction icon={UserRoundCog} onClick={actions.handleOpenAccountSettings}>
-        {t(($) => {
-          return $.settings.accountMenu.accountSettings;
-        })}
-      </MeAction>
+      {profile.accountSettingsEnabled && (
+        <MeAction
+          icon={UserRoundCog}
+          onClick={actions.handleOpenAccountSettings}
+        >
+          {t(($) => {
+            return $.settings.accountMenu.accountSettings;
+          })}
+        </MeAction>
+      )}
 
       <MeLink icon={Route} pathname={ROUTES.workflows}>
         {t(($) => {

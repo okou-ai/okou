@@ -1,4 +1,4 @@
-import { useGet, useLoadable } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { Sun, Moon, Monitor, Palette } from "lucide-react";
@@ -9,11 +9,13 @@ import {
   themePreference$,
   type ThemePreference,
 } from "../../../../../signals/theme.ts";
+import { accountSettingsDialogEnabled$ } from "../../../../../signals/clerk-account-settings.ts";
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { TimezoneSettings } from "../timezone-settings.tsx";
 import { EmailSubscriptionSettings } from "../email-subscription-settings.tsx";
 import { SettingsSectionHeading } from "../settings-section-heading.tsx";
+import { AccountSection } from "./account-section.tsx";
 import { LanguageSettings } from "../language-settings.tsx";
 import { ColorThemeSettings } from "../color-theme-settings.tsx";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
@@ -88,10 +90,22 @@ function AppearanceBlock() {
 }
 
 export function PreferenceSection() {
+  const accountSettingsEnabled = useLastResolved(accountSettingsDialogEnabled$);
   const { t } = useTranslation();
 
   return (
     <div className="flex flex-col gap-8">
+      {accountSettingsEnabled === false && (
+        <section className="flex flex-col gap-3">
+          <SettingsSectionHeading
+            title={t(($) => {
+              return $.settings.accountMenu.accountSettings;
+            })}
+          />
+          <AccountSection />
+        </section>
+      )}
+
       <section
         className="flex flex-col gap-3"
         aria-labelledby="email-subscriptions-heading"

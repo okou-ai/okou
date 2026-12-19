@@ -5731,6 +5731,9 @@
       }
     },
     "preferences": {
+      "account": {
+        "manage": "管理"
+      },
       "appearance": {
         "colorTheme": {
           "description": "让明亮而克制的配色贯穿界面的每一层。",

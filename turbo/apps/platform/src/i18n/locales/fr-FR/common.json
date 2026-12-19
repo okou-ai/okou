@@ -5824,6 +5824,9 @@
       }
     },
     "preferences": {
+      "account": {
+        "manage": "Gérer"
+      },
       "appearance": {
         "colorTheme": {
           "description": "Appliquez une palette lumineuse et subtile à toutes les couches de l’interface.",

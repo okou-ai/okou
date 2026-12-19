@@ -214,6 +214,23 @@ test("sidebar-account-settings-003 Account settings opens Clerk’s profile dial
   );
 });
 
+test("sidebar-account-settings-004 With the dialog disabled, preferences still links to the hosted profile", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.AccountSettingsDialog]: false },
+    auth: { user: { id: "alex", fullName: "Alex Rivera" } },
+  });
+  const menu = await openAccountMenu();
+  expect(within(menu).queryByText("Account settings")).toBeNull();
+  click(within(menu).getByText("Settings"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  const manage = await findAction("link", "Manage", settings);
+  expect(manage).toHaveAttribute("href", "https://accounts.example.test/user");
+  expect(manage).toHaveAttribute("target", "_blank");
+  expect(manage).toHaveAttribute("rel", expect.stringContaining("noreferrer"));
+});
+
 test("sidebar-account-settings-001 Alex’s account menu opens preferences and Morning Brief", async () => {
   context.mocks.data.userPreferences({
     timezone: "America/New_York",
