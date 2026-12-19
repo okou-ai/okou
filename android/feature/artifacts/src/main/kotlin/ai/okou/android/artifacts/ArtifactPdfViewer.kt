@@ -249,6 +249,7 @@ fun PdfViewerPage(
     chrome: ViewerPageChrome = ViewerPageChrome(),
     onLockPagingChanged: (Boolean) -> Unit = {},
     find: PreviewFindController? = null,
+    selectionQuote: PdfSelectionQuoteAction? = null,
 ) {
     val preview = source.preview
     val model = source.model
@@ -560,6 +561,7 @@ fun PdfViewerPage(
                 key(readyDocument, dark) {
                     val pdfState = rememberPdfViewerState()
                     val currentViewportWidthPx by rememberUpdatedState(viewportWidthPx)
+                    val currentSelectionQuote by rememberUpdatedState(selectionQuote)
                     var visiblePageWidthPt by remember(readyDocument) { mutableStateOf(0) }
                     LaunchedEffect(
                         readyDocument,
@@ -613,6 +615,29 @@ fun PdfViewerPage(
                             isImageSelectionEnabled = false,
                             minZoom = PdfMinZoom,
                             maxZoom = PdfMaxZoom,
+                            appendContextMenuComponents = {
+                                val action = currentSelectionQuote
+                                val rawText = pdfSelectedRawText(pdfState.currentSelection)
+                                if (action != null && rawText != null && action.canQuote(rawText)) {
+                                    item(
+                                        key = PdfQuoteMenuKey,
+                                        label = action.label,
+                                        contentDescription = action.label,
+                                    ) {
+                                        val liveAction = currentSelectionQuote
+                                        val liveText = pdfSelectedRawText(pdfState.currentSelection)
+                                        close()
+                                        if (
+                                            liveAction != null &&
+                                                liveText != null &&
+                                                liveAction.canQuote(liveText) &&
+                                                liveAction.onQuote(liveText)
+                                        ) {
+                                            pdfState.clearCurrentSelection()
+                                        }
+                                    }
+                                }
+                            },
                             onUrlLinkClicked = { uri ->
                                 val validated = validatePdfExternalLink(uri)
                                 if (validated != null) {

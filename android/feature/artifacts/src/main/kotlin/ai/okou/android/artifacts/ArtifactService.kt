@@ -238,6 +238,7 @@ data class ArtifactAccess(
     val previewOnly: Boolean = false,
     val linkSource: ArtifactLinkSource.File? = null,
     val fileId: String? = null,
+    val artifactId: String? = null,
     val version: String? = if (fileId != null && url != null) imageVersion(fileId, url) else null,
     // Set only for immutable /api/web/file-url uploads; live /artifacts references follow edits
     // while keeping the original target.id.
@@ -565,6 +566,7 @@ class ArtifactService(
                     resolved.artifactId?.let(ArtifactLinkSource::File)
                 else null,
             fileId = resolved.target.id,
+            artifactId = resolved.artifactId?.takeIf { it.isNotBlank() },
             sizeBytes = file.sizeBytes,
         )
     }

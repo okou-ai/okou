@@ -96,6 +96,7 @@ private fun ArtifactDocumentOverlay?.usesImageTransition(): Boolean =
 internal fun ArtifactDocumentHost(
     model: ArtifactCatalogModel,
     wide: Boolean,
+    quoteHandler: ArtifactQuoteHandler? = null,
     root: @Composable () -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
@@ -251,6 +252,7 @@ internal fun ArtifactDocumentHost(
                     onReplaceDocumentVisit = { nextVisit, expanded ->
                         model.previewStore.replaceDocumentOverlayVisit(entry, nextVisit, expanded)
                     },
+                    quoteHandler = quoteHandler,
                 )
             }
         }
