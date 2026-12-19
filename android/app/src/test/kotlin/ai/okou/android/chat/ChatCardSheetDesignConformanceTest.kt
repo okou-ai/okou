@@ -30,6 +30,7 @@ import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
 import ai.okou.android.withKeyboardInput
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -604,6 +606,52 @@ class ChatCardSheetDesignConformanceTest {
             deletedCard.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             deletedCard.assertIsFocused()
         }
+
+    @Test
+    fun mailBounceDetailsExpandsAndCollapsesUnderNormalAndReducedMotion() {
+        val bounces =
+            listOf(
+                    "one@example.com",
+                    "two@example.com",
+                    "three@example.com",
+                    "four@example.com",
+                )
+                .map { recipient ->
+                    MailDraftBounce(
+                        recipient = recipient,
+                        reason = MailDraftBounceReason.MAILBOX_FULL,
+                        bouncedAt = "2026-12-10T12:00:00.000Z",
+                    )
+                }
+        val draft = mailDraft("Bounce test").copy(bounces = bounces)
+        val resolver = compose.activity.contentResolver
+        val previousScale =
+            Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        try {
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            compose.setContent { OkouTheme(dark = false) { MailBounceDetails(draft) } }
+            compose.onNodeWithText("three@example.com", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("2 more bounced addresses").performClick()
+            compose.onNodeWithText("three@example.com", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("four@example.com", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Show less").performClick()
+            compose.onNodeWithText("three@example.com", substring = true).assertDoesNotExist()
+
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+            compose.activityRule.scenario.recreate()
+            compose.setContent { OkouTheme(dark = false) { MailBounceDetails(draft) } }
+            compose.onNodeWithText("2 more bounced addresses").performClick()
+            compose.onNodeWithText("four@example.com", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Show less").performClick()
+            compose.onNodeWithText("four@example.com", substring = true).assertDoesNotExist()
+        } finally {
+            Settings.Global.putFloat(
+                resolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                previousScale,
+            )
+        }
+    }
 
     private fun oauthMethod() =
         ConnectorAuthMethod(

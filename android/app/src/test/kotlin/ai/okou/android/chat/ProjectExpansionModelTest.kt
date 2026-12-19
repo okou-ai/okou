@@ -200,15 +200,15 @@ class ProjectExpansionModelTest {
     private suspend fun withStore(file: File, exercise: suspend (ProjectExpansionStore) -> Unit) =
         coroutineScope {
             val job = Job(coroutineContext[Job])
-            val store =
-                ProjectExpansionStore(
-                    PreferenceDataStoreFactory.create(
-                        scope = CoroutineScope(coroutineContext + job),
-                    ) {
-                        file
-                    },
-                )
             try {
+                val store =
+                    ProjectExpansionStore(
+                        PreferenceDataStoreFactory.create(
+                            scope = CoroutineScope(coroutineContext + job),
+                        ) {
+                            file
+                        },
+                    )
                 exercise(store)
             } finally {
                 withContext(NonCancellable) { job.cancelAndJoin() }
@@ -220,12 +220,14 @@ class ProjectExpansionModelTest {
         exercise: suspend (ProjectExpansionModel) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val model = ProjectExpansionModel(store, identity)
+        var model: ProjectExpansionModel? = null
         try {
-            exercise(model)
+            val activeModel = ProjectExpansionModel(store, identity)
+            model = activeModel
+            exercise(activeModel)
         } finally {
             try {
-                model.viewModelScope.cancel()
+                model?.viewModelScope?.cancel()
                 runCurrent()
             } finally {
                 Dispatchers.resetMain()

@@ -159,41 +159,47 @@ internal abstract class PersonalInstructionsModelTestFixture {
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
-        val service = Service()
-        val store =
-            PersonalInstructionsDraftStore(
-                ApplicationProvider.getApplicationContext(),
-                directory(),
-                dispatcher,
-                nowMillis = { testScheduler.currentTime },
-            )
-        val viewModels = mutableListOf<ViewModelStore>()
-        val failures = mutableListOf<Exception>()
-        fun model(clearPrevious: Boolean): PersonalInstructionsModel {
-            if (clearPrevious) viewModels.lastOrNull()?.clear()
-            val owner = ViewModelStore().also { viewModels += it }
-            return ViewModelProvider(
-                owner,
-                viewModelFactory {
-                    initializer {
-                        PersonalInstructionsModel(service, store, identity, { true }, failures::add)
-                    }
-                },
-            )[PersonalInstructionsModel::class.java]
-        }
         try {
-            InstructionsEnv(this, service, store, failures, ::model).action()
-        } finally {
+            val service = Service()
+            val store =
+                PersonalInstructionsDraftStore(
+                    ApplicationProvider.getApplicationContext(),
+                    directory(),
+                    dispatcher,
+                    nowMillis = { testScheduler.currentTime },
+                )
+            val viewModels = mutableListOf<ViewModelStore>()
+            val failures = mutableListOf<Exception>()
+            fun model(clearPrevious: Boolean): PersonalInstructionsModel {
+                if (clearPrevious) viewModels.lastOrNull()?.clear()
+                val owner = ViewModelStore().also { viewModels += it }
+                return ViewModelProvider(
+                    owner,
+                    viewModelFactory {
+                        initializer {
+                            PersonalInstructionsModel(
+                                service,
+                                store,
+                                identity,
+                                { true },
+                                failures::add,
+                            )
+                        }
+                    },
+                )[PersonalInstructionsModel::class.java]
+            }
             try {
+                InstructionsEnv(this, service, store, failures, ::model).action()
+            } finally {
                 try {
                     viewModels.forEach(ViewModelStore::clear)
                     runCurrent()
                 } finally {
                     withContext(NonCancellable) { store.close() }
                 }
-            } finally {
-                Dispatchers.resetMain()
             }
+        } finally {
+            Dispatchers.resetMain()
         }
     }
 }

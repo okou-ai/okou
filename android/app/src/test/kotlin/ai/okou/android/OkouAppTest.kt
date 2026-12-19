@@ -621,6 +621,20 @@ class OkouAppTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w240dp-h450dp")
+    fun compactSettingsShowTheValueBelowTheTitle() {
+        render()
+        compose.openChatListSettings()
+        compose.onNodeWithText("Display mode").performScrollTo().assertIsDisplayed()
+        val title = compose.onNodeWithText("Display mode", useUnmergedTree = true)
+        val value = compose.onNodeWithText("Follow system", useUnmergedTree = true)
+        assertTrue(
+            value.assertIsDisplayed().getUnclippedBoundsInRoot().top >=
+                title.getUnclippedBoundsInRoot().bottom,
+        )
+    }
+
+    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun chatFilterSurvivesSettingsAndBack() {
         render()

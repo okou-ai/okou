@@ -4627,6 +4627,17 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
     }
 
     @Test
+    fun aPopulatedProjectStartsItsOwnChatFromTheRowMenu() {
+        startList()
+        scrollListTo(hasText("Research"))
+        text("Research").performSemanticsAction(SemanticsActions.OnLongClick)
+        node(hasText("Research").and(inTag("workspace_popup"))).assertDoesNotExist()
+        text("New chat in this Project").performClick()
+        node(hasText("Research") and !hasTestTag("composer_destination")).assertExists()
+        assertDisplayed(desc("Send to Research"), tag("message_input"))
+    }
+
+    @Test
     fun successfulProjectRenameClosesWithTheNameReturnedByTheServer() {
         val fixture = chatApp.fixture
         val writeSent = AtomicBoolean()

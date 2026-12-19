@@ -16,6 +16,7 @@ import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.ModelEffort
 import ai.okou.android.textLayoutResult
+import android.os.Build
 import android.os.TransactionTooLargeException
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,6 +65,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -88,8 +90,13 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         )
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @Config(sdk = [32, 35], qualifiers = "en-rUS-w400dp-h800dp")
     fun copyReplyWithoutACodeReaderUsesTheConversationSnackbar() {
+        if (Build.VERSION.SDK_INT == 32) {
+            val app = compose.activity.application
+            shadowOf(app)
+                .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
         val thread = CHAT_PERSONAL
         val reply = "A plain reply with nothing to open."
         fixture.setHistoryEvents(thread, completedReplyEvents(thread, reply))
@@ -143,7 +150,12 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         copy.performClick()
         compose.waitUntil(5_000) { compose.runOnIdle { clipboard.attempts == 1 } }
         val confirmation = compose.onNodeWithText("Reply copied")
-        confirmation.assertDoesNotExist()
+        if (Build.VERSION.SDK_INT == 32) {
+            confirmation.assertIsDisplayed()
+            compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
+        } else {
+            confirmation.assertDoesNotExist()
+        }
         assertEquals(reply, runBlocking { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text })
 
         compose.runOnIdle {
