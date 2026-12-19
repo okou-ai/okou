@@ -4,8 +4,6 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedback
-import ai.okou.android.ContentReadFeedbackDelayMillis
-import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.FeedbackReceipt
@@ -28,7 +26,6 @@ import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.rememberContentPresentationSkeleton
-import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
@@ -226,22 +223,6 @@ fun ComputersCatalogBody(
                 directory.cloudStartedAt,
                 preparing = waitingForWorkspace,
             )
-    val activeRefreshStart =
-        listOfNotNull(
-                directory.directoryStartedAt.takeIf {
-                    sections != null && directory.directoryRefreshing
-                },
-                directory.cloudStartedAt.takeIf {
-                    showCloudCard && directory.cloudUsage != null && directory.cloudRefreshing
-                },
-            )
-            .maxByOrNull { it.elapsedNow() }
-    val showRefreshProgress =
-        rememberContentReadFeedbackAfter(
-            ContentReadFeedbackDelayMillis.takeIf { activeRefreshStart != null },
-            start = activeRefreshStart != null,
-            startedAt = activeRefreshStart,
-        )
 
     val notices =
         listOfNotNull(
@@ -489,11 +470,6 @@ fun ComputersCatalogBody(
                 }
             }
 
-            ContentReadProgress(
-                R.string.computers_loading,
-                visible = showRefreshProgress,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
             key(scope, query) {
                 PaneReadFeedbackHost(
                     notices = notices,

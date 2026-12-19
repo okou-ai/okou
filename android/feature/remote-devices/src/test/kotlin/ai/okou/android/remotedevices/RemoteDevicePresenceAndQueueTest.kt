@@ -188,4 +188,76 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         assertFalse(byConnection.containsId("dev-2"))
         assertTrue(byConnection.containsId("dev-1"))
     }
+
+    @Test
+    fun cancelledProbeAndStalePresenceReprobeOnAllSearchDetailSelection() = runHarness { h ->
+        val first = ownedDevice(id = "dev-1", hostIds = listOf("host-1"))
+        val other = ownedDevice(id = "dev-2", hostIds = listOf("host-2"))
+        h.service.listDevicesHandler = { listOf(first, other) }
+        val firstProbeGate = CompletableDeferred<RemoteDeviceHostPresence>()
+        h.service.hostStatusHandler = { hostId ->
+            if (hostId == "host-1") firstProbeGate.await()
+            else RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00Z")
+        }
+
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(
+            RemoteDeviceHostLiveState.Checking,
+            h.model.uiState.value.presenceByHostId["host-1"]?.state,
+        )
+
+        // Closing cancels the in-flight probe and must not leave an orphaned Checking entry.
+        h.model.setOpen(open = false)
+        runCurrent()
+        assertNull(h.model.uiState.value.presenceByHostId["host-1"])
+
+        // Reopen into All search (fresh cache, catalog closed) -> select dev-1 -> probes host-1.
+        h.service.hostCalls.clear()
+        h.service.hostStatusHandler = {
+            RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline, "2026-12-18T12:01:00Z")
+        }
+        h.model.setOpen(open = true, catalogOpen = false, allSearchOpen = true)
+        runCurrent()
+        assertTrue(h.service.hostCalls.isEmpty())
+
+        h.model.select(first.id)
+        runCurrent()
+        assertEquals(listOf("host-1"), h.service.hostCalls)
+        assertEquals(
+            RemoteDeviceHostLiveState.Offline,
+            h.model.uiState.value.presenceFor(first)?.state,
+        )
+
+        // Foreground return while viewing dev-1 from All search probes only dev-1, not dev-2.
+        h.service.hostCalls.clear()
+        h.service.hostStatusHandler = {
+            RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:02:00Z")
+        }
+        h.model.foregroundChanged(false)
+        h.model.foregroundChanged(true)
+        runCurrent()
+        assertEquals(listOf("host-1"), h.service.hostCalls)
+        assertEquals(
+            RemoteDeviceHostLiveState.Online,
+            h.model.uiState.value.presenceFor(first)?.state,
+        )
+
+        // Leaving and reopening via All search must re-probe stale cached presence on select.
+        h.model.select(null)
+        h.model.setOpen(open = false)
+        h.service.hostCalls.clear()
+        h.service.hostStatusHandler = {
+            RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline, "2026-12-18T12:03:00Z")
+        }
+        h.model.setOpen(open = true, catalogOpen = false, allSearchOpen = true)
+        runCurrent()
+        h.model.select(first.id)
+        runCurrent()
+        assertEquals(listOf("host-1"), h.service.hostCalls)
+        assertEquals(
+            RemoteDeviceHostLiveState.Offline,
+            h.model.uiState.value.presenceFor(first)?.state,
+        )
+    }
 }

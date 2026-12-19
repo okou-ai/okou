@@ -111,7 +111,7 @@ fun ComputerDetailHost(
     wide: Boolean,
     detailAnnouncements: PaneReadAnnouncements,
     onBack: () -> Unit,
-    onDeleted: () -> Unit,
+    onDeleted: (String) -> Unit,
     modifier: Modifier = Modifier,
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
@@ -168,8 +168,20 @@ fun ComputerDetailHost(
         val renameVisible = renameOpen && device != null && device.canManage
         val deleteVisible = deleteDialogOpen && device != null && device.canManage
         val modalVisible = updateVisible || sharingVisible || renameVisible || deleteVisible
-        LaunchedEffect(updateDialogOpen, updateVisible) {
+        LaunchedEffect(
+            updateDialogOpen,
+            updateVisible,
+            sharingOpen,
+            sharingVisible,
+            renameOpen,
+            renameVisible,
+            deleteDialogOpen,
+            deleteVisible,
+        ) {
             if (updateDialogOpen && !updateVisible) updateDialogOpen = false
+            if (sharingOpen && !sharingVisible) sharingOpen = false
+            if (renameOpen && !renameVisible) renameOpen = false
+            if (deleteDialogOpen && !deleteVisible) deleteDialogOpen = false
         }
 
         val refreshNotices =
@@ -354,7 +366,7 @@ fun ComputerDetailHost(
                             saving = sharingPending,
                             actionsEnabled = actionsEnabled,
                             feedback = detailSnackbar,
-                            onLoadMembers = { model?.loadOrgMembers() },
+                            onLoadMembers = { model?.loadOrgMembers(force = true) },
                             onDismiss = { if (!sharingPending) sharingOpen = false },
                             onSave = { audience ->
                                 model?.saveSharing(device.id, audience) { succeeded ->
@@ -388,7 +400,7 @@ fun ComputerDetailHost(
                             onConfirm = {
                                 model?.deleteDevice(device.id) { deleted ->
                                     deleteDialogOpen = false
-                                    if (deleted) onDeleted()
+                                    if (deleted) onDeleted(device.id)
                                 }
                             },
                             confirmEnabled = actionsEnabled,
@@ -833,6 +845,7 @@ private fun ComputerSharingSheet(
 ) {
     LaunchedEffect(deviceId) { onLoadMembers() }
 
+    var edited by remember(deviceId) { mutableStateOf(false) }
     var mode by
         remember(deviceId) {
             mutableStateOf(
@@ -850,28 +863,54 @@ private fun ComputerSharingSheet(
                     ?: emptySet(),
             )
         }
+    LaunchedEffect(currentAudience, edited) {
+        if (!edited) {
+            mode =
+                when (currentAudience) {
+                    RemoteDeviceSharingAudience.Private -> SharingAudienceMode.Private
+                    RemoteDeviceSharingAudience.Organization -> SharingAudienceMode.Organization
+                    is RemoteDeviceSharingAudience.Members -> SharingAudienceMode.Members
+                }
+            selectedIds =
+                (currentAudience as? RemoteDeviceSharingAudience.Members)?.userIds?.toSet()
+                    ?: emptySet()
+        }
+    }
 
-    val nextAudience =
-        when (mode) {
-            SharingAudienceMode.Private -> RemoteDeviceSharingAudience.Private
-            SharingAudienceMode.Organization -> RemoteDeviceSharingAudience.Organization
-            SharingAudienceMode.Members -> RemoteDeviceSharingAudience.Members(selectedIds.sorted())
-        }
-    val changed =
-        when {
-            currentAudience is RemoteDeviceSharingAudience.Members &&
-                nextAudience is RemoteDeviceSharingAudience.Members ->
-                currentAudience.userIds.toSet() != nextAudience.userIds.toSet()
-            else -> currentAudience != nextAudience
-        }
-    val valid =
-        nextAudience !is RemoteDeviceSharingAudience.Members || nextAudience.userIds.isNotEmpty()
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
     val otherMembers =
         remember(members, currentUserId) {
             members.orEmpty().filterNot { currentUserId != null && it.userId == currentUserId }
         }
+    val visibleMemberIds =
+        remember(members, otherMembers) {
+            if (members == null) null else otherMembers.mapTo(mutableSetOf()) { it.userId }
+        }
+    val effectiveSelectedIds =
+        if (visibleMemberIds == null) selectedIds
+        else selectedIds.filterTo(mutableSetOf()) { it in visibleMemberIds }
+    val nextAudience =
+        when (mode) {
+            SharingAudienceMode.Private -> RemoteDeviceSharingAudience.Private
+            SharingAudienceMode.Organization -> RemoteDeviceSharingAudience.Organization
+            SharingAudienceMode.Members ->
+                RemoteDeviceSharingAudience.Members(effectiveSelectedIds.sorted())
+        }
+    val changed =
+        when {
+            currentAudience is RemoteDeviceSharingAudience.Members &&
+                nextAudience is RemoteDeviceSharingAudience.Members -> {
+                val currentIds =
+                    if (visibleMemberIds == null) currentAudience.userIds.toSet()
+                    else currentAudience.userIds.filterTo(mutableSetOf()) { it in visibleMemberIds }
+                currentIds != effectiveSelectedIds
+            }
+            else -> currentAudience != nextAudience
+        }
+    val valid =
+        nextAudience !is RemoteDeviceSharingAudience.Members ||
+            nextAudience.userIds.size in 1..RemoteDeviceSharingMaxMembers
 
     SettingsSheet(
         title = stringResource(R.string.computers_sharing),
@@ -906,21 +945,30 @@ private fun ComputerSharingSheet(
                 selected = mode == SharingAudienceMode.Private,
                 enabled = actionsEnabled && !saving,
                 supportingText = null,
-                onClick = { mode = SharingAudienceMode.Private },
+                onClick = {
+                    edited = true
+                    mode = SharingAudienceMode.Private
+                },
             )
             SettingsRadioRow(
                 title = stringResource(R.string.computers_sharing_organization),
                 selected = mode == SharingAudienceMode.Organization,
                 enabled = actionsEnabled && !saving,
                 supportingText = null,
-                onClick = { mode = SharingAudienceMode.Organization },
+                onClick = {
+                    edited = true
+                    mode = SharingAudienceMode.Organization
+                },
             )
             SettingsRadioRow(
                 title = stringResource(R.string.computers_sharing_specific_members),
                 selected = mode == SharingAudienceMode.Members,
                 enabled = actionsEnabled && !saving,
                 supportingText = null,
-                onClick = { mode = SharingAudienceMode.Members },
+                onClick = {
+                    edited = true
+                    mode = SharingAudienceMode.Members
+                },
             )
             if (mode == SharingAudienceMode.Members) {
                 Spacer(Modifier.height(8.dp))
@@ -962,7 +1010,13 @@ private fun ComputerSharingSheet(
                     else -> {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             for (member in otherMembers) {
-                                val checked = member.userId in selectedIds
+                                val checked = member.userId in effectiveSelectedIds
+                                val rowEnabled =
+                                    actionsEnabled &&
+                                        !saving &&
+                                        (checked ||
+                                            effectiveSelectedIds.size <
+                                                RemoteDeviceSharingMaxMembers)
                                 val rowShape = RoundedCornerShape(12.dp)
                                 Row(
                                     Modifier.fillMaxWidth()
@@ -977,9 +1031,10 @@ private fun ComputerSharingSheet(
                                             value = checked,
                                             interactionSource = null,
                                             indication = settingsRowRipple,
-                                            enabled = actionsEnabled && !saving,
+                                            enabled = rowEnabled,
                                             role = Role.Checkbox,
                                             onValueChange = { isChecked ->
+                                                edited = true
                                                 selectedIds =
                                                     if (isChecked) selectedIds + member.userId
                                                     else selectedIds - member.userId
@@ -992,7 +1047,7 @@ private fun ComputerSharingSheet(
                                     Checkbox(
                                         checked = checked,
                                         onCheckedChange = null,
-                                        enabled = actionsEnabled && !saving,
+                                        enabled = rowEnabled,
                                     )
                                     Column(Modifier.weight(1f)) {
                                         Text(

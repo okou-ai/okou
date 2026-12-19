@@ -8,6 +8,7 @@ import ai.okou.android.chat.RemoteDeviceServicePolicy
 import kotlin.time.Instant
 
 const val RemoteDeviceNameMaxLength = 120
+const val RemoteDeviceSharingMaxMembers = 100
 
 private val stableComputerVersionRegex = Regex("^\\d+\\.\\d+\\.\\d+$")
 

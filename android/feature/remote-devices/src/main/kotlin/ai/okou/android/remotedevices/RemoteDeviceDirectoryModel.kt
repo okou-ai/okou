@@ -158,7 +158,7 @@ class RemoteDeviceDirectoryModel(
     private var releasesJob: Job? = null
     private var orgMembersJob: Job? = null
     private val presenceJobs = mutableMapOf<String, Job>()
-    private var presenceGeneration = 0L
+    private val probedHostsThisVisit = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
@@ -278,8 +278,14 @@ class RemoteDeviceDirectoryModel(
                     throw cancelled
                 } catch (error: Exception) {
                     reportIfSessionFailure(error)
+                    val clearData =
+                        error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
                     mutableState.update {
-                        it.copy(orgMembersLoading = false, orgMembersFailed = true)
+                        it.copy(
+                            orgMembers = if (clearData) null else it.orgMembers,
+                            orgMembersLoading = false,
+                            orgMembersFailed = true,
+                        )
                     }
                 } finally {
                     if (orgMembersJob === coroutineContext[Job]) {
@@ -350,7 +356,11 @@ class RemoteDeviceDirectoryModel(
             onResult(false)
             return
         }
-        if (audience is RemoteDeviceSharingAudience.Members && audience.userIds.isEmpty()) {
+        if (
+            audience is RemoteDeviceSharingAudience.Members &&
+                (audience.userIds.isEmpty() ||
+                    audience.userIds.size > RemoteDeviceSharingMaxMembers)
+        ) {
             onResult(false)
             return
         }
@@ -474,6 +484,7 @@ class RemoteDeviceDirectoryModel(
                 service.deleteDevice(deviceId)
                 cancelStaleDirectoryRead()
                 removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
+                probedHostsThisVisit -= removedHostIds
                 mutableState.update { current ->
                     current.copy(
                         devices = current.devices?.filterNot { it.id == deviceId },
@@ -622,12 +633,17 @@ class RemoteDeviceDirectoryModel(
         releasesJob = null
         presenceJobs.values.forEach { it.cancel() }
         presenceJobs.clear()
+        probedHostsThisVisit.clear()
         mutableState.update {
             it.copy(
                 directoryRefreshing = false,
                 directoryStartedAt = null,
                 cloudRefreshing = false,
                 cloudStartedAt = null,
+                presenceByHostId =
+                    it.presenceByHostId.filterValues { presence ->
+                        presence.state != RemoteDeviceHostLiveState.Checking
+                    },
             )
         }
     }
@@ -661,8 +677,17 @@ class RemoteDeviceDirectoryModel(
                 try {
                     val devices = readWithBoundedRetry({ canLoad() }) { service.listDevices() }
                     applyConfirmedDevices(devices)
-                    if (canLoad() && (catalogOpen || selectedDeviceId != null)) {
-                        refreshOwnedHostPresences(devices)
+                    if (canLoad()) {
+                        if (catalogOpen) {
+                            refreshOwnedHostPresences(devices)
+                        } else {
+                            val selected = selectedDeviceId?.let { id ->
+                                devices.firstOrNull { it.id == id }
+                            }
+                            if (selected != null && !selected.sharedWithMe) {
+                                refreshDeviceHostPresences(selected, force = true)
+                            }
+                        }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -708,6 +733,7 @@ class RemoteDeviceDirectoryModel(
                 .filterNot { it.sharedWithMe }
                 .flatMap { it.connections.asSequence() }
                 .mapTo(mutableSetOf()) { it.id }
+        probedHostsThisVisit.retainAll(ownedHostIds)
         val byId = devices.associateBy { it.id }
         mutableState.update { current ->
             val retainedUpdating =
@@ -740,25 +766,22 @@ class RemoteDeviceDirectoryModel(
         val validIds = ownedHosts.mapTo(mutableSetOf()) { it.id }
         val staleIds = presenceJobs.keys - validIds
         staleIds.forEach { presenceJobs.remove(it)?.cancel() }
-        val generation = ++presenceGeneration
+        probedHostsThisVisit.retainAll(validIds)
         for (connection in ownedHosts) {
-            launchHostPresenceProbe(connection, generation)
+            launchHostPresenceProbe(connection)
         }
     }
 
     private fun refreshDeviceHostPresences(device: RemoteDeviceItem, force: Boolean) {
         if (!canLoad() || device.sharedWithMe) return
-        val generation = if (force) ++presenceGeneration else presenceGeneration
         for (connection in device.connections) {
-            if (!force && connection.id in mutableState.value.presenceByHostId) continue
-            launchHostPresenceProbe(connection, generation)
+            if (!force && connection.id in probedHostsThisVisit) continue
+            launchHostPresenceProbe(connection)
         }
     }
 
-    private fun launchHostPresenceProbe(
-        connection: RemoteDeviceConnectionInfo,
-        generation: Long,
-    ) {
+    private fun launchHostPresenceProbe(connection: RemoteDeviceConnectionInfo) {
+        probedHostsThisVisit += connection.id
         presenceJobs.remove(connection.id)?.cancel()
         mutableState.update { current ->
             if (connection.id in current.presenceByHostId) {
@@ -779,7 +802,9 @@ class RemoteDeviceDirectoryModel(
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
                     val presence = service.hostPresence(connection.id)
-                    if (!canLoad() || generation < presenceGeneration) return@launch
+                    if (!canLoad() || presenceJobs[connection.id] !== coroutineContext[Job]) {
+                        return@launch
+                    }
                     mutableState.update { current ->
                         current.copy(
                             presenceByHostId =
@@ -790,7 +815,9 @@ class RemoteDeviceDirectoryModel(
                     throw cancelled
                 } catch (error: Exception) {
                     reportIfSessionFailure(error)
-                    if (!canLoad() || generation < presenceGeneration) return@launch
+                    if (!canLoad() || presenceJobs[connection.id] !== coroutineContext[Job]) {
+                        return@launch
+                    }
                     mutableState.update { current ->
                         current.copy(
                             presenceByHostId =
@@ -801,6 +828,10 @@ class RemoteDeviceDirectoryModel(
                                             lastSeenAt = connection.lastSeenAt,
                                         )),
                         )
+                    }
+                } finally {
+                    if (presenceJobs[connection.id] === coroutineContext[Job]) {
+                        presenceJobs.remove(connection.id)
                     }
                 }
             }

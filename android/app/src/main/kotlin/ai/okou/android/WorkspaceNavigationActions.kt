@@ -677,13 +677,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
     }
 
-    fun handleDeletedHubComputer() {
+    fun handleDeletedHubComputer(deletedId: String) {
+        if (state.computersDirectory.deviceId != deletedId) return
         platform.focus.clearFocus()
         platform.keyboard?.hide()
-        val deviceId = state.computersDirectory.deviceId
-        if (deviceId != null && state.activeHubSearch.type == WorkspaceSearchType.Computers) {
+        if (state.activeHubSearch.type == WorkspaceSearchType.Computers) {
             chrome.computersReturnFocus.returningFrom(
-                computerRowKey(deviceId),
+                computerRowKey(deletedId),
                 platform.returnInputMode.inputMode,
                 keyboardOnly = false,
                 previousIndex = chrome.computersOpeningRow?.index,

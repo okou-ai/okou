@@ -944,7 +944,11 @@ internal fun WorkspaceHubStandalone(
                             actionsEnabled = actionsEnabled,
                             startupRecovery = startupRecovery,
                             onBack = ::closeComputerDetail,
-                            onDeleted = ::closeComputerDetail,
+                            onDeleted = { deletedId ->
+                                if (computersDirectory.deviceId == deletedId) {
+                                    closeComputerDetail()
+                                }
+                            },
                         )
                     }
                 HubDetailKind.Artifact ->

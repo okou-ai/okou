@@ -206,6 +206,29 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         h.model.loadOrgMembers()
         runCurrent()
         assertEquals(callsAfterLoad, h.service.orgMemberCalls)
+
+        // Forced reload refreshes cached members and clears cache on access loss
+        val refreshed =
+            members +
+                WorkspaceMemberSummary(
+                    userId = "u-2",
+                    email = "bob@okou.ai",
+                    firstName = "Bob",
+                    lastName = "Lin",
+                    imageUrl = "",
+                    isAdmin = false,
+                )
+        h.service.orgMembersHandler = { refreshed }
+        h.model.loadOrgMembers(force = true)
+        runCurrent()
+        assertEquals(callsAfterLoad + 1, h.service.orgMemberCalls)
+        assertEquals(refreshed, h.model.uiState.value.orgMembers)
+
+        h.service.orgMembersHandler = { throw ApiFailure.Http(403, null, "Forbidden", null) }
+        h.model.loadOrgMembers(force = true)
+        runCurrent()
+        assertNull(h.model.uiState.value.orgMembers)
+        assertTrue(h.model.uiState.value.orgMembersFailed)
     }
 
     @Test

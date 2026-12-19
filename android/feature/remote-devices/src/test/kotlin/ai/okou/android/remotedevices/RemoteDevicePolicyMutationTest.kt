@@ -151,6 +151,11 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         h.model.saveSharing(mine.id, RemoteDeviceSharingAudience.Members(emptyList())) {
             emptyMembersResult = it
         }
+        var tooManyMembersResult = true
+        val overLimit = (1..(RemoteDeviceSharingMaxMembers + 1)).map { "u-$it" }
+        h.model.saveSharing(mine.id, RemoteDeviceSharingAudience.Members(overLimit)) {
+            tooManyMembersResult = it
+        }
         var sharedDeviceResult = true
         h.model.saveSharing(shared.id, RemoteDeviceSharingAudience.Private) {
             sharedDeviceResult = it
@@ -158,6 +163,7 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         runCurrent()
 
         assertFalse(emptyMembersResult)
+        assertFalse(tooManyMembersResult)
         assertFalse(sharedDeviceResult)
         assertTrue(h.service.sharingCalls.isEmpty())
     }

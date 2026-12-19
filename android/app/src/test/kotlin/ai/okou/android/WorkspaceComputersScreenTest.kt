@@ -30,6 +30,8 @@ import ai.okou.android.remotedevices.formatRemoteDeviceDuration
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -80,6 +82,8 @@ class WorkspaceComputersScreenTest {
                 WorkspaceMemberSummary("user-2", "bob@okou.ai", "Bob", "Lee", "", false),
             ),
     ) : RemoteDeviceDirectoryService {
+        val sharingCalls = mutableListOf<Triple<String, RemoteDeviceSharingAudience, Boolean>>()
+
         override suspend fun listDevices(): List<RemoteDeviceItem> = devices
 
         override suspend fun releases(): RemoteDeviceReleasesInfo = releases
@@ -102,7 +106,9 @@ class WorkspaceComputersScreenTest {
             deviceId: String,
             audience: RemoteDeviceSharingAudience,
             requireReverification: Boolean,
-        ) = Unit
+        ) {
+            sharingCalls += Triple(deviceId, audience, requireReverification)
+        }
 
         override suspend fun renameDevice(deviceId: String, displayName: String): String =
             displayName
@@ -441,6 +447,70 @@ class WorkspaceComputersScreenTest {
 
         compose.onNodeWithTag("cloud-manage-limit").assertIsDisplayed()
         compose.onNodeWithText("Couldn’t load cloud computer status").assertIsDisplayed()
+    }
+
+    @Test
+    fun sharingSheetFiltersRemovedMembersOutOfSelectionAndSubmission() {
+        val service =
+            StubDirectoryService(
+                devices =
+                    listOf(
+                        ownedDevice()
+                            .copy(
+                                sharing =
+                                    RemoteDeviceSharingAudience.Members(
+                                        listOf("user-2", "removed-member"),
+                                    ),
+                            ),
+                    ),
+                members =
+                    listOf(
+                        WorkspaceMemberSummary("user-1", "me@okou.ai", "You", null, "", true),
+                        WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false),
+                        WorkspaceMemberSummary("user-3", "bob@okou.ai", "Bob", null, "", false),
+                    ),
+            )
+        val model = buildModel(service)
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceHubStandalone(
+                    initialType = WorkspaceSearchType.Computers,
+                    computers = model,
+                    currentUserId = "user-1",
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(computerRowKey("dev-owned")).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("computer-sharing-row").performScrollTo().performClick()
+        compose.waitForIdle()
+
+        // Initially unchanged: Save stays disabled even though removed-member is absent.
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+
+        // Unchecking the only remaining org member leaves zero valid recipients -> Save disabled.
+        compose.onNodeWithText("Alice").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+
+        // Selecting Bob submits only valid current org members (without removed-member).
+        compose.onNodeWithText("Bob").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        compose.waitForIdle()
+
+        assertEquals(
+            listOf(
+                Triple(
+                    "dev-owned",
+                    RemoteDeviceSharingAudience.Members(listOf("user-3")),
+                    true,
+                ),
+            ),
+            service.sharingCalls,
+        )
     }
 
     @Test
