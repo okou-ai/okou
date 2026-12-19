@@ -2,6 +2,7 @@ import SwiftUI
 
 extension EnvironmentValues {
   @Entry var imagePreviewPan: (@MainActor (UIPanGestureRecognizer) -> Void)?
+  @Entry var imagePreviewInMotion: Bool?
 }
 
 /// Keep the presenting chat under the image as it follows a one-finger vertical drag.
@@ -11,6 +12,7 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var dragOffset: CGFloat = 0
   @State private var startedDown = true
+  @State private var inMotion = false
   @State private var isLeaving = false
 
   var body: some View {
@@ -21,6 +23,7 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
       let bottomRadius = OkouRadius.sheet * progress
       content()
         .environment(\.imagePreviewPan, { handle($0, height: height) })
+        .environment(\.imagePreviewInMotion, inMotion)
         // Keep the same top edge at rest and in flight. A background that extends into
         // the status bar only while touching it would jump on the first frame of a drag.
         .padding(.top, OkouSpace.xs)
@@ -54,7 +57,10 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
     guard !isLeaving else { return }
     let window = pan.view?.window
     var translation = pan.translation(in: window)
-    if pan.state == .began { startedDown = pan.velocity(in: window).y >= 0 }
+    if pan.state == .began {
+      startedDown = pan.velocity(in: window).y >= 0
+      inMotion = true
+    }
     // Returning past the starting point cancels this pull, even on a fast reversal.
     translation.y = startedDown ? max(0, translation.y) : min(0, translation.y)
     switch pan.state {
@@ -83,7 +89,11 @@ struct ImagePreviewSwipeDismiss<Content: View>: View {
   }
 
   private func settle() {
-    withAnimation(reduceMotion ? nil : OkouMotion.disclosure) { dragOffset = 0 }
+    withAnimation(reduceMotion ? nil : OkouMotion.disclosure, completionCriteria: .removed) {
+      dragOffset = 0
+    } completion: {
+      if dragOffset == 0 { inMotion = false }
+    }
   }
 }
 

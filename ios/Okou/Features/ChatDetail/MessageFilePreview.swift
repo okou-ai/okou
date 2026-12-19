@@ -24,7 +24,8 @@ extension View {
 
 /// Shared navigation and actions for uploaded attachments and generated results.
 struct MessagePreviewSheet<Content: View, Actions: View>: View {
-  @Environment(\.imagePreviewPan) private var imagePreviewPan
+  @Environment(\.imagePreviewInMotion) private var inMotion
+  @State private var restingHeight: CGFloat?
   let title: String
   let dismiss: () -> Void
   var imageNavigation: MessageImageNavigation?
@@ -34,11 +35,8 @@ struct MessagePreviewSheet<Content: View, Actions: View>: View {
 
   var body: some View {
     NavigationStack {
-      pageContent
+      viewport
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The image cover already reserves the home indicator inset. Applying it again
-        // inside the moving navigation stack would recenter the photo during the drag.
-        .ignoresSafeArea(.container, edges: imagePreviewPan == nil ? [] : .bottom)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -51,6 +49,24 @@ struct MessagePreviewSheet<Content: View, Actions: View>: View {
           ToolbarSpacer(.fixed, placement: .topBarTrailing)
           OkouCloseToolbarItem(action: dismiss)
         }
+    }
+  }
+
+  // UIKit updates the navigation stack's safe area as it moves past the home indicator.
+  // Keep the photo and page counter in their resting positions until the pull finishes.
+  @ViewBuilder private var viewport: some View {
+    if let inMotion {
+      GeometryReader { geometry in
+        let size = geometry.size
+        let height = inMotion ? restingHeight ?? size.height : size.height
+        pageContent
+          .frame(width: size.width, height: height)
+          .onChange(of: size.height, initial: true) { _, height in
+            if !inMotion && height > 0 { restingHeight = height }
+          }
+      }
+    } else {
+      pageContent
     }
   }
 
