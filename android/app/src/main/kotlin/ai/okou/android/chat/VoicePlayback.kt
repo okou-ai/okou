@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.MediaStream
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
@@ -209,29 +210,31 @@ internal fun VoicePlayer(
             }
         }
     }
-    IconButton(
-        onClick = {
-            if (active) stop()
-            else if (playback != null && !playback.recording) {
-                failed = false
-                playback.active = owner
-            }
-        },
-        enabled =
-            enabled &&
-                playback != null &&
-                !playback.recording &&
-                interactive &&
-                (ids.isNotEmpty() || local != null),
-        modifier = Modifier.size(48.dp),
-    ) {
-        Icon(
-            painterResource(
-                if (active) MediaR.drawable.ic_pause else MediaR.drawable.ic_play_arrow,
-            ),
-            stringResource(if (active) R.string.voice_pause else R.string.voice_play),
-            modifier = Modifier.contentFade(active),
-        )
+    WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+        IconButton(
+            onClick = {
+                if (active) stop()
+                else if (playback != null && !playback.recording) {
+                    failed = false
+                    playback.active = owner
+                }
+            },
+            enabled =
+                enabled &&
+                    playback != null &&
+                    !playback.recording &&
+                    interactive &&
+                    (ids.isNotEmpty() || local != null),
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                painterResource(
+                    if (active) MediaR.drawable.ic_pause else MediaR.drawable.ic_play_arrow,
+                ),
+                stringResource(if (active) R.string.voice_pause else R.string.voice_play),
+                modifier = Modifier.contentFade(active),
+            )
+        }
     }
     val label =
         if (failed) stringResource(R.string.voice_play_failed)

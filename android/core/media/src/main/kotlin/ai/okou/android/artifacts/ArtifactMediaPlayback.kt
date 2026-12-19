@@ -498,7 +498,7 @@ fun MediaPlaybackControlBar(
                     reducedMotion = reducedMotion,
                 )
             }
-            content()
+            WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) { content() }
         }
     }
 
@@ -655,17 +655,19 @@ fun MediaPlaybackControlBar(
                     else -> R.string.artifact_mute
                 },
             )
-        IconButton(
-            onClick = controller.toggleMuted,
-            enabled = active && !audioTrackMissing,
-            modifier = Modifier.testTag("artifact_media_mute"),
-        ) {
-            Icon(
-                painterResource(
-                    if (showMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
-                ),
-                contentDescription = muteDescription,
-            )
+        WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface) {
+            IconButton(
+                onClick = controller.toggleMuted,
+                enabled = active && !audioTrackMissing,
+                modifier = Modifier.testTag("artifact_media_mute"),
+            ) {
+                Icon(
+                    painterResource(
+                        if (showMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+                    ),
+                    contentDescription = muteDescription,
+                )
+            }
         }
     }
 
