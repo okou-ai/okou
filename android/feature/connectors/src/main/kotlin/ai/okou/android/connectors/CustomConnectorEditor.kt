@@ -1,5 +1,6 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.FormFieldValidation
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
@@ -20,6 +21,7 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
@@ -33,13 +35,14 @@ import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import ai.okou.android.workspaceSearchFocusOutline
 import android.net.Uri
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,7 +51,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -56,7 +58,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -74,12 +78,15 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -135,6 +142,28 @@ internal fun CustomConnectorEditorScreen(
     val copySnackbar = remember(session) { SnackbarHostState() }
     DisposableEffect(copyJob) { onDispose { copyJob.cancel() } }
 
+    val window = LocalActivity.current?.window
+    val protectClientSecret =
+        LocalDestinationInteractive.current &&
+            session.authMode == CustomConnectorAuthMode.OAuth &&
+            session.oauthClientAuth != CustomConnectorOAuthTokenEndpointAuthMethod.None
+    DisposableEffect(window, protectClientSecret) {
+        if (window == null || !protectClientSecret) {
+            onDispose {}
+        } else {
+            val hadSecure =
+                (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+            if (!hadSecure) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            onDispose {
+                if (!hadSecure) {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+        }
+    }
+
     val editRevoked = session.isEditing && session.baseline?.canEdit == false
     val editUnavailable = editorState.problem == CustomConnectorSaveProblem.Unavailable
     val editable = actionsEnabled && !editorState.saving && !editRevoked && !editUnavailable
@@ -177,6 +206,16 @@ internal fun CustomConnectorEditorScreen(
             onDismissPendingExit()
         }
     }
+    val activeKind = session.baseline?.kind ?: session.kind
+    val prefixesFocusRequester = remember(session) { FocusRequester() }
+    LaunchedWhenInteractive(editorState.problem, activeKind) {
+        if (
+            activeKind == CustomConnectorKind.Http &&
+                editorState.problem == CustomConnectorSaveProblem.InvalidPrefix
+        ) {
+            prefixesFocusRequester.requestFocus()
+        }
+    }
     LaunchedEffect(model, session, editorState.problem) {
         if (editorState.problem == CustomConnectorSaveProblem.InvalidPrefix) {
             snapshotFlow { session.prefixesRaw.text.toString() }
@@ -208,7 +247,7 @@ internal fun CustomConnectorEditorScreen(
                 R.string.connector_network_failed
             editorState.problem == CustomConnectorSaveProblem.Failed ->
                 if (session.isCreate) R.string.connector_custom_create_failed
-                else R.string.connector_custom_edit_failed
+                else UiR.string.chat_rename_save_failed
             else -> null
         }
 
@@ -274,10 +313,28 @@ internal fun CustomConnectorEditorScreen(
                         onPick = launchIconPicker,
                         onRemove = model::removeCustomEditorIcon,
                     )
+                    val requiredError = stringResource(R.string.connector_custom_field_required)
+                    val displayNameTooLong =
+                        stringResource(
+                            R.string.connector_custom_field_too_long,
+                            CUSTOM_CONNECTOR_DISPLAY_NAME_LIMIT,
+                        )
+                    val displayNameValidation =
+                        rememberBlurValidation(session.displayName) {
+                            val trimmed = session.displayName.text.toString().trim()
+                            when {
+                                trimmed.isEmpty() -> requiredError
+                                trimmed.length > CUSTOM_CONNECTOR_DISPLAY_NAME_LIMIT ->
+                                    displayNameTooLong
+                                else -> null
+                            }
+                        }
                     OkouOutlinedTextField(
                         state = session.displayName,
                         label = stringResource(R.string.connector_custom_display_name),
-                        modifier = Modifier.testTag("custom-connector-name"),
+                        modifier =
+                            Modifier.then(displayNameValidation.focusModifier)
+                                .testTag("custom-connector-name"),
                         enabled = editable,
                         placeholder = {
                             Text(
@@ -285,17 +342,37 @@ internal fun CustomConnectorEditorScreen(
                                 style = connectorBodyType(),
                             )
                         },
+                        supportingText = displayNameValidation.errorMessage,
                         reserveSupportingSpace = false,
+                        isError = displayNameValidation.errorMessage != null,
+                        inputTransformation = displayNameValidation.inputTransformation,
                     )
-                    val activeKind = session.baseline?.kind ?: session.kind
                     when (activeKind) {
                         CustomConnectorKind.Http -> {
                             val invalidPrefix =
                                 editorState.problem == CustomConnectorSaveProblem.InvalidPrefix
+                            val prefixesValidation =
+                                rememberBlurValidation(session.prefixesRaw) {
+                                    if (
+                                        splitNonEmptyLines(session.prefixesRaw.text.toString())
+                                            .isEmpty()
+                                    ) {
+                                        requiredError
+                                    } else null
+                                }
+                            val prefixError =
+                                if (invalidPrefix) {
+                                    stringResource(R.string.connector_custom_prefixes_invalid)
+                                } else {
+                                    prefixesValidation.errorMessage
+                                }
                             OkouOutlinedTextField(
                                 state = session.prefixesRaw,
                                 label = stringResource(R.string.connector_custom_prefixes),
-                                modifier = Modifier.testTag("custom-connector-prefixes"),
+                                modifier =
+                                    Modifier.focusRequester(prefixesFocusRequester)
+                                        .then(prefixesValidation.focusModifier)
+                                        .testTag("custom-connector-prefixes"),
                                 enabled = editable,
                                 placeholder = {
                                     Text(
@@ -306,15 +383,11 @@ internal fun CustomConnectorEditorScreen(
                                     )
                                 },
                                 supportingText =
-                                    stringResource(
-                                        if (invalidPrefix) {
-                                            R.string.connector_custom_prefixes_invalid
-                                        } else {
-                                            R.string.connector_custom_prefixes_help
-                                        },
-                                    ),
+                                    prefixError
+                                        ?: stringResource(R.string.connector_custom_prefixes_help),
                                 reserveSupportingSpace = true,
-                                isError = invalidPrefix,
+                                isError = prefixError != null,
+                                inputTransformation = prefixesValidation.inputTransformation,
                                 keyboardOptions =
                                     KeyboardOptions(
                                         autoCorrectEnabled = false,
@@ -328,10 +401,27 @@ internal fun CustomConnectorEditorScreen(
                             )
                         }
                         CustomConnectorKind.Mcp -> {
+                            val mcpEndpointTooLong =
+                                stringResource(
+                                    R.string.connector_custom_field_too_long,
+                                    CUSTOM_CONNECTOR_MCP_ENDPOINT_LIMIT,
+                                )
+                            val mcpEndpointValidation =
+                                rememberBlurValidation(session.mcpEndpoint) {
+                                    val trimmed = session.mcpEndpoint.text.toString().trim()
+                                    when {
+                                        trimmed.isEmpty() -> requiredError
+                                        trimmed.length > CUSTOM_CONNECTOR_MCP_ENDPOINT_LIMIT ->
+                                            mcpEndpointTooLong
+                                        else -> null
+                                    }
+                                }
                             OkouOutlinedTextField(
                                 state = session.mcpEndpoint,
                                 label = stringResource(R.string.connector_custom_mcp_endpoint),
-                                modifier = Modifier.testTag("custom-connector-mcp-endpoint"),
+                                modifier =
+                                    Modifier.then(mcpEndpointValidation.focusModifier)
+                                        .testTag("custom-connector-mcp-endpoint"),
                                 enabled = editable,
                                 placeholder = {
                                     Text(
@@ -341,7 +431,10 @@ internal fun CustomConnectorEditorScreen(
                                         style = connectorBodyType(),
                                     )
                                 },
+                                supportingText = mcpEndpointValidation.errorMessage,
                                 reserveSupportingSpace = false,
+                                isError = mcpEndpointValidation.errorMessage != null,
+                                inputTransformation = mcpEndpointValidation.inputTransformation,
                                 keyboardOptions =
                                     KeyboardOptions(
                                         autoCorrectEnabled = false,
@@ -784,6 +877,17 @@ private fun CustomConnectorManualAuthSection(
     }
     val headerLabel = stringResource(R.string.connector_custom_injection_header)
     val queryLabel = stringResource(R.string.connector_custom_injection_query)
+    val requiredError = stringResource(R.string.connector_custom_field_required)
+    val nameTooLong =
+        stringResource(
+            R.string.connector_custom_field_too_long,
+            CUSTOM_CONNECTOR_INJECTION_NAME_LIMIT,
+        )
+    val templateTooLong =
+        stringResource(
+            R.string.connector_custom_field_too_long,
+            CUSTOM_CONNECTOR_INJECTION_TEMPLATE_LIMIT,
+        )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             stringResource(R.string.connector_custom_auth_manual_help),
@@ -884,6 +988,26 @@ private fun CustomConnectorManualAuthSection(
                             }
                         }
                     }
+                    val nameValidation =
+                        rememberBlurValidation(row.nameState) {
+                            val trimmed = row.nameState.text.toString().trim()
+                            when {
+                                trimmed.isEmpty() -> requiredError
+                                trimmed.length > CUSTOM_CONNECTOR_INJECTION_NAME_LIMIT ->
+                                    nameTooLong
+                                else -> null
+                            }
+                        }
+                    val valueValidation =
+                        rememberBlurValidation(row.valueTemplateState) {
+                            val raw = row.valueTemplateState.text.toString()
+                            when {
+                                raw.trim().isEmpty() -> requiredError
+                                expandedInjectionTemplateLength(raw) >
+                                    CUSTOM_CONNECTOR_INJECTION_TEMPLATE_LIMIT -> templateTooLong
+                                else -> null
+                            }
+                        }
                     OkouOutlinedTextField(
                         state = row.nameState,
                         label =
@@ -894,9 +1018,14 @@ private fun CustomConnectorManualAuthSection(
                                     R.string.connector_custom_injection_query_name
                                 },
                             ),
-                        modifier = Modifier.testTag("custom-connector-injection-name-$index"),
+                        modifier =
+                            Modifier.then(nameValidation.focusModifier)
+                                .testTag("custom-connector-injection-name-$index"),
                         enabled = enabled,
+                        supportingText = nameValidation.errorMessage,
                         reserveSupportingSpace = false,
+                        isError = nameValidation.errorMessage != null,
+                        inputTransformation = nameValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                     )
                     OkouOutlinedTextField(
@@ -909,19 +1038,35 @@ private fun CustomConnectorManualAuthSection(
                                     R.string.connector_custom_injection_query_value
                                 },
                             ),
-                        modifier = Modifier.testTag("custom-connector-injection-value-$index"),
+                        modifier =
+                            Modifier.then(valueValidation.focusModifier)
+                                .testTag("custom-connector-injection-value-$index"),
                         enabled = enabled,
+                        supportingText = valueValidation.errorMessage,
                         reserveSupportingSpace = false,
+                        isError = valueValidation.errorMessage != null,
+                        inputTransformation = valueValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                     )
                 }
             }
         }
-        Text(
-            stringResource(R.string.connector_custom_injection_secret_help),
-            style = connectorFeedbackType(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (session.hasSecretPlaceholder) {
+            Text(
+                stringResource(R.string.connector_custom_injection_secret_help),
+                style = connectorFeedbackType(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                stringResource(R.string.connector_custom_injection_secret_missing),
+                modifier =
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("custom-connector-injection-secret-error"),
+                style = connectorFeedbackType(),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         if (session.hasDuplicateInjections) {
             Text(
                 stringResource(R.string.connector_custom_injection_duplicate_error),
@@ -956,13 +1101,76 @@ private fun CustomConnectorOAuthSection(
     val pkceNoneLabel = stringResource(R.string.connector_custom_oauth_pkce_none)
     val expandedLabel = stringResource(R.string.connector_permissions_expanded)
     val collapsedLabel = stringResource(R.string.connector_permissions_collapsed)
-    var showClientSecret by remember(session) { mutableStateOf(false) }
+    val requiredError = stringResource(R.string.connector_custom_field_required)
+    val urlTooLong =
+        stringResource(R.string.connector_custom_field_too_long, CUSTOM_CONNECTOR_OAUTH_URL_LIMIT)
+    val clientIdTooLong =
+        stringResource(
+            R.string.connector_custom_field_too_long,
+            CUSTOM_CONNECTOR_OAUTH_CLIENT_ID_LIMIT,
+        )
+    val clientSecretTooLong =
+        stringResource(
+            R.string.connector_custom_field_too_long,
+            CUSTOM_CONNECTOR_OAUTH_CLIENT_SECRET_LIMIT,
+        )
+    val scopesTooMany =
+        stringResource(
+            R.string.connector_custom_oauth_scopes_too_many,
+            CUSTOM_CONNECTOR_OAUTH_SCOPES_MAX_COUNT,
+        )
+    val scopeTooLong =
+        stringResource(
+            R.string.connector_custom_field_too_long,
+            CUSTOM_CONNECTOR_OAUTH_SCOPE_MAX_LENGTH,
+        )
+    val paramTooLong =
+        stringResource(R.string.connector_custom_field_too_long, CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT)
+    val secretReenterHelp = stringResource(R.string.connector_custom_oauth_secret_reenter_help)
+    var showClientSecret by remember(session, session.oauthClientAuth) { mutableStateOf(false) }
 
     fun clientAuthLabel(method: CustomConnectorOAuthTokenEndpointAuthMethod): String =
         when (method) {
             CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost -> postLabel
             CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretBasic -> basicLabel
             CustomConnectorOAuthTokenEndpointAuthMethod.None -> publicLabel
+        }
+
+    val authUrlValidation =
+        rememberBlurValidation(session.oauthAuthorizationUrl) {
+            val trimmed = session.oauthAuthorizationUrl.text.toString().trim()
+            when {
+                trimmed.isEmpty() -> requiredError
+                trimmed.length > CUSTOM_CONNECTOR_OAUTH_URL_LIMIT -> urlTooLong
+                else -> null
+            }
+        }
+    val tokenUrlValidation =
+        rememberBlurValidation(session.oauthTokenUrl) {
+            val trimmed = session.oauthTokenUrl.text.toString().trim()
+            when {
+                trimmed.isEmpty() -> requiredError
+                trimmed.length > CUSTOM_CONNECTOR_OAUTH_URL_LIMIT -> urlTooLong
+                else -> null
+            }
+        }
+    val clientIdValidation =
+        rememberBlurValidation(session.oauthClientId) {
+            val trimmed = session.oauthClientId.text.toString().trim()
+            when {
+                trimmed.isEmpty() -> requiredError
+                trimmed.length > CUSTOM_CONNECTOR_OAUTH_CLIENT_ID_LIMIT -> clientIdTooLong
+                else -> null
+            }
+        }
+    val scopesValidation =
+        rememberBlurValidation(session.oauthScopesRaw) {
+            val scopes = splitWhitespaceTokens(session.oauthScopesRaw.text.toString())
+            when {
+                scopes.size > CUSTOM_CONNECTOR_OAUTH_SCOPES_MAX_COUNT -> scopesTooMany
+                scopes.any { it.length > CUSTOM_CONNECTOR_OAUTH_SCOPE_MAX_LENGTH } -> scopeTooLong
+                else -> null
+            }
         }
 
     Column(verticalArrangement = Arrangement.spacedBy(OkouFormLayout.GroupGap)) {
@@ -974,7 +1182,9 @@ private fun CustomConnectorOAuthSection(
         OkouOutlinedTextField(
             state = session.oauthAuthorizationUrl,
             label = stringResource(R.string.connector_custom_oauth_authorization_url),
-            modifier = Modifier.testTag("custom-connector-oauth-auth-url"),
+            modifier =
+                Modifier.then(authUrlValidation.focusModifier)
+                    .testTag("custom-connector-oauth-auth-url"),
             enabled = enabled,
             placeholder = {
                 Text(
@@ -982,14 +1192,19 @@ private fun CustomConnectorOAuthSection(
                     style = connectorBodyType(),
                 )
             },
+            supportingText = authUrlValidation.errorMessage,
             reserveSupportingSpace = false,
+            isError = authUrlValidation.errorMessage != null,
+            inputTransformation = authUrlValidation.inputTransformation,
             keyboardOptions =
                 KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
         )
         OkouOutlinedTextField(
             state = session.oauthTokenUrl,
             label = stringResource(R.string.connector_custom_oauth_token_url),
-            modifier = Modifier.testTag("custom-connector-oauth-token-url"),
+            modifier =
+                Modifier.then(tokenUrlValidation.focusModifier)
+                    .testTag("custom-connector-oauth-token-url"),
             enabled = enabled,
             placeholder = {
                 Text(
@@ -997,16 +1212,24 @@ private fun CustomConnectorOAuthSection(
                     style = connectorBodyType(),
                 )
             },
+            supportingText = tokenUrlValidation.errorMessage,
             reserveSupportingSpace = false,
+            isError = tokenUrlValidation.errorMessage != null,
+            inputTransformation = tokenUrlValidation.inputTransformation,
             keyboardOptions =
                 KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
         )
         OkouOutlinedTextField(
             state = session.oauthClientId,
             label = stringResource(R.string.connector_custom_oauth_client_id),
-            modifier = Modifier.testTag("custom-connector-oauth-client-id"),
+            modifier =
+                Modifier.then(clientIdValidation.focusModifier)
+                    .testTag("custom-connector-oauth-client-id"),
             enabled = enabled,
+            supportingText = clientIdValidation.errorMessage,
             reserveSupportingSpace = false,
+            isError = clientIdValidation.errorMessage != null,
+            inputTransformation = clientIdValidation.inputTransformation,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
         )
         Box(Modifier.fillMaxWidth()) {
@@ -1041,6 +1264,21 @@ private fun CustomConnectorOAuthSection(
             }
         }
         if (session.oauthClientAuth != CustomConnectorOAuthTokenEndpointAuthMethod.None) {
+            val hasStoredSecretBaseline =
+                session.baseline?.oauthConfig?.let {
+                    it.tokenEndpointAuthMethod != CustomConnectorOAuthTokenEndpointAuthMethod.None
+                } == true
+            val secretValidation =
+                rememberBlurValidation(session.oauthClientSecret) {
+                    val raw = session.oauthClientSecret.text.toString()
+                    when {
+                        raw.length > CUSTOM_CONNECTOR_OAUTH_CLIENT_SECRET_LIMIT ->
+                            clientSecretTooLong
+                        !session.canKeepStoredClientSecret && raw.trim().isEmpty() ->
+                            if (hasStoredSecretBaseline) secretReenterHelp else requiredError
+                        else -> null
+                    }
+                }
             val secretLabel =
                 stringResource(
                     if (session.canKeepStoredClientSecret) {
@@ -1049,10 +1287,20 @@ private fun CustomConnectorOAuthSection(
                         R.string.connector_custom_oauth_client_secret
                     },
                 )
+            val secretSupporting =
+                when {
+                    secretValidation.errorMessage != null -> secretValidation.errorMessage
+                    session.canKeepStoredClientSecret ->
+                        stringResource(R.string.connector_custom_oauth_keep_secret_help)
+                    session.requiresClientSecretReentry -> secretReenterHelp
+                    else -> null
+                }
             OkouOutlinedSecureTextField(
                 state = session.oauthClientSecret,
                 label = secretLabel,
-                modifier = Modifier.testTag("custom-connector-oauth-client-secret"),
+                modifier =
+                    Modifier.then(secretValidation.focusModifier)
+                        .testTag("custom-connector-oauth-client-secret"),
                 enabled = enabled,
                 trailingIcon = {
                     IconButton(
@@ -1077,11 +1325,10 @@ private fun CustomConnectorOAuthSection(
                         )
                     }
                 },
-                supportingText =
-                    if (session.canKeepStoredClientSecret) {
-                        stringResource(R.string.connector_custom_oauth_keep_secret_help)
-                    } else null,
-                reserveSupportingSpace = session.canKeepStoredClientSecret,
+                supportingText = secretSupporting,
+                reserveSupportingSpace = hasStoredSecretBaseline,
+                isError = secretValidation.errorMessage != null,
+                inputTransformation = secretValidation.inputTransformation,
                 textObfuscationMode =
                     if (showClientSecret) TextObfuscationMode.Visible
                     else TextObfuscationMode.Hidden,
@@ -1090,7 +1337,9 @@ private fun CustomConnectorOAuthSection(
         OkouOutlinedTextField(
             state = session.oauthScopesRaw,
             label = stringResource(R.string.connector_custom_oauth_scopes),
-            modifier = Modifier.testTag("custom-connector-oauth-scopes"),
+            modifier =
+                Modifier.then(scopesValidation.focusModifier)
+                    .testTag("custom-connector-oauth-scopes"),
             enabled = enabled,
             placeholder = {
                 Text(
@@ -1098,8 +1347,12 @@ private fun CustomConnectorOAuthSection(
                     style = connectorBodyType(),
                 )
             },
-            supportingText = stringResource(R.string.connector_custom_oauth_scopes_help),
+            supportingText =
+                scopesValidation.errorMessage
+                    ?: stringResource(R.string.connector_custom_oauth_scopes_help),
             reserveSupportingSpace = true,
+            isError = scopesValidation.errorMessage != null,
+            inputTransformation = scopesValidation.inputTransformation,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 4),
         )
@@ -1149,32 +1402,31 @@ private fun CustomConnectorOAuthSection(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val expanded = session.oauthOptionsExpanded
-            val toggleShape = RoundedCornerShape(8.dp)
-            Row(
+            ConversationTextAction(
+                onClick = { session.oauthOptionsExpanded = !expanded },
                 modifier =
-                    Modifier.heightIn(min = 48.dp)
-                        .updateFocusOutline(toggleShape, MaterialTheme.colorScheme.onSurface)
-                        .clip(toggleShape)
-                        .clickable(role = Role.Button) { session.oauthOptionsExpanded = !expanded }
-                        .padding(vertical = 4.dp)
-                        .semantics {
+                    Modifier.semantics {
                             stateDescription = if (expanded) expandedLabel else collapsedLabel
                         }
                         .testTag("custom-connector-oauth-options-toggle"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    painter = painterResource(UiR.drawable.okou_ic_chevron_right),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp).rotate(if (expanded) 90f else 0f),
-                )
-                Text(
-                    text = stringResource(R.string.connector_custom_oauth_options),
-                    style = connectorFeedbackType(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                role = Role.Button,
+            ) { contentColor ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(UiR.drawable.okou_ic_chevron_right),
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(16.dp).rotate(if (expanded) 90f else 0f),
+                    )
+                    Text(
+                        text = stringResource(R.string.connector_custom_oauth_options),
+                        style = connectorFeedbackType(),
+                        color = contentColor,
+                    )
+                }
             }
             if (expanded) {
                 val publicClient =
@@ -1251,40 +1503,124 @@ private fun CustomConnectorOAuthSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    val resourceValidation =
+                        rememberBlurValidation(session.oauthResource) {
+                            if (
+                                session.oauthResource.text.toString().trim().length >
+                                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
+                            ) {
+                                paramTooLong
+                            } else null
+                        }
+                    val audienceValidation =
+                        rememberBlurValidation(session.oauthAudience) {
+                            if (
+                                session.oauthAudience.text.toString().trim().length >
+                                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
+                            ) {
+                                paramTooLong
+                            } else null
+                        }
+                    val accessTypeValidation =
+                        rememberBlurValidation(session.oauthAccessType) {
+                            if (
+                                session.oauthAccessType.text.toString().trim().length >
+                                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
+                            ) {
+                                paramTooLong
+                            } else null
+                        }
+                    val promptValidation =
+                        rememberBlurValidation(session.oauthPrompt) {
+                            if (
+                                session.oauthPrompt.text.toString().trim().length >
+                                    CUSTOM_CONNECTOR_OAUTH_PARAM_LIMIT
+                            ) {
+                                paramTooLong
+                            } else null
+                        }
                     OkouOutlinedTextField(
                         state = session.oauthResource,
                         label = stringResource(R.string.connector_custom_oauth_resource),
-                        modifier = Modifier.testTag("custom-connector-oauth-resource"),
+                        modifier =
+                            Modifier.then(resourceValidation.focusModifier)
+                                .testTag("custom-connector-oauth-resource"),
                         enabled = enabled,
+                        supportingText = resourceValidation.errorMessage,
                         reserveSupportingSpace = false,
+                        isError = resourceValidation.errorMessage != null,
+                        inputTransformation = resourceValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                     )
                     OkouOutlinedTextField(
                         state = session.oauthAudience,
                         label = stringResource(R.string.connector_custom_oauth_audience),
-                        modifier = Modifier.testTag("custom-connector-oauth-audience"),
+                        modifier =
+                            Modifier.then(audienceValidation.focusModifier)
+                                .testTag("custom-connector-oauth-audience"),
                         enabled = enabled,
+                        supportingText = audienceValidation.errorMessage,
                         reserveSupportingSpace = false,
+                        isError = audienceValidation.errorMessage != null,
+                        inputTransformation = audienceValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                     )
                     OkouOutlinedTextField(
                         state = session.oauthAccessType,
                         label = stringResource(R.string.connector_custom_oauth_access_type),
-                        modifier = Modifier.testTag("custom-connector-oauth-access-type"),
+                        modifier =
+                            Modifier.then(accessTypeValidation.focusModifier)
+                                .testTag("custom-connector-oauth-access-type"),
                         enabled = enabled,
+                        supportingText = accessTypeValidation.errorMessage,
                         reserveSupportingSpace = false,
+                        isError = accessTypeValidation.errorMessage != null,
+                        inputTransformation = accessTypeValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                     )
                     OkouOutlinedTextField(
                         state = session.oauthPrompt,
                         label = stringResource(R.string.connector_custom_oauth_prompt),
-                        modifier = Modifier.testTag("custom-connector-oauth-prompt"),
+                        modifier =
+                            Modifier.then(promptValidation.focusModifier)
+                                .testTag("custom-connector-oauth-prompt"),
                         enabled = enabled,
+                        supportingText = promptValidation.errorMessage,
                         reserveSupportingSpace = false,
+                        isError = promptValidation.errorMessage != null,
+                        inputTransformation = promptValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                     )
                 }
             }
         }
     }
+}
+
+private class BlurFieldValidation(
+    val errorMessage: String?,
+    val inputTransformation: InputTransformation,
+    val focusModifier: Modifier,
+)
+
+@Composable
+private fun rememberBlurValidation(
+    state: TextFieldState,
+    errorProvider: () -> String?,
+): BlurFieldValidation {
+    val disclosure = remember(state) { FormFieldValidation() }
+    var focused by remember(state) { mutableStateOf(false) }
+    val currentErrorProvider by rememberUpdatedState(errorProvider)
+    val errorMessage = if (disclosure.showError) errorProvider() else null
+    return BlurFieldValidation(
+        errorMessage = errorMessage,
+        inputTransformation = disclosure.trackEdits,
+        focusModifier =
+            Modifier.onFocusChanged {
+                if (focused && !it.isFocused) {
+                    disclosure.blur { currentErrorProvider() != null }
+                }
+                focused = it.isFocused
+            },
+    )
 }

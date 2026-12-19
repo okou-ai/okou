@@ -229,7 +229,21 @@
     <string name="connector_custom_oauth_disconnect_title">Putuskan koneksi OAuth yang ada?</string>
     <string name="connector_custom_oauth_disconnect_copy">Menyimpan perubahan ini akan memutuskan semua akun OAuth yang ada milik anggota ruang kerja untuk konektor ini. Mereka perlu menghubungkan ulang.</string>
     <string name="connector_custom_oauth_disconnect_confirm">Simpan dan putuskan</string>
-    <string name="connector_custom_create_failed">Tidak dapat membuat konektor kustom ini. Periksa pengaturan Anda dan coba lagi.</string>
-    <string name="connector_custom_edit_failed">Tidak dapat menyimpan perubahan. Periksa pengaturan Anda dan coba lagi.</string>
+    <string name="connector_custom_create_failed">Tidak dapat membuat konektor kustom ini. Draf Anda tetap tersimpan.</string>
     <string name="connector_custom_edit_forbidden">Anda tidak memiliki izin untuk mengedit konektor kustom ini.</string>
+    <string name="connector_custom_field_required">Kolom ini wajib diisi.</string>
+    <string name="connector_custom_field_too_long">Maksimal %1$d karakter.</string>
+    <string name="connector_custom_oauth_scopes_too_many">Masukkan maksimal %1$d cakupan.</string>
+    <string name="connector_custom_injection_secret_missing">Sertakan {{secret}} di setidaknya satu header atau parameter kueri.</string>
+    <string name="connector_custom_oauth_secret_reenter_help">Masukkan rahasia klien untuk menyimpan perubahan OAuth ini.</string>
+    <string name="connector_custom_automatic_oauth_auth_response_invalid">Server MCP mengembalikan respons autentikasi yang tidak didukung. Periksa URL server atau pengaturan autentikasinya.</string>
+    <string name="connector_custom_automatic_oauth_discovery_invalid">Metadata penemuan OAuth server MCP tidak lengkap atau tidak valid. Periksa pengaturan OAuth server.</string>
+    <string name="connector_custom_automatic_oauth_authorization_unsupported">Penyedia OAuth ini tidak mendukung autentikasi otomatis. Gunakan Aplikasi OAuth kustom jika Anda memiliki kredensial klien.</string>
+    <string name="connector_custom_automatic_oauth_registration_unavailable">Penyedia OAuth ini tidak mendukung pendaftaran klien otomatis. Gunakan Aplikasi OAuth kustom jika Anda memiliki kredensial klien.</string>
+    <string name="connector_custom_automatic_oauth_registration_rejected">Penyedia OAuth menolak pendaftaran klien otomatis. Gunakan Aplikasi OAuth kustom jika Anda memiliki kredensial klien.</string>
+    <string name="connector_custom_automatic_oauth_registration_invalid">Penyedia OAuth mengembalikan detail pendaftaran klien yang tidak valid. Gunakan Aplikasi OAuth kustom jika Anda memiliki kredensial klien.</string>
+    <string name="connector_custom_automatic_oauth_registration_conflict">Putuskan akun yang menggunakan OAuth otomatis lalu hubungkan lagi, atau beralih ke Aplikasi OAuth kustom.</string>
+    <string name="connector_custom_automatic_oauth_unsafe_url">Server MCP mengumumkan URL OAuth yang bukan endpoint HTTPS publik.</string>
+    <string name="connector_custom_automatic_oauth_provider_unavailable">Penyedia MCP OAuth sedang tidak tersedia sementara atau terkena batas permintaan. Coba lagi nanti.</string>
+    <string name="connector_custom_automatic_oauth_binding_changed">Otoritas MCP OAuth atau pendaftaran klien telah berubah. Hubungkan ulang akun lalu coba lagi.</string>
 </resources>

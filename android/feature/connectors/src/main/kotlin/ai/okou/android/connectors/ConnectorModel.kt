@@ -319,6 +319,8 @@ class ConnectorModel(
     override fun onCleared() {
         renameEditor = null
         customAuthorization.clear()
+        pendingOAuthWrite = null
+        mutableState.value.customEditor?.session?.clearSensitiveInput()
     }
 
     fun setOpen(open: Boolean, loadBrowse: Boolean = true, loadCustom: Boolean = loadBrowse) {
@@ -1037,6 +1039,7 @@ class ConnectorModel(
 
     fun openCustomCreate(): Boolean {
         if (!canOpenCustomCreate()) return false
+        mutableState.value.customEditor?.session?.clearSensitiveInput()
         renameEditor = null
         customAuthorization.clear()
         customEditorIconJob?.cancel()
@@ -1057,6 +1060,7 @@ class ConnectorModel(
         if (current.customEditor?.saving == true) return false
         val definition = selectedCustomDefinition(id) ?: return false
         if (!definition.canEdit || definition.integrationManaged) return false
+        current.customEditor?.session?.clearSensitiveInput()
         renameEditor = null
         customAuthorization.clear()
         customEditorIconJob?.cancel()
@@ -1074,6 +1078,7 @@ class ConnectorModel(
     fun closeCustomEditor(force: Boolean = false) {
         val current = mutableState.value.customEditor ?: return
         if (!force && current.saving) return
+        current.session.clearSensitiveInput()
         customEditorIconJob?.cancel()
         customEditorIconJob = null
         if (force) {
@@ -1238,6 +1243,7 @@ class ConnectorModel(
                     }
                 if (!authorized()) return@launch
                 pendingOAuthWrite = null
+                session.clearSensitiveInput()
                 invalidateConnectionReads()
                 if (session.isCreate) {
                     applyCreatedCustomConnector(saved)
@@ -2058,6 +2064,7 @@ class ConnectorModel(
         renameEditor = null
         customAuthorization.clear()
         pendingOAuthWrite = null
+        mutableState.value.customEditor?.session?.clearSensitiveInput()
         permissions.resetOnEviction()
         cancelReadsExcept(callerJob)
         val keepCallerAction = authorization.isCallerAction(callerJob)

@@ -219,6 +219,7 @@ class ConnectorApiFixture(
     @Volatile var customUpdateStatus: Int? = null
     @Volatile var customCreateErrorMessage: String? = null
     @Volatile var customUpdateErrorMessage: String? = null
+    @Volatile var customOAuthStartError: Pair<Int, String?>? = null
     @Volatile var customShareStatus: Int? = null
     @Volatile var customDeleteStatus: Int? = null
     val customConnectorRequests = AtomicInteger()
@@ -1110,6 +1111,13 @@ class ConnectorApiFixture(
                 if (request.getHeader("x-okou-native-connector-callback") != "android-https")
                     return rejected(400)
                 oauthStartRequests.incrementAndGet()
+                customOAuthStartError?.let { (status, code) ->
+                    return if (code != null) {
+                        rejectedWithError(status, code, "Automatic OAuth failure")
+                    } else {
+                        rejected(status)
+                    }
+                }
                 val requestBody = body(request)
                 val accountSpec = requestBody["account"]?.jsonObject ?: return rejected(400)
                 val intent = accountSpec["intent"]?.jsonPrimitive?.contentOrNull

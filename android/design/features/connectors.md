@@ -11,9 +11,8 @@ and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-me
 Include user-managed custom HTTP and MCP connectors alongside built-in services
 while excluding integration-managed custom connectors (such as Feishu) from the
 catalog, search, and detail views. Refresh an open catalog once on foreground
-return, and invalidate immediately after realtime `connector:changed` or
-account-access events and account changes confirmed in conversations or mail
-review.
+return, and invalidate immediately after realtime connector or account-access
+updates and account changes confirmed in conversations or mail review.
 
 - Expose combined scope (`All` / `Connected only` / `Custom`) and built-in
   service category (`Any category` + sorted categories separated by a divider)
@@ -78,12 +77,11 @@ thereafter). Direct opens from a workflow use
   policy if unknown) and show one `Couldn’t confirm the access policy change.`
   Snackbar in the open panel or service detail.
 - **Custom connector editing, sharing, and deletion:** When viewing a
-  user-managed custom connector that the signed-in member can edit
-  (`access.owner == true` or `access.mode == Editor`), expose a `More`
-  (`more_horiz`, `48 × 48dp`) overflow menu as the trailing `TopAppBar` action
-  on phone and trailing header action on wide two-pane layouts (omitted for
-  non-owner viewers).
-  - *Edit:* Available to owners and workspace editors; pushes the full-pane
+  user-managed custom connector that the signed-in member can edit (creators and
+  workspace editors), expose a `More` (`more_horiz`, `48 × 48dp`) overflow menu
+  as the trailing `TopAppBar` action on phone and trailing header action on wide
+  two-pane layouts (omitted for non-owner viewers).
+  - *Edit:* Available to creators and workspace editors; pushes the full-pane
     [Custom connector editor](#custom-connector-editor) inside the detail host
     and restores keyboard focus to `More` on save or close.
   - *Share (creator only):* Opens a [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
@@ -92,9 +90,10 @@ thereafter). Direct opens from a workflow use
     a shared workspace role to `Only me` displays a polite warning that other
     members will lose access and their workflows may stop working. Enable
     `Save` only when the selection differs from the confirmed access mode, show
-    inline errors on failure without discarding the selection (evicting the
-    connector on `404` and refreshing stale ownership on `403`), and restore
-    keyboard focus to the `More` trigger on save or dismiss.
+    inline full-width status errors on failure without discarding the selection
+    (removing the connector if it is no longer available and refreshing stale
+    ownership if sharing permission was revoked), and restore keyboard focus to
+    the `More` trigger on save or dismiss.
   - *Delete (creator only):* Opens the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
     titled `Delete <name>?` explaining irreversible removal of access and
     workspace members’ saved secrets (`Error` destructive confirm button,
@@ -106,49 +105,62 @@ thereafter). Direct opens from a workflow use
 
 ## Custom connector editor
 
-Full-pane adaptive editor (`720dp` cap, `WorkspaceDetailTopBar`, scrollable
-form body + pinned bottom `Cancel` / `Create` or `Save` action bar) opened
-from catalog `+ New` (full screen on phone, right detail pane on wide two-pane)
-or detail `More → Edit` (`250ms` push/pop inside the detail host). Clean Back
-returns directly (with predictive Back); dirty edits confirm discard on Back
-and hub navigation; saving locks exit.
+Full-pane adaptive editor (`720dp` cap, `TopAppBar`, scrollable form body +
+pinned bottom `Cancel` / `Create` or `Save` action bar) opened from catalog
+`+ New` (full screen on phone, right detail pane on wide two-pane) or detail
+`More → Edit` (`250ms` push/pop inside the detail host). Clean Back returns
+directly (with predictive Back); dirty edits confirm discard on Back and hub
+navigation; saving locks exit.
 
 - **Type & identity:** Choose `HTTP API` or `MCP · Streamable HTTP` on create
-  (immutable on edit). Optional `56 × 56dp` icon picker (`PickVisualMedia`
-  images only, off-Main PNG/JPEG/WebP magic-byte + `<= 2 MiB` +
-  `32..4096 px` validation, EXIF-rotated centered `256 × 256` PNG `<= 128 KiB`,
-  removable; omitted on `PUT` when unchanged, sent as explicit `null` when
-  removed) and `Display name` (`<= 128` chars).
-- **Routing:** Multiline `Allowed URL prefixes` (one HTTPS prefix per line,
-  routing server `400 Invalid prefix URL:` inline under the field and clearing
-  on edit) for HTTP API; single-line `MCP server URL` for MCP.
+  (immutable on edit). Optional `56 × 56dp` icon picker (system photo picker
+  images only, accepting PNG, JPEG, or WebP up to `2 MB` and `32 × 32` to
+  `4096 × 4096 px`, normalized into a square icon and removable; saving leaves
+  an unchanged icon intact and clears a removed icon) and `Display name`
+  (`<= 128` chars).
+- **Routing:** Multiline `Allowed URL prefixes` (one HTTPS prefix per line;
+  server invalid-prefix validation errors surface inline under the field, focus
+  the field automatically, and clear on edit) for HTTP API; single-line
+  `MCP server URL` for MCP.
 - **Authentication:** `No authentication`, `API authentication`, `Automatic`
   (MCP only, defaulted when switching to MCP on create), or `Custom OAuth app`.
   - *API authentication:* Dynamic `Header` / `Query parameter` injection rows
     (`Authorization` / `Bearer {{secret}}` default; target swap with
-    `api_key` / `{{secret}}`; `{{secret}}` ↔ `{{secrets.secret}}`; case-insensitive
-    header and case-sensitive query duplicate detection). Advanced multi-field
-    or custom-key definitions created on web display a read-only preservation
-    notice and are sent back losslessly unless the authentication mode changes.
+    `api_key` / `{{secret}}`; case-insensitive header and case-sensitive query
+    duplicate detection; removing `{{secret}}` from all rows surfaces an inline
+    error). Advanced multi-field or custom-key definitions created on web
+    display a full-width read-only preservation notice and are preserved
+    losslessly unless the authentication mode changes.
   - *Custom OAuth app:* Authorization URL, Token URL, Client ID, Token endpoint
     authentication (`Client secret in request body`, `HTTP Basic authentication`,
     `None (public client)`), masked Client secret with visibility toggle
-    (optional on edit to keep stored secret when credentials and endpoints stay
-    unchanged; hidden for public clients), whitespace/newline Scopes, read-only
-    `<webOrigin>/connectors/custom/callback` Redirect URL with clipboard copy
-    feedback, and collapsible `OAuth options` (`PKCE` locked to `S256` for
-    public clients; optional `Resource`, `Audience`, `Access type`, `Prompt`
-    preserving unknown `authorizationParams`).
-- **Save & concurrency:** Breaking edits to existing OAuth connectors confirm
-  disconnecting existing workspace OAuth accounts before submitting, and edits
-  refresh account overview and detail status after save. Successful creation
-  inserts the connector into the catalog and opens its detail screen (switching
-  from `Connected only`, clearing any category filter, and clearing any active
+    (protected against screenshots while actively visible; cleared on close,
+    save, auth-mode change, or switch to public client while surviving
+    configuration changes; optional on edit to keep the saved secret when
+    credentials and endpoints stay unchanged, otherwise displaying an inline
+    re-entry prompt `Enter the client secret to save these OAuth changes.`),
+    whitespace/newline Scopes, read-only workspace OAuth callback URL with
+    clipboard copy feedback, and compact inline collapsible `OAuth options`
+    (`16dp` rotating chevron matching [Foundations](../shared/foundations.md#icons);
+    `PKCE` locked to `S256` for public clients; optional `Resource`, `Audience`,
+    `Access type`, `Prompt` while preserving any additional custom
+    authorization parameters configured on the web).
+- **Validation, save & concurrency:** Edited required or over-limit fields show
+  inline supporting errors on blur (matching
+  [Editing and saving](../shared/state-and-feedback.md#editing-and-saving)).
+  Bordered status notices span the full available width. Breaking edits to
+  existing OAuth connectors confirm disconnecting existing workspace OAuth
+  accounts before submitting, and edits refresh account overview and detail
+  status after save. Failed creation shows
+  `Couldn’t create this custom connector. Your draft is kept.`; failed edits
+  show `Couldn’t save. Your changes are kept.`. Successful creation inserts the
+  connector into the catalog and opens its detail screen (switching from
+  `Connected only`, clearing any category filter, and clearing any active
   search keyword so the new connector remains reachable). Untouched open editors
   adopt newer confirmed readbacks without clobbering unchanged injection fields;
-  dirty editors keep user edits while updating the comparison baseline;
-  `404`/`403` errors evict or refresh access cleanly and disable saving while
-  unavailable or forbidden.
+  dirty editors keep user edits while updating the comparison baseline; when the
+  connector is no longer available or edit permission is revoked, the catalog
+  and access state refresh cleanly and saving is disabled.
 
 ### Access policy row
 
@@ -201,20 +213,23 @@ Connect, Add, Reconnect, Reauthorize, and Update permissions open one
 headed by action, service, and known account name. Single methods open
 directly; multiple built-in methods show `>= 56dp` whole-row `RadioButton`
 choices; repairs use the account's original method. Custom connectors use the
-same panel for `oauth`, `automatic`, `manual`, and `none` modes.
+same panel for `Custom OAuth app`, `Automatic`, `API authentication`, and
+`No authentication` modes.
 
-| Method                | Interaction                                                                                                                                                                                                                                                                                                                                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Browser authorization | Open provider consent via [External links](../shared/layout-and-navigation.md#external-links) with Android native return (`https://app.okou.ai/native/connector-authorization` App Link or `ai.okou.android://connector-authorization/<attemptId>` recovery); returning dismisses the Custom Tab and verifies only the original attempt receipt and confirmed account.                                             |
-| Device code           | Selectable `titleLarge` monospace code (`8dp` gap) + `Continue to provider` (Custom Tabs); honor provider expiry and track one attempt.                                                                                                                                                                                                                                                                            |
-| Returned code         | Protected outlined field (trimmed `<= 4,096` chars, reserved supporting line, `Checking…`); clear temporary value on exit.                                                                                                                                                                                                                                                                                         |
-| Manual setup          | Required provider or custom fields (protected input for secrets, radio rows for configuration, `Configured` hints on custom reconnect); enable submit when required fields are filled. Custom secret fields referenced by a `Basic {{secrets.<key>}}` header injection offer a collapsible username/password Base64 helper (rejecting `:` in usernames and clearing drafts on direct secret edit or exit). |
-| No sign-in            | Confirm and verify connection inside the same panel.                                                                                                                                                                                                                                                                                                                                                               |
+| Method                | Interaction                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser authorization | Open provider consent via [External links](../shared/layout-and-navigation.md#external-links) with Android native return (`https://app.okou.ai/native/connector-authorization` App Link or `ai.okou.android://connector-authorization/<attemptId>` recovery); returning dismisses the Custom Tab and verifies only the original attempt receipt and confirmed account.                                                                                              |
+| Device code           | Selectable `titleLarge` monospace code (`8dp` gap) + `Continue to provider` (Custom Tabs); honor provider expiry and track one attempt.                                                                                                                                                                                                                                                                                                                             |
+| Returned code         | Protected outlined field (trimmed `<= 4,096` chars, reserved supporting line, `Checking…`); clear temporary value on exit.                                                                                                                                                                                                                                                                                                                                          |
+| Manual setup          | Required provider or custom fields (protected input for secrets, radio rows for configuration, `Configured` hints on custom reconnect); enable submit when required fields are filled. Custom secret fields wired into an HTTP Basic header template offer a compact `16dp`-chevron collapsible username/password Base64 helper (rejecting `:` in usernames and clearing drafts on direct secret edit or exit).                                                          |
+| No sign-in            | Confirm and verify connection inside the same panel.                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Guard duplicate verification, confirm only accounts tied to the attempt
-receipt, surface failures (including browser launch failures) inline in
-`Error` inside the panel/field, and clear temporary secrets on completion,
-cancel, or exit.
+receipt, surface failures (including browser launch failures and specific MCP
+`Automatic` OAuth discovery, unsupported-authorization, registration,
+unsafe-URL, temporary provider-unavailability, and binding-change failures,
+keeping preflight failures retryable) inline in `Error` inside the panel/field,
+and clear temporary secrets on completion, cancel, or exit.
 
 ## Verification
 
@@ -228,16 +243,20 @@ cancel, or exit.
   Auth helper validation/encoding, owner-only custom connector `Share` (revoke
   warning, error retry, focus return) and `Delete` (directory/search eviction,
   phone exit and wide selection clear, focus restoration), realtime
-  invalidation, and all authorization methods (including secret clearing and
-  inline browser-launch errors).
+  invalidation, and all authorization methods (including secret clearing,
+  inline browser-launch errors, and distinct retryable MCP `Automatic` OAuth
+  failure messages across detail and conversation panels).
 - Verify custom connector creation and editing across HTTP API and MCP
   Streamable HTTP (`No authentication`, `API authentication` with header/query
-  injections and advanced-definition preservation, `Automatic`, and
-  `Custom OAuth app` with redirect copy, optional secret retention, and
-  breaking-edit disconnect confirmation), catalog `+ New` reachability across
-  empty/populated states, icon normalization and error states, inline
-  `Invalid prefix URL:` errors, owner vs. editor vs. viewer `More` gating,
-  dirty Back and wide-hub discard guards, and `320dp` / `200%` wrapping.
+  injections, missing `{{secret}}` inline error, and advanced-definition
+  preservation, `Automatic`, and `Custom OAuth app` with redirect copy,
+  screenshot-protected and exit-cleared Client secret, optional secret retention
+  vs. re-entry prompt, `16dp` `OAuth options` disclosure, and breaking-edit
+  disconnect confirmation), catalog `+ New` reachability across empty/populated
+  states, icon normalization and error states, inline invalid-prefix error with
+  automatic field focus, on-blur inline validation, full-width status banners,
+  draft/changes-kept save failure copy, owner vs. editor vs. viewer `More`
+  gating, dirty Back and wide-hub discard guards, and `320dp` / `200%` wrapping.
 - Verify Firewall Permissions read-only vs. editable modes, category batch
   menus vs. overflow `Reset to defaults`, staged apply/reset semantics,
   predictive Back vs. discard guard, and `320dp` / `200%` wrapping.

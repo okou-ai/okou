@@ -237,7 +237,21 @@
     <string name="connector_custom_oauth_disconnect_title">Desconectar as conexões OAuth existentes?</string>
     <string name="connector_custom_oauth_disconnect_copy">Salvar essas alterações desconectará as contas OAuth existentes de todos os membros do espaço de trabalho para este conector. Eles precisarão reconectar.</string>
     <string name="connector_custom_oauth_disconnect_confirm">Salvar e desconectar</string>
-    <string name="connector_custom_create_failed">Não foi possível criar este conector personalizado. Verifique suas configurações e tente novamente.</string>
-    <string name="connector_custom_edit_failed">Não foi possível salvar suas alterações. Verifique suas configurações e tente novamente.</string>
+    <string name="connector_custom_create_failed">Não foi possível criar este conector personalizado. Seu rascunho foi mantido.</string>
     <string name="connector_custom_edit_forbidden">Você não tem permissão para editar este conector personalizado.</string>
+    <string name="connector_custom_field_required">Este campo é obrigatório.</string>
+    <string name="connector_custom_field_too_long">Deve ter no máximo %1$d caracteres.</string>
+    <string name="connector_custom_oauth_scopes_too_many">Informe no máximo %1$d escopos.</string>
+    <string name="connector_custom_injection_secret_missing">Inclua {{secret}} em pelo menos um cabeçalho ou parâmetro de consulta.</string>
+    <string name="connector_custom_oauth_secret_reenter_help">Informe o segredo do cliente para salvar estas alterações de OAuth.</string>
+    <string name="connector_custom_automatic_oauth_auth_response_invalid">O servidor MCP retornou uma resposta de autenticação não suportada. Verifique a URL do servidor ou a configuração de autenticação.</string>
+    <string name="connector_custom_automatic_oauth_discovery_invalid">Os metadados de descoberta OAuth do servidor MCP estão incompletos ou inválidos. Verifique a configuração OAuth do servidor.</string>
+    <string name="connector_custom_automatic_oauth_authorization_unsupported">Este provedor OAuth não oferece suporte à autenticação automática. Use App OAuth personalizado se você tiver credenciais de cliente.</string>
+    <string name="connector_custom_automatic_oauth_registration_unavailable">Este provedor OAuth não oferece suporte ao registro automático de clientes. Use App OAuth personalizado se você tiver credenciais de cliente.</string>
+    <string name="connector_custom_automatic_oauth_registration_rejected">O provedor OAuth rejeitou o registro automático de clientes. Use App OAuth personalizado se você tiver credenciais de cliente.</string>
+    <string name="connector_custom_automatic_oauth_registration_invalid">O provedor OAuth retornou dados inválidos de registro de cliente. Use App OAuth personalizado se você tiver credenciais de cliente.</string>
+    <string name="connector_custom_automatic_oauth_registration_conflict">Desconecte as contas existentes que usam OAuth automático e conecte novamente, ou mude para App OAuth personalizado.</string>
+    <string name="connector_custom_automatic_oauth_unsafe_url">O servidor MCP informou uma URL OAuth que não é um endpoint HTTPS público.</string>
+    <string name="connector_custom_automatic_oauth_provider_unavailable">O provedor MCP OAuth está temporariamente indisponível ou com limite de requisições. Tente novamente mais tarde.</string>
+    <string name="connector_custom_automatic_oauth_binding_changed">A autoridade MCP OAuth ou o registro do cliente mudou. Reconecte a conta e tente novamente.</string>
 </resources>

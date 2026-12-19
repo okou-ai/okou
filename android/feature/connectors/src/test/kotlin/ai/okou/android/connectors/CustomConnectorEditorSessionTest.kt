@@ -349,4 +349,45 @@ internal class CustomConnectorEditorSessionTest {
             customConnectorOAuthRedirectUrl("https://staging.vm0.ai/some/path?foo=bar"),
         )
     }
+
+    @Test
+    fun clearSensitiveInputAndAuthModeExitClearOAuthClientSecret() {
+        val session = CustomConnectorEditorSession.forCreate()
+        session.selectAuthMode(CustomConnectorAuthMode.OAuth)
+        session.oauthClientSecret.setTextAndPlaceCursorAtEnd("secret-1")
+        assertEquals("secret-1", session.oauthClientSecret.text.toString())
+
+        session.selectAuthMode(CustomConnectorAuthMode.None)
+        assertEquals("", session.oauthClientSecret.text.toString())
+
+        session.selectAuthMode(CustomConnectorAuthMode.OAuth)
+        session.oauthClientSecret.setTextAndPlaceCursorAtEnd("secret-2")
+        session.clearSensitiveInput()
+        assertEquals("", session.oauthClientSecret.text.toString())
+    }
+
+    @Test
+    fun requiresClientSecretReentryTracksOAuthCredentialAndEndpointChanges() {
+        val session = CustomConnectorEditorSession.forEdit(oauthConnector())
+        assertTrue(session.canKeepStoredClientSecret)
+        assertFalse(session.requiresClientSecretReentry)
+
+        session.oauthClientId.setTextAndPlaceCursorAtEnd("client-456")
+        assertFalse(session.canKeepStoredClientSecret)
+        assertTrue(session.requiresClientSecretReentry)
+
+        session.oauthClientSecret.setTextAndPlaceCursorAtEnd("replacement-secret")
+        assertFalse(session.requiresClientSecretReentry)
+
+        session.clearSensitiveInput()
+        assertTrue(session.requiresClientSecretReentry)
+
+        session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.None)
+        assertFalse(session.requiresClientSecretReentry)
+
+        session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost)
+        session.oauthClientId.setTextAndPlaceCursorAtEnd("client-123")
+        assertTrue(session.canKeepStoredClientSecret)
+        assertFalse(session.requiresClientSecretReentry)
+    }
 }

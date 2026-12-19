@@ -1412,10 +1412,7 @@ internal fun ConnectorActionFeedback(action: ConnectorAction?) {
     else if (action?.problem != null)
         ConnectorStatusBanner(
             connectorActionProblemMessage(action.problem),
-            error =
-                action.problem == ConnectorProblem.Failed ||
-                    action.problem == ConnectorProblem.Network ||
-                    action.problem == ConnectorProblem.ConnectorUnavailable,
+            error = action.problem.isError,
         )
 }
 
@@ -1432,6 +1429,26 @@ internal fun connectorActionProblemMessage(problem: ConnectorProblem) =
         ConnectorProblem.AuthorizationUnconfirmed -> R.string.connector_authorization_unconfirmed
         ConnectorProblem.VerificationPending -> R.string.connector_verify_pending
         ConnectorProblem.VerificationNetwork -> R.string.connector_verify_network
+        ConnectorProblem.AutomaticOAuthAuthenticationResponseInvalid ->
+            R.string.connector_custom_automatic_oauth_auth_response_invalid
+        ConnectorProblem.AutomaticOAuthDiscoveryInvalid ->
+            R.string.connector_custom_automatic_oauth_discovery_invalid
+        ConnectorProblem.AutomaticOAuthAuthorizationUnsupported ->
+            R.string.connector_custom_automatic_oauth_authorization_unsupported
+        ConnectorProblem.AutomaticOAuthClientRegistrationUnavailable ->
+            R.string.connector_custom_automatic_oauth_registration_unavailable
+        ConnectorProblem.AutomaticOAuthClientRegistrationRejected ->
+            R.string.connector_custom_automatic_oauth_registration_rejected
+        ConnectorProblem.AutomaticOAuthClientRegistrationInvalid ->
+            R.string.connector_custom_automatic_oauth_registration_invalid
+        ConnectorProblem.AutomaticOAuthClientRegistrationConflict ->
+            R.string.connector_custom_automatic_oauth_registration_conflict
+        ConnectorProblem.AutomaticOAuthUnsafeUrl ->
+            R.string.connector_custom_automatic_oauth_unsafe_url
+        ConnectorProblem.AutomaticOAuthProviderUnavailable ->
+            R.string.connector_custom_automatic_oauth_provider_unavailable
+        ConnectorProblem.AutomaticOAuthBindingChanged ->
+            R.string.connector_custom_automatic_oauth_binding_changed
     }
 
 @Composable

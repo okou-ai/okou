@@ -1518,7 +1518,8 @@ private fun ConnectorDirectoryEmpty(
 internal fun ConnectorStatusBanner(message: Int, error: Boolean = false) {
     Text(
         stringResource(message),
-        Modifier.padding(bottom = 8.dp, top = 4.dp)
+        Modifier.fillMaxWidth()
+            .padding(bottom = 8.dp, top = 4.dp)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },

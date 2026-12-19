@@ -246,7 +246,21 @@
     <string name="connector_custom_oauth_disconnect_title">Disconnect existing OAuth connections?</string>
     <string name="connector_custom_oauth_disconnect_copy">Saving these changes will disconnect all workspace members’ existing OAuth accounts for this connector. They’ll need to reconnect.</string>
     <string name="connector_custom_oauth_disconnect_confirm">Save and disconnect</string>
-    <string name="connector_custom_create_failed">Couldn’t create this custom connector. Check your settings and try again.</string>
-    <string name="connector_custom_edit_failed">Couldn’t save your changes. Check your settings and try again.</string>
+    <string name="connector_custom_create_failed">Couldn’t create this custom connector. Your draft is kept.</string>
     <string name="connector_custom_edit_forbidden">You don’t have permission to edit this custom connector.</string>
+    <string name="connector_custom_field_required">This field is required.</string>
+    <string name="connector_custom_field_too_long">Must be %1$d characters or fewer.</string>
+    <string name="connector_custom_oauth_scopes_too_many">Enter %1$d scopes or fewer.</string>
+    <string name="connector_custom_injection_secret_missing">Include {{secret}} in at least one header or query parameter.</string>
+    <string name="connector_custom_oauth_secret_reenter_help">Enter the client secret to save these OAuth changes.</string>
+    <string name="connector_custom_automatic_oauth_auth_response_invalid">The MCP server returned an unsupported authentication response. Check the server URL or authentication setup.</string>
+    <string name="connector_custom_automatic_oauth_discovery_invalid">The MCP server’s OAuth discovery metadata is incomplete or invalid. Check the server’s OAuth setup.</string>
+    <string name="connector_custom_automatic_oauth_authorization_unsupported">This OAuth provider doesn’t support Automatic authentication. Use Custom OAuth app if you have client credentials.</string>
+    <string name="connector_custom_automatic_oauth_registration_unavailable">This OAuth provider doesn’t support automatic client registration. Use Custom OAuth app if you have client credentials.</string>
+    <string name="connector_custom_automatic_oauth_registration_rejected">The OAuth provider rejected automatic client registration. Use Custom OAuth app if you have client credentials.</string>
+    <string name="connector_custom_automatic_oauth_registration_invalid">The OAuth provider returned invalid client registration details. Use Custom OAuth app if you have client credentials.</string>
+    <string name="connector_custom_automatic_oauth_registration_conflict">Disconnect existing accounts using automatic OAuth and reconnect, or switch to Custom OAuth app.</string>
+    <string name="connector_custom_automatic_oauth_unsafe_url">The MCP server advertised an OAuth URL that isn’t a public HTTPS endpoint.</string>
+    <string name="connector_custom_automatic_oauth_provider_unavailable">The MCP OAuth provider is temporarily unavailable or rate-limited. Try again later.</string>
+    <string name="connector_custom_automatic_oauth_binding_changed">The MCP OAuth authority or client registration changed. Reconnect the account and try again.</string>
 </resources>
