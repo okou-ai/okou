@@ -1,21 +1,20 @@
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{Cursor, Seek, SeekFrom, Write};
+use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{FileExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ext4_view::Ext4;
-use guest_contracts::home_mount::HOME_DEFAULTS;
 use guest_contracts::session_source::SessionSource;
 use rusqlite::Connection;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use super::{
-    DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError, SessionArchiveExport,
-    SessionImportRequest, create_scratch_dir, extract_ext4_session_files,
-    import_session_archive_to_ext4_image, pack_extracted_session_archive,
+    SessionArchiveError, SessionArchiveExport, create_scratch_dir, extract_ext4_session_files,
+    pack_extracted_session_archive,
 };
 
 const CLAUDE_ID: &str = "claude-session-01";
@@ -25,10 +24,6 @@ const CODEX_ROLLOUT_ID: &str = "11223344-5566-4777-8888-99aabbccddee";
 const PI_ID: &str = "pi-native-01";
 const AGY_ID: &str = "7f418352-a309-4c5f-b444-16c23b890211";
 const STAMP: &str = "2026-12-18T10:00:00.000Z";
-
-fn owner() -> HomeOwnerPolicy {
-    HomeOwnerPolicy::current_process()
-}
 
 fn export_ext4_session_archive<W: Write>(
     image_path: &Path,
@@ -51,15 +46,10 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
 
 fn build_ext4_image(src_dir: &Path, img_path: &Path, size_bytes: u64) {
     File::create(img_path).unwrap().set_len(size_bytes).unwrap();
-    let policy = owner();
-    let opts = format!(
-        "lazy_journal_init=1,root_owner={}:{},no_copy_xattrs",
-        policy.uid, policy.gid
-    );
     let out = Command::new("mkfs.ext4")
         .args(["-F", "-q", "-d"])
         .arg(src_dir)
-        .args(["-E", &opts, "--"])
+        .args(["-E", "lazy_journal_init=1,no_copy_xattrs", "--"])
         .arg(img_path)
         .output()
         .expect("mkfs.ext4 must be installed");
@@ -70,25 +60,33 @@ fn build_ext4_image(src_dir: &Path, img_path: &Path, size_bytes: u64) {
     );
 }
 
-fn assert_e2fsck_clean(img_path: &Path) {
-    let out = Command::new("e2fsck")
-        .args(["-f", "-n", "--"])
-        .arg(img_path)
-        .output()
-        .expect("e2fsck must be installed");
-    assert!(
-        out.status.success(),
-        "e2fsck failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-fn ext4_read_optional(img_path: &Path, abs_in_fs: &str) -> Option<Vec<u8>> {
-    match Ext4::load_from_path(img_path).unwrap().read(abs_in_fs) {
-        Ok(bytes) => Some(bytes),
-        Err(ext4_view::Ext4Error::NotFound) => None,
-        Err(err) => panic!("unexpected ext4 read error for {abs_in_fs}: {err}"),
-    }
+fn decode_single_entry_tar_zst(archive_bytes: &[u8]) -> (String, u32, u64, Vec<u8>) {
+    let decoder = zstd::stream::read::Decoder::new(Cursor::new(archive_bytes))
+        .unwrap()
+        .single_frame();
+    let mut archive = tar::Archive::new(decoder);
+    let result = {
+        let mut entries = archive.entries().unwrap();
+        let mut entry = entries
+            .next()
+            .expect("archive must contain one entry")
+            .unwrap();
+        assert_eq!(entry.header().entry_type(), tar::EntryType::Regular);
+        let path = std::str::from_utf8(entry.path_bytes().as_ref())
+            .unwrap()
+            .to_owned();
+        let mode = entry.header().mode().unwrap();
+        let mtime = entry.header().mtime().unwrap();
+        let mut payload = Vec::new();
+        entry.read_to_end(&mut payload).unwrap();
+        assert!(
+            entries.next().is_none(),
+            "archive must contain only one entry"
+        );
+        (path, mode, mtime, payload)
+    };
+    io::copy(&mut archive.into_inner(), &mut io::sink()).unwrap();
+    result
 }
 
 fn codex_rollout_bytes(thread_id: &str) -> Vec<u8> {
@@ -119,7 +117,7 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
         &codex_rollout_bytes(CODEX_PLAIN_ID),
     );
 
-    // Leaf > 100 bytes exercises PAX `path`.
+    // Path > 100 bytes exercises PAX `path`.
     let codex_zst =
         zstd::stream::encode_all(Cursor::new(codex_rollout_bytes(CODEX_ZST_ID)), 1).unwrap();
     let (zst_nodash, rollout_nodash) = (
@@ -172,42 +170,8 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
     )
 }
 
-fn import_req(target_size: u64, scratch_dir: &Path) -> SessionImportRequest {
-    SessionImportRequest {
-        target_image_size_bytes: target_size,
-        owner_policy: owner(),
-        max_session_bytes: DEFAULT_MAX_SESSION_BYTES,
-        scratch_dir: scratch_dir.to_path_buf(),
-    }
-}
-
-fn tar_zst(build_fn: impl FnOnce(&mut tar::Builder<Vec<u8>>)) -> Vec<u8> {
-    let mut builder = tar::Builder::new(Vec::new());
-    build_fn(&mut builder);
-    zstd::stream::encode_all(Cursor::new(builder.into_inner().unwrap()), 1).unwrap()
-}
-
-fn append_tar_entry(
-    b: &mut tar::Builder<Vec<u8>>,
-    kind: tar::EntryType,
-    path: &str,
-    link: Option<&str>,
-    data: &[u8],
-) {
-    let mut h = tar::Header::new_ustar();
-    h.set_entry_type(kind);
-    h.set_path(path).unwrap();
-    if let Some(target) = link {
-        h.set_link_name(target).unwrap();
-    }
-    h.set_mode(0o600);
-    h.set_size(data.len() as u64);
-    h.set_cksum();
-    b.append(&h, data).unwrap();
-}
-
-#[tokio::test]
-async fn session_archive_round_trips_all_four_clis_across_disk_sizes() {
+#[test]
+fn session_archive_exports_all_four_clis_as_single_file_tar_zst() {
     let work = tempfile::tempdir().unwrap();
     let scratch = work.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
@@ -215,7 +179,7 @@ async fn session_archive_round_trips_all_four_clis_across_disk_sizes() {
     let src_dir = work.path().join("src");
     let (sessions, _agy_conn) = populate_all_four_cli_sessions(&src_dir);
 
-    let expected_mtime_secs = 1_700_000_000i64;
+    let expected_mtime_secs = 1_700_000_000u64;
     let claude_src = src_dir.join(format!(
         ".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl"
     ));
@@ -223,72 +187,49 @@ async fn session_archive_round_trips_all_four_clis_across_disk_sizes() {
         .write(true)
         .open(&claude_src)
         .unwrap()
-        .set_modified(
-            std::time::UNIX_EPOCH + std::time::Duration::from_secs(expected_mtime_secs as u64),
-        )
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(expected_mtime_secs))
         .unwrap();
 
     let src_img = work.path().join("source-32m.ext4");
     build_ext4_image(&src_dir, &src_img, 32 * 1024 * 1024);
-    let target_size = 64 * 1024 * 1024;
 
-    for (idx, session) in sessions.iter().enumerate() {
+    for session in &sessions {
         let mut archive = Vec::new();
         let exported =
             export_ext4_session_archive(&src_img, session, &scratch, &mut archive).unwrap();
         assert_eq!(exported.compressed_bytes, archive.len() as u64);
+        assert_eq!(
+            exported.compressed_sha256,
+            hex::encode(Sha256::digest(&archive))
+        );
 
-        let restored = work.path().join(format!("restored-64m-{idx}.ext4"));
-        let imported = import_session_archive_to_ext4_image(
-            Cursor::new(archive),
-            &restored,
-            &import_req(target_size, &scratch),
-        )
-        .await
-        .unwrap();
-        assert!(imported.source == *session);
-        assert_eq!(imported.relative_path, exported.relative_path);
-        assert_eq!(imported.stored_bytes, exported.stored_bytes);
-        assert_eq!(imported.session_sha256, exported.session_sha256);
-        assert_eq!(restored.metadata().unwrap().len(), target_size);
-        assert_e2fsck_clean(&restored);
+        let (entry_path, mode, mtime, payload) = decode_single_entry_tar_zst(&archive);
+        assert_eq!(entry_path, exported.relative_path);
+        assert_eq!(mode, 0o600);
+        assert_eq!(payload.len() as u64, exported.stored_bytes);
+        assert_eq!(
+            exported.session_sha256,
+            hex::encode(Sha256::digest(&payload))
+        );
 
-        let fs = Ext4::load_from_path(&restored).unwrap();
-        for (name, expected_bytes) in HOME_DEFAULTS {
-            let abs = format!("/{name}");
-            assert_eq!(fs.read(abs.as_str()).unwrap().as_slice(), expected_bytes);
-            assert_eq!(fs.symlink_metadata(abs.as_str()).unwrap().mode(), 0o644);
-        }
-        let ws = fs.symlink_metadata("/workspace").unwrap();
-        assert!(ws.is_dir() && ws.mode() == 0o755);
-        assert!(ext4_read_optional(&restored, "/workspace/unrelated.txt").is_none());
-
-        let abs_session = format!("/{}", imported.relative_path);
-        let restored_bytes = ext4_read_optional(&restored, &abs_session).unwrap();
-        assert_eq!(restored_bytes.len() as u64, imported.stored_bytes);
-
-        if matches!(session, SessionSource::ClaudeCode(_)) {
-            assert_eq!(
-                fs.symlink_metadata(abs_session.as_str())
+        match session {
+            SessionSource::ClaudeCode(_) => assert_eq!(mtime, expected_mtime_secs),
+            SessionSource::Codex(id) if id == CODEX_ZST_ID => assert!(entry_path.len() > 100),
+            SessionSource::Pi { .. } => assert!(entry_path.len() > 100),
+            SessionSource::Antigravity(_) => {
+                let check_db = work.path().join("check-agy.db");
+                fs::write(&check_db, &payload).unwrap();
+                let count: i64 = Connection::open(&check_db)
                     .unwrap()
-                    .modified()
-                    .seconds(),
-                expected_mtime_secs
-            );
-        }
-        if matches!(session, SessionSource::Antigravity(_)) {
-            let check_db = work.path().join("check-agy.db");
-            fs::write(&check_db, &restored_bytes).unwrap();
-            let count: i64 = Connection::open(&check_db)
-                .unwrap()
-                .query_row(
-                    "SELECT COUNT(*) FROM events WHERE body = 'wal-only-committed-row'",
-                    [],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            assert_eq!(count, 1);
-            assert!(ext4_read_optional(&restored, &format!("{abs_session}-wal")).is_none());
+                    .query_row(
+                        "SELECT COUNT(*) FROM events WHERE body = 'wal-only-committed-row'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(count, 1);
+            }
+            _ => {}
         }
     }
 
@@ -298,10 +239,11 @@ async fn session_archive_round_trips_all_four_clis_across_disk_sizes() {
     let from_ext4 =
         export_ext4_session_archive(&src_img, &claude, &scratch, &mut Vec::new()).unwrap();
     assert_eq!(direct.session_sha256, from_ext4.session_sha256);
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
 }
 
-#[tokio::test]
-async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
+#[test]
+fn rejects_corrupt_dirty_ext4_and_invalid_sources_with_zero_leftovers() {
     let work = tempfile::tempdir().unwrap();
     let scratch = work.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
@@ -511,82 +453,4 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
         SessionArchiveError::LimitExceeded(_)
     ));
     assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
-
-    // 7–11. Import rejections leave `out_dir` empty.
-    let mut valid = Vec::new();
-    export_ext4_session_archive(&base_img, &claude, &scratch, &mut valid).unwrap();
-    let out_dir = work.path().join("out");
-    fs::create_dir_all(&out_dir).unwrap();
-    let base_req = import_req(size, &scratch);
-
-    type ImportCase = (
-        Vec<u8>,
-        SessionImportRequest,
-        fn(&SessionArchiveError) -> bool,
-    );
-    let cases: Vec<ImportCase> = vec![
-        (valid[..valid.len() / 2].to_vec(), base_req.clone(), |e| {
-            matches!(e, SessionArchiveError::Invalid(_))
-        }),
-        (
-            tar_zst(|b| {
-                b.append_pax_extensions([("path", b"../escape.jsonl".as_slice())])
-                    .unwrap();
-                append_tar_entry(
-                    b,
-                    tar::EntryType::Regular,
-                    "session",
-                    None,
-                    claude_body.as_bytes(),
-                );
-            }),
-            base_req.clone(),
-            |e| matches!(e, SessionArchiveError::Invalid(_)),
-        ),
-        (
-            tar_zst(|b| {
-                append_tar_entry(
-                    b,
-                    tar::EntryType::Symlink,
-                    &claude_rel,
-                    Some("/etc/passwd"),
-                    &[],
-                );
-            }),
-            base_req.clone(),
-            |e| matches!(e, SessionArchiveError::Invalid(_)),
-        ),
-        (
-            tar_zst(|b| {
-                append_tar_entry(
-                    b,
-                    tar::EntryType::Regular,
-                    &claude_rel,
-                    None,
-                    claude_body.as_bytes(),
-                );
-                append_tar_entry(b, tar::EntryType::Regular, "extra.txt", None, b"bad");
-            }),
-            base_req.clone(),
-            |e| matches!(e, SessionArchiveError::Invalid(_)),
-        ),
-        (
-            valid,
-            SessionImportRequest {
-                max_session_bytes: 8,
-                ..base_req
-            },
-            |e| matches!(e, SessionArchiveError::LimitExceeded(_)),
-        ),
-    ];
-
-    for (idx, (bytes, req, check)) in cases.into_iter().enumerate() {
-        let target = out_dir.join(format!("rejected-{idx}.ext4"));
-        let err = import_session_archive_to_ext4_image(Cursor::new(bytes), &target, &req)
-            .await
-            .unwrap_err();
-        assert!(check(&err), "case {idx}: unexpected error {err:?}");
-        assert!(!target.exists());
-        assert_eq!(fs::read_dir(&out_dir).unwrap().count(), 0);
-    }
 }

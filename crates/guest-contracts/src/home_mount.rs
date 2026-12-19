@@ -16,18 +16,6 @@ pub const WORKSPACE_DIR: &str = "/home/user/workspace";
 /// Fixed privileged helper included in the paired rootfs inventory.
 pub const HOME_MOUNT_PATH: &str = "/sbin/guest-home-mount";
 
-/// Public initial shell defaults written to a pristine Home drive.
-///
-/// Shared between `guest-home-mount` (fresh empty ext4 mount) and offline
-/// Session archive restore so both yield the same initial Home.
-/// No used rootfs home, framework tree, credentials, environment, instructions,
-/// or history may be added here.
-pub const HOME_DEFAULTS: [(&str, &[u8]); 3] = [
-    (".bashrc", b"# Public initial interactive shell defaults.\ncase $- in *i*) ;; *) return;; esac\nexport PATH=\"$PATH:$HOME/go/bin:$HOME/.cargo/bin:$HOME/.local/bin:$HOME/bin\"\n"),
-    (".profile", b"# Public initial login shell defaults.\nif [ -n \"$BASH_VERSION\" ] && [ -f \"$HOME/.bashrc\" ]; then . \"$HOME/.bashrc\"; fi\n"),
-    (".bash_logout", b"# Public initial logout defaults.\n"),
-];
-
 /// Maximum time the guest waits for the fixed home-mount helper process.
 pub const HOME_DRIVE_MOUNT_TIMEOUT_MS: u32 = 30_000;
 

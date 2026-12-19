@@ -1,30 +1,27 @@
-//! Pure-Rust read-only ext4 Session extraction (`ext4-view`) and cold-Home `mkfs.ext4 -d` builder.
+//! Pure-Rust read-only ext4 Session extraction (`ext4-view`).
 
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt, lchown};
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use ext4_view::{Ext4, Ext4Error};
 use guest_contracts::codex_thread_id::CodexThreadId;
-use guest_contracts::home_mount::HOME_DEFAULTS;
 use guest_contracts::session_files::{
     canonical_session_relative_path, codex_rollout_thread_id, codex_sessions_relative_dir,
     is_valid_codex_date_segment,
 };
 use guest_contracts::session_source::SessionSource;
-use runner_host::bounded_command::{
-    BoundedCommandOutcome, CommandOutputPolicy, run_output_bounded,
-};
 
-use super::{DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError};
+use super::SessionArchiveError;
 
 const SUPERBLOCK_OFFSET: u64 = 1024;
 const EXT4_ERROR_FS: u16 = 0x0002;
 const INCOMPAT_RECOVER: u32 = 0x0004;
-const MKFS_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_CODEX_SCAN_ENTRIES: usize = 16_384;
+/// Safety ceiling for a single extracted Session file (`4 GiB`).
+const MAX_EXTRACTED_SESSION_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 /// Reject superblock flags `ext4-view` does not check (`EXT4_ERROR_FS` and `INCOMPAT_RECOVER`);
 /// magic, geometry, and metadata checksums are validated by `Ext4::load`.
@@ -57,7 +54,7 @@ pub fn extract_ext4_session_files(
     dest_root: &Path,
 ) -> Result<(), SessionArchiveError> {
     let image_len = validate_ext4_superblock_clean(&image_file)?;
-    let max_extract_bytes = image_len.min(DEFAULT_MAX_SESSION_BYTES);
+    let max_extract_bytes = image_len.min(MAX_EXTRACTED_SESSION_BYTES);
     let fs = Ext4::load(Box::new(image_file)).map_err(map_ext4_read_error)?;
 
     let rel = match selected {
@@ -98,118 +95,9 @@ pub fn extract_ext4_session_files(
     Ok(())
 }
 
-pub(crate) fn seed_pristine_home_defaults(staged_root: &Path) -> Result<(), SessionArchiveError> {
-    let workspace = staged_root.join("workspace");
-    std::fs::create_dir(&workspace)?;
-    std::fs::set_permissions(&workspace, std::fs::Permissions::from_mode(0o755))?;
-    for (name, content) in HOME_DEFAULTS {
-        let target = staged_root.join(name);
-        std::fs::write(&target, content)?;
-        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644))?;
-    }
-    Ok(())
-}
-
-pub(crate) fn ensure_staged_tree_ownership(
-    staged_root: &Path,
-    owner_policy: HomeOwnerPolicy,
-) -> Result<(), SessionArchiveError> {
-    if HomeOwnerPolicy::current_process() == owner_policy {
-        return Ok(());
-    }
-    let (uid, gid) = (Some(owner_policy.uid), Some(owner_policy.gid));
-    let mut stack = vec![staged_root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        lchown(&dir, uid, gid)?;
-        for entry in std::fs::read_dir(&dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                stack.push(path);
-            } else {
-                lchown(&path, uid, gid)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Format a clean sparse ext4 Home image via `runner_host::bounded_command::run_output_bounded`.
-pub(crate) async fn run_mkfs_ext4(
-    staged_root: &Path,
-    owner_policy: HomeOwnerPolicy,
-    target_image: &Path,
-    image_size_bytes: u64,
-) -> Result<(), SessionArchiveError> {
-    let file = tokio::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(target_image)
-        .await?;
-    let mut cleanup = UnlinkOnDrop(Some(target_image.to_path_buf()));
-    file.set_len(image_size_bytes).await?;
-    drop(file);
-
-    let ext_opts = format!(
-        "lazy_journal_init=1,root_owner={}:{},no_copy_xattrs",
-        owner_policy.uid, owner_policy.gid
-    );
-    let mut cmd = tokio::process::Command::new("mkfs.ext4");
-    cmd.args(["-F", "-q", "-d"])
-        .arg(staged_root)
-        .args(["-E", &ext_opts, "--"])
-        .arg(target_image);
-    match run_output_bounded(
-        cmd,
-        "mkfs.ext4",
-        CommandOutputPolicy::diagnostic_stderr(),
-        MKFS_TIMEOUT,
-    )
-    .await
-    .map_err(|e| io::Error::other(format!("run mkfs.ext4: {e:?}")))?
-    {
-        BoundedCommandOutcome::Exited(out) if out.status.success() => {}
-        BoundedCommandOutcome::Exited(out) => {
-            return Err(io::Error::other(format!(
-                "mkfs.ext4 exited with {}: {}",
-                out.status,
-                String::from_utf8_lossy(&out.stderr).trim()
-            ))
-            .into());
-        }
-        BoundedCommandOutcome::TimedOut => {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                format!("mkfs.ext4 timed out after {}s", MKFS_TIMEOUT.as_secs()),
-            )
-            .into());
-        }
-    }
-
-    tokio::fs::File::open(target_image)
-        .await?
-        .sync_all()
-        .await?;
-    cleanup.0 = None;
-    Ok(())
-}
-
-struct UnlinkOnDrop(Option<PathBuf>);
-
-impl Drop for UnlinkOnDrop {
-    fn drop(&mut self) {
-        if let Some(path) = self.0.take() {
-            let _ = std::fs::remove_file(path);
-        }
-    }
-}
-
 fn find_ext4_codex_rollout(fs: &Ext4, id: &str) -> Result<PathBuf, SessionArchiveError> {
-    let target_id = CodexThreadId::parse(id)
-        .ok_or_else(|| SessionArchiveError::Invalid("invalid Codex thread ID".into()))?
-        .into_string();
+    let target_thread = CodexThreadId::parse(id)
+        .ok_or_else(|| SessionArchiveError::Invalid("invalid Codex thread ID".into()))?;
     let sessions_rel =
         codex_sessions_relative_dir().map_err(|e| SessionArchiveError::Invalid(e.to_string()))?;
     verify_ext4_ancestors_are_dirs(fs, &sessions_rel)?;
@@ -220,7 +108,7 @@ fn find_ext4_codex_rollout(fs: &Ext4, id: &str) -> Result<PathBuf, SessionArchiv
         fs,
         &sessions_rel,
         0,
-        &target_id,
+        &target_thread,
         &mut remaining,
         &mut matched,
     )?;
@@ -276,7 +164,7 @@ fn scan_ext4_codex_rollouts(
     fs: &Ext4,
     rel_dir: &Path,
     depth: usize,
-    target_thread: &str,
+    target_thread: &CodexThreadId,
     remaining: &mut usize,
     matched: &mut Option<PathBuf>,
 ) -> Result<(), SessionArchiveError> {
@@ -295,7 +183,7 @@ fn scan_ext4_codex_rollouts(
             continue;
         }
         if depth == 3 {
-            if codex_rollout_thread_id(name).as_deref() == Some(target_thread) {
+            if codex_rollout_thread_id(name).as_ref() == Some(target_thread) {
                 if matched.is_some() {
                     return Err(SessionArchiveError::Invalid(
                         "ambiguous Codex rollouts for thread".into(),

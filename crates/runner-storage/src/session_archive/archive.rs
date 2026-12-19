@@ -1,24 +1,19 @@
-//! Versionless single-Session `.tar.zst` streaming encoder and private-R2 importer.
+//! Versionless single-Session `.tar.zst` streaming encoder.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
-use guest_contracts::session_files::parse_canonical_session_path;
 use guest_contracts::session_source::SessionSource;
 use sha2::{Digest, Sha256};
 
-use super::ext4::{ensure_staged_tree_ownership, run_mkfs_ext4, seed_pristine_home_defaults};
-use super::{
-    HomeOwnerPolicy, MAX_SESSION_ARCHIVE_COMPRESSED_BYTES, MAX_SESSION_ARCHIVE_ZSTD_WINDOW_LOG,
-    SessionArchiveError, SessionArchiveExport, SessionArchiveImport, SessionImportRequest,
-    create_scratch_dir,
-};
+use super::{SessionArchiveError, SessionArchiveExport, create_scratch_dir};
 
 const ZSTD_LEVEL: i32 = 3;
 const MAX_USTAR_OCTAL_VALUE: u64 = 0o77_777_777_777;
+/// Maximum R2 single-`PutObject` size (`5 GiB - 5 MiB`).
+const MAX_COMPRESSED_BYTES: u64 = 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024;
 
 /// Validate an extracted Session directory via `SessionSource::copy_to` and stream into `.tar.zst`.
 pub fn pack_extracted_session_archive<W: Write>(
@@ -51,7 +46,7 @@ pub fn pack_extracted_session_archive<W: Write>(
         .map_or(0, |d| d.as_secs())
         .min(MAX_USTAR_OCTAL_VALUE);
 
-    let counting = BoundedHashingWriter::new(writer, MAX_SESSION_ARCHIVE_COMPRESSED_BYTES);
+    let counting = BoundedHashingWriter::new(writer, MAX_COMPRESSED_BYTES);
     let mut encoder = zstd::stream::write::Encoder::new(counting, ZSTD_LEVEL)?;
     encoder.multithread(crate::r2_cache::zstd_workers())?;
     let mut builder = tar::Builder::new(encoder);
@@ -96,173 +91,10 @@ pub fn pack_extracted_session_archive<W: Write>(
     })
 }
 
-/// Restore a single-Session `.tar.zst` archive from private R2 into a fresh cold-equivalent
-/// sparse `home.ext4` image at `target_image` (which must not already exist).
-pub async fn import_session_archive_to_ext4_image<R>(
-    reader: R,
-    target_image: &Path,
-    request: &SessionImportRequest,
-) -> Result<SessionArchiveImport, SessionArchiveError>
-where
-    R: Read + Send + 'static,
-{
-    if request.target_image_size_bytes == 0 || !request.target_image_size_bytes.is_multiple_of(4096)
-    {
-        return Err(SessionArchiveError::Invalid(format!(
-            "target_image_size_bytes ({}) must be a non-zero multiple of 4096",
-            request.target_image_size_bytes
-        )));
-    }
-
-    let staged_dir = create_scratch_dir(&request.scratch_dir, ".session-stage-")?;
-    let max_session_bytes = request.max_session_bytes;
-    let owner_policy = request.owner_policy;
-    let logical_image_size_bytes = request.target_image_size_bytes;
-
-    let (staged_dir, summary) = tokio::task::spawn_blocking(move || {
-        let summary = unpack_and_stage_session(
-            reader,
-            staged_dir.path(),
-            max_session_bytes,
-            owner_policy,
-            logical_image_size_bytes,
-        )?;
-        Ok::<_, SessionArchiveError>((staged_dir, summary))
-    })
-    .await
-    .map_err(|e| io::Error::other(format!("session unpack task failed: {e}")))??;
-
-    run_mkfs_ext4(
-        staged_dir.path(),
-        request.owner_policy,
-        target_image,
-        request.target_image_size_bytes,
-    )
-    .await?;
-    drop(staged_dir);
-    Ok(summary)
-}
-
-fn unpack_and_stage_session<R: Read>(
-    reader: R,
-    staged_root: &Path,
-    max_session_bytes: u64,
-    owner_policy: HomeOwnerPolicy,
-    logical_image_size_bytes: u64,
-) -> Result<SessionArchiveImport, SessionArchiveError> {
-    let mut decoder = zstd::stream::read::Decoder::new(reader).map_err(invalid)?;
-    decoder
-        .window_log_max(MAX_SESSION_ARCHIVE_ZSTD_WINDOW_LOG)
-        .map_err(invalid)?;
-    let mut archive = tar::Archive::new(decoder.single_frame());
-
-    let (relative_path, parsed_path, extracted_path, stored_bytes, session_sha256) = {
-        let mut entries = archive.entries().map_err(invalid)?;
-        let mut entry = entries
-            .next()
-            .ok_or_else(|| SessionArchiveError::Invalid("session archive is empty".into()))?
-            .map_err(invalid)?;
-        if !entry.header().entry_type().is_file() {
-            return Err(SessionArchiveError::Invalid(
-                "session archive must contain a single regular file entry".into(),
-            ));
-        }
-        let relative_path = std::str::from_utf8(entry.path_bytes().as_ref())
-            .map_err(|_| SessionArchiveError::Invalid("non-UTF-8 archive path".into()))?
-            .to_owned();
-        let parsed_path = parse_canonical_session_path(&relative_path).map_err(|_| {
-            SessionArchiveError::Invalid("unsupported canonical session path".into())
-        })?;
-
-        let entry_size = entry.size();
-        if entry_size == 0 {
-            return Err(SessionArchiveError::Invalid(
-                "session archive entry must not be empty".into(),
-            ));
-        }
-        if entry_size > max_session_bytes {
-            return Err(SessionArchiveError::LimitExceeded(format!(
-                "session size ({entry_size}) exceeds max_session_bytes ({max_session_bytes})"
-            )));
-        }
-        let mtime_secs = entry.header().mtime().map_err(invalid)?;
-        let modified = UNIX_EPOCH
-            .checked_add(Duration::from_secs(mtime_secs))
-            .ok_or_else(|| SessionArchiveError::Invalid("entry mtime out of range".into()))?;
-
-        let extracted_path = staged_root.join(&relative_path);
-        if let Some(parent) = extracted_path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let mut out_file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(&extracted_path)?;
-
-        let mut hasher = Sha256::new();
-        let mut buf = vec![0u8; 64 * 1024];
-        let mut copied = 0u64;
-        loop {
-            let n = entry.read(&mut buf).map_err(invalid)?;
-            if n == 0 {
-                break;
-            }
-            let chunk = buf
-                .get(..n)
-                .ok_or_else(|| io::Error::other("extract read slice"))?;
-            copied = copied.saturating_add(n as u64);
-            if copied > max_session_bytes {
-                return Err(SessionArchiveError::LimitExceeded(format!(
-                    "session exceeded max_session_bytes ({max_session_bytes})"
-                )));
-            }
-            out_file.write_all(chunk)?;
-            hasher.update(chunk);
-        }
-        if copied != entry_size {
-            return Err(SessionArchiveError::Invalid(
-                "unexpected EOF inside session payload".into(),
-            ));
-        }
-        out_file.set_modified(modified)?;
-        if entries.next().transpose().map_err(invalid)?.is_some() {
-            return Err(SessionArchiveError::Invalid(
-                "session archive contains more than one entry".into(),
-            ));
-        }
-        (
-            relative_path,
-            parsed_path,
-            extracted_path,
-            entry_size,
-            hex::encode(hasher.finalize()),
-        )
-    };
-
-    io::copy(&mut archive.into_inner(), &mut io::sink()).map_err(invalid)?;
-    let source = parsed_path.into_source(&extracted_path).map_err(invalid)?;
-    seed_pristine_home_defaults(staged_root)?;
-    ensure_staged_tree_ownership(staged_root, owner_policy)?;
-
-    Ok(SessionArchiveImport {
-        source,
-        relative_path,
-        stored_bytes,
-        session_sha256,
-        logical_image_size_bytes,
-    })
-}
-
-fn invalid(error: impl std::fmt::Display) -> SessionArchiveError {
-    SessionArchiveError::Invalid(error.to_string())
-}
-
 fn map_write_err(error: io::Error) -> SessionArchiveError {
     if error.kind() == io::ErrorKind::FileTooLarge {
         SessionArchiveError::LimitExceeded(format!(
-            "compressed session archive exceeds max {MAX_SESSION_ARCHIVE_COMPRESSED_BYTES} bytes"
+            "compressed session archive exceeds max {MAX_COMPRESSED_BYTES} bytes"
         ))
     } else {
         SessionArchiveError::Io(error)

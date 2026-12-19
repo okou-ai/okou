@@ -621,26 +621,6 @@ impl HomeImageCache {
         move_noreplace(source, staging)
     }
 
-    pub(in crate::home_image_cache) async fn retire_previous_generation_image(
-        &self,
-        cache_key: &str,
-        previous: &HomeCacheMetadata,
-        candidate: &Path,
-    ) -> Option<std::io::Result<()>> {
-        let paths = self.entry_paths(cache_key);
-        let old = paths.image(&previous.image_generation)?;
-        if old == candidate {
-            return None;
-        }
-        let pin = PinnedImage::open(&old, previous.current_image.len).ok()?;
-        if pin.identity() != previous.current_image || pin.validate_path(&old).is_err() {
-            return None;
-        }
-        let removed = fs::remove_file(&old).await;
-        let _ = sync_directory(paths.entry_dir()).await;
-        Some(removed)
-    }
-
     async fn retire_publication_sources(
         &self,
         input: &HomeImagePromotionInput<'_>,
@@ -648,11 +628,15 @@ impl HomeImageCache {
         candidate: &Path,
         source_identity: HomeImageFileIdentity,
     ) {
+        let paths = self.entry_paths(input.cache_key);
         if let Some(previous) = &progress.previous
-            && let Some(removed) = self
-                .retire_previous_generation_image(input.cache_key, previous, candidate)
-                .await
+            && let Some(old) = paths.image(&previous.image_generation)
+            && old != candidate
+            && let Ok(pin) = PinnedImage::open(&old, previous.current_image.len)
+            && pin.identity() == previous.current_image
+            && pin.validate_path(&old).is_ok()
         {
+            let removed = fs::remove_file(&old).await;
             let mut observation = HomeObservation::new(
                 HomeObservationKind::Removal,
                 if removed.is_ok() {
@@ -668,6 +652,7 @@ impl HomeImageCache {
             observation.image_generation = Some(previous.image_generation.clone());
             observation.reason = Some("replaced_generation".into());
             self.observe_home(observation);
+            let _ = sync_directory(paths.entry_dir()).await;
         }
         if progress.image.as_ref().is_some_and(|image| image.copied)
             && let Ok(pin) = PinnedImage::open(input.active_image, input.image_size_bytes)

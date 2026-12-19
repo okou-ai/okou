@@ -96,8 +96,7 @@ errors containing private file details out of telemetry.
 The Guest invokes this operation only during terminal recovery after package
 cleanup leaves too little space. The copy has no Session size cutoff or pruning
 pass. Offline Session archive export reuses the same `SessionSource` validation
-contract, and restore reuses its canonical Session path resolution; see
-[Offline Session archive format](./session-archive-format.md).
+contract; see [Offline Session archive format](./session-archive-format.md).
 
 ## Member memory and rolling upgrades
 
