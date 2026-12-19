@@ -186,23 +186,28 @@ class WorkspaceFeatureSwitchesUnitTest {
                 }
             },
         ) { _, switches ->
-            val cancelledCaller = launch { switches.read() }
-            firstEntered.await()
-            cancelledCaller.cancel()
-            runCurrent()
+            try {
+                val cancelledCaller = launch { switches.read() }
+                firstEntered.await()
+                cancelledCaller.cancel()
+                runCurrent()
 
-            val replacement = async { switches.read() }
-            secondEntered.await()
-            switches.markDisabled("mailBatchSend")
-            firstRelease.complete(Unit)
-            runCurrent()
+                val replacement = async { switches.read() }
+                secondEntered.await()
+                switches.markDisabled("mailBatchSend")
+                firstRelease.complete(Unit)
+                runCurrent()
 
-            assertNull(switches.snapshot.value.full)
-            assertEquals(false, switches.snapshot.value["mailBatchSend"])
+                assertNull(switches.snapshot.value.full)
+                assertEquals(false, switches.snapshot.value["mailBatchSend"])
 
-            secondRelease.complete(Unit)
-            assertEquals(setOf("futureFeature"), replacement.await())
-            assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
+                secondRelease.complete(Unit)
+                assertEquals(setOf("futureFeature"), replacement.await())
+                assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
+            } finally {
+                firstRelease.complete(Unit)
+                secondRelease.complete(Unit)
+            }
         }
     }
 }
@@ -219,8 +224,11 @@ internal fun withSwitchStore(
         store.put("switches", switches)
         block(store, switches)
     } finally {
-        store.clearAndJoin()
-        Dispatchers.resetMain()
+        try {
+            withContext(NonCancellable) { store.clearAndJoin() }
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }
 

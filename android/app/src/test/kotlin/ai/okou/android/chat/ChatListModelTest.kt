@@ -406,7 +406,7 @@ private suspend fun TestScope.withInterceptedCache(
     try {
         block(cache)
     } finally {
-        cache.close()
+        withContext(NonCancellable) { cache.close() }
     }
 }
 
@@ -696,13 +696,13 @@ internal abstract class ChatListModelTestFixture {
                 block(dispatcher)
             } finally {
                 try {
-                    onFinally()
+                    withContext(NonCancellable) { onFinally() }
                 } finally {
                     try {
                         stores.forEach { it.clear() }
                     } finally {
                         try {
-                            afterClear()
+                            withContext(NonCancellable) { afterClear() }
                         } finally {
                             runCurrent()
                         }

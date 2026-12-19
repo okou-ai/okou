@@ -23,9 +23,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createTempDirectory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -115,8 +117,11 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 store.put("settings", settings)
                 block(store, switches, settings)
             } finally {
-                store.clearAndJoin()
-                dir.deleteRecursively()
+                try {
+                    withContext(NonCancellable) { store.clearAndJoin() }
+                } finally {
+                    dir.deleteRecursively()
+                }
             }
         }
     }
