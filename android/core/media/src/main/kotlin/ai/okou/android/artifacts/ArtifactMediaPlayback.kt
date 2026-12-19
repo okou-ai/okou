@@ -15,6 +15,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -666,7 +667,15 @@ fun MediaPlaybackControlBar(
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxWidth().focusProperties { canFocus = active }) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .focusProperties {
+                canFocus = false
+                if (!active) onEnter = { cancelFocusChange() }
+            }
+            .focusGroup(),
+    ) {
         val singleRowSliderWidth =
             maxWidth - 48.dp - 48.dp - reservedTimeWidth - reservedSpeedWidth - ControlBarGap * 4
         val twoRowActionsWidth =

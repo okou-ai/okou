@@ -15,6 +15,7 @@ import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactMediaMuted
@@ -42,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -179,8 +181,11 @@ private fun ArtifactPreviewSequenceContent(
     val isStandalone = standalone != null
     // The preview slot can host another visit. Resume only this visit's settled page.
     val pager = remember(visit) { PagerState(visit.selectedIndex) { visit.entries.size } }
+    val settlement = rememberPagerSettlement(pager)
+    val currentSettlement by rememberUpdatedState(settlement)
     val expanded = rememberImageViewerExpanded(initiallyExpanded)
-    val settledPage = pager.settledPage
+    val settledPage = settlement.settledPage
+    val paging = !settlement.isSettled
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
     val effectiveSource = onSource.takeIf { allowDocumentOverlay }
@@ -283,10 +288,11 @@ private fun ArtifactPreviewSequenceContent(
         }
         LaunchedWhileInteractive(model, visit, pager) {
             snapshotFlow {
+                val pagerState = currentSettlement
                 EdgePosition(
                     model.active,
-                    pager.isScrollInProgress,
-                    pager.settledPage,
+                    !pagerState.isSettled,
+                    pagerState.settledPage,
                     visit.entries.size,
                     visit.edge,
                     visit.nextCursor,
@@ -364,6 +370,7 @@ private fun ArtifactPreviewSequenceContent(
                 mixedTypes = !visit.imagesOnly,
                 keepNeighbors = visit.hasPaging,
                 lockPaging = pdf && pdfPagingLocked,
+                settlement = settlement,
                 expandedState = expanded,
                 toolbar = { expanded, toggle ->
                     ArtifactLinkControls(
@@ -403,7 +410,7 @@ private fun ArtifactPreviewSequenceContent(
                 },
             ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
                 val entry = visit.entries[index]
-                val active = index == pager.settledPage
+                val active = index == settledPage
                 val preview by
                     remember(model, entry.source) { model.observePreview(entry.source) }
                         .collectAsStateWithLifecycle()
@@ -518,7 +525,7 @@ private fun ArtifactPreviewSequenceContent(
                                 chrome = pageChrome,
                                 zoom = zoom,
                                 imageViewer = viewer,
-                                paging = pager.isScrollInProgress,
+                                paging = paging,
                                 autoPlay = initialAutoPlay,
                                 mediaState = mediaState,
                                 webScrollPosition = scrollPosition,
@@ -546,7 +553,7 @@ private fun ArtifactPreviewSequenceContent(
                                         chatReturn = chatReturn.takeIf { allowDocumentOverlay },
                                     )
                                 else null
-                            val paging =
+                            val pagingModifier =
                                 if (active && visit.hasPaging) {
                                     val activated = rememberDestinationActivated()
                                     val pageUnavailable =
@@ -628,16 +635,16 @@ private fun ArtifactPreviewSequenceContent(
                                 restoreSourceFocus = active && restoreSourceFocus,
                                 onSourceFocusRestored = finishSourceReturn,
                                 onSource = {
-                                    if (index == pager.settledPage && source != null) {
+                                    if (index == settledPage && source != null) {
                                         openSource(source)
                                     }
                                 },
                                 chrome = pageChrome,
                                 onBrowserLaunchFailure =
                                     export.onBrowserLaunchFailure.takeIf { active },
-                                modifier = paging,
+                                modifier = pagingModifier,
                                 active = active,
-                                paging = pager.isScrollInProgress,
+                                paging = paging,
                                 documentActions = actions,
                                 mediaState = audioMediaState,
                                 onOpenZipEntry = { archiveName, zipIndex, entryIndex ->
