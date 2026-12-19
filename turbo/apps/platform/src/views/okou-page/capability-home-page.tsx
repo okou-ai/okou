@@ -398,11 +398,15 @@ export function CapabilityHomeContent({
       <div
         className={cn(
           "@container mx-auto w-full max-w-[900px] flex-1",
-          heading === undefined || page
+          page
             ? "flex flex-col"
-            : open
-              ? "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]"
-              : "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]",
+            : !open
+              ? // Empty chats share the homepage's 2:3 placement, so the cards
+                // do not sit on the composer below a blank band.
+                "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]"
+              : heading === undefined
+                ? "flex flex-col"
+                : "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]",
         )}
       >
         {page ? (
@@ -412,12 +416,7 @@ export function CapabilityHomeContent({
             closeButton={closeButton}
           />
         ) : selected === null ? (
-          <div
-            className={cn(
-              "flex min-w-0 shrink-0 flex-col gap-5",
-              heading === undefined ? "mt-auto mb-1" : "row-start-2",
-            )}
-          >
+          <div className="row-start-2 flex min-w-0 shrink-0 flex-col gap-5">
             {heading !== undefined && (
               // A waiting suggestion speaks in the greeting's own line, so
               // showing it never pushes the cards or the composer down.
