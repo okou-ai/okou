@@ -88,6 +88,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -619,25 +620,51 @@ class OkouAppTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun chatFilterSurvivesSettingsAndBack() {
         render()
         compose.onNodeWithContentDescription("Chats").assertExists()
         compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
         compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
         compose.onNodeWithContentDescription("Filter").performClick()
-        compose.onNodeWithText("Inbox").assertIsSelected()
+        compose.onNodeWithText("Inbox").assertIsSelected().assertHeightIsEqualTo(48.dp)
+        compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
         compose.onNodeWithText("Archived").performClick()
         compose.openChatListSettings()
         compose.onNodeWithText("Display mode").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag("chat_filter_heading_row").assertIsDisplayed()
-        compose.onNodeWithTag("chat_filter_heading_icon").assertIsDisplayed()
         compose
-            .onNodeWithTag("chat_filter_heading")
+            .onNodeWithTag("chat_filter_heading_row")
             .assertIsDisplayed()
-            .assert(hasText("Archived"))
-            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        compose.onNodeWithText("Back to Inbox").assertIsDisplayed().assertHasClickAction()
+            .assertHeightIsEqualTo(56.dp)
+        compose
+            .onNodeWithTag("chat_filter_heading_icon")
+            .assertIsDisplayed()
+            .assertWidthIsEqualTo(18.dp)
+            .assertHeightIsEqualTo(18.dp)
+        val heading =
+            compose
+                .onNodeWithTag("chat_filter_heading")
+                .assertIsDisplayed()
+                .assert(hasText("Archived"))
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        val headingStyle = heading.textLayoutResult().layoutInput.style
+        assertEquals(16.sp, headingStyle.fontSize)
+        assertEquals(24.sp, headingStyle.lineHeight)
+        assertEquals(FontWeight.Normal, headingStyle.fontWeight)
+        val backToInbox = compose.onNodeWithText("Back to Inbox")
+        backToInbox.assertIsDisplayed().assertHasClickAction()
+        val backToInboxBounds = backToInbox.getUnclippedBoundsInRoot()
+        assertTrue(backToInboxBounds.bottom - backToInboxBounds.top >= 48.dp)
+        val backToInboxStyle =
+            compose
+                .onNodeWithText("Back to Inbox", useUnmergedTree = true)
+                .textLayoutResult()
+                .layoutInput
+                .style
+        assertEquals(16.sp, backToInboxStyle.fontSize)
+        assertEquals(24.sp, backToInboxStyle.lineHeight)
+        assertEquals(FontWeight.Normal, backToInboxStyle.fontWeight)
         compose.onNodeWithText("New chat").assertIsDisplayed()
         compose
             .onNodeWithContentDescription("Filter")
