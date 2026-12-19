@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -210,6 +211,7 @@ fun ArtifactPreview(
     onConsumeZipReturnFocus: () -> Unit = {},
     onOpenWith: (() -> Unit)? = null,
     openWithEnabled: Boolean = true,
+    textSelectionModifier: (@Composable (SelectionState) -> Modifier)? = null,
 ) {
     val preview = source.preview
     val dates = rememberLocalActivityDates()
@@ -350,6 +352,7 @@ fun ArtifactPreview(
             onConsumeZipReturnFocus = onConsumeZipReturnFocus,
             onOpenWith = onOpenWith,
             openWithEnabled = openWithEnabled,
+            textSelectionModifier = textSelectionModifier,
         )
         if (preview?.hasReadableContent == true) {
             preview.problem?.let { PreviewFeedback(it.previewLabel()) }
@@ -423,6 +426,7 @@ private fun PreviewContent(
     onConsumeZipReturnFocus: () -> Unit,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
+    textSelectionModifier: (@Composable (SelectionState) -> Modifier)?,
 ) {
     val preview = source.preview
     val content = preview?.content
@@ -477,6 +481,8 @@ private fun PreviewContent(
                 canExport = preview.access?.save != null && !preview.access.previewOnly,
                 onCopyFeedback = onCopyFeedback,
                 wrapDocument = { body -> documentState.SaveableStateProvider("document", body) },
+                selectionKey = preview.id,
+                selectionModifier = textSelectionModifier,
             )
         content is ArtifactContent.Image ->
             Image(
@@ -597,9 +603,16 @@ fun ArtifactTextPreviewBody(
     canExport: Boolean = false,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
     wrapDocument: @Composable (@Composable () -> Unit) -> Unit = { it() },
+    selectionKey: Any? = null,
+    selectionModifier: (@Composable (SelectionState) -> Modifier)? = null,
 ) {
+    val selectionState = remember(selectionKey) { SelectionState() }
     val content: @Composable (Modifier) -> Unit = { bodyModifier ->
-        SelectionContainer(bodyModifier) {
+        val contextMenuModifier = selectionModifier?.invoke(selectionState) ?: Modifier
+        SelectionContainer(
+            state = selectionState,
+            modifier = bodyModifier.then(contextMenuModifier),
+        ) {
             val style = MaterialTheme.typography.bodyLarge
             when {
                 markdown != null ->
