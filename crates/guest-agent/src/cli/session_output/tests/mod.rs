@@ -68,6 +68,7 @@ async fn merged_requests_receive_contiguous_published_indices() {
     drop(sender);
 
     run_worker(
+        Transport::Webhook,
         http,
         RUN_ID.to_string(),
         THREAD_ID.to_string(),
@@ -90,8 +91,14 @@ async fn failed_request_is_never_retried_and_closes_the_block() {
     });
     let http = HttpClient::with_api_config(server.base_url(), "test-token", RUN_ID, Duration::ZERO)
         .expect("HTTP client");
-    let sender = start(http, RUN_ID, THREAD_ID, FirstSessionOutputTiming::default())
-        .expect("session output sender");
+    let sender = start(
+        Transport::Webhook,
+        http,
+        RUN_ID,
+        THREAD_ID,
+        FirstSessionOutputTiming::default(),
+    )
+    .expect("session output sender");
 
     assert!(sender.try_send("block-a", "first".to_string()));
     assert!(sender.try_send("block-a", " second".to_string()));
@@ -111,8 +118,14 @@ async fn old_api_rejection_disables_future_blocks_without_affecting_the_caller()
     });
     let http = HttpClient::with_api_config(server.base_url(), "test-token", RUN_ID, Duration::ZERO)
         .expect("HTTP client");
-    let sender = start(http, RUN_ID, THREAD_ID, FirstSessionOutputTiming::default())
-        .expect("session output sender");
+    let sender = start(
+        Transport::Webhook,
+        http,
+        RUN_ID,
+        THREAD_ID,
+        FirstSessionOutputTiming::default(),
+    )
+    .expect("session output sender");
 
     assert!(sender.try_send("block-a", "first".to_string()));
     wait_for_block_failure(&sender, "block-a").await;
@@ -144,6 +157,7 @@ async fn only_the_first_published_chunk_records_first_output_timing() {
     drop(sender);
 
     run_worker(
+        Transport::Webhook,
         http,
         RUN_ID.to_string(),
         THREAD_ID.to_string(),
@@ -171,4 +185,46 @@ async fn only_the_first_published_chunk_records_first_output_timing() {
     let from_api = named("api_to_first_session_output");
     assert_eq!(from_api.len(), 1);
     assert!(from_api[0]["duration_ms"].as_u64().expect("duration") >= 1_000);
+}
+
+#[test]
+fn hidden_runs_skip_preview_even_with_rpc_enabled() {
+    let mut flags = HashMap::from([("sessionOutputRpc".into(), true)]);
+    assert_eq!(Transport::from_flags(&flags), Transport::Runner);
+    flags.insert("skipSessionOutput".into(), true);
+    assert_eq!(Transport::from_flags(&flags), Transport::Disabled);
+    assert_eq!(Transport::from_flags(&HashMap::new()), Transport::Webhook);
+}
+
+#[tokio::test]
+async fn rpc_sends_only_chunk_data_and_requires_a_publish_receipt() {
+    use runner_rpc_proto::{ResponseWriter, read_request};
+    use tokio::net::UnixStream;
+
+    let chunk = SessionOutputDelta {
+        run_event_id: "block-a".into(),
+        chunk_index: 2,
+        delta: "hello".into(),
+    };
+    for accepted in [true, false] {
+        let (guest, mut host) = UnixStream::pair().unwrap();
+        let server = async move {
+            let request = read_request(&mut host).await.unwrap();
+            assert_eq!(request.method, "session.output");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(request.params.get()).unwrap(),
+                json!({"runEventId":"block-a","chunkIndex":2,"delta":"hello"})
+            );
+            if accepted {
+                ResponseWriter::new(host)
+                    .send(&Response::Result {
+                        data: serde_json::value::RawValue::NULL.to_owned(),
+                    })
+                    .await
+                    .unwrap();
+            }
+        };
+        let (result, ()) = tokio::join!(publish_rpc(&chunk, || async { Ok(guest) }), server);
+        assert_eq!(result.is_ok(), accepted);
+    }
 }

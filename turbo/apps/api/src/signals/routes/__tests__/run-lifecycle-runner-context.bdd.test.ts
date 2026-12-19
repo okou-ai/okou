@@ -28,6 +28,7 @@ import {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { jwtVerify } from "jose";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { array, literal, object, string, type infer as zInfer } from "zod";
@@ -1204,6 +1205,52 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(launched.execution.appendSystemPrompt ?? "").toContain(
         "okou data tools --family web-search",
       );
+    },
+  );
+
+  it(
+    "grants the Runner publish access to only the admitted Run when session output RPC is enabled",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const setup = await setupNativeRunMember();
+      const ordinary = await setup.launchChatRun(setup.actor, {
+        prompt: "Describe the current release",
+        model: CLAUDE_MODEL,
+      });
+      expect(ordinary.execution.sessionOutputPublisher).toBeUndefined();
+      expect(ordinary.execution.featureFlags?.sessionOutputRpc).toBeUndefined();
+      await setFeatureSwitches(setup.actor, {
+        [FeatureSwitchKey.SessionOutputRpc]: true,
+      });
+      const { execution, threadId, runId } = await setup.launchChatRun(
+        setup.actor,
+        {
+          prompt: "Describe the next release",
+          model: CLAUDE_MODEL,
+        },
+      );
+      expect(execution.featureFlags?.sessionOutputRpc).toBeTruthy();
+      const publisher = execution.sessionOutputPublisher;
+      if (!publisher) {
+        throw new Error("Expected a Run publisher");
+      }
+      const channel = `run-output:${setup.actor.userId}:${setup.actor.orgId}:${runId}`;
+      expect(publisher.channel).toBe(channel);
+      expect(publisher.threadId).toBe(threadId);
+      const [keyName, secret] = env("ABLY_API_KEY").split(":");
+      const { protectedHeader, payload } = await jwtVerify(
+        publisher.token,
+        new TextEncoder().encode(secret),
+        {
+          algorithms: ["HS256"],
+          currentDate: new Date(now()),
+        },
+      );
+      expect(protectedHeader.kid).toBe(keyName);
+      expect(payload["x-ably-capability"]).toBe(
+        JSON.stringify({ [channel]: ["publish"] }),
+      );
+      expect(payload.exp).toBe(Number(payload.iat) + 3 * 60 * 60);
     },
   );
 

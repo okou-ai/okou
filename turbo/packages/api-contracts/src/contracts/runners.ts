@@ -829,6 +829,12 @@ const executionContextObjectSchema = object({
   piSessionId: uuid().optional(),
   piLaunchConfig: piLaunchConfigSchema.optional(),
   piModelConfig: piModelConfigSchema.optional(),
+  // Host-only publish authority for a single visible Run.
+  sessionOutputPublisher: object({
+    channel: string().min(1),
+    threadId: uuid(),
+    token: string().min(1),
+  }).optional(),
 });
 
 export const executionContextSchema = executionContextObjectSchema.superRefine(

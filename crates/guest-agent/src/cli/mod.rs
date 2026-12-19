@@ -334,6 +334,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     openai_model: Cow<'a, str>,
     codex_runtime_config: Option<CodexRuntimeConfig>,
     codex_oauth_mode: bool,
+    session_output: session_output::Transport,
     claude_todo_list: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
@@ -421,6 +422,7 @@ impl<'a> CliRuntimeConfig<'a> {
             openai_model: Cow::Borrowed(user_env_value(&config.user_env, "OPENAI_MODEL")),
             codex_runtime_config,
             codex_oauth_mode: !user_env_value(&config.user_env, "CHATGPT_ACCOUNT_ID").is_empty(),
+            session_output: session_output::Transport::from_flags(&config.feature_flags),
             claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
                 && config
                     .feature_flags
@@ -1197,6 +1199,7 @@ async fn execute_cli_inner(
     let claude_session_output = matches!(runtime.framework, env::Framework::ClaudeCode)
         .then(|| {
             session_output::start(
+                runtime.session_output,
                 http.clone(),
                 runtime.run_id.as_ref(),
                 user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
@@ -1212,6 +1215,7 @@ async fn execute_cli_inner(
     let pi_session_output = pi_execution
         .then(|| {
             session_output::start(
+                runtime.session_output,
                 http.clone(),
                 runtime.run_id.as_ref(),
                 runtime.pi_session_id.as_ref(),

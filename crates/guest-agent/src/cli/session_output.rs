@@ -1,7 +1,7 @@
 //! Bounded best-effort transport for transient assistant text.
 //!
 //! This path is deliberately independent from durable agent-event delivery:
-//! it never allocates a public event sequence, never retries an uncertain HTTP
+//! it never allocates a public event sequence, never retries an uncertain transport
 //! result, and never reports failure into the Run lifecycle. A failed block is
 //! abandoned until its authoritative `message_end` event reconciles the UI.
 
@@ -10,6 +10,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+pub(super) use runner_rpc_proto::SESSION_OUTPUT_DELTA_MAX_BYTES;
+use runner_rpc_proto::{
+    Response, SESSION_OUTPUT_METHOD, SESSION_OUTPUT_TIMEOUT, SessionOutputDelta,
+};
 use serde::Serialize;
 use tokio::sync::mpsc;
 
@@ -23,7 +27,6 @@ use super::LOG_TAG;
 
 const MAX_STREAM_CONTENT_INDEX: usize = 1024;
 const SESSION_OUTPUT_QUEUE_CAPACITY: usize = 256;
-pub(super) const SESSION_OUTPUT_DELTA_MAX_BYTES: usize = 4096;
 const SESSION_OUTPUT_INTERVAL: Duration = Duration::from_millis(50);
 
 #[derive(Serialize)]
@@ -31,9 +34,39 @@ const SESSION_OUTPUT_INTERVAL: Duration = Duration::from_millis(50);
 struct SessionOutputRequest<'a> {
     run_id: &'a str,
     thread_id: &'a str,
-    run_event_id: &'a str,
-    chunk_index: u32,
-    delta: &'a str,
+    #[serde(flatten)]
+    chunk: SessionOutputDelta,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Transport {
+    Webhook,
+    Runner,
+    Disabled,
+}
+
+impl Transport {
+    pub(super) fn from_flags(flags: &HashMap<String, bool>) -> Self {
+        if flags.get("skipSessionOutput") == Some(&true) {
+            Self::Disabled
+        } else if flags.get("sessionOutputRpc") == Some(&true) {
+            Self::Runner
+        } else {
+            Self::Webhook
+        }
+    }
+}
+
+async fn publish_rpc<F: std::future::Future<Output = std::io::Result<tokio::net::UnixStream>>>(
+    chunk: &SessionOutputDelta,
+    connect: impl FnOnce() -> F,
+) -> Result<(), AgentError> {
+    let call =
+        runner_rpc_client::call(SESSION_OUTPUT_METHOD, serde_json::to_value(chunk)?, connect);
+    match tokio::time::timeout(SESSION_OUTPUT_TIMEOUT, call).await {
+        Ok(Response::Result { data }) if data.get() == "null" => Ok(()),
+        _ => Err(AgentError::Execution("session output RPC failed".into())),
+    }
 }
 
 pub(super) struct SessionOutputChunk {
@@ -177,12 +210,14 @@ pub(super) fn test_channel(
 }
 
 pub(super) fn start(
+    transport: Transport,
     http: HttpClient,
     run_id: &str,
     thread_id: &str,
     first_output: FirstSessionOutputTiming,
 ) -> Option<SessionOutputSender> {
-    if !http.has_api()
+    if transport == Transport::Disabled
+        || !http.has_api()
         || uuid::Uuid::parse_str(run_id).is_err()
         || uuid::Uuid::parse_str(thread_id).is_err()
     {
@@ -199,12 +234,13 @@ pub(super) fn start(
     let run_id = run_id.to_string();
     let thread_id = thread_id.to_string();
     tokio::spawn(async move {
-        run_worker(http, run_id, thread_id, rx, state, first_output).await;
+        run_worker(transport, http, run_id, thread_id, rx, state, first_output).await;
     });
     Some(sender)
 }
 
 async fn run_worker(
+    transport: Transport,
     http: HttpClient,
     run_id: String,
     thread_id: String,
@@ -252,13 +288,30 @@ async fn run_worker(
         let body = SessionOutputRequest {
             run_id: &run_id,
             thread_id: &thread_id,
-            run_event_id: &chunk.run_event_id,
-            chunk_index,
-            delta: &chunk.delta,
+            chunk: SessionOutputDelta {
+                run_event_id: chunk.run_event_id.clone(),
+                chunk_index,
+                delta: chunk.delta,
+            },
         };
         let sent_at = Instant::now();
         let sent_at_epoch_ms = timing::current_epoch_ms();
-        let posted = http.post_session_output(&body).await;
+        let posted = match transport {
+            Transport::Webhook => http.post_session_output(&body).await,
+            Transport::Runner => {
+                let result = publish_rpc(&body.chunk, runner_rpc_client::connect_vsock).await;
+                if chunk_index == 0 {
+                    record_sandbox_op(
+                        "session_output_first_chunk_publish",
+                        sent_at.elapsed(),
+                        result.is_ok(),
+                        None,
+                    );
+                }
+                result
+            }
+            Transport::Disabled => return,
+        };
         if let Some(first_output) = first_output.take() {
             first_output.record(sent_at, sent_at_epoch_ms, posted.is_ok());
         }
@@ -273,7 +326,7 @@ async fn run_worker(
             }
             log_warn!(
                 LOG_TAG,
-                "Session output publication failed; stopped preview: run_id={run_id} run_event_id={} http_status={}",
+                "Session output publication failed; stopped preview: run_id={run_id} run_event_id={} transport={transport:?} http_status={}",
                 chunk.run_event_id,
                 status.map_or_else(|| "unknown".to_string(), |status| status.to_string())
             );
@@ -286,7 +339,15 @@ async fn run_worker(
             next_chunk_indices.insert(chunk.run_event_id.clone(), chunk_index + 1);
         }
 
-        tokio::time::sleep(SESSION_OUTPUT_INTERVAL).await;
+        // For RPC the publish itself counts toward the coalescing interval.
+        let delay = if transport == Transport::Runner {
+            SESSION_OUTPUT_INTERVAL.saturating_sub(sent_at.elapsed())
+        } else {
+            SESSION_OUTPUT_INTERVAL
+        };
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
     }
 }
 

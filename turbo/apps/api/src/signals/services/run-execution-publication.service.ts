@@ -6,6 +6,7 @@ import type {
 import { command } from "ccstate";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { generateFirewallToken, generateSandboxToken } from "../auth/tokens";
+import { createSessionOutputPublisher } from "../external/realtime";
 import type { ExecutionContextRun } from "./execution-runtime-context";
 import type { ExecutionNetworkPolicyInputs } from "./admitted-execution-facts";
 import {
@@ -81,7 +82,7 @@ export const prepareExecutionNetworkPolicy$ = command(
   },
 );
 
-export function buildExecutionContext(args: {
+export async function buildExecutionContext(args: {
   readonly run: ExecutionPublicationRun;
   readonly reuseKey: string;
   readonly preparedContext: PreparedExecutionContext;
@@ -92,27 +93,35 @@ export function buildExecutionContext(args: {
     readonly accountId: string;
   };
 }) {
-  const refreshes = args.networkPolicyInputs
-    ? activeNetworkPolicyRefreshesAt(args.networkPolicyInputs, nowDate())
-    : [];
   const {
     memory,
     featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
-  const { agentLiveProgress, onDemandConnectorSkills } = preparedFeatureFlags;
+  const { agentLiveProgress, onDemandConnectorSkills, sessionOutputRpc } =
+    preparedFeatureFlags;
+  const publisher =
+    sessionOutputRpc && !args.run.threadHidden
+      ? await createSessionOutputPublisher(
+          args.run.userId,
+          args.run.orgId,
+          args.run.id,
+          args.run.chatThreadId,
+        )
+      : undefined;
+  const refreshes = args.networkPolicyInputs
+    ? activeNetworkPolicyRefreshesAt(args.networkPolicyInputs, nowDate())
+    : [];
+  const featureFlags = {
+    ...(publisher ? { sessionOutputRpc: true } : {}),
+    ...(sessionOutputRpc && !publisher ? { skipSessionOutput: true } : {}),
+    ...(agentLiveProgress ? { agentLiveProgress: true } : {}),
+    ...(onDemandConnectorSkills ? { onDemandConnectorSkills: true } : {}),
+  };
   return {
     ...runnerContext,
-    ...(agentLiveProgress || onDemandConnectorSkills
-      ? {
-          featureFlags: {
-            ...(agentLiveProgress ? { agentLiveProgress: true } : {}),
-            ...(onDemandConnectorSkills
-              ? { onDemandConnectorSkills: true }
-              : {}),
-          },
-        }
-      : {}),
+    ...(publisher ? { sessionOutputPublisher: publisher } : {}),
+    ...(Object.keys(featureFlags).length > 0 ? { featureFlags } : {}),
     startupInputs: {
       memory,
       contentBundles: args.contentBundles,

@@ -5221,9 +5221,12 @@ describe("Morning Brief dispatch", () => {
         })
       )(cronCleanupSandboxesContract);
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
-      const { actor, chats, runs, group, visibleThreadId, sendPrompt } =
+      const { actor, chats, runs, group, visibleThreadId, member, sendPrompt } =
         await startMorningBriefWorkspace();
       const visible = await runs.nextReceivedExecution(group);
+      await updateFeatureSwitchesForUser(context, member, {
+        [FeatureSwitchKey.SessionOutputRpc]: true,
+      });
       // The blocked user input is ahead of Morning Brief in the org queue.
       const waitingThreadId = await sendPrompt("Wait for workspace capacity");
       await dispatchMorningBrief();
@@ -5237,6 +5240,8 @@ describe("Morning Brief dispatch", () => {
 
       const brief = await runs.nextReceivedExecution(group);
       expect(brief.runId).not.toBe(visible.runId);
+      expect(brief.featureFlags?.skipSessionOutput).toBeTruthy();
+      expect(brief.sessionOutputPublisher).toBeUndefined();
       const blocked = await chats.listThreadEvents(actor, waitingThreadId);
       expect(
         blocked.events.some((event) => {
