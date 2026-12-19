@@ -24,17 +24,16 @@ unrelated historical blobs. No matching executed tests retains the full native
 path.
 A main merge group with changed iOS inputs also builds an **unsigned device
 Release archive**, with locked Swift packages and no production credentials.
-Standalone Swift package tests, simulator validation, and device compilation run
-in **parallel macOS jobs**. The default simulator job is `build-test` on GitHub.
-An eligible team PR queued alone on main may dispatch the
-[sea-mini-1 worker](../ops/ios-simulator-runner/README.md) on its first attempt.
-The worker has 20 seconds to accept and runs the full App suite on products
-from the hosted package job. Only the verified result for that parent run,
-worker and queue SHA can be imported by `build-test-mini`. Missing pickup
-or a confirmed infrastructure failure allows one hosted simulator job.
-A failed test blocks publication.
-Release evidence resolution, package tests and device builds stay on GitHub.
-Simulator build/tests retain a 30-minute limit. Package tests and device
+GitHub normally runs Swift package tests, simulator validation and device
+compilation in separate parallel jobs. Eligible team PRs queued alone on
+main may dispatch the [Mac worker](../ops/ios-simulator-runner/README.md).
+The default offloads only simulator tests. In full native mode the worker
+also builds test products, runs both packages and creates the unsigned archive.
+The parent grants one matching child on runner 21 up to 20 seconds to accept.
+Missing pickup or verified infrastructure failure permits one hosted attempt.
+Compiler and test failures block publication. Release evidence resolution,
+signing and release delivery stay on GitHub.
+Hosted simulator build/tests retain a 30-minute limit. Package tests and device
 compilation retain 15-minute limits. Measure the complete required iOS path,
 including staging, publication,
 and the final gate. The merge queue has a 30-minute check-response window. The
@@ -54,14 +53,13 @@ archive builds retain their independent parallel paths. Native execution resolve
 locked dependencies and compiles before booting the explicit simulator, waits
 for `simctl bootstatus`, and then runs the built tests.
 
-All three native jobs must succeed before the Ubuntu publisher writes canonical
-objects. The publisher compares their independently captured **complete input
-fingerprints and toolchains**, rejecting a missing or mismatched package/simulator
-record. It verifies the tar checksum produced on macOS before transfer and
-checks archive provenance against `build-archive` and test provenance against
-the selected simulator job and `test-packages`, using each producer's exact
-run attempt. Publication and `ci-gate-ios` require exactly one successful
-simulator job and a skipped alternative when native work is required.
+The Ubuntu publisher requires either a verified `build-native-mini` receipt
+for all three results or the separate hosted producers, including exactly one
+simulator result. It verifies job and step success, exact producer attempts,
+complete source and toolchain fingerprints, and the archive checksum.
+The full worker importer also validates the unsigned archive in isolation
+before exposing it to the publisher. The same provenance checks apply when
+a later release consumes stored inputs.
 
 A release-only merge group performs no native work when a published archive and
 its test record already match its complete input fingerprint. A queued commit

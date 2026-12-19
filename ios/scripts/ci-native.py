@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Run the queue's three native producers together on one reserved Mac.
+
+From the checkout root, pass the worker's dedicated local cache directory.
+RUNNER_TEMP must be job-owned on the same volume, with toolchain.json captured
+and IOS_TEST_DESTINATION already booted. Leave the unsigned archive and package
+inputs in RUNNER_TEMP. Only an isolated simulator failure can propagate exit 70.
+"""
+
+import hashlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+LOCK = Path(
+    "ios/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+)
+ROOTS = ("okou-ios-ci", "okou-ios-promotion")
+CACHES = ("SourcePackages", "DerivedData/CompilationCache.noindex")
+
+
+def move_caches(source, destination, *, include_sources=True):
+    for root in ROOTS:
+        for entry in CACHES:
+            if entry == "SourcePackages" and not include_sources:
+                continue
+            src = source / root / entry
+            dst = destination / root / entry
+            if src.resolve() != src or dst.resolve() != dst or not src.is_dir():
+                raise ValueError(f"Unexpected cache path: {entry}")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            src.rename(dst)
+
+
+def restore(cache, temp, key):
+    # Claim the single slot for this job. Failed or interrupted builds leave no
+    # reusable entry. The runner retires the previous directory with its temp.
+    if not cache.exists():
+        return False
+    previous = temp / "previous-native-cache"
+    cache.rename(previous)
+    record = json.loads((previous / "source.json").read_text())
+    commit = record["commit"]
+    if key != record["key"] or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        return False
+    # A successful but abandoned queue candidate must never seed a later PR.
+    if subprocess.run(
+        ["git", "merge-base", "--is-ancestor", commit, "HEAD^"],
+        stderr=subprocess.DEVNULL,
+    ).returncode:
+        return False
+    # SwiftPM records absolute paths to downloaded XCFrameworks and local
+    # packages. Re-resolve from the pins after a move, even with the same lock.
+    same_paths = record["checkout"] == str(Path.cwd()) and record["temp"] == str(temp)
+    if same_paths:
+        for root in ROOTS:
+            subprocess.run(
+                [
+                    sys.executable,
+                    "ios/scripts/prepare-package-sources.py",
+                    "--check-cache",
+                    LOCK,
+                    previous / root,
+                ],
+                check=True,
+            )
+    move_caches(previous, temp, include_sources=same_paths)
+    print("Restored local Xcode compilation caches", flush=True)
+    return same_paths
+
+
+def run_producers():
+    """Complete all branches and preserve build failures over a lost simulator."""
+    children = []
+
+    def start(script, *args):
+        proc = subprocess.Popen(
+            ["bash", f"ios/scripts/{script}.sh", *args], process_group=0
+        )
+        children.append(proc)
+        return proc
+
+    try:
+        archive = start("build-archive")
+        packages = start("ci-package-test")
+        build = start("ci-test", "build")
+        simulator = None
+        if build.wait() == 0:
+            simulator = start("ci-test", "run").wait()
+        package_status = packages.wait()
+        archive_status = archive.wait()
+        print(
+            f"App build={build.returncode} packages={package_status} "
+            f"archive={archive_status} simulator={simulator}",
+            flush=True,
+        )
+        if build.returncode or package_status or archive_status:
+            return 1
+        return simulator
+    finally:
+        for proc in children:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
+
+
+def main(cache):
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    started = time.monotonic()
+    temp = Path(os.environ["RUNNER_TEMP"]).resolve()
+    tools = temp / "toolchain.json"
+    archive = temp / "okou-ios-promotion"
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    if commit != os.environ["QUEUE_SHA"] or cache.is_symlink():
+        raise ValueError("Unexpected queue checkout or cache directory")
+    cache = cache.resolve()
+    for root in ROOTS:
+        (temp / root).mkdir()
+    key = hashlib.sha256(tools.read_bytes() + LOCK.read_bytes()).hexdigest()
+    warm = restore(cache, temp, key)
+    print(f"Local SwiftPM checkouts restored: {warm}", flush=True)
+
+    # Fetch one set of pinned mirrors. Both Xcode invocations use system Git
+    # and a job-local config, including when their checkouts are cold.
+    sources = subprocess.check_output(
+        [sys.executable, "ios/scripts/prepare-package-sources.py", LOCK, temp],
+        text=True,
+    ).strip()
+    os.environ.update(
+        GIT_CONFIG_GLOBAL=str(temp / "package-sources.gitconfig"),
+        IOS_PACKAGE_SOURCES_DIR=sources,
+        IOS_SWIFTPM_CACHE_HIT=str(warm).lower(),
+        IOS_BUILD_CACHE_ENABLED="true",
+        IOS_ARCHIVE_CACHE_ENABLED="true",
+        IOS_ARCHIVE_DIR=str(archive),
+    )
+    result = run_producers()
+    if result:
+        return result
+
+    for output in (archive / "inputs.json", temp / "package-inputs.json"):
+        subprocess.run(
+            [
+                sys.executable,
+                "ios/scripts/archive-promotion.py",
+                "inputs",
+                "--toolchain",
+                tools,
+                "--output",
+                output,
+            ],
+            check=True,
+        )
+    # Keep only locked checkouts and Xcode's compiler cache. Never reuse build
+    # products, Swift test scratch directories, test records or signed material.
+    staged = temp / "next-native-cache"
+    move_caches(temp, staged)
+    record = {
+        "key": key,
+        "commit": commit,
+        "checkout": str(Path.cwd()),
+        "temp": str(temp),
+    }
+    (staged / "source.json").write_text(json.dumps(record))
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    staged.rename(cache)
+    print(f"iOS native build and tests: {time.monotonic() - started:.1f} seconds")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1])))
