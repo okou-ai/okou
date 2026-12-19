@@ -21,7 +21,6 @@ import ai.okou.android.artifacts.messageArtifactIdentity
 import ai.okou.android.artifacts.messageArtifactLink
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
-import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
@@ -932,7 +931,11 @@ private fun HistoryMarkdownContent(
                                 onFocusRestored = { links?.restored() },
                                 modifier = Modifier.conversationFrame(),
                                 renderProviderMark = { mark, size ->
-                                    (mark as? ConnectorBrandIcon)?.let { ConnectorMark(it, size) }
+                                    val providerMark =
+                                        checkNotNull(mark as? ConnectorMailProviderMark) {
+                                            "Unexpected MailProviderMark: ${mark::class.qualifiedName}"
+                                        }
+                                    ConnectorMark(providerMark.icon, size)
                                 },
                             ) {
                                 ConversationLinkText(

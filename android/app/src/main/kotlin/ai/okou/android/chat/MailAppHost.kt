@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.artifacts.LocalFileState
+import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
 import androidx.compose.foundation.text.selection.SelectionState
@@ -14,6 +15,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+
+internal data class ConnectorMailProviderMark(val icon: ConnectorBrandIcon) : MailProviderMark
 
 internal class ConversationMailReconnectHost(
     internal val overlayAuthorization: ConversationConnectorAuthorization,

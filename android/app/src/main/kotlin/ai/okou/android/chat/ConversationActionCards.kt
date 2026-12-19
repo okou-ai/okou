@@ -620,7 +620,11 @@ private constructor(
                                 reconnectHost =
                                     overlayAuthorization?.let(::ConversationMailReconnectHost),
                                 providerMark = {
-                                    mailConnectors?.detail(it.connectorSlug)?.entry?.icon
+                                    mailConnectors
+                                        ?.detail(it.connectorSlug)
+                                        ?.entry
+                                        ?.icon
+                                        ?.let(::ConnectorMailProviderMark)
                                 },
                             )
                         },

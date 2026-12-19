@@ -38,17 +38,9 @@ abstract class MailAppPanelFixture {
         batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
         authorization: ConnectorModel? = null,
-        readFailure: ApiFailure? = null,
         batchFailure: ApiFailure? = null,
-        sendFailure: ApiFailure? = null,
-        precedingUnavailable: List<String> = emptyList(),
-        moreDrafts: Map<String, MailDraft> = emptyMap(),
-        singleMemberBatch: Boolean = false,
-        bounceEnabled: Boolean = true,
+        providerMark: suspend (MailDraftProvider) -> MailProviderMark? = { null },
         keyboard: Boolean = false,
-        inlineBatch: Boolean = false,
-        dark: Boolean = false,
-        standalone: Boolean = false,
         mount: Boolean = true,
         configure: (Fixture) -> Unit = {},
         onFinally: () -> Unit = {},
@@ -59,24 +51,13 @@ abstract class MailAppPanelFixture {
                 batchEnabled = batchEnabled,
                 draft = draft,
                 authorization = authorization,
-                readFailure = readFailure,
                 batchFailure = batchFailure,
-                sendFailure = sendFailure,
-                precedingUnavailable = precedingUnavailable,
-                moreDrafts = moreDrafts,
-                singleMemberBatch = singleMemberBatch,
-                bounceEnabled = bounceEnabled,
+                providerMark = providerMark,
             )
         try {
             configure(fixture)
             if (mount) {
-                content(
-                    fixture,
-                    keyboard = keyboard,
-                    inlineBatch = inlineBatch,
-                    dark = dark,
-                    standalone = standalone,
-                )
+                content(fixture, keyboard = keyboard)
             }
             block(fixture)
         } finally {
@@ -97,13 +78,10 @@ abstract class MailAppPanelFixture {
     protected fun content(
         fixture: Fixture,
         keyboard: Boolean = false,
-        inlineBatch: Boolean = false,
-        dark: Boolean = false,
-        standalone: Boolean = false,
         extraProviders: List<ProvidedValue<*>> = emptyList(),
     ) {
         compose.setContent {
-            OkouTheme(dark = dark) {
+            OkouTheme(dark = false) {
                 var open by remember { mutableStateOf<TestMailVisit?>(null) }
                 var restoreKey by remember { mutableStateOf<String?>(null) }
                 val providers = buildList {
@@ -113,53 +91,50 @@ abstract class MailAppPanelFixture {
                 }
                 CompositionLocalProvider(*providers.toTypedArray()) {
                     Column {
-                        if (fixture.showConversation)
-                            HistoryMarkdown(
-                                source =
-                                    if (standalone) "/mail/drafts/$firstMailId"
-                                    else
-                                        """
+                        HistoryMarkdown(
+                            source =
+                                """
                                 /mail/drafts/$firstMailId
 
                                 Read the [inline draft](/mail/drafts/$firstMailId) here.
 
                                 - [In a list](/mail/drafts/$firstMailId)
 
-                                ${if (inlineBatch) "Read the [inline batch](/mail/drafts/batch?batch=$mailBatchId) here." else "[Release campaign](/mail/drafts/batch?batch=$mailBatchId)"}
-                            """
-                                            .trimIndent(),
-                                style = MaterialTheme.typography.bodyLarge,
-                                artifacts = null,
-                                messageId = "reply-1",
-                                artifactTurnKey = "reply-1",
-                                links =
-                                    ConversationLinkActions(
-                                        open = { link, focusKey ->
-                                            val url = (link as ConversationLink.Web).url.toString()
-                                            val review =
-                                                fixture.model.reviewLink(
+                                [Release campaign](/mail/drafts/batch?batch=$mailBatchId)
+                                """
+                                    .trimIndent(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts = null,
+                            messageId = "reply-1",
+                            artifactTurnKey = "reply-1",
+                            links =
+                                ConversationLinkActions(
+                                    open = { link, focusKey ->
+                                        val url = (link as ConversationLink.Web).url.toString()
+                                        val review =
+                                            fixture.model.reviewLink(
+                                                url,
+                                                BuildConfig.WEB_ORIGIN,
+                                                BuildConfig.API_ORIGIN,
+                                            )
+                                        if (review != null) {
+                                            open =
+                                                TestMailVisit(
+                                                    review,
+                                                    focusKey,
                                                     url,
-                                                    BuildConfig.WEB_ORIGIN,
-                                                    BuildConfig.API_ORIGIN,
+                                                    awaitBatchSwitch =
+                                                        review is MailReviewLink.Batch &&
+                                                            fixture.model.switches.value
+                                                                .batchEnabled == null,
                                                 )
-                                            if (review != null) {
-                                                open =
-                                                    TestMailVisit(
-                                                        review,
-                                                        focusKey,
-                                                        url,
-                                                        awaitBatchSwitch =
-                                                            review is MailReviewLink.Batch &&
-                                                                fixture.model.switches.value
-                                                                    .batchEnabled == null,
-                                                    )
-                                            } else fixture.externalLinks += url
-                                        },
-                                        restoreKey = restoreKey,
-                                        restored = { restoreKey = null },
-                                    ),
-                                actionContext = ConversationActionContext("thread"),
-                            )
+                                        } else fixture.externalLinks += url
+                                    },
+                                    restoreKey = restoreKey,
+                                    restored = { restoreKey = null },
+                                ),
+                            actionContext = ConversationActionContext("thread"),
+                        )
                         open?.let { visit ->
                             if (fixture.showReview) {
                                 val dismiss = {
@@ -224,39 +199,27 @@ abstract class MailAppPanelFixture {
         var batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
         internal val authorization: ConnectorModel? = null,
-        var readFailure: ApiFailure? = null,
         private val batchFailure: ApiFailure? = null,
-        var sendFailure: ApiFailure? = null,
-        private val precedingUnavailable: List<String> = emptyList(),
-        moreDrafts: Map<String, MailDraft> = emptyMap(),
-        private val singleMemberBatch: Boolean = false,
-        var bounceEnabled: Boolean = true,
+        providerMark: suspend (MailDraftProvider) -> MailProviderMark? = { null },
     ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
         private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         private val drafts =
             mutableMapOf<String, MailDraft?>(
-                    firstMailId to draft,
-                    secondMailId to mailDraft("Quarterly follow-up"),
-                )
-                .apply { putAll(moreDrafts) }
+                firstMailId to draft,
+                secondMailId to mailDraft("Quarterly follow-up"),
+            )
         var partText: String? = null
         var firstDraftReadGate: CompletableDeferred<Unit>? = null
-        var batchReadGate: CompletableDeferred<Unit>? = null
-        var switchGate: CompletableDeferred<Unit>? = null
-        var switchFailure: ApiFailure? = null
-        var showConversation by mutableStateOf(true)
         var showReview by mutableStateOf(true)
         var partBytes: ByteArray? = null
         val externalLinks = mutableListOf<String>()
         var downloadPartHandler: (suspend (String, String, File, Long) -> Unit)? = null
         private val featureSwitches =
             WorkspaceFeatureSwitches({
-                    switchGate?.await()
-                    switchFailure?.let { throw it }
                     buildSet {
                         if (batchEnabled) add("mailBatchSend")
-                        if (bounceEnabled) add("mailBounceStatus")
+                        add("mailBounceStatus")
                     }
                 })
                 .also { owners.put("switches", it) }
@@ -275,6 +238,7 @@ abstract class MailAppPanelFixture {
                                 scope,
                                 reconnectHost =
                                     overlayAuthorization?.let(::ConversationMailReconnectHost),
+                                providerMark = providerMark,
                             ),
                         mailReconnectAuthorization = authorization,
                     )
@@ -301,26 +265,16 @@ abstract class MailAppPanelFixture {
 
         override suspend fun get(id: String): MailDraft {
             if (id == firstMailId) firstDraftReadGate?.await()
-            readFailure?.let { throw it }
             return drafts[id] ?: throw ApiFailure.Http(404, null, null, null)
         }
 
         override suspend fun getBatch(id: String): MailDraftBatch {
-            batchReadGate?.await()
             batchFailure?.let { throw it }
-            if (singleMemberBatch) return mailBatch(mapOf(firstMailId to drafts[firstMailId]))
-            return mailBatch(
-                precedingUnavailable.associateWith { null } + drafts + (unavailableMailId to null),
-            )
+            return mailBatch(drafts + (unavailableMailId to null))
         }
 
         override fun reviewBatch(id: String): Flow<MailReviewItem> {
-            val members =
-                if (singleMemberBatch) mapOf(firstMailId to drafts[firstMailId])
-                else
-                    precedingUnavailable.associateWith { null } +
-                        drafts +
-                        (unavailableMailId to null)
+            val members = drafts + (unavailableMailId to null)
             return flow {
                 for ((memberId, draft) in members) {
                     emit(MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()))
@@ -328,8 +282,7 @@ abstract class MailAppPanelFixture {
             }
         }
 
-        override suspend fun send(id: String): MailDraft =
-            throw checkNotNull(sendFailure) { "Unexpected send" }
+        override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
         override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
             error("Unexpected sendBatch")

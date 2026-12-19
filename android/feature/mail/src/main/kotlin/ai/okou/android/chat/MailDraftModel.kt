@@ -80,13 +80,16 @@ internal fun resolveBatchRowReview(
         else -> null
     }
 
+/** Marker interface for opaque provider icon data supplied by `:app` and rendered via host. */
+interface MailProviderMark
+
 class MailDraftModel(
     private val service: MailDraftService,
     private val featureSwitches: WorkspaceFeatureSwitches,
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val scope: CoroutineScope,
     private val reconnectHost: MailReconnectHost? = null,
-    private val providerMark: suspend (MailDraftProvider) -> Any? = { null },
+    private val providerMark: suspend (MailDraftProvider) -> MailProviderMark? = { null },
 ) {
     val canReconnect: Boolean
         get() = reconnectHost != null
@@ -272,7 +275,7 @@ class MailDraftModel(
     val switches = mutableSwitches.asStateFlow()
     private val batchMisses = MutableStateFlow<Set<String>>(emptySet())
     internal val inlineImageCacheScope by lazy { UUID.randomUUID().toString() }
-    private val marks = MutableStateFlow<Map<MailDraftProvider, Any?>>(emptyMap())
+    private val marks = MutableStateFlow<Map<MailDraftProvider, MailProviderMark?>>(emptyMap())
     internal val icons = marks.asStateFlow()
     private val loadingMarks = mutableSetOf<MailDraftProvider>()
     private val drafts = ConversationCardTracker<String>(scope)

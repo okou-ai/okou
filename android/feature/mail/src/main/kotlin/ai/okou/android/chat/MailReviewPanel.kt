@@ -233,7 +233,7 @@ fun MailReviewCard(
     restoreFocusKey: String?,
     onFocusRestored: () -> Unit,
     modifier: Modifier = Modifier,
-    renderProviderMark: (@Composable (Any, Dp) -> Unit)? = null,
+    renderProviderMark: (@Composable (MailProviderMark, Dp) -> Unit)? = null,
     unavailable: @Composable () -> Unit,
 ) {
     if (model == null && !LocalConversationCardModelsPending.current) {
