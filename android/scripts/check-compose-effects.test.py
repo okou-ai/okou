@@ -586,8 +586,11 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "import androidx.compose.material3.Switch as RawSwitch\n"
                 "fun Bad(ctx: Context, flow: StateFlow<Int>, prefs: SharedPreferences) {\n"
                 "    flow.collectAsState()\n"
+                "    flow.collectAsState<Int>(0)\n"
                 "    ctx.getSharedPreferences(\"p\", 0)\n"
+                "    PreferenceManager.getDefaultSharedPreferences(ctx)\n"
                 "    Thread.sleep(50)\n"
+                "    ctx.openFileInput(\"a\")\n"
                 "    ctx.openFileOutput(\"a\", 0)\n"
                 "    ctx.getDir(\"d\", 0)\n"
                 "    val d1 = ctx.filesDir\n"
@@ -597,7 +600,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "}\n",
             )
             findings = MODULE.violations(root)
-            self.assertEqual(12, len(findings))
+            self.assertEqual(15, len(findings))
             self.assertTrue(any("collectAsStateWithLifecycle" in item for item in findings))
             self.assertTrue(any("DataStore" in item for item in findings))
             self.assertTrue(any("delay()" in item for item in findings))

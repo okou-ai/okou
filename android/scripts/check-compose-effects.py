@@ -246,15 +246,12 @@ RULES = (
         "use showFeedbackResult, showFeedbackFailure, or showFeedbackAction instead of raw showSnackbar so WorkspaceFeedbackTimeout owns the deadline",
     ),
     (
-        re.compile(
-            r"\bcollectAsState\s*\("
-            r"|\bimport\s+androidx\s*\.\s*compose\s*\.\s*runtime\s*\.\s*collectAsState\b"
-        ),
+        re.compile(r"\bcollectAsState\b"),
         frozenset(),
         "use collectAsStateWithLifecycle instead of raw collectAsState so background destinations stop collecting flows",
     ),
     (
-        re.compile(r"\b(?:SharedPreferences|getSharedPreferences)\b"),
+        re.compile(r"\b(?:SharedPreferences|getSharedPreferences|getDefaultSharedPreferences)\b"),
         frozenset(),
         "use Jetpack DataStore under noBackupFilesDir instead of SharedPreferences",
     ),
@@ -264,9 +261,9 @@ RULES = (
         "use coroutine delay() instead of blocking Thread.sleep",
     ),
     (
-        re.compile(r"\b(?:openFileOutput|getDir)\s*\(|\b(?:filesDir|getFilesDir)\b"),
+        re.compile(r"\b(?:openFileInput|openFileOutput|getDir)\s*\(|\b(?:filesDir|getFilesDir)\b"),
         FILES_DIR_ALLOWED,
-        "use noBackupFilesDir or cacheDir instead of filesDir, openFileOutput, or getDir so cloud backups do not retain private local data",
+        "use noBackupFilesDir or cacheDir instead of filesDir, openFileInput, openFileOutput, or getDir so cloud backups do not retain private local data",
     ),
     (
         re.compile(
