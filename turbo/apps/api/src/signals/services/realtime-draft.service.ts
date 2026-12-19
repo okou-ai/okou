@@ -171,17 +171,6 @@ function editBranch(body: ChatThreadDraftRequest, base: DraftSnapshot) {
     : editDraft(Buffer.from(base.ydoc, "base64"), content, writer);
 }
 
-// A late send receipt must not erase another editor's newer draft.
-function superseded(
-  base: DraftSnapshot,
-  current: DraftSnapshot,
-  sent?: boolean,
-) {
-  return (
-    base.epoch !== current.epoch || (sent && base.revision !== current.revision)
-  );
-}
-
 export const commitDraft$ = command(
   async (
     { get, set },
@@ -212,7 +201,8 @@ export const commitDraft$ = command(
         return chatThreadNotFound();
       }
       const { epoch, revision, ydoc } = current.sync;
-      if (superseded(base, current.sync, body.sent)) {
+      // Sending ends the whole epoch, including any autosaves that raced it.
+      if (base.epoch !== epoch) {
         await publishChatDatabaseSignal(
           target,
           "draftChanged:" + (target.threadId ?? "new"),
