@@ -62,17 +62,6 @@ describe("Tunnel v3 browser connector", () => {
       },
     };
 
-    await expect(
-      connectNodeTunnelV3({
-        connect,
-        client: { kind: "web", version: "test" },
-        signal: AbortSignal.timeout(5000),
-      }),
-    ).rejects.toMatchObject({
-      name: "NodeTunnelError",
-      code: "no_v3_transport",
-    });
-
     const dialWithWelcomeEndpoint = (
       welcomeEndpointId: string | undefined,
       revision = 3,
@@ -102,7 +91,7 @@ describe("Tunnel v3 browser connector", () => {
                       nodeId,
                       kind: "standalone",
                       nodeVersion: "1.27.0",
-                      services: ["svc:meta"],
+                      services: ["svc:control"],
                       limits: { maxStreams: 128 },
                       sessionId: "sess-wasm-1",
                       ticketExp: Math.floor(Date.now() / 1000) + 300,
@@ -218,9 +207,10 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
                     nodeId,
                     kind: "standalone",
                     nodeVersion: "1.27.0",
-                    services: ["svc:meta", "svc:fs"],
+                    services: ["svc:control"],
                     limits: { maxStreams: 128 },
                     sessionId: "sess-1rtt",
+                    sessionHttp: true,
                     ticketExp: Math.floor(Date.now() / 1000) + 300,
                     endpointId,
                     transportPath: "direct",
@@ -275,10 +265,12 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
         const headerLen = all.readUInt32BE(0);
         const openPayload = JSON.parse(
           all.subarray(4, 4 + headerLen).toString("utf8"),
-        ) as { target: string };
+        ) as { target: string; operation: string };
         const httpReq = all.subarray(4 + headerLen).toString("utf8");
+        expect(httpReq).not.toContain("signed-ticket");
         sawRequestBytesBeforeReply =
-          openPayload.target === "svc:meta" &&
+          openPayload.target === "svc:control" &&
+          openPayload.operation === "meta" &&
           httpReq.startsWith("GET /v1/meta HTTP/1.1\r\n");
 
         const body = JSON.stringify({ ok: true });
@@ -295,7 +287,6 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
     const response = await nodeTunnelFetch(session, "svc:meta", {
       method: "GET",
       path: "/v1/meta",
-      ticket: "signed-ticket",
     });
     expect(sawRequestBytesBeforeReply).toBe(true);
     expect(response.status).toBe(200);
@@ -325,7 +316,6 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
     const response = await nodeTunnelFetch(session, "svc:meta", {
       method: "GET",
       path: "/v1/meta",
-      ticket: "ticket",
     });
     expect(response.headers.get("x-empty")).toBe("");
     expect(response.headers.get("x-name")).toBe("okou");
@@ -345,7 +335,6 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
     const response = await nodeTunnelFetch(session, "svc:meta", {
       method: "GET",
       path: "/v1/meta",
-      ticket: "ticket",
     });
     await expect(response.text()).rejects.toMatchObject({
       code: "protocol_error",
@@ -378,7 +367,6 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
         nodeTunnelFetch(session, "svc:meta", {
           method: "GET",
           path: "/v1/meta",
-          ticket: "signed-ticket",
         }),
       ).rejects.toMatchObject({
         name: "NodeTunnelError",

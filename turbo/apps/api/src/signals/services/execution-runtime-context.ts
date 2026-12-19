@@ -87,7 +87,8 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       sandboxNodeSources.includes(run.triggerSource)
         ? {
             OKOU_SANDBOX_NODE: "1",
-            ...(facts.nodeTunnelV3 ? { OKOU_TUNNEL_V3: "1" } : {}),
+            // Guests shipped before the API cutover require this to publish an iroh endpoint.
+            OKOU_TUNNEL_V3: "1",
           }
         : {}),
       ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),

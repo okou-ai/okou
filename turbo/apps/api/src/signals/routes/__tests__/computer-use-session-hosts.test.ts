@@ -1,3 +1,4 @@
+import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
 import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
@@ -17,10 +18,7 @@ import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  computerUseAccessChangedEvent,
-  computerUseAccessRevokedEvent,
-} from "@okouai/api-contracts/contracts/realtime";
+import { computerUseAccessChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { featureSwitchesRoutes } from "../feature-switches";
@@ -51,10 +49,10 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { countPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
-const previousDesktopVersion = "1.36.3";
-const supportedDesktopVersion = "1.36.4";
-const previousNodeVersion = "1.32.1";
-const supportedNodeVersion = "1.32.2";
+const previousDesktopVersion = "1.36.4";
+const supportedDesktopVersion = "1.36.5";
+const previousNodeVersion = "1.32.2";
+const supportedNodeVersion = "1.33.0";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
 
 function sessionHosts() {
@@ -76,7 +74,11 @@ function runtimeBody(
     appVersion: options.appVersion ?? supportedDesktopVersion,
     osVersion: "macOS 15",
     supportedCapabilities: [
-      ...(options.supportedCapabilities ?? ["node.tunnel.v2"]),
+      ...(options.supportedCapabilities ?? [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.service.v1",
+      ]),
     ],
     permissions: { accessibility: true, screenRecording: true },
   };
@@ -238,44 +240,32 @@ describe("Native Computer Use session authentication", () => {
     expect(accepted.body.connectionGeneration).toBe(1);
   });
 
-  it("computer-use-session-hosts-002 closes admission for existing old hosts while still allowing heartbeat and stop", async () => {
+  it("computer-use-session-hosts-002 allows an old host to stop after state sync requires an upgrade", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
     const setup = await registerDesktopHost(admin, {
       appVersion: previousDesktopVersion,
     });
     desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
 
-    setAuthToken(admin, setup.sessionId);
-    const poll = await accept(
-      sessionHosts().next({
-        headers: sessionHeaders,
-        extraHeaders: { "x-client-version": "99.0.0" },
-        params: { hostId: setup.hostId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: ["node.tunnel.v2"],
-        },
-      }),
-      [426],
-    );
-    expect(poll.body.error.code).toBe("DESKTOP_UPDATE_REQUIRED");
-
     const listed = await readListedHost(setup.api, admin, setup.hostId);
     expect(listed.status).toBe("offline");
 
     setAuthToken(admin, setup.sessionId);
-    const heartbeat = await accept(
-      sessionHosts().heartbeat({
+    const state = await accept(
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
-          ...runtimeBody({ appVersion: previousDesktopVersion }),
+          ...runtimeBody({
+            installationId: setup.installationId,
+            appVersion: previousDesktopVersion,
+          }),
           connectionGeneration: setup.connectionGeneration,
         },
       }),
-      [200],
+      [426],
     );
-    expect(heartbeat.body.ok).toBeTruthy();
+    expect(state.body.error.code).toBe("DESKTOP_UPDATE_REQUIRED");
 
     setAuthToken(admin, setup.sessionId);
     const stopped = await accept(
@@ -353,30 +343,30 @@ describe("Native Computer Use session authentication", () => {
 
     signInDesktop(otherUser);
     await accept(
-      sessionHosts().next({
+      sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1, supportedCapabilities: ["apps.list"] },
+        body: { connectionGeneration: 1 },
       }),
       [409],
     );
 
     signInDesktop(otherOrg, ownerSessionId);
     await accept(
-      sessionHosts().next({
+      sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1, supportedCapabilities: ["apps.list"] },
+        body: { connectionGeneration: 1 },
       }),
       [409],
     );
 
     signInDesktop(admin, `sess_other_${randomUUID()}`);
     await accept(
-      sessionHosts().next({
+      sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1, supportedCapabilities: ["apps.list"] },
+        body: { connectionGeneration: 1 },
       }),
       [409],
     );
@@ -393,10 +383,7 @@ describe("Native Computer Use session authentication", () => {
     expect(gen2.body).toMatchObject({
       hostId: gen1.body.hostId,
       connectionGeneration: 2,
-      commandNotifications: {
-        channelName: `computer-use-host:${admin.userId}:${admin.orgId ?? ""}:${gen1.body.hostId}:2`,
-        eventName: "commandsChanged",
-      },
+      v3Channel: `computer-use-host:${admin.userId}:${admin.orgId ?? ""}:${gen1.body.hostId}:2`,
     });
 
     await accept(
@@ -409,7 +396,7 @@ describe("Native Computer Use session authentication", () => {
     );
 
     await accept(
-      sessionHosts().heartbeat({
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
         body: {
@@ -421,7 +408,7 @@ describe("Native Computer Use session authentication", () => {
     );
   });
 
-  it("computer-use-session-hosts-010 expires cached authority after remote session revocation before heartbeat", async () => {
+  it("computer-use-session-hosts-010 expires cached authority before state sync after session revocation", async () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
@@ -432,7 +419,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().heartbeat({
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -446,7 +433,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 30_000);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().heartbeat({
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -472,7 +459,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().heartbeat({
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -486,13 +473,10 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 30_000);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().next({
+      sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: ["node.tunnel.v2"],
-        },
+        body: { connectionGeneration: setup.connectionGeneration },
       }),
       [409],
     );
@@ -512,7 +496,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().heartbeat({
+      sessionHosts().state({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -526,13 +510,10 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 30_000);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().next({
+      sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
-        body: {
-          connectionGeneration: setup.connectionGeneration,
-          supportedCapabilities: ["node.tunnel.v2"],
-        },
+        body: { connectionGeneration: setup.connectionGeneration },
       }),
       [409],
     );
@@ -799,67 +780,9 @@ describe("Native Computer Use session authentication", () => {
     expect(rejected.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
   });
 
-  it("keeps shareable hosts without managed WebRTC on Pipe and hides unsupported shells", async () => {
-    const { owner, oauthHeaders } = standaloneOwner();
-    const host = {
-      installationId: randomUUID(),
-      hostName: "Legacy node",
-      appVersion: supportedNodeVersion,
-      osVersion: "Linux",
-      permissions: { accessibility: false, screenRecording: false },
-    };
-    const enrolled = await accept(
-      sessionHosts().enroll({ headers: oauthHeaders, body: host }),
-      [200],
-    );
-    const {
-      body: { hostId: connectionId },
-    } = await accept(
-      sessionHosts().register({
-        headers: { authorization: "Bearer " + enrolled.body.hostCredential },
-        body: {
-          ...host,
-          livenessMode: "presence",
-          presenceOnly: true,
-          supportedCapabilities: [
-            "node.tunnel.v2",
-            "node.team.v1",
-            "node.webrtc.v1",
-            "node.resources.v1",
-          ],
-        },
-      }),
-      [200],
-    );
-    context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: "node" }],
-    });
-    signInDesktop(owner);
-    const node = setupApp({ context, routes: nodeTunnelRoutes })(
-      nodeTunnelContract,
-    );
-    const headers = sessionHeaders;
-    const pipe = await accept(
-      node.createPipe({
-        headers,
-        body: { connectionId, services: ["svc:fs"] },
-      }),
-      [200],
-    );
-    expect(pipe.body.webRtcToken).toBeUndefined();
-    const unsupported = await accept(
-      node.openTerminal({ headers, body: { connectionId } }),
-      [409],
-    );
-    expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
-  });
-
-  async function registerShareableConnection(
-    oauthHeaders: {
-      authorization: string;
-    },
-    dual = false,
-  ) {
+  async function registerShareableConnection(oauthHeaders: {
+    authorization: string;
+  }) {
     const installationId = randomUUID();
     const host = {
       installationId,
@@ -877,19 +800,14 @@ describe("Native Computer Use session authentication", () => {
         headers: { authorization: "Bearer " + enrolled.body.hostCredential },
         body: {
           ...host,
-          livenessMode: "presence",
-          presenceOnly: true,
-          ...(dual ? { rendezvous: true } : {}),
+          irohTransport: makeIrohTransport(installationId).transport,
           supportedCapabilities: [
-            "node.tunnel.v2",
-            ...(dual
-              ? ["node.tunnel.v3", "node.v3.presence.v1", "node.service.v1"]
-              : []),
+            "node.tunnel.v3",
+            "node.v3.presence.v1",
+            "node.service.v1",
             "node.team.v1",
             "node.update.v1",
             "node.resources.v1",
-            "node.webrtc.v1",
-            "node.webrtc.managed.v1",
             "node.terminal.v1",
             "node.screen.v2",
           ],
@@ -903,11 +821,10 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
-  async function registerShareableNode(
-    oauthHeaders: { authorization: string },
-    dual = false,
-  ) {
-    return (await registerShareableConnection(oauthHeaders, dual)).hostId;
+  async function registerShareableNode(oauthHeaders: {
+    authorization: string;
+  }) {
+    return (await registerShareableConnection(oauthHeaders)).hostId;
   }
 
   it("keeps V3 forward revocations separate for the node owner and each recipient across regrant", async () => {
@@ -921,7 +838,7 @@ describe("Native Computer Use session authentication", () => {
       remoteDevicesContract,
     );
     signInDesktop(owner);
-    const connection = await registerShareableConnection(oauthHeaders, true);
+    const connection = await registerShareableConnection(oauthHeaders);
     const params = { deviceId: connection.hostId };
     const read = async () => {
       const result = await accept(
@@ -963,7 +880,7 @@ describe("Native Computer Use session authentication", () => {
     signInDesktop(recipient);
     await forward("allow");
     const target = {
-      channel: connection.v3Channel ?? "",
+      channel: connection.v3Channel,
       topic: computerUseAccessChangedEvent,
     };
     const before = countPublishedTo(context.mocks, target);
@@ -995,7 +912,7 @@ describe("Native Computer Use session authentication", () => {
     );
   });
 
-  it("selects presence for each caller sharing the same registered Node", async () => {
+  it("checks live presence for both owners and recipients of a shared Node", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const recipient = createBddApi(context).user({
       orgId: owner.orgId,
@@ -1005,29 +922,19 @@ describe("Native Computer Use session authentication", () => {
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
-    const flags = setupApp({ context, routes: featureSwitchesRoutes })(
-      featureSwitchesContract,
-    );
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
     signInDesktop(owner);
-    await accept(
-      flags.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
-      }),
-      [200],
-    );
-    const connectionId = await registerShareableNode(oauthHeaders, true);
-    const pair = (transport?: "iroh") => {
+    const connectionId = await registerShareableNode(oauthHeaders);
+    const pair = () => {
       return node.pairStream({
         headers,
         body: {
           connectionId,
           operation: "terminal",
           sessionId: randomUUID(),
-          transport,
+          transport: "iroh",
         },
       });
     };
@@ -1044,36 +951,10 @@ describe("Native Computer Use session authentication", () => {
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: owner.userId }],
     });
-    let v2Online = true;
-    server.use(
-      http.get("*/v1/nodes/" + connectionId + "/:generation/presence", () => {
-        return new HttpResponse(null, { status: v2Online ? 204 : 409 });
-      }),
-      http.post("*/v1/nodes/" + connectionId + "/:generation/event", () => {
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
     signInDesktop(recipient);
     await accept(pair(), [200]);
-    v2Online = false;
-    await accept(
-      flags.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
-      }),
-      [200],
-    );
-    await accept(pair("iroh"), [200]);
     signInDesktop(owner);
-    await accept(
-      flags.update({
-        headers,
-        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: false } },
-      }),
-      [200],
-    );
-    const mismatch = await accept(pair("iroh"), [409]);
-    expect(mismatch.body.error.code).toBe("TRANSPORT_MISMATCH");
+    context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
     const offline = await accept(pair(), [409]);
     expect(offline.body.error.code).toBe("HOST_OFFLINE");
   });
@@ -1640,7 +1521,9 @@ describe("Native Computer Use session authentication", () => {
         headers: sessionHeaders,
         body: runtimeBody({
           supportedCapabilities: [
-            "node.tunnel.v2",
+            "node.tunnel.v3",
+            "node.v3.presence.v1",
+            "node.service.v1",
             "node.screen.v2",
             "node.resources.v1",
           ],
@@ -1957,28 +1840,25 @@ describe("Native Computer Use session authentication", () => {
     const agentHeaders = {
       authorization: "Bearer " + okouTokenFromExecution(execution),
     };
+    setupOkouRelayEnv();
+    const installationId = randomUUID();
     const { connection } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, {
-      rendezvous: true,
+      installationId,
+      irohTransport: makeIrohTransport(installationId).transport,
       supportedCapabilities: [
-        "node.tunnel.v2",
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
         "node.service.v1",
         "node.resources.v1",
         "node.screen.v2",
       ],
     });
     const connectionId = connection.hostId;
-    const prefix =
-      "/v1/nodes/" + connectionId + "/" + connection.connectionGeneration + "/";
-    server.use(
-      http.get("*" + prefix + "presence", () => {
-        return new HttpResponse(null, { status: 204 });
-      }),
-      http.post("*" + prefix + "event", () => {
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
     signInDesktop(owner);
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
@@ -1997,7 +1877,7 @@ describe("Native Computer Use session authentication", () => {
       });
     };
     const control = () => {
-      return node.createTicket({
+      return node.connectV3({
         headers: agentHeaders,
         query: { service: "control" },
         body: {
@@ -2007,7 +1887,7 @@ describe("Native Computer Use session authentication", () => {
       });
     };
     const network = () => {
-      return node.createTicket({
+      return node.connectV3({
         headers: agentHeaders,
         query: { service: "network" },
         body: { connectionId, services: ["tcp"] },
@@ -2075,13 +1955,15 @@ describe("Native Computer Use session authentication", () => {
     ).toMatchObject({ scope: ["svc:network"], operations: ["tcp"] });
   });
 
-  it("shares an enrolled node without inheriting grants and waits for per-service relay revocation", async () => {
+  it("shares an enrolled node without inheriting grants and enforces per-service revocation", async () => {
+    setupOkouRelayEnv();
     const { owner, oauthHeaders } = standaloneOwner();
     const recipient = {
       ...createBddApi(context).user({ orgRole: "org:member" }),
       orgId: owner.orgId,
     };
-    const connectionId = await registerShareableNode(oauthHeaders);
+    const connection = await registerShareableConnection(oauthHeaders);
+    const connectionId = connection.hostId;
     const chat = await publicChatActor(context, {
       actor: recipient,
       tier: "team",
@@ -2128,8 +2010,9 @@ describe("Native Computer Use session authentication", () => {
       );
     };
     const ticket = (auth: { authorization: string } = headers) => {
-      return node.createTicket({
+      return node.connectV3({
         headers: auth,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:fs"] },
       });
     };
@@ -2138,15 +2021,21 @@ describe("Native Computer Use session authentication", () => {
     await allow();
     signInDesktop(recipient);
     await expect(list()).resolves.toBeUndefined();
+    const sessionId = randomUUID();
+    const pair = (
+      operation: "desktop" | "terminal",
+      auth: { authorization: string } = headers,
+    ) => {
+      return node.pairStream({
+        headers: auth,
+        body: { connectionId, operation, sessionId, transport: "iroh" },
+      });
+    };
     const terminal = () => {
-      return node.openTerminal({ headers, body: { connectionId } });
+      return pair("terminal");
     };
     const desktop = () => {
-      return node.openDesktop({
-        query: { screen: "native" },
-        headers,
-        body: { connectionId },
-      });
+      return pair("desktop");
     };
     await accept(terminal(), [404]);
     await accept(desktop(), [404]);
@@ -2205,24 +2094,11 @@ describe("Native Computer Use session authentication", () => {
       }),
       [404],
     );
-    const view = (await accept(terminal(), [200])).body;
-    expect(view.authorization.localPort).toBeNull();
-    expect(view.grant.sub).toBe(owner.orgId + ":" + recipient.userId);
-    const terminalClaims: unknown = JSON.parse(
-      Buffer.from(
-        view.authorization.ticket.split(".")[1] ?? "",
-        "base64url",
-      ).toString(),
-    );
-    expect(terminalClaims).toMatchObject({
-      owner: true,
-      aud: connectionId,
-      scope: ["svc:terminal"],
-      link: `relay:${view.grant.sub}:${view.grant.port}`,
-    });
+    expect((await accept(terminal(), [200])).body.pairingKey).toBeTruthy();
     await accept(
-      node.createTicket({
+      node.connectV3({
         headers,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:exec"] },
       }),
       [403],
@@ -2230,8 +2106,9 @@ describe("Native Computer Use session authentication", () => {
     await accept(ticket(agentHeaders), [403]);
     await accept(ticket(), [200]);
     await accept(
-      node.createTicket({
+      node.connectV3({
         headers,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:resources"] },
       }),
       [200],
@@ -2244,9 +2121,19 @@ describe("Native Computer Use session authentication", () => {
       }),
       [404],
     );
-    const screen = (await accept(desktop(), [200])).body;
-    expect(screen.screen).toBe("native");
-    expect(screen.grant.sub).toBe(owner.orgId + ":" + recipient.userId);
+    const screen = await accept(desktop(), [200]);
+    const redeemed = await accept(
+      sessionHosts().v3Pair({
+        headers: connection.headers,
+        params: { hostId: connectionId },
+        body: {
+          connectionGeneration: connection.connectionGeneration,
+          ticketId: `${owner.orgId}:${recipient.userId}:owner/${sessionId}/svc:screen/${screen.body.pairId}`,
+        },
+      }),
+      [200],
+    );
+    expect(redeemed.body.pairingKey).toBe(screen.body.pairingKey);
     const audit = setupApp({ context, routes: auditEventsRoutes })(
       auditEventsContract,
     );
@@ -2283,33 +2170,7 @@ describe("Native Computer Use session authentication", () => {
         details: { operation: "terminal", status: 404 },
       },
     ]);
-    const desktopClaims: unknown = JSON.parse(
-      Buffer.from(
-        screen.authorization.ticket.split(".")[1] ?? "",
-        "base64url",
-      ).toString(),
-    );
-    expect(desktopClaims).toMatchObject({
-      owner: true,
-      aud: connectionId,
-      scope: ["svc:screen"],
-      link: `relay:${screen.grant.sub}:${screen.grant.port}`,
-    });
-    await accept(
-      node.openDesktop({
-        query: { screen: "native" },
-        headers: agentHeaders,
-        body: { connectionId },
-      }),
-      [403],
-    );
-    const browserPipe = await accept(
-      node.createPipe({
-        headers,
-        body: { connectionId, services: ["svc:fs"] },
-      }),
-      [200],
-    );
+    await accept(pair("desktop", agentHeaders), [403]);
     await accept(
       devices.setServiceAccess({
         headers,
@@ -2325,35 +2186,10 @@ describe("Native Computer Use session authentication", () => {
         { service: "forward", action: "ask" },
       ],
     });
-    await accept(
-      node.openDesktop({
-        query: { screen: "native" },
-        headers: agentHeaders,
-        body: { connectionId },
-      }),
-      [403],
-    );
+    await accept(pair("desktop", agentHeaders), [403]);
     expect((await accept(ticket(agentHeaders), [200])).body).toMatchObject({
       managed: true,
-      localPort: null,
     });
-    const pipe = await accept(
-      node.createPipe({
-        headers: agentHeaders,
-        body: { connectionId, services: ["svc:fs"] },
-      }),
-      [200],
-    );
-    expect(pipe.body.sub).toBe(owner.orgId + ":" + recipient.userId);
-    let available = false;
-    const closed: string[] = [];
-    server.use(
-      http.delete("*/v1/pipes/:pipeId", ({ params: pipeParams, request }) => {
-        expect(request.headers.get("X-Pipe-Revocation")).toBeTruthy();
-        closed.push(String(pipeParams.pipeId));
-        return new HttpResponse(null, { status: available ? 204 : 503 });
-      }),
-    );
     const revoke = () => {
       return devices.setServiceAccess({
         headers,
@@ -2361,35 +2197,17 @@ describe("Native Computer Use session authentication", () => {
         body: { service: "fs", action: "deny" },
       });
     };
-    await accept(revoke(), [503]);
+    await accept(revoke(), [204]);
     await accept(ticket(agentHeaders), [403]);
     await accept(ticket(), [200]);
-    available = true;
-    await accept(revoke(), [204]);
-    expect(closed).toStrictEqual([pipe.body.pipeId, pipe.body.pipeId]);
     await allow();
-    const another = await accept(
-      node.createPipe({ headers, body: { connectionId } }),
-      [200],
-    );
     signInDesktop(owner);
     await accept(ticket(), [200]);
-    const ownerPipe = await accept(
-      node.createPipe({ headers, body: { connectionId } }),
-      [200],
-    );
     await accept(revoke(), [204]);
-    expect(closed).not.toContain(ownerPipe.body.pipeId);
     const snapshot = await accept(
-      node.createTicket({
+      node.connectV3({
         headers,
-        body: { connectionId, services: ["svc:resources"] },
-      }),
-      [200],
-    );
-    const snapshotPipe = await accept(
-      node.createPipe({
-        headers,
+        query: { service: "control" },
         body: { connectionId, services: ["svc:resources"] },
       }),
       [200],
@@ -2402,17 +2220,12 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(claims).toMatchObject({
       owner: true,
-      link: `relay:${snapshotPipe.body.sub}:${snapshotPipe.body.port}`,
+      eid: snapshot.body.target.endpointId,
     });
     await accept(
       devices.setSharing({ headers, params, body: { scope: "private" } }),
       [204],
     );
-    expect(closed).toContain(browserPipe.body.pipeId);
-    expect(closed).toContain(another.body.pipeId);
-    expect(closed).toContain(view.grant.pipeId);
-    expect(closed).toContain(screen.grant.pipeId);
-    expect(closed).not.toContain(ownerPipe.body.pipeId);
     signInDesktop(recipient);
     await accept(ticket(), [404]);
     await accept(terminal(), [404]);
@@ -2459,21 +2272,10 @@ describe("Native Computer Use session authentication", () => {
       expiresAt: null,
     });
     signInDesktop(owner);
-    available = false;
     const remove = () => {
       return devices.delete({ headers, params, body: undefined });
     };
-    const pending = await accept(remove(), [409]);
-    expect(pending.body.error.code).toBe("REVOCATION_PENDING");
-    available = true;
     await accept(remove(), [204]);
-    for (const id of [ownerPipe.body.pipeId, snapshotPipe.body.pipeId]) {
-      expect(
-        closed.filter((pipeId) => {
-          return pipeId === id;
-        }),
-      ).toHaveLength(2);
-    }
   });
 
   it("enrolls okou-node via Clerk OAuth okou:gateway:host scope, isolates per-host credentials, and prevents revoked host resurrection", async () => {
@@ -2490,12 +2292,14 @@ describe("Native Computer Use session authentication", () => {
     const installationIdA = randomUUID();
     const registerBodyA = {
       installationId: installationIdA,
-      livenessMode: "presence" as const,
-      presenceOnly: true,
       hostName: "Linux Dev Box A",
       appVersion: "1.7.1",
       osVersion: "Linux 6.8.0 (x86_64)",
-      supportedCapabilities: ["node.tunnel.v2"],
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.service.v1",
+      ],
       permissions: { accessibility: false, screenRecording: false },
     };
     await accept(
@@ -2572,8 +2376,6 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(registeredA.body).toMatchObject({
       hostId: enrolledA.body.hostId,
-      livenessMode: "presence",
-      presenceOnly: true,
     });
 
     const registerBodyB = {
@@ -2600,17 +2402,6 @@ describe("Native Computer Use session authentication", () => {
       [403],
     );
     await accept(
-      sessionHosts().next({
-        headers: hostAHeaders,
-        params: { hostId: registeredB.body.hostId },
-        body: {
-          connectionGeneration: registeredB.body.connectionGeneration,
-          supportedCapabilities: ["directories.list"],
-        },
-      }),
-      [403],
-    );
-    await accept(
       sessionHosts().stop({
         headers: hostAHeaders,
         params: { hostId: registeredB.body.hostId },
@@ -2627,16 +2418,13 @@ describe("Native Computer Use session authentication", () => {
       [403],
     );
 
-    // Realtime token, next command claim, and stop all work on Host A with Host A's credential.
+    // Realtime token and stop all work on Host A with Host A's credential.
     context.mocks.ably.createTokenRequest.mockResolvedValueOnce({
       keyName: "test.key",
       ttl: 3_600_000,
       timestamp: nowDate().getTime(),
       capability: JSON.stringify({
-        [registeredA.body.commandNotifications.channelName]: [
-          "subscribe",
-          "presence",
-        ],
+        [registeredA.body.v3Channel]: ["subscribe", "presence"],
       }),
       clientId: owner.userId,
       nonce: "host-token-nonce",
@@ -2651,19 +2439,6 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(rt.body.clientId).toBe(owner.userId);
-
-    const idle = await accept(
-      sessionHosts().next({
-        headers: hostAHeaders,
-        params: { hostId: registeredA.body.hostId },
-        body: {
-          connectionGeneration: registeredA.body.connectionGeneration,
-          supportedCapabilities: ["directories.list"],
-        },
-      }),
-      [200],
-    );
-    expect(idle.body).toStrictEqual({ status: "idle" });
 
     const stopped = await accept(
       sessionHosts().stop({
@@ -2685,7 +2460,7 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(reconnectedA.body.hostId).toBe(registeredA.body.hostId);
 
-    // Revoking an online Host A publishes accessRevoked to its active channel and permanently invalidates its credential (no resurrection).
+    // Revoking an online Host A publishes accessChanged to its active channel and permanently invalidates its credential (no resurrection).
     const revoked = await accept(
       sessionHosts().revoke({
         headers: hostAHeaders,
@@ -2697,8 +2472,8 @@ describe("Native Computer Use session authentication", () => {
     expect(revoked.body).toMatchObject({ ok: true });
     expect(
       countPublishedTo(context.mocks, {
-        channel: reconnectedA.body.commandNotifications.channelName,
-        topic: computerUseAccessRevokedEvent,
+        channel: reconnectedA.body.v3Channel,
+        topic: computerUseAccessChangedEvent,
       }),
     ).toBeGreaterThanOrEqual(1);
 
@@ -2741,10 +2516,14 @@ describe("Native Computer Use session authentication", () => {
       nodeTunnelContract,
     );
     const unsupported = await accept(
-      tunnel.openDesktop({
-        query: { screen: "native" },
+      tunnel.pairStream({
         headers: sessionHeaders,
-        body: { connectionId: registeredB.body.hostId },
+        body: {
+          connectionId: registeredB.body.hostId,
+          operation: "desktop",
+          sessionId: randomUUID(),
+          transport: "iroh",
+        },
       }),
       [409],
     );
@@ -2767,6 +2546,7 @@ describe("Native Computer Use session authentication", () => {
           appVersion: supportedNodeVersion,
           supportedCapabilities: [
             ...registerBodyB.supportedCapabilities,
+            "node.resources.v1",
             "node.screen.v2",
           ],
         },
@@ -2788,14 +2568,18 @@ describe("Native Computer Use session authentication", () => {
       }),
     );
     const desktop = await accept(
-      tunnel.openDesktop({
-        query: { screen: "native" },
+      tunnel.pairStream({
         headers: sessionHeaders,
-        body: { connectionId: registeredB.body.hostId },
+        body: {
+          connectionId: registeredB.body.hostId,
+          operation: "desktop",
+          sessionId: randomUUID(),
+          transport: "iroh",
+        },
       }),
       [200],
     );
-    expect(desktop.body.authorization.nodeId).toBe(registeredB.body.hostId);
+    expect(desktop.body.pairingKey).toBeTruthy();
 
     expect(
       updated.body.devices.find((device) => {
@@ -2804,10 +2588,14 @@ describe("Native Computer Use session authentication", () => {
     ).toContainEqual({ service: "desktop", action: "ask", expiresAt: null });
     await accept(remoteDevices.setServiceAccess(desktopPolicy), [204]);
     await accept(
-      tunnel.openDesktop({
-        query: { screen: "native" },
+      tunnel.pairStream({
         headers: sessionHeaders,
-        body: { connectionId: registeredB.body.hostId },
+        body: {
+          connectionId: registeredB.body.hostId,
+          operation: "desktop",
+          sessionId: randomUUID(),
+          transport: "iroh",
+        },
       }),
       [200],
     );
@@ -2822,8 +2610,8 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(
       countPublishedTo(context.mocks, {
-        channel: upgraded.body.commandNotifications.channelName,
-        topic: computerUseAccessRevokedEvent,
+        channel: upgraded.body.v3Channel,
+        topic: computerUseAccessChangedEvent,
       }),
     ).toBeGreaterThanOrEqual(1);
     await accept(
@@ -2864,13 +2652,11 @@ describe("Native Computer Use session authentication", () => {
     const registered = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({
-          appVersion: shippedDesktopMinimumVersion ?? undefined,
-        }),
+        body: runtimeBody(),
       }),
       [200],
     );
-    const channel = registered.body.commandNotifications.channelName;
+    const channel = registered.body.v3Channel;
 
     const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -2942,12 +2728,6 @@ describe("Native Computer Use session authentication", () => {
         topic: computerUseAccessChangedEvent,
       }),
     ).toBe(4);
-    expect(
-      countPublishedTo(context.mocks, {
-        channel,
-        topic: computerUseAccessRevokedEvent,
-      }),
-    ).toBe(1);
 
     const threads = setupApp({ context, routes: chatThreadCreateRoutes })(
       chatThreadsContract,
@@ -2974,9 +2754,9 @@ describe("Native Computer Use session authentication", () => {
     expect(
       countPublishedTo(context.mocks, {
         channel,
-        topic: computerUseAccessRevokedEvent,
+        topic: computerUseAccessChangedEvent,
       }),
-    ).toBe(2);
+    ).toBe(8);
   });
 
   it("enforces macOS Desktop and Linux okou-node minimum supported versions independently", async () => {
@@ -3097,22 +2877,12 @@ describe("Native Computer Use session authentication", () => {
         headers: nodeHeaders,
         body: {
           ...nodeHost,
-          supportedCapabilities: ["directories.list", "directories.pipe"],
+          supportedCapabilities: ["node.tunnel.v3", "node.v3.presence.v1"],
         },
       }),
       [200],
     );
-    await accept(
-      sessionHosts().next({
-        headers: nodeHeaders,
-        params: { hostId: registeredNode.body.hostId },
-        body: {
-          connectionGeneration: registeredNode.body.connectionGeneration,
-          supportedCapabilities: ["directories.list", "directories.pipe"],
-        },
-      }),
-      [200],
-    );
+    expect(registeredNode.body.hostId).toBe(enrolledNode.body.hostId);
 
     const nodeState = {
       headers: nodeHeaders,
@@ -3120,7 +2890,7 @@ describe("Native Computer Use session authentication", () => {
       body: {
         ...nodeHost,
         connectionGeneration: registeredNode.body.connectionGeneration,
-        supportedCapabilities: ["directories.list", "directories.pipe"],
+        supportedCapabilities: ["node.tunnel.v3", "node.v3.presence.v1"],
       },
     };
     await accept(sessionHosts().state(nodeState), [200]);
@@ -3146,7 +2916,7 @@ describe("Native Computer Use session authentication", () => {
         headers: nodeHeaders,
         body: {
           ...nodeHost,
-          supportedCapabilities: ["directories.list"],
+          supportedCapabilities: ["node.tunnel.v3", "node.v3.presence.v1"],
         },
       }),
       [426],

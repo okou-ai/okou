@@ -5256,7 +5256,6 @@
   "remoteDesktop": {
     "automatic": "Automática",
     "browserRelay": "Relay principal do navegador",
-    "buffer": "Buffer de jitter",
     "clipCopy": "Copiar do computador remoto",
     "clipDisconnected": "Área de transferência desconectada",
     "clipFailed": "Falha ao transferir a área de transferência",
@@ -5270,7 +5269,6 @@
     "connectionFailed": "Não foi possível conectar à área de trabalho. Tente novamente.",
     "control": "Assumir controle",
     "controlling": "No controle",
-    "decode": "Decodificação",
     "denied": "Permita o acesso em Dispositivos remotos e tente de novo.",
     "disconnect": "Desconectar",
     "disconnected": "Conexão encerrada. Verifique o acesso antes de reconectar.",
@@ -5287,7 +5285,6 @@
     "pathRelay": "Relay da rota ativa",
     "popout": "Abrir em nova guia",
     "received": "Recebido",
-    "relay": "Retransmissão",
     "release": "Liberar controle",
     "resolution": "Resolução de captura",
     "resolutionFailed": "Falha ao conectar com a resolução escolhida.",
@@ -5305,9 +5302,9 @@
     "watching": "Só visualizar"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
+    "accessImmediateHelp": "A revogação bloqueia novos acessos em todos os chats. As conexões atuais podem continuar abertas.",
     "accessOff": "Sem acesso",
-    "accessScope": "A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
+    "accessScope": "A revogação bloqueia novos acessos em todos os chats. As conexões atuais podem continuar abertas.",
     "accessStillActive": "Acesso ainda ativo",
     "accessUntil": "até {{time}}",
     "addNode": "Adicionar nó",
@@ -5378,7 +5375,7 @@
     "shared": "Compartilhado",
     "shareDevice": "Compartilhar dispositivo",
     "sharedWithMe": "Compartilhado comigo",
-    "sharingHelp": "Os membros podem visualizar e controlar a área de trabalho. Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar qualquer porta TCP acessível a partir deste dispositivo. Só você gerencia o compartilhamento. Os membros podem abrir um shell local e ver, controlar ou encerrar terminais existentes. A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
+    "sharingHelp": "Os membros podem visualizar e controlar a área de trabalho. Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar qualquer porta TCP acessível a partir deste dispositivo. Só você gerencia o compartilhamento. Os membros podem abrir um shell local e ver, controlar ou encerrar terminais existentes. A revogação bloqueia novos acessos em todos os chats. As conexões atuais podem continuar abertas.",
     "sharingScope": "Compartilhado com",
     "specificMembers": "Membros específicos",
     "stopAndAsk": "Parar e perguntar da próxima vez",
@@ -5396,7 +5393,6 @@
     "usage": {
       "browser": "Navegador",
       "computer": "Computer",
-      "computerEgress": "Saída de internet do computador",
       "cpuLabel": "CPU",
       "cpuUsage": "Uso da CPU",
       "direct": "Direta",
@@ -5406,8 +5402,6 @@
       "memoryUsage": "Uso de memória",
       "memoryUsed": "Memória usada",
       "network": "Rede",
-      "relay": "Retransmissão",
-      "relayNode": "Nó de retransmissão",
       "relayRegions": {
         "ap-cn2": "Ásia-Pacífico CN2",
         "apac": "Ásia-Pacífico",
@@ -5419,7 +5413,6 @@
         "wnam": "Oeste da América do Norte"
       },
       "unavailable": "Recursos indisponíveis",
-      "unknownLocation": "Desconhecido",
       "upload": "↑ Envio"
     },
     "wholeOrganization": "Toda a organização"

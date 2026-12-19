@@ -5,15 +5,11 @@ import {
   remoteShares as shares,
 } from "@okouai/db/schema/remote-sharing";
 import { mayUseSharedHost$ } from "./remote-sharing";
-import {
-  REMOTE_SHARE_CAPABILITY,
-  type RemoteServiceChange,
-} from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteServiceChange } from "@okouai/api-contracts/contracts/remote-devices";
 import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import {
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
-  NODE_TUNNEL_CAPABILITY,
   NODE_TUNNEL_V3_CAPABILITY,
   NODE_V3_PRESENCE,
 } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -22,7 +18,7 @@ import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host"
 import { remoteServiceGrants as grants } from "@okouai/db/schema/remote-service-grant";
 import { command } from "ccstate";
 import { and, eq, gt, sql, or } from "drizzle-orm";
-import { boolean, object, string, uuid } from "zod";
+import { object, string, uuid } from "zod";
 import {
   parseRawRows,
   pgTimestampWithoutTimezoneToDateSchema,
@@ -345,23 +341,18 @@ export const changeRemoteService$ = command(
       return rows[0]
         ? {
             ...rows[0],
-            services: policy.targets,
-            revoked: false,
-            managed: true,
             hostOwnerId: host.userId,
           }
         : undefined;
     }
-    const managed = node && host.capabilities.includes(REMOTE_SHARE_CAPABILITY);
     const rows = parseRawRows(
-      savedChange.extend({ revoked: boolean() }),
+      savedChange,
       await set(writeDb$).execute(sql`
     WITH owned AS MATERIALIZED (
       SELECT id, display_name, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
       FROM ${hosts} WHERE ${ownedConnection(owner, deviceId)}
         AND (NOT ${approval} OR ((${batch} OR NOT access_allowed OR access_expires_at <= ${timestamp}) AND ${policy.mayApprove}))
-        AND (${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_CAPABILITY}::text)
-          OR ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_V3_CAPABILITY}::text, ${NODE_V3_PRESENCE}::text))
+AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_V3_CAPABILITY}::text, ${NODE_V3_PRESENCE}::text)
         AND ${eq(hosts.connectionGeneration, host.generation)}
         AND ${policy.ownedThread} AND ${policy.withinLimit}
       FOR UPDATE
@@ -383,7 +374,7 @@ export const changeRemoteService$ = command(
               SELECT count(*) FROM ${grants} previous WHERE previous.connection_id=excluded.connection_id AND previous.action='deny'
             )=${remoteServiceSchema.options.length}))
       RETURNING connection_id,service,expires_at
-    ) SELECT ${policy.result}, saved.revoked FROM saved
+    ) SELECT ${policy.result} FROM saved
       WHERE ${policy.changed}
   `),
     );
@@ -391,8 +382,6 @@ export const changeRemoteService$ = command(
     return rows[0]
       ? {
           ...rows[0],
-          services: policy.targets,
-          managed,
           hostOwnerId: host.userId,
         }
       : undefined;

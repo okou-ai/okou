@@ -30,7 +30,6 @@ class RemoteDevicesApiModelsTest {
                   "managed": true,
                   "ownerAccess": true,
                   "supportsResources": true,
-                  "desktopUpdateRequired": true,
                   "unifiedAccess": true,
                   "services": [
                     {
@@ -54,7 +53,6 @@ class RemoteDevicesApiModelsTest {
         assertEquals(true, device.ownerAccess)
         assertEquals(true, device.supportsResources)
         assertEquals(CanonicalTrue, device.managed)
-        assertEquals(CanonicalTrue, device.desktopUpdateRequired)
         assertEquals(
             RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
             device.services?.single()?.service,

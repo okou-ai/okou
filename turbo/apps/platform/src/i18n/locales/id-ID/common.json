@@ -5167,7 +5167,6 @@
   "remoteDesktop": {
     "automatic": "Otomatis",
     "browserRelay": "Relai utama browser",
-    "buffer": "Buffer jitter",
     "clipCopy": "Salin dari perangkat jarak jauh",
     "clipDisconnected": "Koneksi papan klip terputus",
     "clipFailed": "Transfer papan klip gagal",
@@ -5181,7 +5180,6 @@
     "connectionFailed": "Tidak dapat terhubung ke desktop. Coba lagi.",
     "control": "Ambil alih",
     "controlling": "Mengontrol",
-    "decode": "Dekode",
     "denied": "Izinkan akses di Perangkat jarak jauh, lalu coba lagi.",
     "disconnect": "Putuskan",
     "disconnected": "Koneksi terputus. Periksa akses sebelum menghubungkan kembali.",
@@ -5198,7 +5196,6 @@
     "pathRelay": "Relai jalur aktif",
     "popout": "Buka di tab baru",
     "received": "Diterima",
-    "relay": "Relai",
     "release": "Lepas kontrol",
     "resolution": "Resolusi tangkapan",
     "resolutionFailed": "Tidak dapat terhubung dengan resolusi yang dipilih.",
@@ -5216,9 +5213,9 @@
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "accessOff": "Akses nonaktif",
-    "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "accessStillActive": "Akses masih aktif",
     "accessUntil": "hingga {{time}}",
     "addNode": "Tambahkan node",
@@ -5287,7 +5284,7 @@
     "shared": "Dibagikan",
     "shareDevice": "Bagikan perangkat",
     "sharedWithMe": "Dibagikan kepada saya",
-    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau perangkat ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau perangkat ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "sharingScope": "Dibagikan kepada",
     "specificMembers": "Anggota tertentu",
     "stopAndAsk": "Hentikan dan tanyakan lain kali",
@@ -5305,7 +5302,6 @@
     "usage": {
       "browser": "Browser",
       "computer": "Computer",
-      "computerEgress": "Akses internet komputer",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
       "direct": "Langsung",
@@ -5315,8 +5311,6 @@
       "memoryUsage": "Penggunaan memori",
       "memoryUsed": "Memori terpakai",
       "network": "Jaringan",
-      "relay": "Relai",
-      "relayNode": "Simpul relai",
       "relayRegions": {
         "ap-cn2": "Asia Pasifik CN2",
         "apac": "Asia Pasifik",
@@ -5328,7 +5322,6 @@
         "wnam": "Amerika Utara Barat"
       },
       "unavailable": "Sumber daya tidak tersedia",
-      "unknownLocation": "Tidak diketahui",
       "upload": "↑ Unggah"
     },
     "wholeOrganization": "Seluruh organisasi"

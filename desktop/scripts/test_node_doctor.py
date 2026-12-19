@@ -29,7 +29,6 @@ class OfflineHostAPI(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({
             "hostId": "761421e8-1741-43be-9581-e90f45709e0c",
             "connectionGeneration": 1,
-            "rendezvous": True,
             "v3Channel": "doctor-fixture",
         }).encode())
 

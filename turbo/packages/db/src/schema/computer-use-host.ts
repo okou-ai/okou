@@ -1,11 +1,23 @@
 import { sql } from "drizzle-orm";
-import { index, pgTable, uniqueIndex } from "drizzle-orm/pg-core";
+import {
+  index,
+  integer,
+  pgTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 import { computerUseHostColumns } from "../columns/computer-use-host";
 export type { ComputerUsePermissions } from "@okouai/db/jsonb-contracts/computer-use-host";
 
 export const computerUseHosts = pgTable(
   "computer_use_hosts",
-  computerUseHostColumns(),
+  {
+    ...computerUseHostColumns(),
+    // Schema only until the last API selecting these columns drains.
+    livenessMode: text("liveness_mode").default("heartbeat").notNull(),
+    localPort: integer("local_port"),
+    localToken: text("local_token"),
+  },
   (table) => {
     return [
       uniqueIndex("idx_computer_use_hosts_active_installation")

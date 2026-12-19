@@ -27,7 +27,6 @@ export interface AdmittedExecutionFacts {
     readonly [FeatureSwitchKey.OnDemandConnectorSkills]: boolean;
   };
   readonly nodeAccess: boolean;
-  readonly nodeTunnelV3: boolean;
   readonly okouToken: string;
   readonly workspaceMcpOnly?: boolean;
   readonly limitsPresentationSlides?: boolean;

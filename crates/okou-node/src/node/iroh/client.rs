@@ -102,6 +102,8 @@ pub struct IrohSession {
     conn: Connection,
     control: IrohBiStream,
     welcome: WelcomeInfo,
+    // Installed V3 hosts without session HTTP auth require a per-request ticket.
+    http_ticket: Option<String>,
 }
 
 impl IrohSession {
@@ -152,11 +154,13 @@ impl IrohSession {
                 services,
                 session_id,
                 ticket_exp,
+                session_http,
                 ..
             } if endpoint_id.as_deref() == Some(conn.remote_id().to_string().as_str()) => {
                 Ok(Self {
                     conn,
                     control,
+                    http_ticket: (!session_http).then(|| ticket.to_owned()),
                     welcome: WelcomeInfo {
                         node_id,
                         endpoint_id,
@@ -238,13 +242,27 @@ impl IrohSession {
     async fn request(
         &self,
         target: &str,
-        request: Request<Full<Bytes>>,
+        mut request: Request<Full<Bytes>>,
     ) -> Result<Response<Incoming>, String> {
+        if let Some(ticket) = &self.http_ticket {
+            let bearer = format!("Bearer {ticket}")
+                .parse()
+                .map_err(|_| "Invalid node ticket")?;
+            request
+                .headers_mut()
+                .insert(hyper::header::AUTHORIZATION, bearer);
+        }
         let pending = self
             .open_target_pipelined(&OpenPayload {
-                target: target.to_string(),
+                target: "svc:control".into(),
                 pair_id: None,
-                operation: None,
+                authorization: None,
+                operation: Some(
+                    target
+                        .strip_prefix("svc:")
+                        .ok_or("Invalid Control operation")?
+                        .to_owned(),
+                ),
                 address: None,
                 reason: None,
                 thread_id: None,
@@ -283,7 +301,6 @@ impl IrohSession {
         target: &str,
         method: &str,
         path: &str,
-        ticket: &str,
         body: Option<&[u8]>,
         content_type: Option<&str>,
     ) -> Result<Response<Incoming>, String> {
@@ -291,7 +308,6 @@ impl IrohSession {
             .method(method)
             .uri(path)
             .header("Host", "node")
-            .header("Authorization", format!("Bearer {ticket}"))
             .header("Connection", "close");
         if let Some(ct) = content_type {
             request = request.header("Content-Type", ct);
@@ -307,12 +323,11 @@ impl IrohSession {
         target: &str,
         method: &str,
         path: &str,
-        ticket: &str,
         body: Option<&[u8]>,
         content_type: Option<&str>,
     ) -> Result<(u16, Vec<u8>), String> {
         let response = self
-            .http_response(target, method, path, ticket, body, content_type)
+            .http_response(target, method, path, body, content_type)
             .await?;
         let status = response.status().as_u16();
         let body = response
@@ -323,12 +338,11 @@ impl IrohSession {
         Ok((status, body.to_bytes().to_vec()))
     }
 
-    pub async fn exec_script(&self, ticket: &str, script: &str) -> Result<ExecOutput, String> {
+    pub async fn exec_script(&self, script: &str) -> Result<ExecOutput, String> {
         let body = serde_json::to_vec(&serde_json::json!({ "script": script }))
             .map_err(|err| format!("Failed to encode exec request: {err}"))?;
         let request = Request::post("/v1/exec")
             .header("Host", "node")
-            .header("Authorization", format!("Bearer {ticket}"))
             .header("Connection", "Upgrade")
             .header("Upgrade", exec::UPGRADE_PROTOCOL)
             .header("Content-Type", "application/json")
@@ -419,7 +433,13 @@ impl IrohSession {
             .await
             .map_err(|err| format!("Failed reading ReauthOk: {err}"))?
         {
-            Control::ReauthOk { ticket_exp } => Ok(ticket_exp),
+            Control::ReauthOk { ticket_exp } => {
+                self.welcome.ticket_exp = ticket_exp;
+                if self.http_ticket.is_some() {
+                    self.http_ticket = Some(ticket.to_owned());
+                }
+                Ok(ticket_exp)
+            }
             Control::Error { code, message } => Err(format!("Reauth rejected ({code}): {message}")),
             other => Err(format!("Unexpected reauth reply: {other:?}")),
         }

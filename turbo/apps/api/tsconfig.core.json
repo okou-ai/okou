@@ -354,8 +354,6 @@
     "src/signals/services/remote-device-access.ts",
     "src/signals/services/remote-service-access.ts",
     "src/signals/services/remote-audience.ts",
-    "src/signals/services/remote-pipes.ts",
-    "src/signals/services/pipe-grant.ts",
     "src/signals/services/connector-oauth-state.service.ts",
     "src/signals/services/connector-native-return.ts",
     "src/signals/services/custom-connector-access.ts",

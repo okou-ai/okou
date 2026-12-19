@@ -4,15 +4,8 @@ import {
 } from "../services/remote-batch-approval";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  createUserFeatureSwitchContext,
-  loadUserFeatureSwitchContext$,
-} from "../services/feature-switches.service";
-import { isTunnelV3Enabled } from "../services/iroh-transport";
-import {
-  supportsServiceSessions,
-  supportsV3ServiceSessions,
-} from "@okouai/api-contracts/contracts/node-tunnel";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+
 import {
   checkReverification$,
   verificationDecision$,
@@ -23,14 +16,8 @@ import {
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
-import { remotePipes } from "@okouai/db/schema/remote-sharing";
 import { NODE_HOST_SESSION_PREFIX } from "../services/computer-use-host-auth.service";
 import { shareConnection$ } from "../services/remote-sharing";
-import {
-  revocationPending,
-  revokeRemotePipes$,
-  servicePipes,
-} from "../services/remote-pipes";
 import {
   changeRemoteService$,
   type ServiceChange,
@@ -67,7 +54,6 @@ import {
   providerUnavailable,
   notFound,
 } from "../../lib/error";
-import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
@@ -77,7 +63,6 @@ import {
   requestComputerUpdate,
   publishChatThreadDetailChangedSafely,
   publishComputerUseAccessChangedSafely,
-  publishComputerUseAccessRevokedSafely,
   publishRemoteDevicesChangedSafely,
   publishMemberSignal,
 } from "../external/realtime";
@@ -277,8 +262,6 @@ const notifyDesktopHostsAccessChanged$ = command(
     input: {
       readonly owner: RemoteDeviceOwner;
       readonly deviceId: string;
-      readonly revoked: boolean;
-      readonly services: readonly string[];
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -307,21 +290,6 @@ const notifyDesktopHostsAccessChanged$ = command(
         supportedCapabilities: host.supportedCapabilities,
         connectionGeneration: host.connectionGeneration,
       };
-      if (input.revoked) {
-        const network = input.services.includes("forward");
-        const control = input.services.some((service) => {
-          return service !== "forward";
-        });
-        publishComputerUseAccessRevokedSafely({
-          ...target,
-          agentsOnly: true,
-          ...((supportsServiceSessions(host.supportedCapabilities) ||
-            supportsV3ServiceSessions(host.supportedCapabilities)) &&
-          network !== control
-            ? { service: network ? ("network" as const) : ("control" as const) }
-            : {}),
-        });
-      }
       publishComputerUseAccessChangedSafely(target);
     }
   },
@@ -362,9 +330,6 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (outcome === "invalid") {
     return badRequestMessage("Choose other members of this organization");
   }
-  if (outcome === "pending") {
-    return revocationPending(503);
-  }
   return { status: 204 as const, body: undefined };
 });
 
@@ -387,29 +352,14 @@ const applyServiceChange$ = command(
     if (!changed) {
       return missing;
     }
-    const close =
-      change.action === "deny" || change.action === "ask" || changed.revoked;
     await set(
       notifyDesktopHostsAccessChanged$,
       {
         owner: { orgId: owner.orgId, userId: changed.hostOwnerId },
         deviceId,
-        revoked: !changed.managed && changed.revoked,
-        services: changed.services,
       },
       signal,
     );
-    const closed =
-      !close ||
-      (await set(
-        revokeRemotePipes$,
-        servicePipes(owner.orgId, deviceId, owner.userId, changed.services),
-        signal,
-      ));
-    signal.throwIfAborted();
-    if (!closed) {
-      return revocationPending(503);
-    }
     await publishRemoteDevicesChangedSafely(owner);
     signal.throwIfAborted();
     if (change.action === "approve") {
@@ -492,10 +442,6 @@ const approveBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
       {
         owner: { orgId: owner.orgId, userId: device.ownerId },
         deviceId: device.id,
-        revoked: false,
-        services: device.items.flatMap((item) => {
-          return item.operations;
-        }),
       },
       signal,
     );
@@ -594,34 +540,10 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
       ).as("audit_event_id"),
     });
   signal.throwIfAborted();
-  // A retry after a failed Worker acknowledgement has no host row left.
-  const ownedPipes = and(
-    eq(remotePipes.connectionId, deviceId),
-    eq(remotePipes.ownerId, owner.userId),
-    eq(remotePipes.orgId, owner.orgId),
-    owner.tokenType === "agent"
-      ? remoteDeviceRunActive(owner, owner.runId)
-      : undefined,
-  );
-  const pending =
-    !deleted &&
-    (
-      await db
-        .select({ id: remotePipes.pipeId })
-        .from(remotePipes)
-        .where(ownedPipes)
-        .limit(1)
-    ).length > 0;
-  if (!(await set(revokeRemotePipes$, ownedPipes, signal))) {
-    return revocationPending(409);
-  }
-  if (pending) {
-    return { status: 204 as const, body: undefined };
-  }
   if (!deleted) {
     return missing;
   }
-  publishComputerUseAccessRevokedSafely({
+  publishComputerUseAccessChangedSafely({
     orgId: owner.orgId,
     userId: owner.userId,
     hostId: deleted.id,
@@ -658,9 +580,6 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
     { service: "ios-connection", action: "approve", threadId },
     signal,
   );
-  if (result.status === 503) {
-    return badRequestMessage("Waiting for previous access to close");
-  }
   if (result.status === 404) {
     return result;
   }
@@ -700,27 +619,13 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     return conflict("Refresh the computer list or update on the computer.");
   }
-  const flags = await set(
-    loadUserFeatureSwitchContext$,
-    owner.orgId,
-    owner.userId,
-    signal,
-  );
-  signal.throwIfAborted();
-  const v3 = isTunnelV3Enabled(flags);
-  const availability = await set(
-    computerUseHostAvailability$,
-    host,
-    nowDate(),
-    signal,
-    { v3 },
-  );
+  const availability = await set(computerUseHostAvailability$, host, signal);
   signal.throwIfAborted();
   if (!availability.online) {
     return conflict("The computer is offline");
   }
   const result = await settle(
-    requestComputerUpdate({ ...host, hostId: host.id }, signal, v3),
+    requestComputerUpdate({ ...host, hostId: host.id }),
     signal,
   );
   signal.throwIfAborted();

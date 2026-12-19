@@ -10,7 +10,7 @@ import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
-import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import {
   computerUseHostsContract,
   computerUseHostSchema,
@@ -816,11 +816,11 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
     });
   });
   const attempts: string[] = [];
-  context.mocks.api(nodeTunnelContract.openDesktop, ({ respond, body }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond, body }) => {
     attempts.push(body.connectionId);
     if (attempts.length === 3) {
       return respond(503, {
-        error: { code: "DESKTOP_WAKE_FAILED", message: "Wake failed" },
+        error: { code: "IROH_RELAY_UNAVAILABLE", message: "Relay unavailable" },
       });
     }
     return attempts.length === 1
@@ -1615,7 +1615,7 @@ test("a recipient can open the shared desktop and terminal without agent permiss
   expect(items[1]).toHaveAccessibleName("Terminal");
 });
 
-function mockResourceDirectory(serviceSessions = false) {
+function mockResourceDirectory() {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -1624,7 +1624,8 @@ function mockResourceDirectory(serviceSessions = false) {
           displayName: "Build Mac",
           ownerAccess: true,
           supportsResources: true,
-          serviceSessions,
+          serviceSessions: true,
+          supportsTunnelV3: true,
           accessAllowed: false,
           accessExpiresAt: null,
           services: [],
@@ -1646,24 +1647,12 @@ function mockResourceDirectory(serviceSessions = false) {
   });
 }
 
-function mockResourceDevice(
-  bundleResourceGrant = false,
-  link: { transport: string; country?: string; colo?: string } = {
-    transport: "Relay",
-    country: "US",
-    colo: "SEA",
-  },
-  serviceSessions = false,
-) {
-  context.mocks.api(nodeTunnelContract.relayCity, ({ query, respond }) => {
-    return respond(200, { city: query.colo === "SEA" ? "Seattle" : null });
-  });
-  mockResourceDirectory(serviceSessions);
+function mockResourceDevice(direct = false) {
+  mockResourceDirectory();
   const sample = {
     host: "office",
     os: "macOS",
     cores: 12,
-    link,
     cpuIdle: 50,
     load: 1,
     memoryAvailable: 2 ** 30,
@@ -1676,10 +1665,9 @@ function mockResourceDevice(
     nodeCpu: 1,
     nodeMemory: 1000,
   };
-  mockRelayNode(context, {
+  mockTunnelNode(context, {
     nodeId: deviceId,
-    bundleResourceGrant,
-    serviceSessions,
+    direct,
     resources: [
       // The initial spike should be outside both 30-second peaks by the final frame.
       { ...sample, tx: 900, rx: 800 },
@@ -1748,17 +1736,7 @@ test("owners can inspect live resources with all agent permissions denied", asyn
     "aria-valuenow",
     "75",
   );
-  const relay = await findFastControl("button", "Relay");
-  expect(details.getByText("Browser")).toAppearBefore(relay);
-  expect(relay).toAppearBefore(details.getByText("Computer"));
-  expect(screen.queryByText("SEA")).not.toBeInTheDocument();
-  await user.hover(relay);
-  const location = within(await screen.findByRole("dialog", { name: "Relay" }));
-  await location.findByText("Seattle");
-  expect(location.getByText("SEA")).toBeInTheDocument();
-  expect(location.getByText("United States")).toBeInTheDocument();
-  expect(location.getByText("US")).toBeInTheDocument();
-  await user.keyboard("{Escape}");
+  await details.findByText("Browser");
   expect(details.getByRole("img", { name: "↑ Upload" })).toBeInTheDocument();
   expect(details.getByText("100 B/s")).toBeInTheDocument();
   expect(details.getByText("Peak 200 B/s")).toBeInTheDocument();
@@ -1784,7 +1762,7 @@ test("owners can inspect live resources with all agent permissions denied", asyn
 });
 
 test("a direct connection appears between the browser and the computer", async () => {
-  mockResourceDevice(false, { transport: "WebRTC" });
+  mockResourceDevice(true);
   mockResourceHost();
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   click(await findFastControl("button", /Build Mac.*Resources/));
@@ -1793,22 +1771,11 @@ test("a direct connection appears between the browser and the computer", async (
   expect(direct).toAppearBefore(screen.getByText("Computer"));
 });
 
-test("a relay with an unmapped edge and no exit country still shows the edge code on tap", async () => {
-  mockResourceDevice(false, { transport: "Relay", colo: "ZZZ" });
-  mockResourceHost();
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
-  click(await findFastControl("button", /Build Mac.*Resources/));
-  click(await findFastControl("button", "Relay"));
-  const location = within(await screen.findByRole("dialog", { name: "Relay" }));
-  expect(location.getByText("Unknown")).toBeInTheDocument();
-  expect(location.getByText("ZZZ")).toBeInTheDocument();
-});
-
 test("a missing resource endpoint leaves the machine online and management accessible", async () => {
   const user = userEvent.setup();
   mockResourceDirectory();
   mockResourceHost();
-  context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
     return respond(404, {
       error: { code: "NOT_FOUND", message: "Connection not found" },
     });
@@ -1853,14 +1820,9 @@ test("opens terminal and desktop beside the directory and returns to the same de
       ],
     });
   });
-  context.mocks.api(nodeTunnelContract.openTerminal, ({ respond }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
     return respond(403, {
       error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },
-    });
-  });
-  context.mocks.api(nodeTunnelContract.openDesktop, ({ respond }) => {
-    return respond(409, {
-      error: { code: "HOST_OFFLINE", message: "Offline" },
     });
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
@@ -1878,6 +1840,11 @@ test("opens terminal and desktop beside the directory and returns to the same de
   expect(
     screen.getByLabelText("More options for Build Mac"),
   ).toBeInTheDocument();
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
+    return respond(409, {
+      error: { code: "HOST_OFFLINE", message: "Offline" },
+    });
+  });
   await user.click(screen.getByLabelText("More options for Build Mac"));
   await user.click(await screen.findByText("Desktop"));
   const desktop = await screen.findByRole("region", { name: "Desktop" });
@@ -1891,64 +1858,52 @@ test("opens terminal and desktop beside the directory and returns to the same de
   });
 });
 
-test.each([false, true])(
-  "the sidebar opens one resource stream and closes independently with service sessions %s",
-  async (serviceSessions) => {
-    const user = userEvent.setup();
-    const analytics = context.mocks.posthog();
-    mockResourceDevice(true, undefined, serviceSessions);
-    // A bundled grant must be usable even if the standalone Pipe endpoint is down.
-    context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
-      return respond(503, {
-        error: { code: "UNAVAILABLE", message: "Unavailable" },
-      });
-    });
-    mockResourceHost();
-    await setupPage({
-      context,
-      host: "app.okou.ai",
-      path: "/connectors?scope=remote-control",
-      featureSwitches: { [FeatureSwitchKey.Computers]: true },
-    });
-    const link = await findFastControl("link", /Build Mac.*Online/);
-    await user.click(link);
-    const sidebar = within(
-      await screen.findByRole("region", { name: "Build Mac" }),
-    );
-    await sidebar.findByTitle("macOS · office");
-    expect(
-      analytics.events
-        .filter((event) => {
-          return event.name === "node_resource_startup";
-        })
-        .map((event) => {
-          return event.properties;
-        }),
-    ).toStrictEqual([
-      expect.objectContaining({
-        bundled: true,
-        service_version: serviceSessions ? 1 : 0,
-        transport: "relay",
-        grant_ms: expect.any(Number),
-        relay_start_ms: expect.any(Number),
-        authenticated_ms: expect.any(Number),
-        first_data_ms: expect.any(Number),
+test("the sidebar opens one resource stream and closes independently", async () => {
+  const user = userEvent.setup();
+  const analytics = context.mocks.posthog();
+  mockResourceDevice();
+  mockResourceHost();
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  const link = await findFastControl("link", /Build Mac.*Online/);
+  await user.click(link);
+  const sidebar = within(
+    await screen.findByRole("region", { name: "Build Mac" }),
+  );
+  await sidebar.findByTitle("macOS · office");
+  expect(
+    analytics.events
+      .filter((event) => {
+        return event.name === "node_resource_startup";
+      })
+      .map((event) => {
+        return event.properties;
       }),
-    ]);
-    expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
-    await user.click(await findFastControl("button", "Disconnect"));
-    await waitFor(() => {
-      expect(screen.queryByTitle("macOS · office")).toBeNull();
-    });
-    await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-    await findFastControl("menuitem", "Allow for 1 hour");
-  },
-);
+  ).toStrictEqual([
+    expect.objectContaining({
+      service_version: 1,
+      transport: "iroh-relay",
+      authenticated_ms: expect.any(Number),
+      first_data_ms: expect.any(Number),
+    }),
+  ]);
+  expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
+  await user.click(await findFastControl("button", "Disconnect"));
+  await waitFor(() => {
+    expect(screen.queryByTitle("macOS · office")).toBeNull();
+  });
+  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
+  await findFastControl("menuitem", "Allow for 1 hour");
+});
 
 test.each(["Terminal", "Desktop"])(
   "the dashboard shows live resources before %s requests verification",
   async (tab) => {
-    mockResourceDevice(true, undefined, true);
+    mockResourceDevice();
     mockResourceHost();
     context.mocks.api(orgContract.reverification, ({ respond }) => {
       return respond(200, { enabled: true, required: true });
@@ -1982,7 +1937,7 @@ test("devices only request resource tickets when selected, including when the en
   mockResourceDirectory();
   mockResourceHost();
   const tickets: string[] = [];
-  context.mocks.api(nodeTunnelContract.createTicket, ({ body, respond }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
     tickets.push(body.connectionId);
     return respond(404, {
       error: { code: "NOT_FOUND", message: "Connection not found" },
@@ -2079,7 +2034,7 @@ test("opening Terminal from Computers targets the selected computer without leav
   });
   mockResourceDirectory();
   mockResourceHost();
-  context.mocks.api(nodeTunnelContract.openTerminal, ({ body, respond }) => {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
     return body.connectionId === deviceId
       ? respond(403, {
           error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },

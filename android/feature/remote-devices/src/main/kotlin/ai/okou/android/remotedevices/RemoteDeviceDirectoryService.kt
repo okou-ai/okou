@@ -222,7 +222,6 @@ private fun RemoteDeviceDirectoryDevicesItem.toDetailItem(): RemoteDeviceItem =
         sharedWithMe = sharedWithMe == true,
         managed = managed != null,
         ownerAccess = ownerAccess == true,
-        desktopUpdateRequired = desktopUpdateRequired != null,
         unifiedAccess = unifiedAccess == true,
         batchAccess = batchAccess == true,
         serviceSessions = serviceSessions == true,

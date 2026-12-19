@@ -8,10 +8,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 
-import type {
-  NodeTunnelPipeGrant,
-  NodeTunnelService,
-} from "@okouai/api-contracts/contracts/node-tunnel";
+import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
 import { env, envSingleton } from "../../lib/env";
 import { now } from "../../lib/time";
 
@@ -68,6 +65,42 @@ function base64UrlJson(value: unknown): string {
   return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
 }
 
+function signTicket(
+  type: "okou-node-stream" | typeof NODE_TICKET_TYPE,
+  payload: object,
+) {
+  const key = getNodeTicketKey();
+  const input = `${base64UrlJson({ alg: "EdDSA", typ: type, kid: key.kid })}.${base64UrlJson(payload)}`;
+  const signature = sign(null, Buffer.from(input, "utf8"), key.privateKey);
+  return `${input}.${signature.toString("base64url")}`;
+}
+
+// A stream grant is valid for one action on an already authenticated session.
+// Its distinct type prevents it from opening or renewing a tunnel.
+export function signStreamGrant(params: {
+  nodeId: string;
+  userId: string;
+  orgId: string;
+  endpointId: string;
+  accessVersion: NodeAccessVersion;
+  sessionId: string;
+  operation: "terminal" | "desktop";
+}) {
+  const id = randomUUID();
+  const ticket = signTicket("okou-node-stream", {
+    iss: NODE_TICKET_ISSUER,
+    aud: params.nodeId,
+    sub: `${params.orgId}:${params.userId}:owner`,
+    eid: params.endpointId,
+    access_version: params.accessVersion,
+    sessionId: params.sessionId,
+    operation: params.operation,
+    exp: Math.floor(now() / 1000) + 45,
+    jti: id,
+  });
+  return { id, ticket };
+}
+
 /**
  * Signs a compact EdDSA JWS node ticket (see docs/node-tunnel-protocol.md).
  * `maxTtlSeconds` caps the lifetime so a ticket never outlives its approval.
@@ -77,51 +110,45 @@ export function signNodeTicket(
     readonly nodeId: string;
     readonly orgId: string;
     readonly userId: string;
-    readonly scope:
-      | readonly NodeTunnelService[]
-      | readonly ["svc:screen"]
-      | readonly ["svc:terminal"]
-      | readonly ["svc:agent"]
-      | readonly [`tcp://127.0.0.1:${number}`];
-    readonly ticketId?: string;
-    readonly service?: "control" | "network";
     readonly ownerSession?: boolean;
     readonly maxTtlSeconds?: number;
     /** Absolute owner-grant deadline, independent of short-lived ticket renewal. */
     readonly accessDeadline?: number | undefined;
-    readonly managedPort?: number;
-    readonly delegation?: NodeTunnelPipeGrant;
     readonly accessVersion?: NodeAccessVersion;
     /** Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim). */
-    readonly endpointId?: string;
+    readonly endpointId: string;
     readonly bridge?: {
       readonly nonce: string;
       readonly relayUrls: readonly string[];
       readonly directAddrs: readonly string[];
     };
-  },
+  } & (
+    | {
+        readonly service: "control" | "network";
+        readonly scope: readonly NodeTunnelService[];
+      }
+    | {
+        readonly service?: never;
+        readonly scope:
+          readonly ["svc:agent"] | readonly [`tcp://127.0.0.1:${number}`];
+      }
+  ),
   iat = Math.floor(now() / 1000),
 ): { readonly ticket: string; readonly ticketExp: number } {
-  const key = getNodeTicketKey();
-  const lifetime =
-    params.scope[0] === "svc:screen" || params.scope[0] === "svc:terminal"
-      ? 15 * 60
-      : NODE_TICKET_TTL_SECONDS;
   const ttlSeconds = Math.max(
     1,
-    Math.min(lifetime, params.maxTtlSeconds ?? lifetime),
+    Math.min(
+      NODE_TICKET_TTL_SECONDS,
+      params.maxTtlSeconds ?? NODE_TICKET_TTL_SECONDS,
+    ),
   );
   const exp = Math.min(iat + ttlSeconds, params.accessDeadline ?? Infinity);
-  // A v2 session retains its initial access deadline across reauth. Keep
+  // A session retains its initial access deadline across reauth. Keep
   // short-lived service grants out of sessions opened with a longer lifetime.
   // Re-authentication cannot switch between an agent and the device owner.
   const accessor = `${params.orgId}:${params.userId}`;
   const subject = params.ownerSession ? `${accessor}:owner` : accessor;
-  const signingInput = `${base64UrlJson({
-    alg: "EdDSA",
-    typ: NODE_TICKET_TYPE,
-    kid: key.kid,
-  })}.${base64UrlJson({
+  const ticket = signTicket(NODE_TICKET_TYPE, {
     iss: NODE_TICKET_ISSUER,
     aud: params.nodeId,
     sub:
@@ -143,25 +170,12 @@ export function signNodeTicket(
       : {}),
     ...(params.ownerSession ? { owner: true } : {}),
     bridge: params.bridge,
-    ...(params.endpointId ? { eid: params.endpointId } : {}),
+    eid: params.endpointId,
     iat,
     exp,
     access_exp: params.accessDeadline,
     access_version: params.accessVersion,
-    jti: params.ticketId ?? randomUUID(),
-    ...(params.delegation
-      ? {
-          link: `relay:delegate:${params.delegation.pipeId}`,
-          grant: params.delegation,
-        }
-      : params.managedPort
-        ? { link: `relay:${accessor}:${params.managedPort}` }
-        : {}),
-  })}`;
-  const signature = sign(
-    null,
-    Buffer.from(signingInput, "utf8"),
-    key.privateKey,
-  ).toString("base64url");
-  return { ticket: `${signingInput}.${signature}`, ticketExp: exp };
+    jti: randomUUID(),
+  });
+  return { ticket, ticketExp: exp };
 }

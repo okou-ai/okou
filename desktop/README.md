@@ -214,7 +214,7 @@ The Crates workflow regenerates the bindings and fails when the committed output
 drifts, so a contract change that touches a bound schema must ship its regenerated
 Swift and compile against the app. String enums render as `RawRepresentable`
 structs with constants for the known values, so an unknown wire value decodes with
-its raw string instead of failing. The app passes rendezvous credentials to the bundled Node as `JSONValue`.
+its raw string instead of failing. Desktop passes the authenticated V3 presence channel to the bundled Node.
 
 ## Existing installations
 
@@ -297,7 +297,7 @@ UUID-matched symbols; rebuilding an old commit does not establish that match.
 ## Session authentication
 
 Native Desktop uses the Clerk SDK's current session token for registration,
-rendezvous credentials, state synchronization, and stop. The API binds each host to the
+presence authorization, state synchronization, and stop. The API binds each host to the
 verified user, organization, Clerk session ID, and connection generation. A JWT
 refresh preserves that connection; a different session requires registration.
 The host ID and generation are ordinary identifiers, not bearer credentials.

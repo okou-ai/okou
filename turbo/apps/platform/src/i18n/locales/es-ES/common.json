@@ -5256,7 +5256,6 @@
   "remoteDesktop": {
     "automatic": "Automática",
     "browserRelay": "Relé principal del navegador",
-    "buffer": "Búfer de fluctuación",
     "clipCopy": "Copiar del equipo remoto",
     "clipDisconnected": "Portapapeles desconectado",
     "clipFailed": "Error al transferir el portapapeles",
@@ -5270,7 +5269,6 @@
     "connectionFailed": "No se pudo conectar al escritorio. Vuelve a intentarlo.",
     "control": "Tomar control",
     "controlling": "En control",
-    "decode": "Decodificación",
     "denied": "Permite el acceso en Dispositivos remotos e inténtalo de nuevo.",
     "disconnect": "Desconectar",
     "disconnected": "Conexión cerrada. Comprueba el acceso antes de volver a conectarte.",
@@ -5287,7 +5285,6 @@
     "pathRelay": "Relé de la ruta activa",
     "popout": "Abrir en otra pestaña",
     "received": "Recibido",
-    "relay": "Retransmisión",
     "release": "Soltar control",
     "resolution": "Resolución de captura",
     "resolutionFailed": "No se pudo conectar con la resolución elegida.",
@@ -5305,9 +5302,9 @@
     "watching": "Solo ver"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
+    "accessImmediateHelp": "La revocación bloquea nuevos accesos en todos los chats. Las conexiones activas pueden permanecer abiertas.",
     "accessOff": "Sin acceso",
-    "accessScope": "La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
+    "accessScope": "La revocación bloquea nuevos accesos en todos los chats. Las conexiones activas pueden permanecer abiertas.",
     "accessStillActive": "Acceso aún activo",
     "accessUntil": "hasta {{time}}",
     "addNode": "Añadir nodo",
@@ -5378,7 +5375,7 @@
     "shared": "Compartido",
     "shareDevice": "Compartir dispositivo",
     "sharedWithMe": "Compartido conmigo",
-    "sharingHelp": "Los miembros pueden ver y controlar el escritorio. Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este dispositivo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
+    "sharingHelp": "Los miembros pueden ver y controlar el escritorio. Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este dispositivo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones activas pueden permanecer abiertas.",
     "sharingScope": "Compartido con",
     "specificMembers": "Miembros específicos",
     "stopAndAsk": "Detener y preguntar la próxima vez",
@@ -5396,7 +5393,6 @@
     "usage": {
       "browser": "Navegador",
       "computer": "Computer",
-      "computerEgress": "Salida a Internet del equipo",
       "cpuLabel": "CPU",
       "cpuUsage": "Uso de CPU",
       "direct": "Directa",
@@ -5406,8 +5402,6 @@
       "memoryUsage": "Uso de memoria",
       "memoryUsed": "Memoria usada",
       "network": "Red",
-      "relay": "Retransmisión",
-      "relayNode": "Nodo de retransmisión",
       "relayRegions": {
         "ap-cn2": "Asia-Pacífico CN2",
         "apac": "Asia-Pacífico",
@@ -5419,7 +5413,6 @@
         "wnam": "Oeste de Norteamérica"
       },
       "unavailable": "Recursos no disponibles",
-      "unknownLocation": "Desconocido",
       "upload": "↑ Subida"
     },
     "wholeOrganization": "Toda la organización"

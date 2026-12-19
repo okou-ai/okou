@@ -1,5 +1,4 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import type {
   NativeTunnelLink,
   StreamChannel,
@@ -12,7 +11,7 @@ import {
   acquireControl$,
   setPureBrowserIrohDialer$,
 } from "../node-tunnel-transport.ts";
-import { pairBrowserStream$ } from "../pair-browser-stream.ts";
+import { openBrowserStream$ } from "../open-browser-stream.ts";
 import { createDeferredPromise } from "../utils.ts";
 import { testContext } from "./test-helpers.ts";
 
@@ -22,34 +21,11 @@ const HOST_ID = "11111111-1111-4111-8111-111111111111";
 const PAIR_ID = "22222222-2222-4222-8222-222222222222";
 const ENDPOINT_ID = "b".repeat(64);
 
-function makeV3DirectoryDevice(hostId: string) {
-  return {
-    id: hostId,
-    displayName: "Okou V3 Mac",
-    ownerAccess: true,
-    serviceSessions: true,
-    tunnelV3Enabled: true,
-    supportsTunnelV3: true,
-    accessAllowed: false,
-    accessExpiresAt: null,
-    connections: [
-      {
-        id: hostId,
-        kind: "desktop" as const,
-        displayName: "Okou V3 Mac",
-        supportsRemoteDesktop: true,
-        supportsTerminal: true,
-        lastSeenAt: null,
-        sshDependencyIds: [],
-      },
-    ],
-  };
-}
-
 function createFakeNativeLink(
   options: {
     readonly nodeId: string;
     readonly endpointId: string;
+    readonly streamGrants?: boolean;
     readonly onOpenStream?: (header: Record<string, unknown>) => void;
   },
   signal: AbortSignal,
@@ -106,7 +82,8 @@ function createFakeNativeLink(
               nodeVersion: "1.27.0",
               services: ["svc:control"],
               limits: { maxStreams: 128 },
-              sessionId: "v3-control-session",
+              sessionId: "33333333-3333-4333-8333-333333333333",
+              streamGrants: options.streamGrants,
               ticketExp: Math.floor(now() / 1000) + 300,
               endpointId: options.endpointId,
               transportPath: "relay",
@@ -140,6 +117,23 @@ function createFakeNativeLink(
   };
 }
 
+function allowControl() {
+  context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
+    return respond(200, {
+      service: "control",
+      ticket: "v3-control-ticket",
+      ticketExp: Math.floor(now() / 1000) + 300,
+      target: {
+        nodeId: HOST_ID,
+        endpointId: ENDPOINT_ID,
+        relayUrls: ["https://wnam.relay.okou.site"],
+        relayToken: "okr1.browser-payload.sig",
+        directAddrs: [],
+      },
+    });
+  });
+}
+
 describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
   it.each([
     [400, "BAD_REQUEST"],
@@ -150,83 +144,65 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     [503, "IROH_RELAY_UNAVAILABLE"],
     [503, "SERVICE_UNAVAILABLE"],
   ] as const)(
-    "fails closed without V2 fallback when connectV3 returns %s (%s)",
+    "reports authorization failures when connectV3 returns %s (%s)",
     async (status, code) => {
-      const v2Calls: string[] = [];
-      context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-        return respond(200, { devices: [makeV3DirectoryDevice(HOST_ID)] });
-      });
       context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
         return respond(status, {
           error: { code, message: "V3 connect refused" },
         });
       });
-      context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
-        v2Calls.push("createTicket");
-        return respond(500, {
-          error: { code: "UNEXPECTED", message: "V2 called" },
-        });
-      });
-      context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
-        v2Calls.push("createPipe");
-        return respond(500, {
-          error: { code: "UNEXPECTED", message: "V2 called" },
-        });
-      });
       await setupPage({ context, path: "/" });
 
       await expect(
-        context.store.set(acquireControl$, HOST_ID, undefined, context.signal),
+        context.store.set(acquireControl$, HOST_ID, context.signal),
       ).rejects.toMatchObject({ code });
-
-      expect(v2Calls).toStrictEqual([]);
     },
   );
 
-  it("dials pure-browser iroh-wasm and pairs desktop/terminal over V3 with zero V2 calls", async () => {
-    const v2Calls: string[] = [];
-    const openedStreams: Record<string, unknown>[] = [];
-    const ticketExp = Math.floor(now() / 1000) + 300;
-
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, { devices: [makeV3DirectoryDevice(HOST_ID)] });
-    });
-    context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
-      return respond(200, {
-        service: "control",
-        ticket: "v3-control-ticket",
-        ticketExp,
-        target: {
+  it.each(["terminal", "desktop"] as const)(
+    "returns a reverification request before opening a %s stream on an authorized Control connection",
+    async (operation) => {
+      allowControl();
+      context.mocks.api(nodeTunnelContract.authorizeStream, ({ respond }) => {
+        return respond(403, {
+          error: { code: "REVERIFICATION_REQUIRED", message: "Reverify" },
+        });
+      });
+      await setupPage({ context, path: "/" });
+      const onOpenStream = vi.fn<(header: Record<string, unknown>) => void>();
+      const link = createFakeNativeLink(
+        {
           nodeId: HOST_ID,
           endpointId: ENDPOINT_ID,
-          relayUrls: ["https://wnam.relay.okou.site"],
-          relayToken: "okr1.browser-payload.sig",
-          directAddrs: [],
+          streamGrants: true,
+          onOpenStream,
         },
+        context.signal,
+      );
+      context.store.set(setPureBrowserIrohDialer$, () => {
+        return Promise.resolve({ link });
       });
-    });
+      const response = await context.store.set(
+        openBrowserStream$,
+        HOST_ID,
+        operation,
+        context.signal,
+      );
+      expect(response).toMatchObject({
+        status: 403,
+        body: { error: { code: "REVERIFICATION_REQUIRED" } },
+      });
+      expect(onOpenStream).not.toHaveBeenCalled();
+    },
+  );
+
+  it("dials pure-browser iroh-wasm and pairs desktop/terminal over V3", async () => {
+    const openedStreams: Record<string, unknown>[] = [];
+    allowControl();
     context.mocks.api(nodeTunnelContract.pairStream, ({ respond }) => {
       return respond(200, {
         pairId: PAIR_ID,
         pairingKey: "K".repeat(43),
-      });
-    });
-    context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
-      v2Calls.push("createTicket");
-      return respond(500, {
-        error: { code: "UNEXPECTED", message: "V2 called" },
-      });
-    });
-    context.mocks.api(nodeTunnelContract.openDesktop, ({ respond }) => {
-      v2Calls.push("openDesktop");
-      return respond(500, {
-        error: { code: "UNEXPECTED", message: "V2 called" },
-      });
-    });
-    context.mocks.api(nodeTunnelContract.openTerminal, ({ respond }) => {
-      v2Calls.push("openTerminal");
-      return respond(500, {
-        error: { code: "UNEXPECTED", message: "V2 called" },
       });
     });
     await setupPage({ context, path: "/" });
@@ -246,12 +222,12 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     context.store.set(setPureBrowserIrohDialer$, dialer);
 
     const pairedTerminal = await context.store.set(
-      pairBrowserStream$,
+      openBrowserStream$,
       HOST_ID,
       "terminal",
       context.signal,
     );
-    expect(pairedTerminal?.status).toBe(200);
+    expect(pairedTerminal.status).toBe(200);
     expect(dialer).toHaveBeenCalledTimes(1);
     expect(dialer).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -271,12 +247,12 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     );
 
     const pairedDesktop = await context.store.set(
-      pairBrowserStream$,
+      openBrowserStream$,
       HOST_ID,
       "desktop",
       context.signal,
     );
-    expect(pairedDesktop?.status).toBe(200);
+    expect(pairedDesktop.status).toBe(200);
     expect(openedStreams).toContainEqual(
       expect.objectContaining({
         target: "svc:control",
@@ -284,34 +260,10 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
         pairId: PAIR_ID,
       }),
     );
-    expect(v2Calls).toStrictEqual([]);
   });
 
-  it("fails closed with zero V2 fallback when pure-browser iroh-wasm dialer fails", async () => {
-    const v2Calls: string[] = [];
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, { devices: [makeV3DirectoryDevice(HOST_ID)] });
-    });
-    context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
-      return respond(200, {
-        service: "control",
-        ticket: "v3-control-ticket",
-        ticketExp: Math.floor(now() / 1000) + 300,
-        target: {
-          nodeId: HOST_ID,
-          endpointId: ENDPOINT_ID,
-          relayUrls: ["https://wnam.relay.okou.site"],
-          relayToken: "okr1.browser-payload.sig",
-          directAddrs: [],
-        },
-      });
-    });
-    context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {
-      v2Calls.push("createTicket");
-      return respond(500, {
-        error: { code: "UNEXPECTED", message: "V2 called" },
-      });
-    });
+  it("surfaces the transport error when pure-browser iroh-wasm dialer fails", async () => {
+    allowControl();
     await setupPage({ context, path: "/" });
 
     const failingDialer = vi
@@ -320,9 +272,8 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     context.store.set(setPureBrowserIrohDialer$, failingDialer);
 
     await expect(
-      context.store.set(acquireControl$, HOST_ID, undefined, context.signal),
+      context.store.set(acquireControl$, HOST_ID, context.signal),
     ).rejects.toThrow("iroh-wasm relay unreachable");
     expect(failingDialer).toHaveBeenCalledTimes(1);
-    expect(v2Calls).toStrictEqual([]);
   });
 });

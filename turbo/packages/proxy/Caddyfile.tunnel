@@ -4,7 +4,5 @@
 	respond /_dev/ready 204
 	@cron path /api/cron /api/cron/*
 	respond @cron 404
-	@pipe path /v1/nodes/* /v1/pipes/* /healthz
-	reverse_proxy @pipe 127.0.0.1:8788
 	reverse_proxy 127.0.0.1:3001
 }

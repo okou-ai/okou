@@ -1,6 +1,5 @@
-//! A dedicated, single-use encrypted byte stream to the native screen helper.
-//! The private wake and HTTPS response pair the two endpoints independently
-//! of the Yamux carrier. Never put pairing material in the ticket or relay URL.
+//! Native QUIC streams connect directly to the authorized helper.
+//! Installed V3 peers without stream grants use paired records.
 use aws_lc_rs::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     agreement::{self, ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey},
@@ -8,71 +7,16 @@ use aws_lc_rs::{
     hkdf,
     rand::SystemRandom,
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use serde::Deserialize;
-use std::{collections::HashMap, fmt, io, sync::Mutex, time::Duration};
+use std::{io, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    sync::Notify,
-    time::{Instant, timeout},
+    time::timeout,
 };
 
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Pairing {
-    ticket_id: String,
-    pairing_key: String,
-}
-impl fmt::Debug for Pairing {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Pairing(REDACTED)")
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct Pairings {
-    keys: Mutex<HashMap<String, (Instant, [u8; 32])>>,
-    changed: Notify,
-}
-impl Pairings {
-    pub fn clear(&self) {
-        self.keys.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    }
-    pub fn register(&self, pairing: Pairing) {
-        let mut key = [0; 32];
-        if URL_SAFE_NO_PAD.decode_slice(pairing.pairing_key, &mut key) != Ok(32) {
-            return;
-        }
-        let mut keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
-        let now = Instant::now();
-        keys.retain(|_, (expiry, _)| *expiry > now);
-        if keys.len() < 64 {
-            keys.insert(pairing.ticket_id, (now + Duration::from_secs(45), key));
-            self.changed.notify_waiters();
-        }
-    }
-    pub async fn take(&self, id: &str) -> Option<[u8; 32]> {
-        // A local client can beat delivery of its private wake.
-        timeout(Duration::from_secs(4), async {
-            loop {
-                let changed = self.changed.notified();
-                tokio::pin!(changed);
-                changed.as_mut().enable();
-                let entry = self
-                    .keys
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove(id);
-                if let Some((expiry, key)) = entry {
-                    return (expiry > Instant::now()).then_some(key);
-                }
-                changed.await;
-            }
-        })
-        .await
-        .ok()
-        .flatten()
-    }
+#[derive(Clone, Copy)]
+pub(super) enum InteractiveAuth {
+    Quic(uuid::Uuid),
+    Paired([u8; 32]),
 }
 
 const MAX_RECORD: usize = 16384;
@@ -169,50 +113,53 @@ async fn handshake(
 /// capture and close the private stream on either transport or helper exit.
 pub(super) async fn serve(
     mut stream: super::session::TunnelStream,
-    secret: [u8; 32],
-    connection: Option<iroh::endpoint::Connection>,
+    auth: InteractiveAuth,
+    connection: iroh::endpoint::Connection,
     opened: impl FnOnce(tokio::sync::mpsc::Sender<super::session::TunnelStream>),
 ) -> io::Result<()> {
+    let (sender, streams) = tokio::sync::mpsc::channel(1);
+    let InteractiveAuth::Paired(secret) = auth else {
+        opened(sender);
+        return super::screen::serve(stream, streams, auth, connection).await;
+    };
     let (rx, tx) = timeout(
         Duration::from_secs(10),
         handshake(&mut stream, secret, b"okou-screen-v2"),
     )
     .await??;
     let (client, host) = tokio::io::duplex(64 * 1024);
-    let (sender, streams) = tokio::sync::mpsc::channel(1);
     opened(sender);
     tokio::select! {
         result = bridge(stream, rx, tx, client) => result,
-        result = super::screen::serve(host, streams, secret, connection) => result,
+        result = super::screen::serve(host, streams, auth, connection) => result,
     }
 }
 
-// Run at most one clipboard helper at a time. Capture termination drops this
-// future, including the child and any queued stream. Each new control interval
-// proves the pairing again with fresh ephemeral keys and a distinct HKDF label.
+// The screen owns its clipboard helper. Dropping the screen closes queued streams.
 pub(super) async fn clipboard(
     mut streams: tokio::sync::mpsc::Receiver<super::session::TunnelStream>,
-    secret: [u8; 32],
+    auth: InteractiveAuth,
 ) {
     while let Some(stream) = streams.recv().await {
-        // EOF, rejected pairing and helper exit only close this optional
-        // stream. The viewer reports failure without losing desktop input.
-        let _ = clipboard_link(stream, secret).await;
+        let _ = clipboard_link(stream, auth).await;
     }
 }
 
 async fn clipboard_link(
     mut stream: super::session::TunnelStream,
-    secret: [u8; 32],
+    auth: InteractiveAuth,
 ) -> io::Result<()> {
     use std::process::Stdio;
-    let (rx, tx) = timeout(
-        Duration::from_secs(10),
-        handshake(&mut stream, secret, b"okou-clipboard-v1"),
-    )
-    .await??;
-    // The clipboard can outlive an individual paste. Keep staging files
-    // private until control ends, including on cancellation or helper failure.
+    let records = match auth {
+        InteractiveAuth::Quic(_) => None,
+        InteractiveAuth::Paired(secret) => Some(
+            timeout(
+                Duration::from_secs(10),
+                handshake(&mut stream, secret, b"okou-clipboard-v1"),
+            )
+            .await??,
+        ),
+    };
     let staging = tempfile::tempdir()?;
     let mut child = super::screen::clipboard_helper()?
         .arg(staging.path())
@@ -220,11 +167,16 @@ async fn clipboard_link(
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
-    let socket = tokio::io::join(
-        child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?,
-        child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?,
-    );
-    bridge(stream, rx, tx, socket).await
+    let mut output = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    let mut input = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    if let Some((rx, tx)) = records {
+        return bridge(stream, rx, tx, tokio::io::join(output, input)).await;
+    }
+    let (mut send, mut recv) = stream.into_split();
+    tokio::select! {
+        result = tokio::io::copy(&mut recv, &mut input) => result.map(|_| ()),
+        result = tokio::io::copy(&mut output, &mut send) => result.map(|_| ()),
+    }
 }
 
 pub(super) async fn terminal_link(
@@ -308,31 +260,6 @@ mod tests {
                 .await
                 .is_err()
         );
-    }
-
-    #[tokio::test]
-    async fn pairing_take_wakes_immediately_when_registered_concurrently() {
-        use std::sync::Arc;
-        let pairings = Arc::new(Pairings::default());
-        let key_bytes = [0x42u8; 32];
-        let encoded = URL_SAFE_NO_PAD.encode(key_bytes);
-
-        for i in 0..50 {
-            let id = format!("ticket-{i}");
-            let p_take = pairings.clone();
-            let id_take = id.clone();
-            let taker = tokio::spawn(async move { p_take.take(&id_take).await });
-            tokio::task::yield_now().await;
-            pairings.register(Pairing {
-                ticket_id: id,
-                pairing_key: encoded.clone(),
-            });
-            let got = timeout(Duration::from_millis(500), taker)
-                .await
-                .expect("take must not miss notify_waiters")
-                .unwrap();
-            assert_eq!(got, Some(key_bytes));
-        }
     }
 
     #[tokio::test]

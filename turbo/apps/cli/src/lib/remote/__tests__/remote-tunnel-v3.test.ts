@@ -15,8 +15,6 @@ import { openCliTunnel, openSandboxTunnel, type CliTunnel } from "../tunnel";
 const cli = testContext();
 const BASE_URL = "http://localhost:3000";
 const CONNECT_V3_URL = `${BASE_URL}/api/node-tunnel/v3/connect`;
-const TICKETS_URL = `${BASE_URL}/api/node-tunnel/tickets`;
-const PIPES_URL = `${BASE_URL}/api/node-tunnel/pipes`;
 const SANDBOX_OPEN_URL = `${BASE_URL}/api/node-tunnel/sandbox/port`;
 const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
@@ -48,7 +46,6 @@ function makeFakeSession(
     },
     closed,
     openStream: vi.fn(),
-    ping: vi.fn().mockResolvedValue(5),
     reauth: vi.fn().mockResolvedValue(undefined),
     close(reason = "closed") {
       resolveClosed(reason);
@@ -74,7 +71,7 @@ function makeSandboxToken(runId: string): string {
   return `vm0_sandbox_${header}.${payload}.sig`;
 }
 
-describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
+describe("CLI Tunnel v3 native QUIC", () => {
   let tunnel: CliTunnel | null = null;
 
   beforeEach(() => {
@@ -88,8 +85,7 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
     vi.unstubAllEnvs();
   });
 
-  it("dials native Tunnel v3 directly and never touches V2 tickets or pipes", async () => {
-    const v2Calls: string[] = [];
+  it("dials native Tunnel v3 directly", async () => {
     const ticketExp = Math.floor(Date.now() / 1000) + 300;
     server.use(
       http.post(CONNECT_V3_URL, () => {
@@ -106,14 +102,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
           },
         });
       }),
-      http.post(TICKETS_URL, () => {
-        v2Calls.push("tickets");
-        return HttpResponse.json({}, { status: 500 });
-      }),
-      http.post(PIPES_URL, () => {
-        v2Calls.push("pipes");
-        return HttpResponse.json({}, { status: 500 });
-      }),
     );
 
     const dialV3 = vi
@@ -121,7 +109,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
       .mockResolvedValue(makeFakeSession(["svc:control"]));
 
     tunnel = await openCliTunnel({
-      v3: true,
       service: "control",
       connectionId: CONNECTION_ID,
       services: ["svc:exec", "svc:fs", "svc:meta", "svc:resources"],
@@ -142,12 +129,14 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
         },
       }),
     );
-    expect(tunnel.ticket()).toBe("v3-eid-bound-ticket");
-    expect(v2Calls).toStrictEqual([]);
   });
 
   it("keeps the current ticket and stops renewing when reauthorization is denied", async () => {
-    const session = makeFakeSession(["svc:control"]);
+    const session = makeFakeSession(
+      ["svc:control"],
+      "standalone",
+      Math.floor(Date.now() / 1000) + 61,
+    );
     const log = vi.fn();
     let grants = 0;
     server.use(
@@ -169,7 +158,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
     );
     vi.mocked(session.reauth).mockRejectedValue(new Error("access denied"));
     tunnel = await openCliTunnel({
-      v3: true,
       service: "control",
       connectionId: CONNECTION_ID,
       services: ["svc:exec"],
@@ -187,7 +175,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
     );
     expect(session.reauth).toHaveBeenCalledWith("ticket-2");
     expect(grants).toBe(2);
-    expect(tunnel.ticket()).toBe("ticket-1");
   });
 
   it("retires the expired daemon after a 503 without interrupting its work or unlinking the replacement", async ({
@@ -221,19 +208,13 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
     const log = vi.fn();
     const start = async (session: NodeTunnelSession) => {
       const device = await openCliTunnel({
-        v3: true,
         service: "control",
         connectionId: CONNECTION_ID,
         services: ["svc:resources"],
         dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
         log,
       });
-      const handle = await serveRemoteDaemon(
-        CONNECTION_ID,
-        device,
-        "control",
-        true,
-      );
+      const handle = await serveRemoteDaemon(CONNECTION_ID, device, "control");
       onTestFinished(handle.close);
       return handle.socketPath;
     };
@@ -272,7 +253,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
       CONNECTION_ID,
       { type: "resources", reason: "Inspect CPU" },
       undefined,
-      true,
     );
     await started.promise;
     using _clock = vi.spyOn(Date, "now").mockReturnValue(expiry * 1000);
@@ -302,41 +282,30 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
     ],
     [503, "SERVICE_UNAVAILABLE", "Relay unavailable"],
   ])(
-    "fails closed without V2 fallback when connectV3 returns %s %s",
+    "fails closed when connectV3 returns %s %s",
     async (status, code, message) => {
-      const v2Calls: string[] = [];
       server.use(
         http.post(CONNECT_V3_URL, () => {
           return HttpResponse.json({ error: { code, message } }, { status });
-        }),
-        http.post(TICKETS_URL, () => {
-          v2Calls.push("tickets");
-          return HttpResponse.json({}, { status: 500 });
-        }),
-        http.post(PIPES_URL, () => {
-          v2Calls.push("pipes");
-          return HttpResponse.json({}, { status: 500 });
         }),
       );
 
       await expect(
         openCliTunnel({
-          v3: true,
           connectionId: CONNECTION_ID,
+          service: "control",
           services: ["svc:exec"],
           dialV3: vi.fn(),
         }),
       ).rejects.toMatchObject({ status, code });
-
-      expect(v2Calls).toStrictEqual([]);
     },
   );
 
-  it("fails closed without V2 fallback when native V3 QUIC dial throws", async () => {
-    const v2Calls: string[] = [];
+  it("fails closed when native V3 QUIC dial throws", async () => {
     server.use(
       http.post(CONNECT_V3_URL, () => {
         return HttpResponse.json({
+          service: "control",
           ticket: "v3-ticket",
           ticketExp: Math.floor(Date.now() / 1000) + 300,
           target: {
@@ -347,14 +316,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
           },
         });
       }),
-      http.post(TICKETS_URL, () => {
-        v2Calls.push("tickets");
-        return HttpResponse.json({}, { status: 500 });
-      }),
-      http.post(PIPES_URL, () => {
-        v2Calls.push("pipes");
-        return HttpResponse.json({}, { status: 500 });
-      }),
     );
 
     const dialV3 = vi
@@ -363,18 +324,17 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
 
     await expect(
       openCliTunnel({
-        v3: true,
         connectionId: CONNECTION_ID,
+        service: "control",
         services: ["svc:exec"],
         dialV3,
       }),
     ).rejects.toThrow("QUIC handshake failed");
 
     expect(dialV3).toHaveBeenCalledTimes(1);
-    expect(v2Calls).toStrictEqual([]);
   });
 
-  it("uses native Tunnel v3 for Sandbox targets when v3 is advertised and never falls back to V2", async () => {
+  it("uses native Tunnel v3 for Sandbox targets", async () => {
     vi.stubEnv("OKOU_TOKEN", makeSandboxToken(SOURCE_RUN_ID));
     const ticketExp = Math.floor(Date.now() / 1000) + 300;
     server.use(
@@ -384,7 +344,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
             ticket: "sandbox-v3-ticket",
             ticketExp,
             nodeId: NODE_ID,
-            localPort: null,
           },
           v3: {
             target: {
@@ -416,9 +375,7 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
         },
       }),
     );
-    expect(tunnel.ticket()).toBe("sandbox-v3-ticket");
 
-    // If V3 dial fails, openSandboxTunnel must throw rather than falling back to V2 dialGuestRelay.
     const failingDialV3 = vi
       .fn<IrohV3Dial>()
       .mockRejectedValue(new Error(`v3 sandbox dial failed ${randomUUID()}`));

@@ -320,19 +320,4 @@ export const apiHandlers = [
       { status: 200 },
     );
   }),
-
-  // POST /api/node-tunnel/v3/connect - default legacy V2-only response unless a test opts into V3
-  ...[...API_ORIGINS, "https://api.okou.ai"].map((origin) => {
-    return http.post(`${origin}/api/node-tunnel/v3/connect`, () => {
-      return HttpResponse.json(
-        {
-          error: {
-            code: "HOST_UNSUPPORTED",
-            message: "Target device does not support Tunnel v3",
-          },
-        },
-        { status: 409 },
-      );
-    });
-  }),
 ];

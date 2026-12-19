@@ -3,8 +3,6 @@ import {
   hasComputerUpdate,
   stableComputerVersion,
 } from "@okouai/api-contracts/validators/computer-version";
-import { nodeTunnelServicesSchema } from "@okouai/api-contracts/contracts/node-tunnel";
-import { delegateNodePipe } from "../lib/api/domains/node-tunnel";
 
 import { REMOTE_GUIDE } from "./remote-guide";
 import { randomUUID } from "node:crypto";
@@ -35,18 +33,10 @@ import {
   DEFAULT_TRANSFER_MAX_BYTES,
 } from "../lib/remote/job";
 import { getPlatformOrigin } from "../lib/platform-url";
-import {
-  runRemoteDaemonProcess,
-  requestDaemon,
-  resourceSnapshot,
-} from "../lib/remote/daemon";
+import { runRemoteDaemonProcess, requestDaemon } from "../lib/remote/daemon";
 import { contextService, acpContextService } from "../lib/remote/agent-context";
 import { publishSandbox } from "../lib/remote/sandbox-node";
-import {
-  openCliTunnel,
-  openSandboxTunnel,
-  type CliTunnel,
-} from "../lib/remote/tunnel";
+import { openSandboxTunnel, type CliTunnel } from "../lib/remote/tunnel";
 import { serveTunnelForward } from "../lib/remote/tunnel-forward";
 import { runDesktopRemoteExec } from "../lib/remote/exec-client";
 import {
@@ -94,7 +84,6 @@ async function readDirectory(inspect?: string) {
     return {
       id,
       serviceSessions: item.serviceSessions,
-      v3: item.tunnelV3Enabled,
       supportsTunnelV3: item.supportsTunnelV3,
       software: item.software,
       kind: connection.kind,
@@ -133,11 +122,7 @@ async function resolveConnection(
     return entry.id === connectionId.toLowerCase();
   });
   if (match) {
-    if (
-      !inspect &&
-      match.v3 &&
-      !(match.supportsTunnelV3 && match.serviceSessions)
-    )
+    if (!inspect && !(match.supportsTunnelV3 && match.serviceSessions))
       throw new Error(
         "This computer does not support Tunnel v3 service sessions.",
       );
@@ -447,50 +432,6 @@ async function requestAccess(
   printCallbackTurnInstruction();
 }
 
-interface Delegation {
-  readonly connectionId: string;
-  readonly services?: string[];
-  readonly service?: string;
-  readonly operations?: string[];
-}
-
-function delegatedScopes({ service, operations, services }: Delegation) {
-  if (services && (service !== undefined || operations)) {
-    throw new Error(
-      "Choose --service with --operations or use --services alone.",
-    );
-  }
-  if (
-    !services &&
-    (!computerServiceSchema.safeParse(service).success || !operations)
-  ) {
-    throw new Error(
-      "Choose --service control --operations fs or --service network --operations tcp.",
-    );
-  }
-  const requested =
-    services ??
-    operations?.map((op) => {
-      return op === "tcp" ? op : "svc:" + op;
-    });
-  const parsed = nodeTunnelServicesSchema.safeParse(requested);
-  if (!parsed.success)
-    throw new Error(
-      "Specify unique operations from exec, fs, resources, meta or tcp.",
-    );
-  const network = service === "network" || services?.includes("tcp") === true;
-  if (
-    parsed.data.some((target) => {
-      return (target === "tcp") !== network;
-    })
-  ) {
-    throw new Error(
-      "Delegate Control and Network separately. Only Network supports tcp.",
-    );
-  }
-  return parsed.data;
-}
-
 function describePermissions(device: ResolvedConnection) {
   const {
     services,
@@ -534,9 +475,7 @@ function displayAccess(device: ResolvedConnection) {
 }
 
 function daemonService(connection: ResolvedConnection) {
-  if (!connection.serviceSessions) return {};
   return {
-    v3: connection.v3,
     service: connection.sharedWithMe
       ? ("shared-control" as const)
       : ("control" as const),
@@ -795,25 +734,14 @@ export function createRemoteCommand(): Command {
           assertDeviceAccess(resolved, "resources");
           assertCapability("computer-use:shell:write", "Remote resources");
           const snapshot = async () => {
-            if (resolved.serviceSessions)
-              return requestDaemon(
-                resolved.id,
-                {
-                  type: "resources",
-                  reason: options.reason,
-                },
-                undefined,
-                resolved.v3,
-              );
-            const tunnel = await openCliTunnel({
-              connectionId: resolved.id,
-              services: ["svc:resources"],
-            });
-            try {
-              return await resourceSnapshot(tunnel, options.reason);
-            } finally {
-              tunnel.close("Resource snapshot complete");
-            }
+            return requestDaemon(
+              resolved.id,
+              {
+                type: "resources",
+                reason: options.reason,
+              },
+              undefined,
+            );
           };
           console.log(
             JSON.stringify(
@@ -1123,33 +1051,6 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
     );
 
   remote
-    .command("delegate")
-    .description(
-      "Issue a short-lived JWT for okou-node pipe. Pipe stdout directly to the client over a trusted channel.",
-    )
-    .requiredOption("--connection-id <id>", "Target node connection ID")
-    .option("--service <service>", "control or network")
-    .option(
-      "--operations <names...>",
-      "Limit control to exec, fs, resources or meta. Network supports tcp only.",
-    )
-    .option("--services <scopes...>", "Legacy exact scopes within one service")
-    .action(
-      withErrorHandler(async (options: Delegation) => {
-        if (process.stdout.isTTY)
-          throw new Error(
-            "Pipe stdout to okou-node pipe. Do not display the ticket.",
-          );
-        assertCapability("computer-use:shell:write", "Node delegation");
-        const ticket = await delegateNodePipe({
-          connectionId: uuid().parse(options.connectionId),
-          services: delegatedScopes(options),
-        });
-        process.stdout.write(ticket + "\n");
-      }),
-    );
-
-  remote
     .command("pipe")
     .description(
       "Forward a loopback port via --connection-id (Desktop/Node) or --run-id (Sandbox port or agent)",
@@ -1237,31 +1138,14 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "forward");
           assertCapability("computer-use:shell:write", "Desktop remote pipe");
-          if (resolved.serviceSessions) {
-            await requestDaemon(
-              resolved.id,
-              { type: "forward", port, address, reason: options.reason },
-              () => {
-                log(
-                  `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
-                );
-              },
-              resolved.v3,
-            );
-            return;
-          }
-          const tunnel = await openCliTunnel({
-            connectionId: resolved.id,
-            services: ["tcp"],
-            log,
-          });
-          await runTunnelForward(
-            tunnel,
-            "computer",
-            port,
-            address,
-            log,
-            options.reason,
+          await requestDaemon(
+            resolved.id,
+            { type: "forward", port, address, reason: options.reason },
+            () => {
+              log(
+                `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
+              );
+            },
           );
         },
       ),
@@ -1421,21 +1305,14 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
   remote
     .command("__daemon", { hidden: true })
     .description(
-      "Internal detached relay daemon for a remote Desktop connection",
+      "Internal detached tunnel daemon for a remote Desktop connection",
     )
     .argument("<connection-id>", "Desktop connection ID")
-    .argument("[service]", "Service session")
-    .option("--v3", "Use the native iroh transport")
+    .argument("<service>", "Service session")
     .action(
-      withErrorHandler(
-        async (
-          connectionId: string,
-          service: string | undefined,
-          options: { v3?: boolean },
-        ) => {
-          await runRemoteDaemonProcess(connectionId, service, options.v3);
-        },
-      ),
+      withErrorHandler(async (connectionId: string, service: string) => {
+        await runRemoteDaemonProcess(connectionId, service);
+      }),
     );
 
   remote

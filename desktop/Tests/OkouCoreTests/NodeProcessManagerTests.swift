@@ -50,15 +50,11 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     onExit()
   }
 
-  func ready(tunnelV3: Bool = false) {
-    if tunnelV3 {
-      onOutputLine(
-        Data(
-          #"{"type":"ready","protocol":{"min":2,"max":2},"rendezvous":true,"tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
-            .utf8))
-      return
-    }
-    onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2},"rendezvous":true}"#.utf8))
+  func ready() {
+    onOutputLine(
+      Data(
+        #"{"type":"ready","tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
+          .utf8))
   }
 
   func output(_ line: String) {
@@ -82,16 +78,13 @@ final class NodeLaunchRecorder: @unchecked Sendable {
   private let lock = NSLock()
   private var launched: [FakeNodeProcess] = []
   private let automaticallyReady: Bool
-  private let tunnelV3Ready: Bool
   private let onWrite: (@Sendable (JSONValue, FakeNodeProcess) -> Void)?
 
   init(
     automaticallyReady: Bool = true,
-    tunnelV3Ready: Bool = false,
     onWrite: (@Sendable (JSONValue, FakeNodeProcess) -> Void)? = nil
   ) {
     self.automaticallyReady = automaticallyReady
-    self.tunnelV3Ready = tunnelV3Ready
     self.onWrite = onWrite
   }
 
@@ -102,7 +95,7 @@ final class NodeLaunchRecorder: @unchecked Sendable {
     let process = FakeNodeProcess(
       onOutputLine: onOutputLine, onExit: onExit, onWrite: onWrite)
     lock.withLock { launched.append(process) }
-    if automaticallyReady { process.ready(tunnelV3: tunnelV3Ready) }
+    if automaticallyReady { process.ready() }
     return process
   }
 
@@ -183,12 +176,9 @@ final class NodeProcessManagerTests: XCTestCase {
   }
 
   func testReadyLineParsing() {
-    XCTAssertTrue(
-      NodeControlMessage.isReady(
-        Data(#"{"type":"ready","protocol":{"min":2,"max":2},"rendezvous":true}"#.utf8)))
     XCTAssertFalse(
       NodeControlMessage.isReady(
-        Data(#"{"type":"ready","protocol":{"min":1,"max":1}}"#.utf8)))
+        Data(#"{"type":"ready","tunnelV3Version":1}"#.utf8)))
     XCTAssertTrue(
       NodeControlMessage.isReady(
         Data(#"{"type":"ready","tunnelV3Version":3}"#.utf8)))
@@ -290,45 +280,19 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.stop()
   }
 
-  func testV3PairingUsesTheHostRequestStreamWhenRendezvousDisconnects() async throws {
+  func testV3PairingUsesTheHostRequestStream() async throws {
     let recorder = NodeLaunchRecorder()
     let manager = makeManager(recorder)
     _ = await manager.start()
     let node = try XCTUnwrap(recorder.processes.first)
     let requests = await manager.startPresence("generation-channel")
     var iterator = requests.makeAsyncIterator()
-    let legacy = await manager.rendezvous(.object([:]))
-    var events = try XCTUnwrap(legacy).makeAsyncIterator()
-    node.output(#"{"type":"rendezvous","event":"disconnected"}"#)
-    let ended = await events.next()
-    XCTAssertNil(ended)
     node.output(#"{"type":"v3Request","id":"request","route":"v3-pair","ticketId":"ticket"}"#)
     let request = await iterator.next()
     XCTAssertEqual(request?["ticketId"].string, "ticket")
     await manager.respondToNode("request", body: .object(["pairingKey": .string("secret")]))
     XCTAssertEqual(node.messages.last?["type"].string, "v3Response")
     XCTAssertEqual(node.messages.last?["body"]["pairingKey"].string, "secret")
-    await manager.stop()
-  }
-
-  func testRendezvousCredentialsStayOnStdinAndExitEndsTheSubscription() async throws {
-    let recorder = NodeLaunchRecorder(automaticallyReady: false)
-    let manager = makeManager(recorder)
-    let starting = Task { await manager.start() }
-    await waitUntil { !recorder.processes.isEmpty }
-    let node = try XCTUnwrap(recorder.processes.first)
-    node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"rendezvous":true}"#)
-    _ = await starting.value
-    let credentials = JSONValue.object(["key": .string("private"), "url": .string("wss://test")])
-    let stream = await manager.rendezvous(credentials)
-    var events = try XCTUnwrap(stream).makeAsyncIterator()
-    XCTAssertEqual(node.messages.last, .object(["type": .string("rendezvous"), "credentials": credentials]))
-    node.output(#"{"type":"rendezvous","event":"ready"}"#)
-    let ready = await events.next()
-    XCTAssertEqual(ready, "ready")
-    node.crash()
-    let end = await events.next()
-    XCTAssertNil(end)
     await manager.stop()
   }
 
@@ -345,16 +309,13 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(
       started,
       [
-        NodeProcessManager.nodeTunnelCapability,
-        "node.webrtc.v1",
-        "node.webrtc.trickle.v1",
         "node.resources.v1",
         "node.service.v1",
         "node.terminal.v1",
       ])
 
     // Revocation ends every session inside the node.
-    await executor.terminateActivePipes()
+    await manager.revokeAccess()
     XCTAssertEqual(node.messageTypes.last, "accessRevoked")
 
     await manager.stop()
@@ -383,7 +344,7 @@ final class NodeProcessManagerTests: XCTestCase {
     await waitUntil { !recorder.processes.isEmpty }
     let node = try XCTUnwrap(recorder.processes.first)
 
-    node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
+    node.output(#"{"type":"ready","tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
     _ = await starting.value
 
     // installationId is encoded in configure only when set.
@@ -414,9 +375,7 @@ final class NodeProcessManagerTests: XCTestCase {
 
     // Stop clears tunnelV3 state cleanly.
     await manager.stop()
-    let clearedV3 = await manager.supportsTunnelV3
     let clearedTransport = await manager.irohTransport
-    XCTAssertFalse(clearedV3)
     XCTAssertNil(clearedTransport)
   }
 
@@ -431,7 +390,7 @@ final class NodeProcessManagerTests: XCTestCase {
     await waitUntil { !recorder.processes.isEmpty }
     let node = try XCTUnwrap(recorder.processes.first)
 
-    node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
+    node.output(#"{"type":"ready","tunnelV3Version":3,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
     _ = await starting.value
 
     // Initial fresh irohTransport fires the observer once.
@@ -454,7 +413,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(changes.value, afterInitial)
 
     // Always requests a freshly signed proof even when cached proof is < 1 s old
-    // (never reuses cached proof across registration/heartbeat calls).
+    // (never reuses cached proof across registration/state calls).
     let freshTask = Task {
       await manager.freshIrohTransport(timeout: .seconds(2))
     }

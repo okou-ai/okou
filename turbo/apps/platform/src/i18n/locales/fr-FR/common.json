@@ -5256,7 +5256,6 @@
   "remoteDesktop": {
     "automatic": "Automatique",
     "browserRelay": "Relais principal du navigateur",
-    "buffer": "Tampon de gigue",
     "clipCopy": "Copier depuis le poste distant",
     "clipDisconnected": "Presse-papiers déconnecté",
     "clipFailed": "Échec du transfert du presse-papiers",
@@ -5270,7 +5269,6 @@
     "connectionFailed": "Impossible de se connecter au bureau. Réessayez.",
     "control": "Prendre la main",
     "controlling": "Contrôle actif",
-    "decode": "Décodage",
     "denied": "Autorisez l’accès dans Appareils distants, puis réessayez.",
     "disconnect": "Déconnexion",
     "disconnected": "Connexion interrompue. Vérifiez les droits d’accès avant de vous reconnecter.",
@@ -5287,7 +5285,6 @@
     "pathRelay": "Relais du chemin actif",
     "popout": "Ouvrir dans un nouvel onglet",
     "received": "Reçu",
-    "relay": "Relais",
     "release": "Rendre la main",
     "resolution": "Résolution de capture",
     "resolutionFailed": "Connexion impossible avec la résolution choisie.",
@@ -5305,9 +5302,9 @@
     "watching": "Lecture seule"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
+    "accessImmediateHelp": "La révocation bloque les nouveaux accès dans tous les chats. Les connexions en cours peuvent rester ouvertes.",
     "accessOff": "Accès désactivé",
-    "accessScope": "La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
+    "accessScope": "La révocation bloque les nouveaux accès dans tous les chats. Les connexions en cours peuvent rester ouvertes.",
     "accessStillActive": "Accès toujours actif",
     "accessUntil": "jusqu’au {{time}}",
     "addNode": "Ajouter un nœud",
@@ -5378,7 +5375,7 @@
     "shared": "Partagé",
     "shareDevice": "Partager l’appareil",
     "sharedWithMe": "Partagé avec moi",
-    "sharingHelp": "Les membres peuvent voir et contrôler le bureau. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet appareil. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
+    "sharingHelp": "Les membres peuvent voir et contrôler le bureau. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet appareil. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions en cours peuvent rester ouvertes.",
     "sharingScope": "Partagé avec",
     "specificMembers": "Membres spécifiques",
     "stopAndAsk": "Arrêter et demander la prochaine fois",
@@ -5396,7 +5393,6 @@
     "usage": {
       "browser": "Navigateur",
       "computer": "Computer",
-      "computerEgress": "Sortie Internet de l’ordinateur",
       "cpuLabel": "CPU",
       "cpuUsage": "Utilisation du processeur",
       "direct": "Directe",
@@ -5406,8 +5402,6 @@
       "memoryUsage": "Utilisation de la mémoire",
       "memoryUsed": "Mémoire utilisée",
       "network": "Réseau",
-      "relay": "Relais",
-      "relayNode": "Nœud relais",
       "relayRegions": {
         "ap-cn2": "Asie-Pacifique CN2",
         "apac": "Asie-Pacifique",
@@ -5419,7 +5413,6 @@
         "wnam": "Ouest de l’Amérique du Nord"
       },
       "unavailable": "Ressources indisponibles",
-      "unknownLocation": "Inconnu",
       "upload": "↑ Envoi"
     },
     "wholeOrganization": "Toute l’organisation"

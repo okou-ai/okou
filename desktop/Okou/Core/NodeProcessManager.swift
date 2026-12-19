@@ -3,14 +3,13 @@ import Foundation
 
 /// NDJSON control messages Desktop writes to `okou-node desktop` stdin.
 ///
-/// Rendezvous and V3 response messages carry credentials and MUST NOT be
+/// V3 response messages carry credentials and MUST NOT be
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
     hostId: String?, workspaces: [String: String], permissions: JSONValue,
     installationId: String? = nil, irohRelays: [String] = [], irohRelayToken: String? = nil)
   case refreshIrohTransport
-  case rendezvous(JSONValue)
   case v3Presence(String)
   case v3Response(String, JSONValue)
   case prepareUpdate
@@ -51,8 +50,6 @@ public enum NodeControlMessage: Sendable, Equatable {
       value = .object(["type": .string("v3Presence"), "channel": .string(channel)])
     case .v3Response(let id, let body):
       value = .object(["type": .string("v3Response"), "id": .string(id), "body": body])
-    case .rendezvous(let credentials):
-      value = .object(["type": .string("rendezvous"), "credentials": credentials])
     case .prepareUpdate:
       value = .object(["type": .string("prepareUpdate")])
     case .accessRevoked:
@@ -71,16 +68,7 @@ public enum NodeControlMessage: Sendable, Equatable {
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line),
       value["type"].string == "ready"
     else { return false }
-    return value["tunnelV3Version"].number == 3 || supportsV2(value)
-  }
-
-  static func supportsV2(_ value: JSONValue) -> Bool {
-    guard
-      let minimum = value["protocol"]["min"].number,
-      let maximum = value["protocol"]["max"].number,
-      minimum <= 2, maximum >= 2
-    else { return false }
-    return true
+    return value["tunnelV3Version"].number == 3
   }
 }
 
@@ -125,10 +113,9 @@ public typealias NodeLauncher =
 ///
 /// Okou.app launches the node directly, so macOS attributes the node's Screen
 /// Recording and Accessibility use to Okou.app. The node serves the
-/// tunnel and services, and handles wakes and revocation. If Desktop
+/// tunnel and services, and handles presence and revocation. If Desktop
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
-  public static let nodeTunnelCapability = "node.tunnel.v2"
   public static let nodeTunnelV3Capability = "node.tunnel.v3"
   private static let readyPollInterval: Duration = .milliseconds(100)
   private static let readyTimeout: Duration = .seconds(5)
@@ -149,9 +136,6 @@ public actor NodeProcessManager {
   public private(set) var isReady = false
   private var v3Channel: String?
   private var v3Requests: AsyncStream<JSONValue>.Continuation?
-  private var nodeEvents: AsyncStream<String>.Continuation?
-  public private(set) var supportsTunnelV2 = false
-  public private(set) var supportsTunnelV3 = false
   public private(set) var irohTransport: JSONValue?
   private var hostId: String?
   private var installationId: String?
@@ -251,12 +235,12 @@ public actor NodeProcessManager {
   }
 
   /// Requests a freshly signed `irohTransport` descriptor from `okou-node` for
-  /// every registration, state sync, and heartbeat. Never reuses a cached proof
+  /// every registration and state sync. Never reuses a cached proof
   /// so cache age plus Mac/server clock skew cannot exceed the API's 300 s window.
   public func freshIrohTransport(
     timeout: Duration = .seconds(2)
   ) async -> JSONValue? {
-    guard supportsTunnelV3, wanted, isReady, send(.refreshIrohTransport) else {
+    guard wanted, isReady, send(.refreshIrohTransport) else {
       return nil
     }
     let id = UUID()
@@ -280,13 +264,9 @@ public actor NodeProcessManager {
     restartTask?.cancel()
     restartTask = nil
     isReady = false
-    supportsTunnelV2 = false
-    supportsTunnelV3 = false
     irohTransport = nil
     irohRelays = []
     irohRelayToken = nil
-    nodeEvents?.finish()
-    nodeEvents = nil
     v3Channel = nil
     v3Requests?.finish()
     v3Requests = nil
@@ -363,15 +343,7 @@ public actor NodeProcessManager {
     _ = send(.v3Response(id, body))
   }
 
-  func rendezvous(_ credentials: JSONValue) -> AsyncStream<String>? {
-    guard isReady, send(.rendezvous(credentials)) else { return nil }
-    let stream = AsyncStream<String>.makeStream()
-    nodeEvents?.finish()
-    nodeEvents = stream.continuation
-    return stream.stream
-  }
-
-  /// Closes every tunnel session and pipe in the node.
+  /// Closes every tunnel session in the node.
   public func revokeAccess() {
     _ = send(.accessRevoked)
   }
@@ -403,15 +375,6 @@ public actor NodeProcessManager {
       v3Requests?.yield(value)
       return
     }
-    if value["type"].string == "rendezvous", let event = value["event"].string {
-      if event == "disconnected" {
-        nodeEvents?.finish()
-        nodeEvents = nil
-      } else {
-        nodeEvents?.yield(event)
-      }
-      return
-    }
     if value["type"].string == "irohRelayRefresh" {
       notifyRelayRefreshObserver()
       return
@@ -434,8 +397,6 @@ public actor NodeProcessManager {
       return
     }
     guard !isReady, NodeControlMessage.isReady(line) else { return }
-    supportsTunnelV2 = NodeControlMessage.supportsV2(value)
-    supportsTunnelV3 = value["tunnelV3Version"].number == 3
     isReady = true
     if let v3Channel { _ = send(.v3Presence(v3Channel)) }
     notifyReadinessObserver()
@@ -449,12 +410,8 @@ public actor NodeProcessManager {
     v3Requests?.yield(.object([
       "type": .string("v3Request"), "id": .string(UUID().uuidString), "route": .string("v3Offline"),
     ]))
-    nodeEvents?.finish()
-    nodeEvents = nil
     let wasReady = isReady
     isReady = false
-    supportsTunnelV2 = false
-    supportsTunnelV3 = false
     irohTransport = nil
     irohRelayToken = nil
     if wasReady { notifyReadinessObserver() }

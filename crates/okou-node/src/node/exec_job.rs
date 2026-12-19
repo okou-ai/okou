@@ -51,20 +51,9 @@ fn jobs_root() -> PathBuf {
 }
 
 static ACTIVE_JOBS: AtomicUsize = AtomicUsize::new(0);
-static JOB_DONE: Notify = Notify::const_new();
 
 pub(super) fn idle() -> bool {
     ACTIVE_JOBS.load(Ordering::Acquire) == 0
-}
-
-pub(super) async fn wait_for_jobs() {
-    loop {
-        let done = JOB_DONE.notified();
-        if idle() {
-            return;
-        }
-        done.await;
-    }
 }
 
 fn remove_expired_jobs(root: &Path) {
@@ -74,7 +63,7 @@ fn remove_expired_jobs(root: &Path) {
     let now = SystemTime::now();
     for entry in entries.flatten() {
         let path = entry.path();
-        // The previous worker can still be writing to this directory.
+        // An earlier script may still be writing to this directory.
         if let Ok(dir) = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
@@ -165,7 +154,6 @@ fn touch_dir_mtime(path: &Path) {
 impl Drop for JobFiles {
     fn drop(&mut self) {
         ACTIVE_JOBS.fetch_sub(1, Ordering::AcqRel);
-        JOB_DONE.notify_one();
     }
 }
 

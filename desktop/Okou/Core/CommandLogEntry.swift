@@ -390,7 +390,7 @@ public enum TerminalOutputFormatter {
   }
 }
 
-/// Reads structured activity records emitted by `okou remote` pipe hosts
+/// Reads structured activity records emitted by Okou Node
 /// (`exec`, `upload`, `download`, `pipe`) from `~/.okou/pipe/activity.jsonl`.
 public enum RemoteActivityReader {
   public static var defaultDirectoryURL: URL {

@@ -103,31 +103,26 @@ export class ByteStreamChannel implements StreamChannel {
     await this.writer.write(frame);
   }
 
-  pipelinedWritable(): WritableStream<Uint8Array> {
-    const { writer, duplex } = this;
-    return new WritableStream<Uint8Array>({
-      write: async (chunk) => {
-        await writer.write(chunk);
-      },
-      close: async () => {
-        await writer.close();
-      },
-      abort: () => {
-        duplex.abort(new Error("cancelled: Writer cancelled"));
-      },
-    });
-  }
-
-  body(): NodeTunnelStream {
+  body(opened?: Promise<void>): NodeTunnelStream {
     if (this.bodyClaimed) {
       throw new Error("Stream body already claimed");
     }
     this.bodyClaimed = true;
-    const { reader, duplex } = this;
+    const { reader, writer, duplex } = this;
     const reset = (code: string, message: string) => {
       duplex.abort(new Error(`${code}: ${message}`));
     };
+    // Reads share the header reader. Writes can flow immediately, but a
+    // rejected Open must surface the peer's policy error even after a reset.
     const readable = new ReadableStream<Uint8Array>({
+      async start() {
+        try {
+          await opened;
+        } catch (error) {
+          reset("refused", "Open failed");
+          throw error;
+        }
+      },
       pull: async (controller) => {
         const next = await reader.next();
         if (next.done) controller.close();
@@ -137,6 +132,25 @@ export class ByteStreamChannel implements StreamChannel {
         reset("cancelled", "Reader cancelled");
       },
     });
-    return { readable, writable: this.pipelinedWritable(), reset };
+    async function write(operation: Promise<void>) {
+      try {
+        await operation;
+      } catch (error) {
+        await opened;
+        throw error;
+      }
+    }
+    const writable = new WritableStream<Uint8Array>({
+      write(chunk) {
+        return write(writer.write(chunk));
+      },
+      close() {
+        return write(writer.close());
+      },
+      abort() {
+        reset("cancelled", "Writer cancelled");
+      },
+    });
+    return { readable, writable, reset };
   }
 }

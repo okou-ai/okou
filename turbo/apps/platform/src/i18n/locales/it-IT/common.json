@@ -5256,7 +5256,6 @@
   "remoteDesktop": {
     "automatic": "Automatica",
     "browserRelay": "Relay principale del browser",
-    "buffer": "Buffer jitter",
     "clipCopy": "Copia dal computer remoto",
     "clipDisconnected": "Appunti disconnessi",
     "clipFailed": "Trasferimento degli appunti non riuscito",
@@ -5270,7 +5269,6 @@
     "connectionFailed": "Impossibile connettersi al desktop. Riprova.",
     "control": "Prendi controllo",
     "controlling": "In controllo",
-    "decode": "Decodifica",
     "denied": "Consenti l’accesso in Dispositivi remoti e riprova.",
     "disconnect": "Disconnetti",
     "disconnected": "Disconnesso. Verifica l’accesso prima di riconnetterti.",
@@ -5287,7 +5285,6 @@
     "pathRelay": "Relay del percorso attivo",
     "popout": "Apri in una nuova scheda",
     "received": "Ricevuti",
-    "relay": "Relay",
     "release": "Rilascia",
     "resolution": "Risoluzione di acquisizione",
     "resolutionFailed": "Connessione non riuscita con la risoluzione scelta.",
@@ -5305,9 +5302,9 @@
     "watching": "Sola lettura"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
+    "accessImmediateHelp": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni attive possono restare aperte.",
     "accessOff": "Accesso disattivato",
-    "accessScope": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
+    "accessScope": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni attive possono restare aperte.",
     "accessStillActive": "Accesso ancora attivo",
     "accessUntil": "fino al {{time}}",
     "addNode": "Aggiungi nodo",
@@ -5378,7 +5375,7 @@
     "shared": "Condiviso",
     "shareDevice": "Condividi dispositivo",
     "sharedWithMe": "Condiviso con me",
-    "sharingHelp": "I membri possono visualizzare e controllare il desktop. I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare qualsiasi porta TCP raggiungibile da questo dispositivo. Solo tu gestisci la condivisione. I membri possono aprire una shell locale e vedere, controllare o chiudere i terminali esistenti. La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
+    "sharingHelp": "I membri possono visualizzare e controllare il desktop. I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare qualsiasi porta TCP raggiungibile da questo dispositivo. Solo tu gestisci la condivisione. I membri possono aprire una shell locale e vedere, controllare o chiudere i terminali esistenti. La revoca blocca i nuovi accessi in tutte le chat. Le connessioni attive possono restare aperte.",
     "sharingScope": "Condiviso con",
     "specificMembers": "Membri specifici",
     "stopAndAsk": "Interrompi e chiedi la prossima volta",
@@ -5396,7 +5393,6 @@
     "usage": {
       "browser": "Browser",
       "computer": "Computer",
-      "computerEgress": "Uscita Internet del computer",
       "cpuLabel": "CPU",
       "cpuUsage": "Utilizzo CPU",
       "direct": "Diretta",
@@ -5406,8 +5402,6 @@
       "memoryUsage": "Utilizzo memoria",
       "memoryUsed": "Memoria utilizzata",
       "network": "Rete",
-      "relay": "Relay",
-      "relayNode": "Nodo relay",
       "relayRegions": {
         "ap-cn2": "Asia Pacifico CN2",
         "apac": "Asia Pacifico",
@@ -5419,7 +5413,6 @@
         "wnam": "Nord America occidentale"
       },
       "unavailable": "Risorse non disponibili",
-      "unknownLocation": "Sconosciuto",
       "upload": "↑ Caricamento"
     },
     "wholeOrganization": "Intera organizzazione"

@@ -5167,7 +5167,6 @@
   "remoteDesktop": {
     "automatic": "自動",
     "browserRelay": "瀏覽器主中繼",
-    "buffer": "抖動緩衝",
     "clipCopy": "從遠端複製",
     "clipDisconnected": "剪貼簿連線已中斷",
     "clipFailed": "剪貼簿傳輸失敗",
@@ -5181,7 +5180,6 @@
     "connectionFailed": "無法連線至遠端桌面，請重試。",
     "control": "接管",
     "controlling": "控制中",
-    "decode": "解碼",
     "denied": "請在遠端裝置中允許存取後重試。",
     "disconnect": "中斷連線",
     "disconnected": "已中斷連線。請檢查裝置授權後重新連線。",
@@ -5198,7 +5196,6 @@
     "pathRelay": "目前路徑中繼",
     "popout": "在新分頁開啟",
     "received": "已接收",
-    "relay": "中繼",
     "release": "停止控制",
     "resolution": "擷取解析度",
     "resolutionFailed": "無法以所選解析度連線至桌面。",
@@ -5216,9 +5213,9 @@
     "watching": "唯讀"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "accessImmediateHelp": "撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "accessOff": "存取已關閉",
-    "accessScope": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "accessScope": "撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "accessStillActive": "仍有存取權限",
     "accessUntil": "至 {{time}}",
     "addNode": "新增節點",
@@ -5287,7 +5284,7 @@
     "shared": "已分享",
     "shareDevice": "分享裝置",
     "sharedWithMe": "分享給我的",
-    "sharingHelp": "成員可查看並控制桌面。成員可自行授權自己的 Agent 在這台裝置上執行命令、存取檔案及轉送這台裝置可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "sharingHelp": "成員可查看並控制桌面。成員可自行授權自己的 Agent 在這台裝置上執行命令、存取檔案及轉送這台裝置可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "sharingScope": "分享範圍",
     "specificMembers": "指定成員",
     "stopAndAsk": "停止存取，之後每次先詢問我",
@@ -5305,7 +5302,6 @@
     "usage": {
       "browser": "瀏覽器",
       "computer": "Computer",
-      "computerEgress": "Computer 公網出口",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直連",
@@ -5315,8 +5311,6 @@
       "memoryUsage": "記憶體使用率",
       "memoryUsed": "已用記憶體",
       "network": "網路",
-      "relay": "中繼",
-      "relayNode": "中繼節點",
       "relayRegions": {
         "ap-cn2": "亞太 CN2",
         "apac": "亞太",
@@ -5328,7 +5322,6 @@
         "wnam": "北美西部"
       },
       "unavailable": "暫時無法取得資源資訊",
-      "unknownLocation": "未知",
       "upload": "↑ 上傳"
     },
     "wholeOrganization": "整個組織"

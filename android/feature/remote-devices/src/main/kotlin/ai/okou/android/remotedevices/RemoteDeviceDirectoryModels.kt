@@ -83,7 +83,6 @@ data class RemoteDeviceItem(
     val sharedWithMe: Boolean = false,
     val managed: Boolean = false,
     val ownerAccess: Boolean = false,
-    val desktopUpdateRequired: Boolean = false,
     val unifiedAccess: Boolean = false,
     val batchAccess: Boolean = false,
     val serviceSessions: Boolean = false,

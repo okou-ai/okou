@@ -7,7 +7,7 @@ import type { testContext } from "../../test/cli-context";
 import { capturedRunToken } from "../../test/fixtures/captured-run-token";
 
 type Context = ReturnType<typeof testContext>;
-export const tickets = "https://api.okou.ai/api/node-tunnel/tickets";
+export const tickets = "https://api.okou.ai/api/node-tunnel/v3/connect";
 const loopback = "127.0.0.1";
 
 export function desktop(cli: Context, resources?: "allow" | "deny") {
@@ -15,6 +15,8 @@ export function desktop(cli: Context, resources?: "allow" | "deny") {
   const device = {
     id,
     displayName: "Studio",
+    serviceSessions: true,
+    supportsTunnelV3: true,
     services: resources ? [] : undefined,
     resourcePolicy: resources
       ? { action: resources, expiresAt: null }
@@ -119,16 +121,7 @@ export async function forward(
   return { port, ...finished };
 }
 
-export function relayGrant(relayUrl: string) {
-  return http.post("https://api.okou.ai/api/node-tunnel/pipes", () => {
-    return HttpResponse.json({
-      mode: "tunnel",
-      pipeId: "A".repeat(43),
-      sub: "org_test:user_test",
-      port: 1,
-      exp: Math.floor(Date.now() / 1000) + 300,
-      clientSig: "C".repeat(43),
-      relayUrl,
-    });
-  });
+export const endpointId = "a".repeat(64);
+export function target(nodeId: string) {
+  return { nodeId, endpointId, relayUrls: [], directAddrs: ["127.0.0.1:1234"] };
 }

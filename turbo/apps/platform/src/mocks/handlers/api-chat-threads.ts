@@ -260,7 +260,7 @@ export const chatThreadHandlers = [
     return respond(200, { workspace: body.workspace });
   }),
 
-  mockApi(nodeTunnelContract.createTicket, ({ respond }) => {
+  mockApi(nodeTunnelContract.connectV3, ({ respond }) => {
     return respond(409, {
       error: {
         code: "HOST_OFFLINE",

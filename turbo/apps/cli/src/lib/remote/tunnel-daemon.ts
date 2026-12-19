@@ -102,7 +102,6 @@ export async function handleTunnelExecRequest(
   let channel: NodeExecChannel;
   try {
     channel = await openNodeExec(tunnel.session, {
-      ticket: tunnel.ticket(),
       script: req.command,
       maxTransferBytes: req.maxTransferBytes,
       previewBytes: req.previewBytes,
@@ -197,7 +196,6 @@ export async function handleTunnelRsyncRequest(
   let channel: NodeExecChannel;
   try {
     channel = await openNodeExec(tunnel.session, {
-      ticket: tunnel.ticket(),
       argv: ["rsync", ...req.args],
       ...(tunnel.managed || req.reason === undefined
         ? {}

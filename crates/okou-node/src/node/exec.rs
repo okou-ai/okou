@@ -25,19 +25,7 @@ use crate::node::exec_job;
 use crate::node::http::{self, Request, Response, UpgradeSlot};
 use crate::node::process_group::{DropPolicy, ManagedProcessGroup, ProcessSignal, SessionSetup};
 
-pub(super) enum Peer {
-    Yamux,
-    Quic(std::pin::Pin<Box<dyn Future<Output = ()> + Send>>),
-}
-
-impl Peer {
-    async fn stopped(&mut self) {
-        match self {
-            Self::Quic(stopped) => stopped.await,
-            Self::Yamux => std::future::pending().await,
-        }
-    }
-}
+pub(super) type Peer = std::pin::Pin<Box<dyn Future<Output = ()> + Send>>;
 
 pub const UPGRADE_PROTOCOL: &str = "okou-exec/1";
 pub(crate) const KILL_GRACE: Duration = Duration::from_secs(2);
@@ -516,17 +504,12 @@ where
         tokio::pin!(drained_notified);
         drained_notified.as_mut().enable();
         let stdin_full = status.is_none() && pending.load(Ordering::Acquire) >= STDIN_BUFFER_BYTES;
-        // Yamux 0.14.1 registers a reader for FIN/RST even with zero
-        // capacity and unread data. By 1 MiB the HTTP upgrade prefix is
-        // exhausted. Generic AsyncRead does not guarantee this behavior.
-        let input: &mut [u8] = if stdin_full { &mut [] } else { &mut in_buf };
         // After reap, finish an in-flight frame before a client EOF can end the drain.
-        let read_client =
-            (status.is_none() || !writing) && (!stdin_full || matches!(peer, Peer::Yamux));
+        let read_client = (status.is_none() || !writing) && !stdin_full;
         tokio::select! {
-            () = peer.stopped() => return RunOutcome::Cancelled,
+            () = &mut peer => return RunOutcome::Cancelled,
             () = &mut drained_notified, if stdin_full => {}
-            read = reader.read(input), if read_client => {
+            read = reader.read(&mut in_buf), if read_client => {
                 // After reap only a disconnect matters. Keep the leader's result.
                 let read = match read {
                     Ok(0) | Err(_) if status.is_some() => break,
@@ -680,7 +663,7 @@ mod tests {
                 &mut group,
                 Some(500),
                 &mut Output::new(false),
-                super::Peer::Yamux,
+                Box::pin(std::future::pending()),
             )
             .await
         });
@@ -729,7 +712,7 @@ mod tests {
             &mut group,
             None,
             &mut output,
-            super::Peer::Yamux
+            Box::pin(std::future::pending())
         ));
         // Drive the loop up to the first wait for inherited pipes, without
         // racing a wall-clock sleep against the drain deadline.
