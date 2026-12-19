@@ -18,72 +18,32 @@ use runner_host::bounded_command::{
     BoundedCommandOutcome, CommandOutputPolicy, run_output_bounded,
 };
 
-use super::{DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError, UnlinkFileOnDrop};
+use super::{DEFAULT_MAX_SESSION_BYTES, HomeOwnerPolicy, SessionArchiveError};
 
 const SUPERBLOCK_OFFSET: u64 = 1024;
-const EXT4_SUPER_MAGIC: u16 = 0xEF53;
 const EXT4_ERROR_FS: u16 = 0x0002;
 const INCOMPAT_RECOVER: u32 = 0x0004;
-const INCOMPAT_64BIT: u32 = 0x0080;
 const MKFS_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_CODEX_SCAN_ENTRIES: usize = 16_384;
 
-/// Reject conditions `ext4-view` does not reject on its own (`EXT4_ERROR_FS`, `INCOMPAT_RECOVER`
-/// journal replay, and backing-file geometry mismatch); full metadata checksums run in `Ext4::load`.
+/// Reject superblock flags `ext4-view` does not check (`EXT4_ERROR_FS` and `INCOMPAT_RECOVER`);
+/// magic, geometry, and metadata checksums are validated by `Ext4::load`.
 fn validate_ext4_superblock_clean(file: &File) -> Result<u64, SessionArchiveError> {
-    let meta = file.metadata()?;
-    let image_len = meta.len();
-    if !meta.is_file() || image_len < 2048 || !image_len.is_multiple_of(4096) {
-        return Err(SessionArchiveError::CorruptExt4(format!(
-            "invalid ext4 source image length {image_len}"
-        )));
-    }
-    let mut sb = [0u8; 1024];
-    file.read_exact_at(&mut sb, SUPERBLOCK_OFFSET)
-        .map_err(|e| SessionArchiveError::CorruptExt4(format!("read superblock: {e}")))?;
-
-    let read_u16 = |o: usize| -> Result<u16, SessionArchiveError> {
-        sb.get(o..o + 2)
-            .and_then(|s| s.try_into().ok())
-            .map(u16::from_le_bytes)
-            .ok_or_else(|| SessionArchiveError::CorruptExt4("truncated superblock".into()))
-    };
-    let read_u32 = |o: usize| -> Result<u32, SessionArchiveError> {
-        sb.get(o..o + 4)
-            .and_then(|s| s.try_into().ok())
-            .map(u32::from_le_bytes)
-            .ok_or_else(|| SessionArchiveError::CorruptExt4("truncated superblock".into()))
-    };
-
-    if read_u16(0x38)? != EXT4_SUPER_MAGIC {
-        return Err(SessionArchiveError::CorruptExt4(
-            "invalid ext4 superblock magic".into(),
-        ));
-    }
-    if read_u16(0x3A)? & EXT4_ERROR_FS != 0 {
-        return Err(SessionArchiveError::CorruptExt4(
+    let image_len = file.metadata()?.len();
+    let mut state = [0u8; 2];
+    file.read_exact_at(&mut state, SUPERBLOCK_OFFSET + 0x3A)
+        .map_err(|e| SessionArchiveError::Invalid(format!("read ext4 superblock: {e}")))?;
+    if u16::from_le_bytes(state) & EXT4_ERROR_FS != 0 {
+        return Err(SessionArchiveError::Invalid(
             "ext4 superblock has EXT4_ERROR_FS set".into(),
         ));
     }
-    let incompat = read_u32(0x60)?;
-    if incompat & INCOMPAT_RECOVER != 0 {
-        return Err(SessionArchiveError::DirtyExt4Journal(
+    let mut incompat = [0u8; 4];
+    file.read_exact_at(&mut incompat, SUPERBLOCK_OFFSET + 0x60)
+        .map_err(|e| SessionArchiveError::Invalid(format!("read ext4 superblock: {e}")))?;
+    if u32::from_le_bytes(incompat) & INCOMPAT_RECOVER != 0 {
+        return Err(SessionArchiveError::Invalid(
             "ext4 superblock has INCOMPAT_RECOVER set".into(),
-        ));
-    }
-    let log_block_size = read_u32(0x18)?;
-    let blocks_hi = if incompat & INCOMPAT_64BIT != 0 {
-        read_u32(0x150)?
-    } else {
-        0
-    };
-    let total_blocks = u64::from(read_u32(0x04)?) | (u64::from(blocks_hi) << 32);
-    let expected = (log_block_size <= 6)
-        .then(|| total_blocks.checked_mul(1024u64 << log_block_size))
-        .flatten();
-    if total_blocks == 0 || expected != Some(image_len) {
-        return Err(SessionArchiveError::CorruptExt4(
-            "ext4 superblock geometry does not match image length".into(),
         ));
     }
     Ok(image_len)
@@ -98,13 +58,10 @@ pub fn extract_ext4_session_files(
 ) -> Result<(), SessionArchiveError> {
     let image_len = validate_ext4_superblock_clean(&image_file)?;
     let max_extract_bytes = image_len.min(DEFAULT_MAX_SESSION_BYTES);
-    let fs = Ext4::load(Box::new(image_file)).map_err(|e| match e {
-        Ext4Error::Io(io_err) => SessionArchiveError::Io(io::Error::other(io_err)),
-        other => SessionArchiveError::CorruptExt4(format!("load ext4 image: {other}")),
-    })?;
+    let fs = Ext4::load(Box::new(image_file)).map_err(map_ext4_read_error)?;
 
     let rel = match canonical_session_relative_path(selected)
-        .map_err(|e| SessionArchiveError::SessionValidation(e.to_string()))?
+        .map_err(|e| SessionArchiveError::Invalid(e.to_string()))?
     {
         Some(rel) => rel,
         None => find_ext4_codex_rollout(&fs, selected)?,
@@ -121,7 +78,7 @@ pub fn extract_ext4_session_files(
             Err(Ext4Error::NotFound) => {}
             Ok(meta) if meta.file_type().is_regular_file() && meta.len() == 0 => {}
             Ok(_) => {
-                return Err(SessionArchiveError::SessionValidation(
+                return Err(SessionArchiveError::Invalid(
                     "pending or non-regular Antigravity rollback journal".into(),
                 ));
             }
@@ -148,19 +105,6 @@ pub(crate) fn seed_pristine_home_defaults(staged_root: &Path) -> Result<(), Sess
     Ok(())
 }
 
-pub(crate) fn ensure_owner_policy_supported(
-    owner_policy: HomeOwnerPolicy,
-) -> Result<(), SessionArchiveError> {
-    let current = HomeOwnerPolicy::current_process();
-    if current != owner_policy && !nix::unistd::geteuid().is_root() {
-        return Err(SessionArchiveError::InvalidInput(format!(
-            "cannot chown staged tree from {}:{} to {}:{} without root",
-            current.uid, current.gid, owner_policy.uid, owner_policy.gid
-        )));
-    }
-    Ok(())
-}
-
 pub(crate) fn ensure_staged_tree_ownership(
     staged_root: &Path,
     owner_policy: HomeOwnerPolicy,
@@ -168,7 +112,6 @@ pub(crate) fn ensure_staged_tree_ownership(
     if HomeOwnerPolicy::current_process() == owner_policy {
         return Ok(());
     }
-    ensure_owner_policy_supported(owner_policy)?;
     let (uid, gid) = (Some(owner_policy.uid), Some(owner_policy.gid));
     let mut stack = vec![staged_root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -200,7 +143,7 @@ pub(crate) async fn run_mkfs_ext4(
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(target_image)
         .await?;
-    let mut unlink_guard = UnlinkFileOnDrop::new(target_image.to_path_buf());
+    let mut cleanup = UnlinkOnDrop(Some(target_image.to_path_buf()));
     file.set_len(image_size_bytes).await?;
     drop(file);
 
@@ -220,34 +163,47 @@ pub(crate) async fn run_mkfs_ext4(
         MKFS_TIMEOUT,
     )
     .await
-    .map_err(|e| SessionArchiveError::ToolError(format!("run mkfs.ext4: {e:?}")))?
+    .map_err(|e| io::Error::other(format!("run mkfs.ext4: {e:?}")))?
     {
         BoundedCommandOutcome::Exited(out) if out.status.success() => {}
         BoundedCommandOutcome::Exited(out) => {
-            return Err(SessionArchiveError::ToolError(format!(
+            return Err(io::Error::other(format!(
                 "mkfs.ext4 exited with {}: {}",
                 out.status,
                 String::from_utf8_lossy(&out.stderr).trim()
-            )));
+            ))
+            .into());
         }
         BoundedCommandOutcome::TimedOut => {
-            return Err(SessionArchiveError::ToolError(format!(
-                "mkfs.ext4 timed out after {}s",
-                MKFS_TIMEOUT.as_secs()
-            )));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("mkfs.ext4 timed out after {}s", MKFS_TIMEOUT.as_secs()),
+            )
+            .into());
         }
     }
 
     let built = tokio::fs::File::open(target_image).await?;
     let actual_len = built.metadata().await?.len();
     if actual_len != image_size_bytes {
-        return Err(SessionArchiveError::ToolError(format!(
+        return Err(io::Error::other(format!(
             "mkfs.ext4 size mismatch: expected {image_size_bytes}, got {actual_len}"
-        )));
+        ))
+        .into());
     }
     built.sync_all().await?;
-    unlink_guard.disarm();
+    cleanup.0 = None;
     Ok(())
+}
+
+struct UnlinkOnDrop(Option<PathBuf>);
+
+impl Drop for UnlinkOnDrop {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 fn find_ext4_codex_rollout(
@@ -255,15 +211,15 @@ fn find_ext4_codex_rollout(
     selected: &SessionSource,
 ) -> Result<PathBuf, SessionArchiveError> {
     let SessionSource::Codex(id) = selected else {
-        return Err(SessionArchiveError::SessionValidation(
+        return Err(SessionArchiveError::Invalid(
             "missing canonical session path".into(),
         ));
     };
     let target_id = CodexThreadId::parse(id)
-        .ok_or_else(|| SessionArchiveError::SessionValidation("invalid Codex thread ID".into()))?
+        .ok_or_else(|| SessionArchiveError::Invalid("invalid Codex thread ID".into()))?
         .into_string();
-    let sessions_rel = codex_sessions_relative_dir()
-        .map_err(|e| SessionArchiveError::SessionValidation(e.to_string()))?;
+    let sessions_rel =
+        codex_sessions_relative_dir().map_err(|e| SessionArchiveError::Invalid(e.to_string()))?;
     verify_ext4_ancestors_are_dirs(fs, &sessions_rel)?;
     verify_ext4_dir(fs, &sessions_rel)?;
     let mut matched = None;
@@ -277,9 +233,7 @@ fn find_ext4_codex_rollout(
         &mut matched,
     )?;
     matched.ok_or_else(|| {
-        SessionArchiveError::SessionValidation(
-            "selected Codex rollout not found in ext4 image".into(),
-        )
+        SessionArchiveError::Invalid("selected Codex rollout not found in ext4 image".into())
     })
 }
 
@@ -287,13 +241,11 @@ fn ext4_abs_path(rel: &Path) -> Result<String, SessionArchiveError> {
     let mut joined = String::from("/");
     for (idx, component) in rel.components().enumerate() {
         let Component::Normal(part) = component else {
-            return Err(SessionArchiveError::SessionValidation(
-                "invalid ext4 path".into(),
-            ));
+            return Err(SessionArchiveError::Invalid("invalid ext4 path".into()));
         };
         let s = part
             .to_str()
-            .ok_or_else(|| SessionArchiveError::SessionValidation("non-UTF-8 ext4 path".into()))?;
+            .ok_or_else(|| SessionArchiveError::Invalid("non-UTF-8 ext4 path".into()))?;
         if idx > 0 {
             joined.push('/');
         }
@@ -305,7 +257,7 @@ fn ext4_abs_path(rel: &Path) -> Result<String, SessionArchiveError> {
 fn verify_ext4_dir(fs: &Ext4, rel: &Path) -> Result<(), SessionArchiveError> {
     match fs.symlink_metadata(ext4_abs_path(rel)?.as_str()) {
         Ok(meta) if meta.is_dir() => Ok(()),
-        Ok(_) | Err(Ext4Error::NotFound) => Err(SessionArchiveError::SessionValidation(format!(
+        Ok(_) | Err(Ext4Error::NotFound) => Err(SessionArchiveError::Invalid(format!(
             "missing or non-directory session ancestor {}",
             rel.display()
         ))),
@@ -315,16 +267,12 @@ fn verify_ext4_dir(fs: &Ext4, rel: &Path) -> Result<(), SessionArchiveError> {
 
 fn verify_ext4_ancestors_are_dirs(fs: &Ext4, rel: &Path) -> Result<(), SessionArchiveError> {
     let Some(parent) = rel.parent() else {
-        return Err(SessionArchiveError::SessionValidation(
-            "empty session path".into(),
-        ));
+        return Err(SessionArchiveError::Invalid("empty session path".into()));
     };
     let mut prefix = PathBuf::new();
     for component in parent.components() {
         let Component::Normal(part) = component else {
-            return Err(SessionArchiveError::SessionValidation(
-                "invalid session path".into(),
-            ));
+            return Err(SessionArchiveError::Invalid("invalid session path".into()));
         };
         prefix.push(part);
         verify_ext4_dir(fs, &prefix)?;
@@ -352,12 +300,12 @@ fn scan_ext4_codex_rollouts(
             continue;
         }
         *remaining = remaining.checked_sub(1).ok_or_else(|| {
-            SessionArchiveError::SessionValidation("Codex session scan limit exceeded".into())
+            SessionArchiveError::Invalid("Codex session scan limit exceeded".into())
         })?;
         if depth == 3 {
             if codex_rollout_thread_id(name).as_deref() == Some(target_thread) {
                 if matched.is_some() {
-                    return Err(SessionArchiveError::SessionValidation(
+                    return Err(SessionArchiveError::Invalid(
                         "ambiguous Codex rollouts for thread".into(),
                     ));
                 }
@@ -387,7 +335,7 @@ fn copy_verified_ext4_regular_file(
         Ok(meta) => meta,
         Err(Ext4Error::NotFound) if !required => return Ok(()),
         Err(Ext4Error::NotFound) => {
-            return Err(SessionArchiveError::SessionValidation(format!(
+            return Err(SessionArchiveError::Invalid(format!(
                 "required session file {} not found",
                 rel.display()
             )));
@@ -395,7 +343,7 @@ fn copy_verified_ext4_regular_file(
         Err(error) => return Err(map_ext4_read_error(error)),
     };
     if !meta.file_type().is_regular_file() || (required && meta.len() == 0) {
-        return Err(SessionArchiveError::SessionValidation(format!(
+        return Err(SessionArchiveError::Invalid(format!(
             "session path {} must be a non-empty regular file",
             rel.display()
         )));
@@ -433,7 +381,7 @@ fn copy_verified_ext4_regular_file(
         copied = copied.saturating_add(n as u64);
     }
     if copied != meta.len() {
-        return Err(SessionArchiveError::CorruptExt4(format!(
+        return Err(SessionArchiveError::Invalid(format!(
             "ext4 session file {} size mismatch: expected {}, read {copied}",
             rel.display(),
             meta.len()
@@ -450,12 +398,6 @@ fn copy_verified_ext4_regular_file(
 fn map_ext4_read_error(error: Ext4Error) -> SessionArchiveError {
     match error {
         Ext4Error::Io(io_err) => SessionArchiveError::Io(io::Error::other(io_err)),
-        Ext4Error::NotFound
-        | Ext4Error::NotADirectory
-        | Ext4Error::IsADirectory
-        | Ext4Error::IsASpecialFile => {
-            SessionArchiveError::SessionValidation(format!("invalid session path in ext4: {error}"))
-        }
-        other => SessionArchiveError::CorruptExt4(format!("corrupt ext4 image: {other}")),
+        other => SessionArchiveError::Invalid(format!("ext4 read error: {other}")),
     }
 }

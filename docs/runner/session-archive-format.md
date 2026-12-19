@@ -15,12 +15,12 @@ implemented in `crates/runner-storage/src/session_archive/` and integrated with
   sidecars) directly from an inactive ext4 image descriptor via pure-Rust
   read-only `ext4-view`, without `mount -o loop`.
 - **Trust boundary at Guest ext4, not private R2:** source ext4 images are
-  produced by untrusted Guests and are strictly validated on export (superblock,
-  `ext4-view` metadata checksums, no symlink traversal, sparse-file size cap,
-  and `SessionSource::copy_to`). Private R2 archives are uploaded by Okou itself
-  with R2 `x-amz-checksum-sha256` integrity, so import performs lightweight
-  single-pass streaming extraction without redundant adversarial tar/PAX checks
-  or a second `SessionSource::copy_to` pass.
+  produced by untrusted Guests and are strictly validated on export (superblock
+  flags, `ext4-view` metadata checksums, no symlink traversal, sparse-file size
+  cap, and `SessionSource::copy_to`). Private R2 archives are uploaded by Okou
+  itself with R2 `x-amz-checksum-sha256` integrity, so import performs
+  single-pass streaming extraction without a second `SessionSource::copy_to`
+  pass.
 - **Cold-Home parity on restore:** import extracts the single canonical Session
   file, seeds `guest_contracts::home_mount::HOME_DEFAULTS` (`.bashrc`,
   `.profile`, `.bash_logout` at `0o644`) and an empty `workspace/` (`0o755`),
@@ -34,8 +34,8 @@ implemented in `crates/runner-storage/src/session_archive/` and integrated with
 ## 2. Container format (`application/zstd`)
 
 Each archive is a single zstd frame (level 3, `window_log_max <= 27` / 128 MiB
-max window) wrapping a standard POSIX ustar tar stream (with standard PAX
-`path`/`size` extensions emitted automatically when needed) containing
+max window) wrapping a standard POSIX ustar tar stream (emitting a PAX `path`
+extension automatically when the path exceeds ustar limits) containing
 **exactly one regular file**:
 
 - **Single regular file entry (`0o600`, preserved `mtime`):** path must match
@@ -67,17 +67,15 @@ Safety ceilings:
    releases the entry lock immediately.
 2. **Unlocked validation and streaming (`pack_extracted_session_archive` /
    `export_ext4_session_archive`):**
-   - Pre-validates the 1 KiB ext4 superblock (regular file, aligned length,
-     magic, `!EXT4_ERROR_FS`, `!INCOMPAT_RECOVER`, exact geometry matching file
-     size) before `ext4-view` loads and verifies metadata CRC32C checksums,
+   - Rejects ext4 images with `EXT4_ERROR_FS` or `INCOMPAT_RECOVER` set before
+     `ext4-view` validates magic, geometry, and metadata CRC32C checksums;
      verifies canonical ancestor directories and regular target without
      following symlinks, rejects non-empty Antigravity rollback journals and
      files exceeding `min(image_len, DEFAULT_MAX_SESSION_BYTES)` before copying
      to host scratch, and preserves `mtime`.
-   - Validates and consolidates the Session via `SessionSource::copy_to` (no
-     size cap or pruning policy), then streams the single file into the
-     `.tar.zst` output while computing `compressed_bytes` and
-     `compressed_sha256`.
+   - Validates and consolidates the Session via `SessionSource::copy_to`, then
+     streams the single file into the `.tar.zst` output while computing
+     `compressed_bytes` and `compressed_sha256`.
 
 ## 4. Restore and atomic cache publication
 
@@ -95,28 +93,22 @@ image via `mkfs.ext4 -F -q -d <staged> -E lazy_journal_init=1,root_owner=<uid>:<
 
 `HomeImageCache::import_session_archive` runs all decoding and `mkfs.ext4 -d`
 work outside the entry lock inside a private `0o700` staging directory under
-`target.scratch_dir`, then acquires the entry lock briefly to commit
-`image-{sourceRunId}.ext4` (reusing `HomeImageCache`'s pinned-image
-`move_noreplace`, `EXDEV` `sparse_copy_pinned`, and
-`retire_previous_generation_image` primitives) and `metadata.json` with empty
-`storageFingerprints` and UTC millisecond-normalized RFC 3339 `lastCompletedAt`
-(idempotent on matching committed `sourceRunId`; compares parsed RFC 3339
-instants and fails closed with `NewerGenerationPresent`, `IncompatibleFormat` on
-`formatVersion > 4`, or unreadable metadata; clears uncommitted regular orphan
-images and metadata staging files on retry).
+`target.scratch_dir` (on the same mount as `cache_dir`), then acquires the entry
+lock briefly to commit `image-{sourceRunId}.ext4` via atomic `move_noreplace`
+and `metadata.json` with empty `storageFingerprints` and UTC
+millisecond-normalized RFC 3339 `lastCompletedAt` (idempotent on matching
+committed `sourceRunId`; compares parsed RFC 3339 instants and rejects older
+imports with `NewerGenerationPresent`; retires the previous generation via
+`retire_previous_generation_image`).
 
 ## 5. Failure outcomes
 
-| Error variant                              | Meaning                                                                                    | Published state                   |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------ | --------------------------------- |
-| `SessionArchiveError::InvalidInput`        | Invalid target size, missing parent directory, relative path, or unprivileged UID mismatch | None                              |
-| `SessionArchiveError::CorruptExt4`         | Bad ext4 magic, geometry mismatch, `EXT4_ERROR_FS`, or metadata/checksum failure           | None                              |
-| `SessionArchiveError::DirtyExt4Journal`    | Source ext4 superblock has `INCOMPAT_RECOVER` set                                          | None                              |
-| `SessionArchiveError::CorruptArchive`      | Bad/truncated zstd or tar framing, non-regular, empty, or extra tar entry                  | Temp files removed; target absent |
-| `SessionArchiveError::SessionValidation`   | Non-canonical path, unsafe ext4 target, or source-format validation failure                | Temp files removed; target absent |
-| `SessionArchiveError::LimitExceeded`       | Export exceeded R2 object limit, or Session file exceeded `max_session_bytes`              | Temp files removed; target absent |
-| `SessionArchiveError::ToolError`           | `mkfs.ext4` exited non-zero, timed out, or produced mismatched image size                  | Temp files removed; target absent |
-| `HomeArchiveError::EntryBusy`              | Entry lock held by active Run, handoff, promotion, or GC                                   | Existing cache entry untouched    |
-| `HomeArchiveError::GenerationMismatch`     | Cached `imageGeneration` does not match expected `sourceRunId`                             | Existing cache entry untouched    |
-| `HomeArchiveError::NewerGenerationPresent` | Local cache already commits a newer or equal-timestamp different generation                | Existing cache entry preserved    |
-| `HomeArchiveError::IncompatibleFormat`     | Cached `metadata.json` uses a different `formatVersion`                                    | Existing cache entry preserved    |
+| Error variant                              | Meaning                                                                              | Published state                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------ | --------------------------------- |
+| `SessionArchiveError::Invalid`             | Invalid request, corrupt/dirty ext4, bad/truncated `.tar.zst`, or validation failure | Temp files removed; target absent |
+| `SessionArchiveError::LimitExceeded`       | Export exceeded R2 object limit, or Session file exceeded `max_session_bytes`        | Temp files removed; target absent |
+| `SessionArchiveError::Io`                  | Host filesystem I/O error or `mkfs.ext4` failure/timeout                             | Temp files removed; target absent |
+| `HomeArchiveError::EntryBusy`              | Entry lock held by active Run, handoff, promotion, or GC                             | Existing cache entry untouched    |
+| `HomeArchiveError::NotFound`               | Cached Home metadata or backing generation image does not exist                      | Existing cache entry untouched    |
+| `HomeArchiveError::GenerationMismatch`     | Cached `imageGeneration` does not match expected `sourceRunId`                       | Existing cache entry untouched    |
+| `HomeArchiveError::NewerGenerationPresent` | Local cache already commits a newer or equal-timestamp different generation          | Existing cache entry preserved    |

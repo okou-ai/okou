@@ -59,20 +59,13 @@ fn write(home: &TempDir, path: &str, bytes: &[u8]) -> PathBuf {
     file
 }
 
-fn check_copy_with_decoded(
-    home: &TempDir,
-    source: &SessionSource,
-    path: &str,
-    expected: &[u8],
-    expected_decoded_bytes: u64,
-) {
+fn check_copy(home: &TempDir, source: &SessionSource, path: &str, expected: &[u8]) {
     let destination = tempfile::tempdir().unwrap();
     let file = home.path().join(path);
     let modified = file.metadata().unwrap().modified().unwrap();
     let copy = source.copy_to(home.path(), destination.path()).unwrap();
     assert_eq!(copy.relative_path, Path::new(path));
     assert_eq!(copy.bytes, expected.len() as u64);
-    assert_eq!(copy.decoded_bytes, expected_decoded_bytes);
     assert_eq!(copy.sha256, <[u8; 32]>::from(Sha256::digest(expected)));
     let staged = copy.home.path().join(path);
     assert_eq!(staged.metadata().unwrap().modified().unwrap(), modified);
@@ -87,10 +80,6 @@ fn check_copy_with_decoded(
     assert_eq!(staged.parent().unwrap().read_dir().unwrap().count(), 1);
     drop(copy);
     assert_eq!(destination.path().read_dir().unwrap().count(), 0);
-}
-
-fn check_copy(home: &TempDir, source: &SessionSource, path: &str, expected: &[u8]) {
-    check_copy_with_decoded(home, source, path, expected, expected.len() as u64);
 }
 
 #[test]
@@ -120,14 +109,14 @@ fn codex_matches_the_thread_in_a_discoverable_rollout_name() {
 }
 
 #[test]
-fn codex_zstd_reports_both_stored_and_decoded_lengths() {
+fn codex_zstd_copies_compressed_rollout() {
     let home = tempfile::tempdir().unwrap();
     let source = SessionSource::Codex(ID.into());
     let rollout = codex_rollout();
     let zstd = zstd::stream::encode_all(rollout.as_bytes(), 3).unwrap();
     let compressed = format!("{CODEX}.zst");
     write(&home, &compressed, &zstd);
-    check_copy_with_decoded(&home, &source, &compressed, &zstd, rollout.len() as u64);
+    check_copy(&home, &source, &compressed, &zstd);
 }
 
 #[test]
@@ -238,10 +227,10 @@ fn codex_requires_a_readable_envelope_for_user_messages() {
         let contents = format!("{}\n{event}\n", codex_header(ID));
         let bytes = zstd::stream::encode_all(contents.as_bytes(), 1).unwrap();
         write(&home, &path, &bytes);
-        (bytes, contents.len() as u64)
+        bytes
     };
-    let (bytes, decoded_len) = stage(&message);
-    check_copy_with_decoded(&home, &source, &path, &bytes, decoded_len);
+    let bytes = stage(&message);
+    check_copy(&home, &source, &path, &bytes);
     message.as_object_mut().unwrap().remove("timestamp");
     stage(&message);
     assert!(source.copy_to(home.path(), out.path()).is_err());
@@ -355,10 +344,9 @@ fn jsonl_requires_line_feeds_between_records_even_after_decompression() {
     let path = format!("{CODEX}.zst");
     let rollout = codex_rollout();
     let history = rollout.trim_end();
-    let crlf_text = history.replace('\n', "\r\n");
-    let crlf = zstd::stream::encode_all(crlf_text.as_bytes(), 1).unwrap();
+    let crlf = zstd::stream::encode_all(history.replace('\n', "\r\n").as_bytes(), 1).unwrap();
     write(&home, &path, &crlf);
-    check_copy_with_decoded(&home, &source, &path, &crlf, crlf_text.len() as u64);
+    check_copy(&home, &source, &path, &crlf);
     let cr = zstd::stream::encode_all(history.replace('\n', "\r").as_bytes(), 1).unwrap();
     write(&home, &path, &cr);
     assert!(source.copy_to(home.path(), out.path()).is_err());

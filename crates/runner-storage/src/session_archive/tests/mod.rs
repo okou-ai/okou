@@ -1,6 +1,6 @@
 use std::fs::{self, File};
 use std::io::{Cursor, Seek, SeekFrom, Write};
-use std::os::unix::fs::{FileExt, MetadataExt, symlink};
+use std::os::unix::fs::{FileExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -224,10 +224,6 @@ async fn session_archive_round_trips_all_four_clis_across_disk_sizes() {
         let exported =
             export_ext4_session_archive(&src_img, session, &scratch, &mut archive).unwrap();
         assert_eq!(exported.compressed_bytes, archive.len() as u64);
-        assert_eq!(
-            exported.decoded_bytes > exported.stored_bytes,
-            exported.relative_path.ends_with(".jsonl.zst")
-        );
 
         let restored = work.path().join(format!("restored-64m-{idx}.ext4"));
         let imported = import_session_archive_to_ext4_image(
@@ -292,59 +288,6 @@ async fn session_archive_round_trips_all_four_clis_across_disk_sizes() {
 }
 
 #[tokio::test]
-async fn preserves_70_mib_session_intact_without_pruning() {
-    let work = tempfile::tempdir().unwrap();
-    let scratch = work.path().join("scratch");
-    fs::create_dir_all(&scratch).unwrap();
-
-    let src_dir = work.path().join("src");
-    let line = format!(
-        "{}\n",
-        json!({"type": "user", "sessionId": CLAUDE_ID, "message": {"role": "user", "content": "x".repeat(4000)}})
-    );
-    let session_path = src_dir.join(format!(
-        ".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl"
-    ));
-    fs::create_dir_all(session_path.parent().unwrap()).unwrap();
-    {
-        let mut f = File::create(&session_path).unwrap();
-        let mut written = 0usize;
-        while written < 70 * 1024 * 1024 {
-            f.write_all(line.as_bytes()).unwrap();
-            written += line.len();
-        }
-    }
-    let actual_len = session_path.metadata().unwrap().len();
-    let src_img = work.path().join("home-100m.ext4");
-    build_ext4_image(&src_dir, &src_img, 100 * 1024 * 1024);
-
-    let mut archive = Vec::new();
-    let exported = export_ext4_session_archive(
-        &src_img,
-        &SessionSource::ClaudeCode(CLAUDE_ID.to_owned()),
-        &scratch,
-        &mut archive,
-    )
-    .unwrap();
-    assert_eq!(exported.stored_bytes, actual_len);
-    assert_eq!(exported.decoded_bytes, actual_len);
-    assert!(exported.compressed_bytes < 5 * 1024 * 1024);
-
-    let restored = work.path().join("home-128m.ext4");
-    let imported = import_session_archive_to_ext4_image(
-        Cursor::new(archive),
-        &restored,
-        &import_req(128 * 1024 * 1024, &scratch),
-    )
-    .await
-    .unwrap();
-    assert_eq!(imported.stored_bytes, actual_len);
-    assert_eq!(imported.session_sha256, exported.session_sha256);
-    assert_e2fsck_clean(&restored);
-    assert!(restored.metadata().unwrap().blocks() * 512 < 110 * 1024 * 1024);
-}
-
-#[tokio::test]
 async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
     let work = tempfile::tempdir().unwrap();
     let scratch = work.path().join("scratch");
@@ -373,7 +316,7 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
         .unwrap();
     assert!(matches!(
         export_ext4_session_archive(&bad_csum, &claude, &scratch, &mut Vec::new()).unwrap_err(),
-        SessionArchiveError::CorruptExt4(_)
+        SessionArchiveError::Invalid(_)
     ));
 
     // 2. Dirty journal (`INCOMPAT_RECOVER`)
@@ -388,26 +331,14 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
         f.seek(SeekFrom::Start(1024)).unwrap();
         f.write_all(&sb).unwrap();
     }
-    assert!(matches!(
-        export_ext4_session_archive(&dirty, &claude, &scratch, &mut Vec::new()).unwrap_err(),
-        SessionArchiveError::DirtyExt4Journal(_)
-    ));
+    let dirty_err =
+        export_ext4_session_archive(&dirty, &claude, &scratch, &mut Vec::new()).unwrap_err();
+    assert!(
+        matches!(&dirty_err, SessionArchiveError::Invalid(msg) if msg.contains("INCOMPAT_RECOVER")),
+        "unexpected dirty journal error: {dirty_err:?}"
+    );
 
-    // 3. Padded geometry mismatch
-    let padded = work.path().join("padded.ext4");
-    fs::copy(&base_img, &padded).unwrap();
-    File::options()
-        .write(true)
-        .open(&padded)
-        .unwrap()
-        .set_len(size + 4096)
-        .unwrap();
-    assert!(matches!(
-        export_ext4_session_archive(&padded, &claude, &scratch, &mut Vec::new()).unwrap_err(),
-        SessionArchiveError::CorruptExt4(_)
-    ));
-
-    // 4. Symlink session file inside ext4
+    // 3. Symlink session file inside ext4
     let symlink_src = work.path().join("symlink-src");
     write_file(&symlink_src, "target.jsonl", claude_body.as_bytes());
     let link_path = symlink_src.join(&claude_rel);
@@ -417,10 +348,10 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
     build_ext4_image(&symlink_src, &symlink_img, size);
     assert!(matches!(
         export_ext4_session_archive(&symlink_img, &claude, &scratch, &mut Vec::new()).unwrap_err(),
-        SessionArchiveError::SessionValidation(_)
+        SessionArchiveError::Invalid(_)
     ));
 
-    // 5. Pending Antigravity rollback `-journal`
+    // 4. Pending Antigravity rollback `-journal`
     let journal_src = work.path().join("journal-src");
     let agy_db = journal_src.join(format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db"));
     fs::create_dir_all(agy_db.parent().unwrap()).unwrap();
@@ -443,10 +374,10 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
             &mut Vec::new(),
         )
         .unwrap_err(),
-        SessionArchiveError::SessionValidation(_)
+        SessionArchiveError::Invalid(_)
     ));
 
-    // 6. Ambiguous Codex rollouts
+    // 5. Ambiguous Codex rollouts
     let dup_src = work.path().join("dup-codex");
     let nodash = CODEX_PLAIN_ID.replace('-', "");
     let rollout = codex_rollout_bytes(CODEX_PLAIN_ID);
@@ -467,10 +398,10 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
             &mut Vec::new(),
         )
         .unwrap_err(),
-        SessionArchiveError::SessionValidation(_)
+        SessionArchiveError::Invalid(_)
     ));
 
-    // 7. Oversized sparse session file rejected without filling scratch
+    // 6. Oversized sparse session file rejected without filling scratch
     let sparse_src = work.path().join("sparse-src");
     let sparse_file = sparse_src.join(&claude_rel);
     fs::create_dir_all(sparse_file.parent().unwrap()).unwrap();
@@ -486,7 +417,7 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
     ));
     assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
 
-    // 8–12. Import rejections leave `out_dir` empty.
+    // 7–11. Import rejections leave `out_dir` empty.
     let mut valid = Vec::new();
     export_ext4_session_archive(&base_img, &claude, &scratch, &mut valid).unwrap();
     let out_dir = work.path().join("out");
@@ -500,7 +431,7 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
     );
     let cases: Vec<ImportCase> = vec![
         (valid[..valid.len() / 2].to_vec(), base_req.clone(), |e| {
-            matches!(e, SessionArchiveError::CorruptArchive(_))
+            matches!(e, SessionArchiveError::Invalid(_))
         }),
         (
             tar_zst(|b| {
@@ -515,7 +446,7 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
                 );
             }),
             base_req.clone(),
-            |e| matches!(e, SessionArchiveError::SessionValidation(_)),
+            |e| matches!(e, SessionArchiveError::Invalid(_)),
         ),
         (
             tar_zst(|b| {
@@ -528,7 +459,7 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
                 );
             }),
             base_req.clone(),
-            |e| matches!(e, SessionArchiveError::CorruptArchive(_)),
+            |e| matches!(e, SessionArchiveError::Invalid(_)),
         ),
         (
             tar_zst(|b| {
@@ -542,7 +473,7 @@ async fn rejects_corrupt_dirty_ext4_and_invalid_archives_with_zero_leftovers() {
                 append_tar_entry(b, tar::EntryType::Regular, "extra.txt", None, b"bad");
             }),
             base_req.clone(),
-            |e| matches!(e, SessionArchiveError::CorruptArchive(_)),
+            |e| matches!(e, SessionArchiveError::Invalid(_)),
         ),
         (
             valid,

@@ -1,19 +1,19 @@
 //! Offline versionless Session archive export and atomic cold-Home import for [`HomeImageCache`].
 
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use guest_contracts::session_source::SessionSource;
 use runner_host::lock::TryLock;
 use runner_storage::session_archive::{
     HomeOwnerPolicy, ScratchDir, SessionArchiveError, SessionArchiveExport, SessionArchiveImport,
-    SessionImportRequest, extract_ext4_session_files, import_session_archive_to_ext4_image,
-    pack_extracted_session_archive,
+    SessionImportRequest, create_scratch_dir, extract_ext4_session_files,
+    import_session_archive_to_ext4_image, pack_extracted_session_archive,
 };
 use runner_types::ids::RunId;
 use thiserror::Error;
 
-use super::fs::{PinnedImage, move_noreplace, sparse_copy_pinned, sync_directory};
+use super::fs::{PinnedImage, move_noreplace, sync_directory};
 use super::metadata::HomeCacheMetadata;
 use super::{CACHE_FORMAT_VERSION, HomeImageCache};
 use crate::error::LifecycleError;
@@ -46,14 +46,6 @@ pub enum HomeArchiveError {
         /// `lastCompletedAt` timestamp of the committed generation.
         existing_completed_at: String,
     },
-    /// Cached entry metadata uses an incompatible Home cache format version.
-    #[error("incompatible home cache formatVersion {actual} (expected {expected})")]
-    IncompatibleFormat {
-        /// Expected cache format version (`4`).
-        expected: u32,
-        /// Observed cache format version.
-        actual: u32,
-    },
     /// Archive format, Session validation, or offline ext4 error.
     #[error(transparent)]
     Archive(#[from] SessionArchiveError),
@@ -66,7 +58,7 @@ pub enum HomeArchiveError {
 }
 
 /// Parameters identifying an inactive [`HomeImageCache`] entry for offline Session archive export.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct HomeCacheExportTarget {
     /// Runner profile name.
     pub profile_name: String,
@@ -80,17 +72,6 @@ pub struct HomeCacheExportTarget {
     pub selected_session: SessionSource,
     /// Private local scratch directory for extraction and validation staging.
     pub scratch_dir: PathBuf,
-}
-
-impl std::fmt::Debug for HomeCacheExportTarget {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HomeCacheExportTarget")
-            .field("profile_name", &self.profile_name)
-            .field("image_size_bytes", &self.image_size_bytes)
-            .field("expected_source_run_id", &self.expected_source_run_id)
-            .field("framework", &self.selected_session.framework_name())
-            .finish_non_exhaustive()
-    }
 }
 
 /// Parameters identifying the target [`HomeImageCache`] entry for a Session archive import.
@@ -110,7 +91,7 @@ pub struct HomeCacheImportTarget {
     pub owner_policy: HomeOwnerPolicy,
     /// Maximum single Session file byte size accepted on restore.
     pub max_session_bytes: u64,
-    /// Private local scratch directory (outside `cache_dir`) for offline unpack and formatting.
+    /// Private local scratch directory (on the same mount as `cache_dir`) for offline unpack and formatting.
     pub scratch_dir: PathBuf,
 }
 
@@ -161,29 +142,15 @@ impl HomeImageCache {
         };
 
         let paths = self.entry_paths(&cache_key);
-        let metadata = match self
+        let metadata = self
             .read_valid_metadata(
                 &paths.metadata(),
                 &target.profile_name,
                 &target.reuse_key,
                 target.image_size_bytes,
             )
-            .await
-        {
-            Ok(Some(meta)) => meta,
-            Ok(None) => return Err(HomeArchiveError::NotFound),
-            Err(err) => {
-                if let Ok(Some(actual)) = self.read_metadata_format_version(&paths.metadata()).await
-                    && actual != CACHE_FORMAT_VERSION
-                {
-                    return Err(HomeArchiveError::IncompatibleFormat {
-                        expected: CACHE_FORMAT_VERSION,
-                        actual,
-                    });
-                }
-                return Err(HomeArchiveError::Lifecycle(err));
-            }
-        };
+            .await?
+            .ok_or(HomeArchiveError::NotFound)?;
 
         let source_run_id: RunId = metadata
             .image_generation
@@ -215,7 +182,7 @@ impl HomeImageCache {
                 )
                 .into());
             }
-            let extract_dir = ScratchDir::new_in(&scratch_dir, ".session-export-")?;
+            let extract_dir = create_scratch_dir(&scratch_dir, ".session-export-")?;
             extract_ext4_session_files(
                 pinned.clone_file_for_observation()?,
                 &selected_session,
@@ -239,7 +206,7 @@ impl HomeImageCache {
         R: Read + Send + 'static,
     {
         if target.image_size_bytes == 0 || !target.image_size_bytes.is_multiple_of(1024 * 1024) {
-            return Err(SessionArchiveError::InvalidInput(format!(
+            return Err(SessionArchiveError::Invalid(format!(
                 "target image_size_bytes ({}) must be a non-zero multiple of 1 MiB",
                 target.image_size_bytes
             ))
@@ -247,13 +214,13 @@ impl HomeImageCache {
         }
         let target_completed_at = chrono::DateTime::parse_from_rfc3339(&target.completed_at)
             .map_err(|e| {
-                SessionArchiveError::InvalidInput(format!("invalid RFC 3339 completed_at: {e}"))
+                SessionArchiveError::Invalid(format!("invalid RFC 3339 completed_at: {e}"))
             })?
             .with_timezone(&chrono::Utc);
         let canonical_completed_at =
             target_completed_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
 
-        let staging_dir = ScratchDir::new_in(&target.scratch_dir, ".session-import-")?;
+        let staging_dir = create_scratch_dir(&target.scratch_dir, ".session-import-")?;
         let staging_image_path = staging_dir.path().join("home.ext4");
         let import_request = SessionImportRequest {
             target_image_size_bytes: target.image_size_bytes,
@@ -296,17 +263,7 @@ impl HomeImageCache {
         {
             Ok(prev) => prev,
             Err(LifecycleError::Io(err)) => return Err(LifecycleError::Io(err).into()),
-            Err(_) => {
-                if let Some(ver) = self.read_metadata_format_version(&paths.metadata()).await?
-                    && ver > CACHE_FORMAT_VERSION
-                {
-                    return Err(HomeArchiveError::IncompatibleFormat {
-                        expected: CACHE_FORMAT_VERSION,
-                        actual: ver,
-                    });
-                }
-                None
-            }
+            Err(_) => None,
         };
 
         if let Some(prev) = &previous {
@@ -329,25 +286,12 @@ impl HomeImageCache {
         self.ensure_home_cache_entry_dir(&cache_key).await?;
         sync_directory(self.home_image_cache_dir()).await?;
 
-        let tmp_metadata_path = paths.tmp_metadata(source_run_id);
-        remove_regular_orphan(&candidate_path).await?;
-        remove_regular_orphan(&tmp_metadata_path).await?;
+        let _ = tokio::fs::remove_file(&candidate_path).await;
+        let _ = tokio::fs::remove_file(paths.tmp_metadata(source_run_id)).await;
 
-        let pinned = self
-            .publish_staged_image(
-                &staging_image_path,
-                &candidate_path,
-                &paths,
-                target.image_size_bytes,
-            )
-            .await?;
-        if let Err(err) = sync_directory(paths.entry_dir())
-            .await
-            .and_then(|()| pinned.validate_path(&candidate_path).map(|_| ()))
-        {
-            let _ = tokio::fs::remove_file(&candidate_path).await;
-            return Err(err.into());
-        }
+        move_noreplace(&staging_image_path, &candidate_path)?;
+        let pinned = PinnedImage::open(&candidate_path, target.image_size_bytes)?;
+        sync_directory(paths.entry_dir()).await?;
 
         let metadata = HomeCacheMetadata {
             format_version: CACHE_FORMAT_VERSION,
@@ -362,28 +306,14 @@ impl HomeImageCache {
         let metadata_bytes = Self::serialize_metadata(&metadata)?;
 
         let mut metadata_pin = None;
-        if let Err(error) = self
-            .write_metadata_bytes_with_progress(
-                &cache_key,
-                source_run_id,
-                &metadata,
-                &metadata_bytes,
-                &mut metadata_pin,
-            )
-            .await
-        {
-            drop(metadata_pin);
-            let proved_uncommitted = match self.read_metadata_file(&paths.metadata()).await {
-                Ok(committed) => committed.image_generation != metadata.image_generation,
-                Err(LifecycleError::Io(io_err)) if io_err.kind() == io::ErrorKind::NotFound => true,
-                Err(_) => false,
-            };
-            if proved_uncommitted {
-                let _ = tokio::fs::remove_file(&candidate_path).await;
-                let _ = tokio::fs::remove_file(&tmp_metadata_path).await;
-            }
-            return Err(error.into());
-        }
+        self.write_metadata_bytes_with_progress(
+            &cache_key,
+            source_run_id,
+            &metadata,
+            &metadata_bytes,
+            &mut metadata_pin,
+        )
+        .await?;
 
         if let Some(prev) = &previous {
             let _ = self
@@ -394,53 +324,4 @@ impl HomeImageCache {
         drop(staging_dir);
         Ok(imported)
     }
-
-    async fn publish_staged_image(
-        &self,
-        staging_image_path: &Path,
-        candidate_path: &Path,
-        paths: &super::entry::CacheEntryPaths,
-        image_size_bytes: u64,
-    ) -> Result<PinnedImage, HomeArchiveError> {
-        match move_noreplace(staging_image_path, candidate_path) {
-            Ok(()) => Ok(PinnedImage::open(candidate_path, image_size_bytes)?),
-            Err(error) if error.raw_os_error() == Some(libc::EXDEV) => {
-                let staged_pin = PinnedImage::open(staging_image_path, image_size_bytes)?;
-                let entry_tmp = paths.tmp_image(RunId::new_v4());
-                let mut copy_target = None;
-                let res: Result<PinnedImage, HomeArchiveError> = async {
-                    let copied = sparse_copy_pinned(
-                        &staged_pin,
-                        &entry_tmp,
-                        image_size_bytes,
-                        &mut copy_target,
-                        || Ok(()),
-                    )
-                    .await?;
-                    copied.sync_owned(&entry_tmp, || ()).await?;
-                    move_noreplace(&entry_tmp, candidate_path)?;
-                    Ok(copied)
-                }
-                .await;
-                if res.is_err() {
-                    drop(copy_target);
-                    let _ = tokio::fs::remove_file(&entry_tmp).await;
-                }
-                res
-            }
-            Err(error) => Err(error.into()),
-        }
-    }
-}
-
-async fn remove_regular_orphan(path: &Path) -> Result<(), HomeArchiveError> {
-    if tokio::fs::symlink_metadata(path)
-        .await
-        .is_ok_and(|meta| meta.file_type().is_file())
-        && let Err(err) = tokio::fs::remove_file(path).await
-        && err.kind() != io::ErrorKind::NotFound
-    {
-        return Err(err.into());
-    }
-    Ok(())
 }
