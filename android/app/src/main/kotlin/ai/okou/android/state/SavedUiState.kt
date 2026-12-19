@@ -1261,14 +1261,24 @@ internal fun rememberHubArtifactNavigation(
                     save = {
                         when (it) {
                             is HubArtifactDetour.WorkflowDraft ->
-                                savedRecord("kind" to "workflow", "artifactId" to it.artifactId)
+                                it.artifactId
+                                    .takeIf { id ->
+                                        id.isNotEmpty() && !id.isInMemoryOnlyArtifactLink()
+                                    }
+                                    ?.let { id ->
+                                        savedRecord("kind" to "workflow", "artifactId" to id)
+                                    }
                             null -> null
                         }
                     },
                     restore = { fields ->
                         when (fields["kind"]) {
                             "workflow" ->
-                                HubArtifactDetour.WorkflowDraft(fields["artifactId"] as String)
+                                (fields["artifactId"] as? String)
+                                    ?.takeIf { id ->
+                                        id.isNotEmpty() && !id.isInMemoryOnlyArtifactLink()
+                                    }
+                                    ?.let(HubArtifactDetour::WorkflowDraft)
                             else -> null
                         }
                     },

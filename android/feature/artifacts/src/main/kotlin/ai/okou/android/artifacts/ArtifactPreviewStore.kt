@@ -665,9 +665,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 overlay.sourcePin?.close()
             } catch (_: Exception) {}
         }
-        // Delete extracted layer directories on the application host scope even if viewModelScope
-        // is
-        // closing.
+        // Delete extracted directories on the application scope even while closing.
         service.deleteZipExtractDirs(dirs)
     }
 

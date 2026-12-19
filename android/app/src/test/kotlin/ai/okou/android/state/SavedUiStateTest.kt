@@ -1174,6 +1174,26 @@ class HubArtifactNavigationTest {
             assertEquals("composer:new:", uiState.composerKey("new:"))
         }
     }
+
+    @Test
+    fun workflowDraftDetourDropsInMemoryOnlyArtifactLinksOnSave() {
+        val restoration = StateRestorationTester(compose)
+        lateinit var navigation: HubArtifactNavigation
+        restoration.setContent {
+            val state = rememberHubArtifactNavigation { null }
+            SideEffect { navigation = state }
+        }
+        idle {
+            navigation.active.page.selectedId = "https://pv-capability-slug.okou.app/"
+            navigation.suspendForWorkflowDraft("https://pv-capability-slug.okou.app/")
+            verifySavedState(compose.activity)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        idle {
+            assertFalse(navigation.finishWorkflowDraft(currentId = null, restore = true))
+            assertNull(navigation.active.page.selectedId)
+        }
+    }
 }
 
 private fun <T> ComposeContentTestRule.restoreState(
