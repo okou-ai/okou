@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -32,6 +33,8 @@ internal fun BrowserUserActionSheet(
         remember(request, fields) {
             fields.orEmpty().associate { it.key to BringIntoViewRequester() }
         }
+    val fieldFocus =
+        remember(request, fields) { fields.orEmpty().associate { it.key to FocusRequester() } }
     val invalidFields = editor.invalidFields
     val validationAttempt = editor.validationAttempt
     val locked =
@@ -86,6 +89,7 @@ internal fun BrowserUserActionSheet(
         secure = secure,
         dismissible = !locked,
         pinActions = true,
+        animateSize = true,
         actionStatusHeight = conversationFormFooterAllowance(),
         actions = {
             ConversationFormFooter(
@@ -121,6 +125,7 @@ internal fun BrowserUserActionSheet(
                         }
                         ?.key ?: return@LaunchedEffect
                 fieldPositions[firstInvalid]?.bringIntoView()
+                fieldFocus[firstInvalid]?.requestFocus()
             }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (field in form.action.fields) key(field.key) {
@@ -141,6 +146,7 @@ internal fun BrowserUserActionSheet(
                         change = { model.edit(request, field.key, it) },
                         pickFiles = { model.pickFiles(request, field.key, it) },
                         pickerUnavailable = { model.pickerUnavailable(request) },
+                        focusRequester = fieldFocus[field.key],
                         modifier =
                             Modifier.bringIntoViewRequester(fieldPositions.getValue(field.key)),
                     )

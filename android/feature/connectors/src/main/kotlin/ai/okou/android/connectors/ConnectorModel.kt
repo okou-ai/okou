@@ -992,12 +992,14 @@ class ConnectorModel(
             if (connectionId != null) {
                 val saved =
                     state.selectedAccountContent?.firstOrNull { it.id == connectionId } ?: return
+                val label = saved.displayName?.takeIf(String::isNotBlank) ?: saved.identity
                 CustomConnectorAccountReview(
                     id = saved.id,
-                    label = saved.displayName ?: saved.identity,
+                    label = label,
                     connected = saved.status == ConnectorAccountStatus.Connected,
                     missingRequiredFields = saved.missingRequiredFields,
                     configuredFieldKeys = saved.configuredFieldKeys,
+                    identity = saved.identity?.takeIf { it != label },
                 )
             } else null
         customAuthorization.open(

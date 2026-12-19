@@ -48,6 +48,8 @@ import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
@@ -181,6 +183,66 @@ class BrowserUserActionCardTest {
                 api.requests.single { it.path.orEmpty().endsWith("/apply") }.body.readUtf8()
             assertTrue(applied.contains(""""value":"Ada""""))
             assertTrue(applied.contains(""""checked":true"""))
+        }
+    }
+
+    @Test
+    fun applyFocusesFirstInvalidFieldAndUsesMultilineMinimumHeightForTextarea() {
+        withKeyboardMode {
+            withApi { api ->
+                api.response =
+                    browserInputResponse(
+                        fields =
+                            listOf(
+                                browserInputField(
+                                    "notes",
+                                    FieldKind.TEXT,
+                                    InputType.TEXTAREA,
+                                    label = "Notes",
+                                ),
+                                browserInputField(
+                                    "agree",
+                                    FieldKind.CHECKBOX,
+                                    InputType.CHECKBOX,
+                                    label = "Confirm notes",
+                                ) {
+                                    it.copy(checked = false)
+                                },
+                                browserInputField(
+                                    "tags",
+                                    FieldKind.SELECT,
+                                    InputType.SELECT_MULTIPLE,
+                                    label = "Tags",
+                                ) {
+                                    it.copy(
+                                        multiple = true,
+                                        optionSetFingerprint = "b".repeat(64),
+                                        options =
+                                            listOf(
+                                                selectOption(0L, "", empty = true),
+                                                selectOption(1L, "Priority"),
+                                            ),
+                                    )
+                                },
+                            ),
+                    )
+                renderCard(api)
+                openSheet("Notes (required)")
+                val notes = compose.onNode(hasSetTextAction())
+                assertTrue(notes.getUnclippedBoundsInRoot().height >= 112.dp)
+
+                compose.onNodeWithText("Apply input").performClick()
+                notes.assertIsFocused()
+
+                notes.performTextInput("Ready")
+                compose.onNodeWithText("Apply input").performClick()
+                val agree = compose.onNodeWithText("Confirm notes (required)")
+                agree.assertIsFocused()
+                agree.performClick()
+
+                compose.onNodeWithText("Apply input").performClick()
+                compose.onNodeWithText("Priority").assertIsFocused()
+            }
         }
     }
 
@@ -928,13 +990,14 @@ class BrowserUserActionCardTest {
         label: String,
         disabled: Boolean = false,
         selected: Boolean = false,
+        empty: Boolean = false,
     ) =
         BrowserUserActionResponseFieldsItemControlOptionsItem(
             index,
             label,
             disabled,
             selected,
-            false,
+            empty,
         )
 
     private fun BrowserUserActionFixture.assertNoApply() =

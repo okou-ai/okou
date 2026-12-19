@@ -97,7 +97,7 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
         try {
             compose.setContent {
                 OkouTheme(dark = true) {
-                    MailBatchCapabilityPanel(fixture.model, mailBatchId) {}
+                    MailReviewPanel(fixture.model, MailReviewLink.Batch(mailBatchId)) {}
                 }
             }
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)

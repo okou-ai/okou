@@ -6,10 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -19,13 +22,19 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -142,7 +151,10 @@ internal class CustomConnectorBasicAuthTest {
                 val toggle = compose.onNodeWithTag("connector-basic-auth-toggle-basic_token")
 
                 submit.assertIsNotEnabled()
-                toggle.assertIsDisplayed().performClick()
+                val toggleBounds = toggle.assertIsDisplayed().getUnclippedBoundsInRoot()
+                assertTrue(toggleBounds.width >= 48.dp)
+                assertTrue(toggleBounds.height >= 48.dp)
+                toggle.performClick()
 
                 val usernameField =
                     compose.onNode(
@@ -158,9 +170,11 @@ internal class CustomConnectorBasicAuthTest {
                 passwordField.performTextReplacement("secret")
                 submit.assertIsEnabled()
 
-                // Colon in username displays an inline error and disables submission.
+                // Colon in username displays an inline error without shifting the password field.
+                val passwordTopBeforeError = passwordField.getUnclippedBoundsInRoot().top
                 usernameField.performTextReplacement("alice:bob")
-                compose.onNodeWithText("Username cannot contain a colon (:).").assertIsDisplayed()
+                compose.onNodeWithText("Username can’t contain a colon (:).").assertIsDisplayed()
+                assertEquals(passwordTopBeforeError, passwordField.getUnclippedBoundsInRoot().top)
                 submit.assertIsNotEnabled()
 
                 // Fixing the username re-enables submit; directly editing the secret clears helper.
@@ -180,6 +194,80 @@ internal class CustomConnectorBasicAuthTest {
             } finally {
                 scope.cancel()
             }
+        }
+    }
+
+    @Test
+    fun basicAuthToggleAcceptsKeyboardFocus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            ConnectorApiFixture().use { fixture ->
+                val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+                try {
+                    val authorization =
+                        CustomConnectorAuthorization(
+                            service = fixture.service,
+                            scope = scope,
+                            onSessionFailure = { throw it },
+                        )
+                    val connector =
+                        CustomConnectorDefinition(
+                            id = "custom-basic-focus",
+                            slug = "_basic",
+                            displayName = "Basic API",
+                            iconDataUrl = null,
+                            authMode = CustomConnectorAuthMode.Manual,
+                            fields =
+                                listOf(
+                                    CustomConnectorField(
+                                        key = "basic_token",
+                                        label = "Basic auth token",
+                                        kind = CustomConnectorFieldKind.Secret,
+                                        required = true,
+                                        description = null,
+                                    ),
+                                ),
+                            integrationManaged = false,
+                            managedStatus = null,
+                            kind = CustomConnectorKind.Http,
+                            headerInjections =
+                                listOf(
+                                    CustomConnectorHeaderInjection(
+                                        name = "Authorization",
+                                        valueTemplate = "Basic {{secrets.basic_token}}",
+                                    ),
+                                ),
+                        )
+                    val state =
+                        CustomConnectorAuthorizationState(
+                            connector = connector,
+                            connectionId = null,
+                            accountLabel = null,
+                            missingRequiredFields = listOf("basic_token"),
+                            configuredFieldKeys = emptyList(),
+                        )
+                    compose.setContent {
+                        OkouTheme(dark = false) {
+                            CustomConnectorAuthorizationSheet(
+                                authorization = authorization,
+                                state = state,
+                                cancel = {},
+                            )
+                        }
+                    }
+                    val toggle = compose.onNodeWithTag("connector-basic-auth-toggle-basic_token")
+                    toggle.performSemanticsAction(SemanticsActions.RequestFocus) {
+                        assertTrue(it())
+                    }
+                    toggle.assertIsFocused()
+                } finally {
+                    scope.cancel()
+                }
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
         }
     }
 }
