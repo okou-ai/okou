@@ -21,6 +21,12 @@ review.
   [secondary-filter menu](../shared/components.md#search-bars-and-filters).
   Selecting `Custom` clears any category filter; selecting a category while on
   `Custom` switches scope to `All`.
+- **Catalog header action:** Place a fixed `>= 48dp` header row at the top of
+  the `Connectors` catalog (`+ New` trailing `TextButton` paired with the
+  leading section heading, aligned to the `16dp` outer inset matching
+  [Workflows](workflows.md#catalog-and-detail)), remaining reachable across
+  loading, empty, failure, and content states (disabled when unavailable or
+  while already creating; hidden only on zero keyword search matches).
 - **Default `All` (unfiltered):** Show `Connected` services (built-in and
   confirmed user-managed custom connectors sorted by name, including expired,
   permission-update, and incomplete-setup accounts), then `Custom` (unconnected
@@ -71,12 +77,16 @@ thereafter). Direct opens from a workflow use
   failure or unknown outcome, revert only the failed write (invalidating stale
   policy if unknown) and show one `Couldn’t confirm the access policy change.`
   Snackbar in the open panel or service detail.
-- **Custom connector sharing and deletion (creator only):** When viewing a
-  user-managed custom connector created by the signed-in member
-  (`access.owner == true`), expose a `More` (`more_horiz`, `48 × 48dp`)
-  overflow menu as the trailing `TopAppBar` action on phone and trailing header
-  action on wide two-pane layouts (omitted for non-owner viewers and editors).
-  - *Share:* Opens a [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+- **Custom connector editing, sharing, and deletion:** When viewing a
+  user-managed custom connector that the signed-in member can edit
+  (`access.owner == true` or `access.mode == Editor`), expose a `More`
+  (`more_horiz`, `48 × 48dp`) overflow menu as the trailing `TopAppBar` action
+  on phone and trailing header action on wide two-pane layouts (omitted for
+  non-owner viewers).
+  - *Edit:* Available to owners and workspace editors; pushes the full-pane
+    [Custom connector editor](#custom-connector-editor) inside the detail host
+    and restores keyboard focus to `More` on save or close.
+  - *Share (creator only):* Opens a [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
     titled `Share <name>` with concise helper copy and three radio choices:
     `Only me`, `Workspace · Can view`, and `Workspace · Can edit`. Moving from
     a shared workspace role to `Only me` displays a polite warning that other
@@ -85,7 +95,7 @@ thereafter). Direct opens from a workflow use
     inline errors on failure without discarding the selection (evicting the
     connector on `404` and refreshing stale ownership on `403`), and restore
     keyboard focus to the `More` trigger on save or dismiss.
-  - *Delete:* Opens the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  - *Delete (creator only):* Opens the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
     titled `Delete <name>?` explaining irreversible removal of access and
     workspace members’ saved secrets (`Error` destructive confirm button,
     pending `Deleting…` state, inline errors on failure). Confirmed deletion
@@ -93,6 +103,50 @@ thereafter). Direct opens from a workflow use
     closes detail on phone (or clears selection to the empty placeholder on wide
     two-pane), and restores focus to the nearest surviving directory row or
     empty fallback.
+
+## Custom connector editor
+
+Full-pane adaptive editor (`720dp` cap, `WorkspaceDetailTopBar`, scrollable
+form body + pinned bottom `Cancel` / `Create` or `Save` action bar) opened
+from catalog `+ New` (full screen on phone, right detail pane on wide two-pane)
+or detail `More → Edit` (`250ms` push/pop inside the detail host). Clean Back
+returns directly (with predictive Back); dirty edits confirm discard on Back
+and hub navigation; saving locks exit.
+
+- **Type & identity:** Choose `HTTP API` or `MCP · Streamable HTTP` on create
+  (immutable on edit). Optional `56 × 56dp` icon picker (`PickVisualMedia`
+  images only, off-Main PNG/JPEG/WebP magic-byte + `<= 2 MiB` +
+  `32..4096 px` validation, EXIF-rotated centered `256 × 256` PNG `<= 128 KiB`,
+  removable; omitted on `PUT` when unchanged, sent as explicit `null` when
+  removed) and `Display name` (`<= 128` chars).
+- **Routing:** Multiline `Allowed URL prefixes` (one HTTPS prefix per line,
+  routing server `400 Invalid prefix URL:` inline under the field and clearing
+  on edit) for HTTP API; single-line `MCP server URL` for MCP.
+- **Authentication:** `No authentication`, `API authentication`, `Automatic`
+  (MCP only, defaulted when switching to MCP on create), or `Custom OAuth app`.
+  - *API authentication:* Dynamic `Header` / `Query parameter` injection rows
+    (`Authorization` / `Bearer {{secret}}` default; target swap with
+    `api_key` / `{{secret}}`; `{{secret}}` ↔ `{{secrets.secret}}`; case-insensitive
+    header and case-sensitive query duplicate detection). Advanced multi-field
+    or custom-key definitions created on web display a read-only preservation
+    notice and are sent back losslessly unless the authentication mode changes.
+  - *Custom OAuth app:* Authorization URL, Token URL, Client ID, Token endpoint
+    authentication (`Client secret in request body`, `HTTP Basic authentication`,
+    `None (public client)`), masked Client secret with visibility toggle
+    (optional on edit to keep stored secret when credentials and endpoints stay
+    unchanged; hidden for public clients), whitespace/newline Scopes, read-only
+    `<webOrigin>/connectors/custom/callback` Redirect URL with clipboard copy
+    feedback, and collapsible `OAuth options` (`PKCE` locked to `S256` for
+    public clients; optional `Resource`, `Audience`, `Access type`, `Prompt`
+    preserving unknown `authorizationParams`).
+- **Save & concurrency:** Breaking edits to existing OAuth connectors confirm
+  disconnecting existing workspace OAuth accounts before submitting and refresh
+  account status after save. Successful creation inserts the connector into the
+  catalog and opens its detail screen (switching from `Connected only` or a
+  category filter so the new connector remains reachable). Untouched open
+  editors adopt newer confirmed readbacks; dirty editors keep user edits while
+  updating the comparison baseline; `404`/`403` errors evict or refresh access
+  cleanly.
 
 ### Access policy row
 
@@ -174,6 +228,14 @@ cancel, or exit.
   phone exit and wide selection clear, focus restoration), realtime
   invalidation, and all authorization methods (including secret clearing and
   inline browser-launch errors).
+- Verify custom connector creation and editing across HTTP API and MCP
+  Streamable HTTP (`No authentication`, `API authentication` with header/query
+  injections and advanced-definition preservation, `Automatic`, and
+  `Custom OAuth app` with redirect copy, optional secret retention, and
+  breaking-edit disconnect confirmation), catalog `+ New` reachability across
+  empty/populated states, icon normalization and error states, inline
+  `Invalid prefix URL:` errors, owner vs. editor vs. viewer `More` gating,
+  dirty Back and wide-hub discard guards, and `320dp` / `200%` wrapping.
 - Verify Firewall Permissions read-only vs. editable modes, category batch
   menus vs. overflow `Reset to defaults`, staged apply/reset semantics,
   predictive Back vs. discard guard, and `320dp` / `200%` wrapping.

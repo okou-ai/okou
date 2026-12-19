@@ -1,0 +1,316 @@
+package ai.okou.android.connectors
+
+import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+internal class CustomConnectorEditorSessionTest {
+    private fun simpleHttpConnector(
+        displayName: String = "Billing API",
+        iconDataUrl: String? = null,
+        prefixes: List<String> = listOf("https://billing.example.com/v1"),
+    ): CustomConnectorDefinition =
+        CustomConnectorDefinition(
+            id = "11111111-1111-4111-8111-111111111111",
+            slug = "_billing",
+            displayName = displayName,
+            kind = CustomConnectorKind.Http,
+            endpoint = null,
+            prefixTemplates = prefixes,
+            authMode = CustomConnectorAuthMode.Manual,
+            providerAdapter = null,
+            iconDataUrl = iconDataUrl,
+            access = CustomConnectorAccess(CustomConnectorAccessMode.Private, owner = true),
+            fields =
+                listOf(
+                    CustomConnectorField(
+                        key = "secret",
+                        label = "Secret",
+                        kind = CustomConnectorFieldKind.Secret,
+                        required = true,
+                        description = "API credential",
+                    ),
+                ),
+            headerInjections =
+                listOf(
+                    CustomConnectorHeaderInjection(
+                        name = "Authorization",
+                        valueTemplate = "Bearer {{secrets.secret}}",
+                    ),
+                ),
+            queryInjections = emptyList(),
+            oauthConfig = null,
+        )
+
+    private fun oauthConnector(
+        clientAuth: CustomConnectorOAuthTokenEndpointAuthMethod =
+            CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost,
+        authorizationParams: Map<String, String> =
+            mapOf("resource" to "https://api.example.com", "custom_flag" to "yes"),
+    ): CustomConnectorDefinition =
+        CustomConnectorDefinition(
+            id = "22222222-2222-4222-8222-222222222222",
+            slug = "_oauth_api",
+            displayName = "OAuth API",
+            kind = CustomConnectorKind.Http,
+            endpoint = null,
+            prefixTemplates = listOf("https://oauth.example.com/api"),
+            authMode = CustomConnectorAuthMode.OAuth,
+            providerAdapter = "standard",
+            iconDataUrl = null,
+            access = CustomConnectorAccess(CustomConnectorAccessMode.Editor, owner = false),
+            fields = emptyList(),
+            headerInjections =
+                listOf(
+                    CustomConnectorHeaderInjection(
+                        name = "Authorization",
+                        valueTemplate = "Bearer {{oauth.access_token}}",
+                    ),
+                ),
+            queryInjections = emptyList(),
+            oauthConfig =
+                CustomConnectorOAuthConfig(
+                    providerAdapter = CustomConnectorOAuthProviderAdapter.Standard,
+                    clientId = "client-123",
+                    authorizationUrl = "https://auth.example.com/authorize",
+                    tokenUrl = "https://auth.example.com/token",
+                    tokenEndpointAuthMethod = clientAuth,
+                    pkceMethod = CustomConnectorOAuthPkceMethod.S256,
+                    scopes = listOf("read", "write"),
+                    authorizationParams = authorizationParams,
+                ),
+        )
+
+    @Test
+    fun createKindTransitionsDefaultAndClearAutomaticAuthMode() {
+        val session = CustomConnectorEditorSession.forCreate()
+        assertEquals(CustomConnectorKind.Http, session.kind)
+        assertNull(session.authMode)
+        assertFalse(session.isDirty)
+        assertFalse(session.canSubmit)
+
+        session.selectKind(CustomConnectorKind.Mcp)
+        assertEquals(CustomConnectorKind.Mcp, session.kind)
+        assertEquals(CustomConnectorAuthMode.Automatic, session.authMode)
+        assertTrue(session.isDirty)
+
+        session.displayName.setTextAndPlaceCursorAtEnd("Docs MCP")
+        session.mcpEndpoint.setTextAndPlaceCursorAtEnd("https://mcp.example.com/mcp")
+        assertTrue(session.canSubmit)
+
+        session.selectKind(CustomConnectorKind.Http)
+        assertEquals(CustomConnectorKind.Http, session.kind)
+        assertNull(session.authMode)
+        assertFalse(session.canSubmit)
+    }
+
+    @Test
+    fun manualInjectionsSupportTargetDefaultsPlaceholderExpansionAndDuplicateValidation() {
+        val session = CustomConnectorEditorSession.forCreate()
+        session.displayName.setTextAndPlaceCursorAtEnd("Billing")
+        session.prefixesRaw.setTextAndPlaceCursorAtEnd(
+            "https://billing.example.com/v1\n\nhttps://billing.example.com/v2",
+        )
+        session.selectAuthMode(CustomConnectorAuthMode.Manual)
+
+        assertEquals(1, session.injections.size)
+        val first = session.injections[0]
+        assertEquals(CustomConnectorInjectionTarget.Header, first.target)
+        assertEquals("Authorization", first.nameState.text.toString())
+        assertEquals("Bearer {{secret}}", first.valueTemplateState.text.toString())
+        assertTrue(session.canSubmit)
+
+        // Swapping untouched default header switches cleanly to default query pair and back.
+        session.setInjectionTarget(first.id, CustomConnectorInjectionTarget.Query)
+        assertEquals("api_key", first.nameState.text.toString())
+        assertEquals("{{secret}}", first.valueTemplateState.text.toString())
+        session.setInjectionTarget(first.id, CustomConnectorInjectionTarget.Header)
+        assertEquals("Authorization", first.nameState.text.toString())
+        assertEquals("Bearer {{secret}}", first.valueTemplateState.text.toString())
+
+        // Duplicate headers are case-insensitive; duplicate queries are case-sensitive.
+        session.addInjection()
+        val second = session.injections[1]
+        second.nameState.setTextAndPlaceCursorAtEnd("authorization")
+        second.valueTemplateState.setTextAndPlaceCursorAtEnd("extra")
+        assertTrue(session.hasDuplicateInjections)
+        assertFalse(session.canSubmit)
+
+        session.setInjectionTarget(second.id, CustomConnectorInjectionTarget.Query)
+        second.nameState.setTextAndPlaceCursorAtEnd("tenant")
+        second.valueTemplateState.setTextAndPlaceCursorAtEnd("acme")
+        assertFalse(session.hasDuplicateInjections)
+        assertTrue(session.canSubmit)
+
+        session.addInjection()
+        val third = session.injections[2]
+        session.setInjectionTarget(third.id, CustomConnectorInjectionTarget.Query)
+        third.nameState.setTextAndPlaceCursorAtEnd("Tenant")
+        third.valueTemplateState.setTextAndPlaceCursorAtEnd("ACME")
+        assertFalse(session.hasDuplicateInjections)
+
+        third.nameState.setTextAndPlaceCursorAtEnd("tenant")
+        assertTrue(session.hasDuplicateInjections)
+        session.removeInjection(third.id)
+        assertFalse(session.hasDuplicateInjections)
+
+        val payload = session.buildWriteInput()
+        assertEquals(
+            listOf("https://billing.example.com/v1", "https://billing.example.com/v2"),
+            payload.prefixTemplates,
+        )
+        assertEquals(
+            listOf(CustomConnectorHeaderInjection("Authorization", "Bearer {{secrets.secret}}")),
+            payload.headerInjections,
+        )
+        assertEquals(
+            listOf(CustomConnectorQueryInjection("tenant", "acme")),
+            payload.queryInjections,
+        )
+        assertEquals(1, payload.fields.size)
+        assertEquals("secret", payload.fields[0].key)
+    }
+
+    @Test
+    fun advancedManualDefinitionIsPreservedLosslesslyUntilAuthModeChanges() {
+        val advanced =
+            simpleHttpConnector()
+                .copy(
+                    fields =
+                        listOf(
+                            CustomConnectorField(
+                                "api_key",
+                                "API Key",
+                                CustomConnectorFieldKind.Secret,
+                                true,
+                                null,
+                            ),
+                            CustomConnectorField(
+                                "tenant",
+                                "Tenant",
+                                CustomConnectorFieldKind.Variable,
+                                false,
+                                null,
+                            ),
+                        ),
+                    headerInjections =
+                        listOf(CustomConnectorHeaderInjection("X-Api-Key", "{{secrets.api_key}}")),
+                    queryInjections =
+                        listOf(CustomConnectorQueryInjection("tenant", "{{vars.tenant}}")),
+                )
+        assertTrue(advanced.hasAdvancedApiDefinition)
+
+        val session = CustomConnectorEditorSession.forEdit(advanced)
+        assertTrue(session.advancedApiPreserved)
+        assertFalse(session.isDirty)
+        assertFalse(session.canSubmit)
+
+        session.displayName.setTextAndPlaceCursorAtEnd("Billing Renamed")
+        assertTrue(session.isDirty)
+        assertTrue(session.canSubmit)
+
+        val preserved = session.buildWriteInput()
+        assertEquals(advanced.fields, preserved.fields)
+        assertEquals(advanced.headerInjections, preserved.headerInjections)
+        assertEquals(advanced.queryInjections, preserved.queryInjections)
+
+        session.selectAuthMode(CustomConnectorAuthMode.None)
+        assertFalse(session.advancedApiPreserved)
+        val switched = session.buildWriteInput()
+        assertTrue(switched.fields.isEmpty())
+        assertTrue(switched.headerInjections.isEmpty())
+        assertTrue(switched.queryInjections.isEmpty())
+    }
+
+    @Test
+    fun oauthSessionTracksStoredSecretRetentionUnknownParamsPublicPkceAndBreakingEdits() {
+        val connector = oauthConnector()
+        val session = CustomConnectorEditorSession.forEdit(connector)
+        assertTrue(session.canKeepStoredClientSecret)
+        assertFalse(session.isDirty)
+        assertFalse(session.canSubmit)
+
+        // Display name edit preserves stored secret, unknown params, and does NOT disconnect OAuth.
+        session.displayName.setTextAndPlaceCursorAtEnd("OAuth API v2")
+        assertTrue(session.canSubmit)
+        val nonBreaking = session.buildWriteInput()
+        assertNull(nonBreaking.oauthConfig?.clientSecret)
+        assertEquals(
+            mapOf("custom_flag" to "yes", "resource" to "https://api.example.com"),
+            nonBreaking.oauthConfig?.authorizationParams,
+        )
+        assertFalse(session.disconnectsOAuthConnections(nonBreaking))
+
+        // Changing clientId invalidates stored secret retention until a new secret is entered.
+        session.oauthClientId.setTextAndPlaceCursorAtEnd("client-456")
+        assertFalse(session.canKeepStoredClientSecret)
+        assertFalse(session.canSubmit)
+        session.oauthClientSecret.setTextAndPlaceCursorAtEnd("new-secret")
+        assertTrue(session.canSubmit)
+        val breaking = session.buildWriteInput()
+        assertEquals("new-secret", breaking.oauthConfig?.clientSecret)
+        assertTrue(session.disconnectsOAuthConnections(breaking))
+
+        // Switching to public client locks PKCE to S256 and clears client secret.
+        session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.None)
+        assertEquals("", session.oauthClientSecret.text.toString())
+        assertEquals(CustomConnectorOAuthPkceMethod.S256, session.oauthPkce)
+        session.selectOAuthPkce(CustomConnectorOAuthPkceMethod.None)
+        assertEquals(CustomConnectorOAuthPkceMethod.S256, session.oauthPkce)
+        assertTrue(session.canSubmit)
+        val publicWrite = session.buildWriteInput()
+        assertNull(publicWrite.oauthConfig?.clientSecret)
+        assertEquals(CustomConnectorOAuthPkceMethod.S256, publicWrite.oauthConfig?.pkceMethod)
+        assertTrue(session.disconnectsOAuthConnections(publicWrite))
+    }
+
+    @Test
+    fun iconUpdatesDistinguishUnchangedRemoveAndSetAndAdoptUntouchedConcurrentReadbacks() {
+        val original = simpleHttpConnector(iconDataUrl = VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
+        val session = CustomConnectorEditorSession.forEdit(original)
+        assertEquals(CustomConnectorIconUpdate.Unchanged, session.buildWriteInput().iconUpdate)
+
+        // Untouched edit adopts newer confirmed baseline.
+        val serverUpdated = original.copy(displayName = "Billing API Server")
+        assertTrue(session.receiveConfirmed(serverUpdated))
+        assertEquals("Billing API Server", session.displayName.text.toString())
+        assertFalse(session.isDirty)
+
+        // Dirty edit keeps user input while updating baseline comparison.
+        session.setIcon(null)
+        assertTrue(session.isDirty)
+        assertEquals(CustomConnectorIconUpdate.Remove, session.buildWriteInput().iconUpdate)
+
+        val concurrentRename = serverUpdated.copy(displayName = "Billing API Concurrent")
+        assertTrue(session.receiveConfirmed(concurrentRename))
+        assertEquals("Billing API Server", session.displayName.text.toString())
+        assertNull(session.iconDataUrl)
+        assertNotNull(session.baseline)
+        assertEquals("Billing API Concurrent", session.baseline?.displayName)
+
+        session.setIcon(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
+        assertEquals(CustomConnectorIconUpdate.Unchanged, session.buildWriteInput().iconUpdate)
+        session.setIcon("data:image/png;base64,other")
+        assertEquals(
+            CustomConnectorIconUpdate.Set("data:image/png;base64,other"),
+            session.buildWriteInput().iconUpdate,
+        )
+    }
+
+    @Test
+    fun redirectUrlBuildsCanonicalCallbackPath() {
+        assertEquals(
+            "https://app.okou.ai/connectors/custom/callback",
+            customConnectorOAuthRedirectUrl("https://app.okou.ai"),
+        )
+        assertEquals(
+            "https://staging.vm0.ai/connectors/custom/callback",
+            customConnectorOAuthRedirectUrl("https://staging.vm0.ai/some/path?foo=bar"),
+        )
+    }
+}

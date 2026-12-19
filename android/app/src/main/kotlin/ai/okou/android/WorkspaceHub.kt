@@ -107,6 +107,9 @@ internal fun WorkspaceHubPane(
     onSelectConnectorScope: (ConnectorDirectoryScope) -> Unit,
     onSelectConnectorCategory: (String?) -> Unit,
     onSelectConnectorItem: (ConnectorEntry) -> Unit,
+    restoreCreateCustomConnectorFocus: Boolean = false,
+    onCreateCustomConnector: (() -> Unit)? = null,
+    onCreateCustomConnectorFocusRestored: () -> Unit = {},
 ) {
     val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
     val allKeyword =
@@ -162,6 +165,7 @@ internal fun WorkspaceHubPane(
     val workflowWriting = resolvedWorkflowState.writing
     val hubWriting =
         workflowWriting ||
+            connectorState.customEditor?.saving == true ||
             (connectorSelectedTarget != null &&
                 connectorState.permissionsOpen &&
                 connectorState.permissionSave == ConnectorPermissionSave.Saving)
@@ -242,7 +246,8 @@ internal fun WorkspaceHubPane(
             LocalDestinationInteractive.current &&
                 artifactSelectedId == null &&
                 workflowRoute.id == null &&
-                connectorSelectedTarget == null,
+                connectorSelectedTarget == null &&
+                connectorState.customEditor?.session?.isCreate != true,
         onOpenWorkflow = if (!searchWorkflowsAvailable) null else onOpenSearchWorkflow,
         onOpenArtifact = if (!searchArtifactsAvailable) null else onOpenSearchArtifact,
         onOpenConnector = if (!searchConnectorsAvailable) null else onOpenSearchConnector,
@@ -358,6 +363,14 @@ internal fun WorkspaceHubPane(
                 setScope = onSelectConnectorScope,
                 setCategory = onSelectConnectorCategory,
                 open = onSelectConnectorItem,
+                canCreateCustom =
+                    workspaceReady &&
+                        connectors != null &&
+                        !hubWriting &&
+                        connectorState.customEditor?.session?.isCreate != true,
+                onCreateCustom = onCreateCustomConnector,
+                restoreCreateCustomFocus = restoreCreateCustomConnectorFocus,
+                onCreateCustomFocusRestored = onCreateCustomConnectorFocusRestored,
             )
         },
     )

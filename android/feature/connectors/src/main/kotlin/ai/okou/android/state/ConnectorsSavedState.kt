@@ -64,3 +64,9 @@ fun rememberConnectorDirectory(
 @Composable
 internal fun rememberConnectorPermissionsOpen(targetKey: String): MutableState<Boolean> =
     rememberSaveable(targetKey) { mutableStateOf(false) }
+
+@Composable
+internal fun rememberConnectorEditorDiscardConfirmation(
+    editorKey: String,
+    active: Boolean,
+): MutableState<Boolean> = rememberSaveable(editorKey, active) { mutableStateOf(false) }

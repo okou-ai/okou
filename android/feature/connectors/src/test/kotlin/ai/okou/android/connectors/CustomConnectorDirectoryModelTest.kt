@@ -5,8 +5,11 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
 import ai.okou.android.FixtureCustomHeaderInjection
+import ai.okou.android.FixtureCustomOAuthConfig
+import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.state.ConnectorDirectoryScope
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -34,6 +37,10 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -767,5 +774,260 @@ internal class CustomConnectorDirectoryModelTest {
             assertTrue(model.deleteCustomConnector(CUSTOM_HTTP_ID))
             val deleted = model.await { it.action?.result == ConnectorResult.CustomDeleted }
             assertFalse(deleted.userCustomByTarget?.containsKey(target) == true)
+        }
+
+    @Test
+    fun createCustomConnectorSupportsHttpManualMcpAutomaticAndInlineInvalidPrefix() =
+        withCustomModel { fixture, model ->
+            model.await { it.customConnectors.data != null }
+
+            assertTrue(model.openCustomCreate())
+            val session = checkNotNull(model.uiState.value.customEditor?.session)
+            session.displayName.setTextAndPlaceCursorAtEnd("Payments API")
+            session.prefixesRaw.setTextAndPlaceCursorAtEnd("http://insecure.example.com")
+            session.selectAuthMode(CustomConnectorAuthMode.Manual)
+            session.addInjection()
+            session.setInjectionTarget(
+                session.injections[1].id,
+                CustomConnectorInjectionTarget.Query,
+            )
+            session.injections[1].nameState.setTextAndPlaceCursorAtEnd("env")
+            session.injections[1].valueTemplateState.setTextAndPlaceCursorAtEnd("prod")
+
+            model.pickCustomEditorIcon {
+                CustomConnectorIconResult.Success(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
+            }
+            model.await {
+                it.customEditor?.iconLoading == false &&
+                    it.customEditor.session.iconDataUrl == VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
+            }
+
+            // Invalid prefix URL routes to structured InvalidPrefix error without closing editor.
+            assertTrue(model.requestCustomEditorSave())
+            val invalid = model.await {
+                it.customEditor?.saving == false &&
+                    it.customEditor.problem == CustomConnectorSaveProblem.InvalidPrefix
+            }
+            assertNotNull(invalid.customEditor)
+
+            // Editing prefixes clears the inline error and retry succeeds.
+            session.prefixesRaw.setTextAndPlaceCursorAtEnd("https://payments.example.com/v1")
+            model.clearCustomEditorInvalidPrefix()
+            assertNull(model.uiState.value.customEditor?.problem)
+
+            assertTrue(model.requestCustomEditorSave())
+            val createdState = model.await {
+                it.customEditor == null && it.createdCustomConnector != null
+            }
+            val created = checkNotNull(createdState.createdCustomConnector)
+            assertEquals("Payments API", created.displayName)
+            assertEquals(CustomConnectorKind.Http, created.kind)
+            assertEquals(created.target, createdState.target)
+            assertTrue(createdState.userCustomByTarget?.containsKey(created.target) == true)
+
+            val wireCreate = fixture.customCreateWrites.last()
+            assertEquals(1, wireCreate["storageVersion"]?.jsonPrimitive?.content?.toInt())
+            assertEquals(
+                VALID_CUSTOM_CONNECTOR_PNG_DATA_URL,
+                wireCreate["iconDataUrl"]?.jsonPrimitive?.content,
+            )
+            assertEquals(
+                "Bearer {{secrets.secret}}",
+                wireCreate["headerInjections"]
+                    ?.jsonArray
+                    ?.firstOrNull()
+                    ?.jsonObject
+                    ?.get("valueTemplate")
+                    ?.jsonPrimitive
+                    ?.content,
+            )
+            assertEquals(
+                "env",
+                wireCreate["queryInjections"]
+                    ?.jsonArray
+                    ?.firstOrNull()
+                    ?.jsonObject
+                    ?.get("name")
+                    ?.jsonPrimitive
+                    ?.content,
+            )
+            model.consumeCreatedCustomConnector(created.id)
+            assertNull(model.uiState.value.createdCustomConnector)
+
+            // Create MCP Automatic connector as well.
+            assertTrue(model.openCustomCreate())
+            val mcpSession = checkNotNull(model.uiState.value.customEditor?.session)
+            mcpSession.selectKind(CustomConnectorKind.Mcp)
+            mcpSession.displayName.setTextAndPlaceCursorAtEnd("Docs MCP")
+            mcpSession.mcpEndpoint.setTextAndPlaceCursorAtEnd("https://mcp.example.com/mcp")
+            assertEquals(CustomConnectorAuthMode.Automatic, mcpSession.authMode)
+            assertTrue(model.requestCustomEditorSave())
+            val mcpCreated = model.await {
+                it.customEditor == null && it.createdCustomConnector != null
+            }
+            assertEquals(CustomConnectorKind.Mcp, mcpCreated.createdCustomConnector?.kind)
+            assertEquals(
+                CustomConnectorAuthMode.Automatic,
+                mcpCreated.createdCustomConnector?.authMode,
+            )
+        }
+
+    @Test
+    fun updateCustomConnectorHandlesIconOptionalityEditorPermissionsAndOAuthDisconnectConfirmation() =
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_HTTP_ID,
+                        slug = "_oauth_billing",
+                        displayName = "OAuth Billing",
+                        kind = "http",
+                        prefixTemplates = listOf("https://billing.example.com/v1"),
+                        authMode = "oauth",
+                        providerAdapter = "standard",
+                        iconDataUrl = VALID_CUSTOM_CONNECTOR_PNG_DATA_URL,
+                        accessMode = "editor",
+                        accessOwner = false,
+                        oauthConfig =
+                            FixtureCustomOAuthConfig(
+                                clientId = "client-1",
+                                authorizationUrl = "https://auth.example.com/authorize",
+                                tokenUrl = "https://auth.example.com/token",
+                                scopes = listOf("read"),
+                            ),
+                    ),
+                )
+                fixture.addCustomAccount(
+                    connectionId = CUSTOM_HTTP_ACCOUNT,
+                    customConnectorId = CUSTOM_HTTP_ID,
+                    name = "Prod OAuth",
+                    authMethod = "oauth",
+                )
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_MCP_ID,
+                        slug = "_viewer_mcp",
+                        displayName = "Viewer MCP",
+                        kind = "mcp",
+                        endpoint = "https://viewer.example.com/mcp",
+                        prefixTemplates = emptyList(),
+                        authMode = "none",
+                        accessMode = "viewer",
+                        accessOwner = false,
+                    ),
+                )
+            },
+        ) { fixture, model ->
+            // Non-owner viewer cannot open edit.
+            val viewerTarget = ConnectorTarget.Custom(CUSTOM_MCP_ID)
+            model.select(viewerTarget)
+            model.await { it.target == viewerTarget && it.detail.data?.customDefinition != null }
+            assertFalse(model.openCustomEdit(CUSTOM_MCP_ID))
+
+            // Non-owner editor CAN open edit.
+            val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
+            model.select(target)
+            model.await {
+                it.target == target &&
+                    it.detail.data?.customDefinition != null &&
+                    it.accounts.data?.size == 1
+            }
+            assertTrue(model.openCustomEdit(CUSTOM_HTTP_ID))
+            val session = checkNotNull(model.uiState.value.customEditor?.session)
+
+            // Non-breaking rename omits iconDataUrl and clientSecret, and does not ask for OAuth
+            // confirmation.
+            session.displayName.setTextAndPlaceCursorAtEnd("OAuth Billing v2")
+            assertTrue(model.requestCustomEditorSave())
+            model.await { it.customEditor == null }
+            val renameWrite = fixture.customUpdateWrites.last().second
+            assertFalse("iconDataUrl" in renameWrite)
+            assertFalse("storageVersion" in renameWrite)
+            assertFalse("skillMarkdown" in renameWrite)
+            assertFalse("clientSecret" in renameWrite["oauthConfig"]!!.jsonObject)
+            assertEquals("OAuth Billing v2", model.uiState.value.detail.data?.entry?.name)
+
+            // Removing icon sends explicit null, while rotating OAuth scopes triggers confirmation
+            // and disconnects accounts.
+            assertTrue(model.openCustomEdit(CUSTOM_HTTP_ID))
+            val breakingSession = checkNotNull(model.uiState.value.customEditor?.session)
+            model.removeCustomEditorIcon()
+            breakingSession.oauthScopesRaw.setTextAndPlaceCursorAtEnd("read write")
+            assertTrue(model.requestCustomEditorSave())
+            val pendingConfirm = model.await { it.customEditor?.oauthConfirmPending == true }
+            assertFalse(pendingConfirm.customEditor!!.saving)
+
+            model.dismissCustomEditorOAuthConfirm()
+            assertFalse(model.uiState.value.customEditor!!.oauthConfirmPending)
+
+            assertTrue(model.requestCustomEditorSave())
+            model.await { it.customEditor?.oauthConfirmPending == true }
+            assertTrue(model.confirmCustomEditorOAuthSave())
+            val updated = model.await {
+                it.customEditor == null && it.accounts.data?.isEmpty() == true
+            }
+            assertNull(updated.detail.data?.customDefinition?.iconDataUrl)
+            val removeWrite = fixture.customUpdateWrites.last().second
+            assertEquals(JsonNull, removeWrite["iconDataUrl"])
+        }
+
+    @Test
+    fun updateCustomConnectorReconciles403And404Failures() =
+        withCustomModel(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = CUSTOM_HTTP_ID,
+                        slug = "_billing",
+                        displayName = "Billing API",
+                        kind = "http",
+                        prefixTemplates = listOf("https://billing.example.com/v1"),
+                        authMode = "none",
+                        accessMode = "editor",
+                        accessOwner = false,
+                    ),
+                )
+            },
+        ) { fixture, model ->
+            val target = ConnectorTarget.Custom(CUSTOM_HTTP_ID)
+            model.select(target)
+            model.await { it.target == target && it.detail.data?.customDefinition != null }
+
+            assertTrue(model.openCustomEdit(CUSTOM_HTTP_ID))
+            val session = checkNotNull(model.uiState.value.customEditor?.session)
+            session.displayName.setTextAndPlaceCursorAtEnd("Billing Edited")
+
+            // Revoke edit access on server -> 403 surfaces Forbidden and refreshes baseline
+            // canEdit=false.
+            fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessMode = "viewer") }
+            assertTrue(model.requestCustomEditorSave())
+            val forbidden = model.await {
+                it.customEditor?.saving == false &&
+                    it.customEditor.problem == CustomConnectorSaveProblem.Forbidden &&
+                    it.customEditor.session.baseline?.canEdit == false
+            }
+            assertEquals(
+                "Billing Edited",
+                forbidden.customEditor?.session?.displayName?.text.toString(),
+            )
+
+            // Restore edit permission, then delete remotely -> 404 surfaces Unavailable and evicts
+            // from catalog.
+            fixture.updateCustomConnector(CUSTOM_HTTP_ID) { it.copy(accessMode = "editor") }
+            model.invalidateRealtime(
+                targets = setOf(target),
+                accountAccessChanged = false,
+                resync = false,
+            )
+            model.await { it.customEditor?.session?.baseline?.canEdit == true }
+
+            fixture.removeCustomConnector(CUSTOM_HTTP_ID)
+            assertTrue(model.requestCustomEditorSave())
+            val missing = model.await {
+                it.customEditor?.saving == false &&
+                    it.customEditor.problem == CustomConnectorSaveProblem.Unavailable &&
+                    it.userCustomByTarget?.containsKey(target) == false
+            }
+            assertEquals(ConnectorReadFailure.Unavailable, missing.detail.failure)
         }
 }

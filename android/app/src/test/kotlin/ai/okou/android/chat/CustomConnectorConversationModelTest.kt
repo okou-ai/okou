@@ -738,7 +738,8 @@ class CustomConnectorConversationModelTest {
         private fun connectorObjectJson(extraFields: String = ""): String {
             val icon = iconDataUrl?.let { """"$it"""" } ?: "null"
             val oauthConfig =
-                if (providerAdapter != null) """{"providerAdapter":"$providerAdapter"}"""
+                if (providerAdapter != null)
+                    """{"providerAdapter":"$providerAdapter","clientId":"client-id","authorizationUrl":"https://provider.example/oauth/authorize","tokenUrl":"https://provider.example/oauth/token","tokenEndpointAuthMethod":"client_secret_post","pkceMethod":"S256","scopes":["read"],"authorizationParams":{}}"""
                 else "null"
             val managedFields =
                 if (providerAdapter != null) {
@@ -748,7 +749,7 @@ class CustomConnectorConversationModelTest {
                     val configured = managedConfiguredFieldKeys.jsonStrings()
                     ""","connected":$managedConnected,"connectedAccountId":$accId,"missingRequiredFields":[$missing],"configuredFieldKeys":[$configured]"""
                 } else ""
-            return """{"id":"$customId","slug":"_crm","displayName":"$displayName","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":$icon,"authMode":"$authMode","oauthConfig":$oauthConfig,"fields":$fieldsJson,"headerInjections":[]$managedFields$extraFields}"""
+            return """{"id":"$customId","slug":"_crm","displayName":"$displayName","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":$icon,"authMode":"$authMode","oauthConfig":$oauthConfig,"fields":$fieldsJson,"headerInjections":[],"queryInjections":[]$managedFields$extraFields}"""
         }
 
         @Synchronized

@@ -3,6 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.ApiHeaders
+import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.connectors.ConnectorAccountConnectionStatus
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant1
 import ai.okou.android.api.generated.connectors.ConnectorAccountImpactQueryVariant1Kind
@@ -120,9 +121,23 @@ import ai.okou.android.api.generated.connectors.ConnectorsApi
 import ai.okou.android.api.generated.connectors.CustomConnector
 import ai.okou.android.api.generated.connectors.CustomConnectorAccessMode as WireCustomConnectorAccessMode
 import ai.okou.android.api.generated.connectors.CustomConnectorAuthMode as WireCustomConnectorAuthMode
+import ai.okou.android.api.generated.connectors.CustomConnectorAuthModeInput
+import ai.okou.android.api.generated.connectors.CustomConnectorCreateRequest
+import ai.okou.android.api.generated.connectors.CustomConnectorCreateRequestVariant1
+import ai.okou.android.api.generated.connectors.CustomConnectorCreateRequestVariant1Kind
+import ai.okou.android.api.generated.connectors.CustomConnectorCreateRequestVariant1Transport
+import ai.okou.android.api.generated.connectors.CustomConnectorCreateRequestVariant2
+import ai.okou.android.api.generated.connectors.CustomConnectorCreateRequestVariant2Kind
+import ai.okou.android.api.generated.connectors.CustomConnectorFieldInput
+import ai.okou.android.api.generated.connectors.CustomConnectorFieldInputKind
 import ai.okou.android.api.generated.connectors.CustomConnectorFieldKind as WireCustomConnectorFieldKind
+import ai.okou.android.api.generated.connectors.CustomConnectorHeaderInjectionInput
 import ai.okou.android.api.generated.connectors.CustomConnectorKind as WireCustomConnectorKind
-import ai.okou.android.api.generated.connectors.CustomConnectorOauthConfigProviderAdapter
+import ai.okou.android.api.generated.connectors.CustomConnectorOauthConfigInput
+import ai.okou.android.api.generated.connectors.CustomConnectorOauthPkceMethod as WireCustomConnectorOauthPkceMethod
+import ai.okou.android.api.generated.connectors.CustomConnectorOauthPkceMethodInput
+import ai.okou.android.api.generated.connectors.CustomConnectorOauthProviderAdapter as WireCustomConnectorOauthProviderAdapter
+import ai.okou.android.api.generated.connectors.CustomConnectorOauthProviderAdapterInput
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartRequest
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartRequestAccountVariant1
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartRequestAccountVariant1Intent
@@ -130,8 +145,17 @@ import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartRequest
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartRequestAccountVariant2Intent
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartVariant1
 import ai.okou.android.api.generated.connectors.CustomConnectorOauthStartVariant2
+import ai.okou.android.api.generated.connectors.CustomConnectorOauthTokenEndpointAuthMethod as WireCustomConnectorOauthTokenEndpointAuthMethod
+import ai.okou.android.api.generated.connectors.CustomConnectorOauthTokenEndpointAuthMethodInput
+import ai.okou.android.api.generated.connectors.CustomConnectorQueryInjectionInput
 import ai.okou.android.api.generated.connectors.CustomConnectorShareRequest
 import ai.okou.android.api.generated.connectors.CustomConnectorShareRequestMode
+import ai.okou.android.api.generated.connectors.CustomConnectorUpdateRequest
+import ai.okou.android.api.generated.connectors.CustomConnectorUpdateRequestVariant1
+import ai.okou.android.api.generated.connectors.CustomConnectorUpdateRequestVariant1Kind
+import ai.okou.android.api.generated.connectors.CustomConnectorUpdateRequestVariant1Transport
+import ai.okou.android.api.generated.connectors.CustomConnectorUpdateRequestVariant2
+import ai.okou.android.api.generated.connectors.CustomConnectorUpdateRequestVariant2Kind
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequest
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestAccountVariant1
 import ai.okou.android.api.generated.connectors.CustomConnectorValuesRequestAccountVariant1Intent
@@ -172,6 +196,72 @@ data class CustomConnectorAccess(
 data class CustomConnectorHeaderInjection(
     val name: String,
     val valueTemplate: String,
+)
+
+data class CustomConnectorQueryInjection(
+    val name: String,
+    val valueTemplate: String,
+)
+
+enum class CustomConnectorOAuthProviderAdapter {
+    Standard,
+    Feishu,
+}
+
+enum class CustomConnectorOAuthTokenEndpointAuthMethod {
+    None,
+    ClientSecretBasic,
+    ClientSecretPost,
+}
+
+enum class CustomConnectorOAuthPkceMethod {
+    None,
+    S256,
+}
+
+data class CustomConnectorOAuthConfig(
+    val providerAdapter: CustomConnectorOAuthProviderAdapter =
+        CustomConnectorOAuthProviderAdapter.Standard,
+    val clientId: String,
+    val authorizationUrl: String,
+    val tokenUrl: String,
+    val tokenEndpointAuthMethod: CustomConnectorOAuthTokenEndpointAuthMethod,
+    val pkceMethod: CustomConnectorOAuthPkceMethod,
+    val scopes: List<String> = emptyList(),
+    val authorizationParams: Map<String, String> = emptyMap(),
+)
+
+internal sealed interface CustomConnectorIconUpdate {
+    data object Unchanged : CustomConnectorIconUpdate
+
+    data object Remove : CustomConnectorIconUpdate
+
+    data class Set(val dataUrl: String) : CustomConnectorIconUpdate
+}
+
+internal data class CustomConnectorOAuthWriteInput(
+    val providerAdapter: CustomConnectorOAuthProviderAdapter,
+    val clientId: String,
+    val authorizationUrl: String,
+    val tokenUrl: String,
+    val tokenEndpointAuthMethod: CustomConnectorOAuthTokenEndpointAuthMethod,
+    val pkceMethod: CustomConnectorOAuthPkceMethod,
+    val scopes: List<String>,
+    val authorizationParams: Map<String, String>,
+    val clientSecret: String? = null,
+)
+
+internal data class CustomConnectorWriteInput(
+    val kind: CustomConnectorKind,
+    val displayName: String,
+    val iconUpdate: CustomConnectorIconUpdate,
+    val prefixTemplates: List<String>,
+    val endpoint: String?,
+    val authMode: CustomConnectorAuthMode,
+    val fields: List<CustomConnectorField>,
+    val headerInjections: List<CustomConnectorHeaderInjection>,
+    val queryInjections: List<CustomConnectorQueryInjection>,
+    val oauthConfig: CustomConnectorOAuthWriteInput?,
 )
 
 sealed interface ConnectorVisual {
@@ -381,9 +471,14 @@ data class CustomConnectorDefinition(
     val prefixTemplates: List<String> = emptyList(),
     val access: CustomConnectorAccess? = null,
     val headerInjections: List<CustomConnectorHeaderInjection> = emptyList(),
+    val queryInjections: List<CustomConnectorQueryInjection> = emptyList(),
+    val oauthConfig: CustomConnectorOAuthConfig? = null,
 ) {
     val target: ConnectorTarget.Custom
         get() = ConnectorTarget.Custom(id)
+
+    val canEdit: Boolean
+        get() = access?.let { it.owner || it.mode == CustomConnectorAccessMode.Editor } == true
 
     val customTargets: List<String>
         get() =
@@ -1379,6 +1474,35 @@ class ConnectorService(
             if (error.status == 404) null else throw error
         }
 
+    internal suspend fun createCustomConnector(
+        input: CustomConnectorWriteInput,
+    ): CustomConnectorDefinition {
+        val body = input.toCreateRequest()
+        val definition =
+            transport
+                .write(service, success = 201) { customConnectorCreate(it, body) }
+                .toDefinition()
+        if (definition.integrationManaged) {
+            throw ApiFailure.IncompatibleResponse()
+        }
+        return definition
+    }
+
+    internal suspend fun updateCustomConnector(
+        id: String,
+        input: CustomConnectorWriteInput,
+    ): CustomConnectorDefinition {
+        val body = input.toUpdateRequest()
+        val definition =
+            transport
+                .write(service, success = 200) { customConnectorUpdate(it, id, body) }
+                .toDefinition()
+        if (!definition.id.equals(id, ignoreCase = true) || definition.integrationManaged) {
+            throw ApiFailure.IncompatibleResponse()
+        }
+        return definition
+    }
+
     internal suspend fun shareCustomConnector(id: String, mode: CustomConnectorAccessMode) {
         val wireMode =
             when (mode) {
@@ -1585,8 +1709,38 @@ private fun ConnectorDetailConnectorAuthMethodsItem.toDomainOrNull(): ConnectorA
 }
 
 private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
+    val domainOAuthConfig = oauthConfig?.let { wire ->
+        CustomConnectorOAuthConfig(
+            providerAdapter =
+                when (wire.providerAdapter) {
+                    WireCustomConnectorOauthProviderAdapter.STANDARD ->
+                        CustomConnectorOAuthProviderAdapter.Standard
+                    WireCustomConnectorOauthProviderAdapter.FEISHU ->
+                        CustomConnectorOAuthProviderAdapter.Feishu
+                },
+            clientId = wire.clientId,
+            authorizationUrl = wire.authorizationUrl,
+            tokenUrl = wire.tokenUrl,
+            tokenEndpointAuthMethod =
+                when (wire.tokenEndpointAuthMethod) {
+                    WireCustomConnectorOauthTokenEndpointAuthMethod.NONE ->
+                        CustomConnectorOAuthTokenEndpointAuthMethod.None
+                    WireCustomConnectorOauthTokenEndpointAuthMethod.CLIENT_SECRET_BASIC ->
+                        CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretBasic
+                    WireCustomConnectorOauthTokenEndpointAuthMethod.CLIENT_SECRET_POST ->
+                        CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost
+                },
+            pkceMethod =
+                when (wire.pkceMethod) {
+                    WireCustomConnectorOauthPkceMethod.NONE -> CustomConnectorOAuthPkceMethod.None
+                    WireCustomConnectorOauthPkceMethod.S256 -> CustomConnectorOAuthPkceMethod.S256
+                },
+            scopes = wire.scopes,
+            authorizationParams = wire.authorizationParams,
+        )
+    }
     val integrationManaged =
-        oauthConfig?.providerAdapter == CustomConnectorOauthConfigProviderAdapter.FEISHU
+        domainOAuthConfig?.providerAdapter == CustomConnectorOAuthProviderAdapter.Feishu
     val isConnected = connected
     val missing = missingRequiredFields
     val configured = configuredFieldKeys
@@ -1652,5 +1806,149 @@ private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
             headerInjections.map { injection ->
                 CustomConnectorHeaderInjection(injection.name, injection.valueTemplate)
             },
+        queryInjections =
+            queryInjections.map { injection ->
+                CustomConnectorQueryInjection(injection.name, injection.valueTemplate)
+            },
+        oauthConfig = domainOAuthConfig,
     )
 }
+
+private fun CustomConnectorWriteInput.toCreateRequest(): CustomConnectorCreateRequest {
+    val wireIcon = iconUpdate.toWire()
+    val wireFields = fields.map(CustomConnectorField::toWireInput)
+    val wireHeaders = headerInjections.map(CustomConnectorHeaderInjection::toWireInput)
+    val wireQueries = queryInjections.map(CustomConnectorQueryInjection::toWireInput)
+    val wireAuthMode = authMode.toWireInput()
+    val wireOAuth = oauthConfig?.toWireInput()
+    return when (kind) {
+        CustomConnectorKind.Mcp ->
+            CustomConnectorCreateRequestVariant1(
+                iconDataUrl = wireIcon,
+                displayName = displayName,
+                fields = wireFields,
+                headerInjections = wireHeaders,
+                queryInjections = wireQueries,
+                authMode = wireAuthMode,
+                oauthConfig = wireOAuth,
+                storageVersion = 1L,
+                kind = CustomConnectorCreateRequestVariant1Kind.MCP,
+                endpoint = checkNotNull(endpoint),
+                transport = CustomConnectorCreateRequestVariant1Transport.STREAMABLE_HTTP,
+            )
+        CustomConnectorKind.Http ->
+            CustomConnectorCreateRequestVariant2(
+                iconDataUrl = wireIcon,
+                displayName = displayName,
+                fields = wireFields,
+                headerInjections = wireHeaders,
+                queryInjections = wireQueries,
+                authMode = wireAuthMode,
+                oauthConfig = wireOAuth,
+                storageVersion = 1L,
+                kind = CustomConnectorCreateRequestVariant2Kind.HTTP,
+                prefixTemplates = prefixTemplates,
+            )
+    }
+}
+
+private fun CustomConnectorWriteInput.toUpdateRequest(): CustomConnectorUpdateRequest {
+    val wireIcon = iconUpdate.toWire()
+    val wireFields = fields.map(CustomConnectorField::toWireInput)
+    val wireHeaders = headerInjections.map(CustomConnectorHeaderInjection::toWireInput)
+    val wireQueries = queryInjections.map(CustomConnectorQueryInjection::toWireInput)
+    val wireAuthMode = authMode.toWireInput()
+    val wireOAuth = oauthConfig?.toWireInput()
+    return when (kind) {
+        CustomConnectorKind.Mcp ->
+            CustomConnectorUpdateRequestVariant1(
+                iconDataUrl = wireIcon,
+                displayName = displayName,
+                fields = wireFields,
+                headerInjections = wireHeaders,
+                queryInjections = wireQueries,
+                authMode = wireAuthMode,
+                oauthConfig = wireOAuth,
+                kind = CustomConnectorUpdateRequestVariant1Kind.MCP,
+                endpoint = checkNotNull(endpoint),
+                transport = CustomConnectorUpdateRequestVariant1Transport.STREAMABLE_HTTP,
+            )
+        CustomConnectorKind.Http ->
+            CustomConnectorUpdateRequestVariant2(
+                iconDataUrl = wireIcon,
+                displayName = displayName,
+                fields = wireFields,
+                headerInjections = wireHeaders,
+                queryInjections = wireQueries,
+                authMode = wireAuthMode,
+                oauthConfig = wireOAuth,
+                kind = CustomConnectorUpdateRequestVariant2Kind.HTTP,
+                prefixTemplates = prefixTemplates,
+            )
+    }
+}
+
+private fun CustomConnectorIconUpdate.toWire(): CanonicalOptional<String?> =
+    when (this) {
+        CustomConnectorIconUpdate.Unchanged -> CanonicalOptional.Absent
+        CustomConnectorIconUpdate.Remove -> CanonicalOptional.Present(null)
+        is CustomConnectorIconUpdate.Set -> CanonicalOptional.Present(dataUrl)
+    }
+
+private fun CustomConnectorAuthMode.toWireInput(): CustomConnectorAuthModeInput =
+    when (this) {
+        CustomConnectorAuthMode.None -> CustomConnectorAuthModeInput.NONE
+        CustomConnectorAuthMode.Manual -> CustomConnectorAuthModeInput.MANUAL
+        CustomConnectorAuthMode.OAuth -> CustomConnectorAuthModeInput.OAUTH
+        CustomConnectorAuthMode.Automatic -> CustomConnectorAuthModeInput.AUTOMATIC
+    }
+
+private fun CustomConnectorField.toWireInput(): CustomConnectorFieldInput =
+    CustomConnectorFieldInput(
+        key = key,
+        label = label,
+        kind =
+            when (kind) {
+                CustomConnectorFieldKind.Secret -> CustomConnectorFieldInputKind.SECRET
+                CustomConnectorFieldKind.Variable -> CustomConnectorFieldInputKind.VARIABLE
+            },
+        required = required,
+        description = description,
+    )
+
+private fun CustomConnectorHeaderInjection.toWireInput(): CustomConnectorHeaderInjectionInput =
+    CustomConnectorHeaderInjectionInput(name = name, valueTemplate = valueTemplate)
+
+private fun CustomConnectorQueryInjection.toWireInput(): CustomConnectorQueryInjectionInput =
+    CustomConnectorQueryInjectionInput(name = name, valueTemplate = valueTemplate)
+
+private fun CustomConnectorOAuthWriteInput.toWireInput(): CustomConnectorOauthConfigInput =
+    CustomConnectorOauthConfigInput(
+        providerAdapter =
+            when (providerAdapter) {
+                CustomConnectorOAuthProviderAdapter.Standard ->
+                    CustomConnectorOauthProviderAdapterInput.STANDARD
+                CustomConnectorOAuthProviderAdapter.Feishu ->
+                    CustomConnectorOauthProviderAdapterInput.FEISHU
+            },
+        clientId = clientId,
+        authorizationUrl = authorizationUrl,
+        tokenUrl = tokenUrl,
+        tokenEndpointAuthMethod =
+            when (tokenEndpointAuthMethod) {
+                CustomConnectorOAuthTokenEndpointAuthMethod.None ->
+                    CustomConnectorOauthTokenEndpointAuthMethodInput.NONE
+                CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretBasic ->
+                    CustomConnectorOauthTokenEndpointAuthMethodInput.CLIENT_SECRET_BASIC
+                CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost ->
+                    CustomConnectorOauthTokenEndpointAuthMethodInput.CLIENT_SECRET_POST
+            },
+        pkceMethod =
+            when (pkceMethod) {
+                CustomConnectorOAuthPkceMethod.None -> CustomConnectorOauthPkceMethodInput.NONE
+                CustomConnectorOAuthPkceMethod.S256 -> CustomConnectorOauthPkceMethodInput.S256
+            },
+        scopes = scopes,
+        authorizationParams = authorizationParams,
+        clientSecret = clientSecret,
+    )

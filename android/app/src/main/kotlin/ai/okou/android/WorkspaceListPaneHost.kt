@@ -63,13 +63,14 @@ internal fun WorkspaceListSearchFieldHost(
     if (search) {
         val connectorNavigation = frame.connectorNavigation
         val selectedHubDetail = frame.hub.selectedHubDetail
-        val savingPermissions by
+        val savingConnector by
             remember(connectorNavigation, selectedHubDetail) {
                 derivedStateOf(structuralEqualityPolicy()) {
                     selectedHubDetail == HubDetailKind.Connector &&
                         connectorNavigation?.value?.let {
-                            it.permissionsOpen &&
-                                it.permissionSave == ConnectorPermissionSave.Saving
+                            it.customEditor?.saving == true ||
+                                (it.permissionsOpen &&
+                                    it.permissionSave == ConnectorPermissionSave.Saving)
                         } == true
                 }
             }
@@ -78,7 +79,7 @@ internal fun WorkspaceListSearchFieldHost(
             retainLivePageContent(listSearch, frame.activeHubSearch),
             chrome.searchInputFocus,
             enabled =
-                !savingPermissions && workflowGuards?.let { !it.editing && !it.writing } != false,
+                !savingConnector && workflowGuards?.let { !it.editing && !it.writing } != false,
             focusOnEntry = chrome.focusSearch,
             onFocused = { chrome.focusSearch = false },
             onInputFocusGained = {
@@ -148,7 +149,8 @@ internal fun WorkspaceListPaneHost(
                             interactive &&
                                 hub.hubSelectedArtifactId == null &&
                                 frame.workflowRoute.id == null &&
-                                hub.hubSelectedConnectorTarget == null,
+                                hub.hubSelectedConnectorTarget == null &&
+                                !hub.hubCreatingCustomConnector,
                     )
                     .testTag("chat_search")
             } else modifier,
@@ -247,6 +249,9 @@ internal fun WorkspaceListPaneHost(
                 onSelectConnectorScope = actions::selectConnectorScope,
                 onSelectConnectorCategory = actions::selectConnectorCategory,
                 onSelectConnectorItem = actions::selectConnectorItem,
+                restoreCreateCustomConnectorFocus = chrome.restoreCreateCustomFocus,
+                onCreateCustomConnector = actions::openNewCustomConnector,
+                onCreateCustomConnectorFocusRestored = { chrome.restoreCreateCustomFocus = false },
             )
         } else {
             WorkspaceChatListPane(

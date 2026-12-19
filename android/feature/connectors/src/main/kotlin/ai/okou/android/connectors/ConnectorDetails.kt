@@ -103,7 +103,9 @@ fun ConnectorDetails(
     startupRecovery: (@Composable () -> Unit)? = null,
     scroll: ScrollState = rememberScrollState(),
     permissionsFocus: FocusRequester = remember { FocusRequester() },
+    moreFocus: FocusRequester = remember { FocusRequester() },
     onOpenPermissions: () -> Unit = {},
+    onEditCustom: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     onCustomDeleted: (() -> Unit)? = null,
 ) {
@@ -180,7 +182,6 @@ fun ConnectorDetails(
     var restoreActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
     val accountFocus = remember { FocusRequester() }
     val addFocus = remember { FocusRequester() }
-    val moreFocus = remember { FocusRequester() }
     val renameFocus = remember { FocusRequester() }
     val primaryAccountFocus = remember { FocusRequester() }
     val disconnectFocus = remember { FocusRequester() }
@@ -200,7 +201,12 @@ fun ConnectorDetails(
     val customDefinition =
         detail?.customDefinition
             ?: (state.target as? ConnectorTarget.Custom)?.let { state.userCustomByTarget?.get(it) }
+    val canEditCustom =
+        customDefinition?.canEdit == true &&
+            !customDefinition.integrationManaged &&
+            !detailUnavailable
     val canManageCustom = customDefinition?.access?.owner == true && !detailUnavailable
+    val showsMoreCustom = canEditCustom || canManageCustom
     val confirmingDelete = deleteSessionName != null
     val showsProactiveReconnect =
         displayedAccount != null &&
@@ -229,6 +235,14 @@ fun ConnectorDetails(
                 showsAddAccount && state.accounts.data != null -> addFocus.requestFocus()
             }
         }
+    }
+
+    fun openEditCustom() {
+        val definition = customDefinition ?: return
+        if (!definition.canEdit || definition.integrationManaged || !actionsEnabled || busy) return
+        menuDismissToken++
+        model.dismissAction()
+        onEditCustom()
     }
 
     fun openShareSheet() {
@@ -304,10 +318,10 @@ fun ConnectorDetails(
             }
         }
     }
-    LaunchedWhenInteractive(restoreMoreFocus, panel, confirmingDelete, canManageCustom) {
+    LaunchedWhenInteractive(restoreMoreFocus, panel, confirmingDelete, showsMoreCustom) {
         if (!restoreMoreFocus || panel != null || confirmingDelete) return@LaunchedWhenInteractive
         restoreMoreFocus = false
-        if (canManageCustom) moreFocus.requestFocus()
+        if (showsMoreCustom) moreFocus.requestFocus()
     }
 
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
@@ -385,13 +399,16 @@ fun ConnectorDetails(
                 onBack = onBack,
                 backEnabled = !busy,
                 actions =
-                    if (!canManageCustom || earlyEmptyBody) null
+                    if (!showsMoreCustom || earlyEmptyBody) null
                     else
                         ({
                             CustomConnectorOverflowMenu(
                                 enabled = actionsEnabled && !busy && state.canChangeDefinition,
                                 dismissToken = menuDismissToken,
                                 focusRequester = moreFocus,
+                                canEdit = canEditCustom,
+                                canManage = canManageCustom,
+                                onEdit = ::openEditCustom,
                                 onShare = ::openShareSheet,
                                 onDelete = ::openDeleteDialog,
                             )
@@ -464,11 +481,14 @@ fun ConnectorDetails(
                                     )
                                 }
                             }
-                            if (wide && canManageCustom) {
+                            if (wide && showsMoreCustom) {
                                 CustomConnectorOverflowMenu(
                                     enabled = actionsEnabled && !busy && state.canChangeDefinition,
                                     dismissToken = menuDismissToken,
                                     focusRequester = moreFocus,
+                                    canEdit = canEditCustom,
+                                    canManage = canManageCustom,
+                                    onEdit = ::openEditCustom,
                                     onShare = ::openShareSheet,
                                     onDelete = ::openDeleteDialog,
                                 )
@@ -913,6 +933,9 @@ private fun CustomConnectorOverflowMenu(
     enabled: Boolean,
     dismissToken: Int,
     focusRequester: FocusRequester,
+    canEdit: Boolean,
+    canManage: Boolean,
+    onEdit: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -926,23 +949,41 @@ private fun CustomConnectorOverflowMenu(
                     items =
                         if (!expanded) emptyList()
                         else
-                            listOf(
-                                WorkspaceMenuItem(
-                                    label = stringResource(R.string.connector_custom_share),
-                                    onClick = {
-                                        dismiss()
-                                        onShare()
-                                    },
-                                ),
-                                WorkspaceMenuItem(
-                                    label = stringResource(R.string.connector_custom_delete),
-                                    destructive = true,
-                                    onClick = {
-                                        dismiss()
-                                        onDelete()
-                                    },
-                                ),
-                            ),
+                            buildList {
+                                if (canEdit) {
+                                    add(
+                                        WorkspaceMenuItem(
+                                            label = stringResource(R.string.connector_custom_edit),
+                                            onClick = {
+                                                dismiss()
+                                                onEdit()
+                                            },
+                                        ),
+                                    )
+                                }
+                                if (canManage) {
+                                    add(
+                                        WorkspaceMenuItem(
+                                            label = stringResource(R.string.connector_custom_share),
+                                            onClick = {
+                                                dismiss()
+                                                onShare()
+                                            },
+                                        ),
+                                    )
+                                    add(
+                                        WorkspaceMenuItem(
+                                            label =
+                                                stringResource(R.string.connector_custom_delete),
+                                            destructive = true,
+                                            onClick = {
+                                                dismiss()
+                                                onDelete()
+                                            },
+                                        ),
+                                    )
+                                }
+                            },
                     close = dismiss,
                 )
             },

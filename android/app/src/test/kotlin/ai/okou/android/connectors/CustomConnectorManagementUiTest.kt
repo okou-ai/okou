@@ -60,7 +60,7 @@ class CustomConnectorManagementUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun onlyOwnersSeeMoreMenuWhileViewersAndNonOwnerEditorsDoNot() =
+    fun ownersSeeEditShareDeleteEditorsSeeEditOnlyAndViewersSeeNoMoreMenu() =
         withHub(
             initialType = WorkspaceSearchType.Connectors,
             configure = ::seedOwnershipFixture,
@@ -77,18 +77,27 @@ class CustomConnectorManagementUiTest {
             compose.onNodeWithTag("connector-more-actions").assertDoesNotExist()
             compose.onNodeWithContentDescription("Back").performClick()
 
-            // Non-owner editor does not see More menu.
+            // Non-owner editor sees More menu with Edit only (no Share or Delete).
             compose.waitUntilAtLeastOneExists(hasTestTag(editorTag), 10_000)
             compose.onNodeWithTag(editorTag).performScrollTo().performClick()
             compose.waitUntilAtLeastOneExists(hasText("Workspace · Can edit"), 10_000)
-            compose.onNodeWithTag("connector-more-actions").assertDoesNotExist()
+            compose.waitUntilAtLeastOneExists(hasTestTag("connector-more-actions"), 10_000)
+            compose.onNodeWithTag("connector-more-actions").performClick()
+            compose.onNode(hasText("Edit") and hasAnyAncestor(isPopup())).assertIsDisplayed()
+            compose.onNode(hasText("Share") and hasAnyAncestor(isPopup())).assertDoesNotExist()
+            compose.onNode(hasText("Delete") and hasAnyAncestor(isPopup())).assertDoesNotExist()
+            compose.activityRule.scenario.onActivity {
+                it.onBackPressedDispatcher.onBackPressed()
+            }
+            compose.waitForIdle()
             compose.onNodeWithContentDescription("Back").performClick()
 
-            // Owner sees More menu with Share and Delete actions.
+            // Owner sees More menu with Edit, Share, and Delete actions.
             compose.waitUntilAtLeastOneExists(hasTestTag(ownerTag), 10_000)
             compose.onNodeWithTag(ownerTag).performScrollTo().performClick()
             compose.waitUntilAtLeastOneExists(hasTestTag("connector-more-actions"), 10_000)
             compose.onNodeWithTag("connector-more-actions").performClick()
+            compose.onNode(hasText("Edit") and hasAnyAncestor(isPopup())).assertIsDisplayed()
             compose.onNode(hasText("Share") and hasAnyAncestor(isPopup())).assertIsDisplayed()
             compose.onNode(hasText("Delete") and hasAnyAncestor(isPopup())).assertIsDisplayed()
         }

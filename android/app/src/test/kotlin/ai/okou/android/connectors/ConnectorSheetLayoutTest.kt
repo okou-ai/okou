@@ -307,11 +307,17 @@ class ConnectorSheetLayoutTest {
                         .bottom
                         .toDp()
                 }
+            val searchBar = compose.onNodeWithTag("chat_search_bar").getUnclippedBoundsInRoot()
+            val newAction = compose.onNodeWithTag("connector-new-custom")
+            newAction.assertIsDisplayed().assertIsEnabled()
+            val newLabelBounds =
+                compose.onNodeWithText("New", useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertEquals(16.dp, connectedBounds.left)
-            assertEquals(8.dp, connectedBounds.top - tabTouchBottom)
-            assertEquals(
-                8.dp,
-                connectedRowInitial.getUnclippedBoundsInRoot().top - connectedBounds.bottom,
+            assertEquals(searchBar.right, newLabelBounds.right)
+            assertTrue(connectedBounds.top > tabTouchBottom)
+            assertTrue(connectedRowInitial.getUnclippedBoundsInRoot().top > connectedBounds.bottom)
+            assertTrue(
+                connectedRowInitial.getUnclippedBoundsInRoot().top - tabTouchBottom >= 48.dp,
             )
             assertTrue(
                 recommendedBounds.top > connectedRowInitial.getUnclippedBoundsInRoot().bottom,

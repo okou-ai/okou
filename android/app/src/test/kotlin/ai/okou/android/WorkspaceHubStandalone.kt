@@ -17,6 +17,8 @@ import ai.okou.android.connectors.ConnectorDetailHost
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.connectors.CustomConnectorDefinition
+import ai.okou.android.connectors.CustomConnectorIconResult
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.DirectoryOpeningRow
@@ -33,6 +35,7 @@ import ai.okou.android.workflows.WorkflowDetailHost
 import ai.okou.android.workflows.WorkflowModel
 import ai.okou.android.workflows.WorkflowUseTarget
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.foundation.background
@@ -88,6 +91,8 @@ internal fun WorkspaceHubStandalone(
     onCreateWorkflow: (Boolean) -> Unit = {},
     onUseWorkflow: (WorkflowUseTarget, Boolean) -> Unit = { _, _ -> },
     onViewConnection: ((String, String?) -> Unit)? = null,
+    onPickCustomIcon: (((Uri?) -> Unit) -> Unit)? = null,
+    normalizeCustomIcon: (suspend (Uri) -> CustomConnectorIconResult)? = null,
 ) {
     val searchState = rememberChatSearchHost(initialType = initialType).visit
     val artifactPage =
@@ -216,9 +221,13 @@ internal fun WorkspaceHubStandalone(
 
     val connectorsAllSearchOpen =
         searchState.type == WorkspaceSearchType.All && searchState.keyword.isNotEmpty()
+    val creatingCustomConnector = connectorState.customEditor?.session?.isCreate == true
+    val pendingCreatedConnectorTarget = connectorState.createdCustomConnector?.target
+    val effectiveConnectorTarget = connectorDirectory.target ?: pendingCreatedConnectorTarget
     val connectorsOpen =
         searchState.type == WorkspaceSearchType.Connectors ||
-            connectorDirectory.target != null ||
+            effectiveConnectorTarget != null ||
+            creatingCustomConnector ||
             connectorsAllSearchOpen
     val connectorsLoadBrowse = searchState.type == WorkspaceSearchType.Connectors
     val connectorsLoadCustom = connectorsLoadBrowse || connectorsAllSearchOpen
@@ -248,8 +257,8 @@ internal fun WorkspaceHubStandalone(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (connectorsOpen) connectors?.resume()
     }
-    LaunchedEffect(connectors, connectorsOpen, connectorDirectory.target) {
-        if (connectorsOpen) connectors?.select(connectorDirectory.target)
+    LaunchedEffect(connectors, connectorsOpen, effectiveConnectorTarget) {
+        if (connectorsOpen) connectors?.select(effectiveConnectorTarget)
     }
     LaunchedEffect(connectors, connectorsOpen, connectorBrowseFilter) {
         if (connectorsOpen) connectors?.setFilter(connectorBrowseFilter)
@@ -260,7 +269,8 @@ internal fun WorkspaceHubStandalone(
             mutableStateOf(connectorDirectory.scope)
         }
     val connectorDirectoryVisible =
-        connectorsLoadBrowse && (wide || connectorDirectory.target == null)
+        connectorsLoadBrowse &&
+            (wide || (effectiveConnectorTarget == null && !creatingCustomConnector))
     LaunchedEffect(connectors, connectorDirectory.scope, connectorDirectoryVisible) {
         if (!connectorDirectoryVisible) {
             enteredConnectorDirectory = false
@@ -274,7 +284,16 @@ internal fun WorkspaceHubStandalone(
     }
 
     var pendingDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingConnectorEditorExit by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var restoreCreateCustomFocus by remember { mutableStateOf(false) }
     fun guardWorkflowEdit(action: () -> Unit): Boolean {
+        val customEditor = connectorModelState?.value?.customEditor
+        if (customEditor?.saving == true) return false
+        if (customEditor?.session?.isDirty == true) {
+            pendingConnectorEditorExit = action
+            return false
+        }
+        if (customEditor != null) connectors?.closeCustomEditor()
         val current = workflowInput?.value
         if (current?.writing == true) return false
         if (current?.hasUnsavedEdits == true) {
@@ -349,6 +368,19 @@ internal fun WorkspaceHubStandalone(
     fun closeConnectorDetail() {
         focus.clearFocus()
         keyboard?.hide()
+        if (connectorModelState?.value?.customEditor?.session?.isCreate == true) {
+            pendingConnectorEditorExit = null
+            connectors?.closeCustomEditor()
+            if (searchState.type == WorkspaceSearchType.Connectors) {
+                restoreCreateCustomFocus = true
+                if (!wide) {
+                    enteredConnectorDirectory = true
+                    enteredConnectorScope = connectorDirectory.scope
+                    connectors?.enterDirectoryTab(connectorDirectory.scope)
+                }
+            }
+            return
+        }
         val target = connectorDirectory.target
         if (
             target != null &&
@@ -377,6 +409,36 @@ internal fun WorkspaceHubStandalone(
         }
     }
 
+    fun openNewCustomConnector() {
+        val model = connectors ?: return
+        if (!actionsEnabled) return
+        if (model.uiState.value.customEditor?.session?.isCreate == true) return
+        guardWorkflowEdit {
+            searchState.cancelComposition()
+            connectorReturnFocus.cancel()
+            pendingConnectorEditorExit = null
+            connectorOpeningRow = null
+            if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
+            keyboard?.hide()
+            connectorDirectory.target = null
+            model.select(null)
+            model.openCustomCreate()
+        }
+    }
+
+    fun selectCreatedCustomConnector(created: CustomConnectorDefinition) {
+        pendingConnectorEditorExit = null
+        connectorOpeningRow = null
+        connectorDirectory.target = created.target
+        if (connectorDirectory.scope == ConnectorDirectoryScope.Connected) {
+            connectorDirectory.scope = ConnectorDirectoryScope.Custom
+            connectorDirectory.category = null
+        } else if (connectorDirectory.category != null) {
+            connectorDirectory.category = null
+        }
+        connectors?.select(created.target, created.toConnectorEntry())
+    }
+
     fun clearDeletedConnectorDetail() {
         focus.clearFocus()
         keyboard?.hide()
@@ -403,7 +465,7 @@ internal fun WorkspaceHubStandalone(
     val activeDetail: HubDetailKind? =
         when {
             workflowRoute.id != null -> HubDetailKind.Workflow
-            connectorDirectory.target != null -> HubDetailKind.Connector
+            effectiveConnectorTarget != null || creatingCustomConnector -> HubDetailKind.Connector
             artifactPage.selectedId != null -> HubDetailKind.Artifact
             wide && searchState.type == WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
             wide && searchState.type == WorkspaceSearchType.Connectors -> HubDetailKind.Connector
@@ -413,16 +475,29 @@ internal fun WorkspaceHubStandalone(
     val phoneDetailVisible =
         !wide &&
             (workflowRoute.id != null ||
-                connectorDirectory.target != null ||
+                effectiveConnectorTarget != null ||
+                creatingCustomConnector ||
                 artifactPage.selectedId != null)
+    val connectorEditorOwnsBack =
+        connectorState.customEditor?.let { editor ->
+            when {
+                creatingCustomConnector && editor.session.isCreate ->
+                    editor.saving || editor.session.isDirty
+                effectiveConnectorTarget is ConnectorTarget.Custom &&
+                    editor.session.editingId == effectiveConnectorTarget.id -> true
+                else -> false
+            }
+        } == true
 
     val workflowHandlesBack =
         activeDetail == HubDetailKind.Workflow &&
             (!wide ||
                 searchState.type == WorkspaceSearchType.All ||
                 workflowInput?.value?.isEditing == true)
-    BackHandler(enabled = !phoneDetailVisible && !workflowHandlesBack) {
-        if (wide && artifactPage.selectedId != null) {
+    BackHandler(enabled = !phoneDetailVisible && !workflowHandlesBack && !connectorEditorOwnsBack) {
+        if (wide && creatingCustomConnector) {
+            closeConnectorDetail()
+        } else if (wide && artifactPage.selectedId != null) {
             closeArtifactDetail()
         } else {
             guardWorkflowEdit { onClose() }
@@ -445,7 +520,8 @@ internal fun WorkspaceHubStandalone(
                         active =
                             artifactPage.selectedId == null &&
                                 workflowRoute.id == null &&
-                                connectorDirectory.target == null,
+                                effectiveConnectorTarget == null &&
+                                !creatingCustomConnector,
                     )
                     .testTag("chat_search"),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -634,6 +710,9 @@ internal fun WorkspaceHubStandalone(
                             connectors?.select(entry.target, entry)
                         }
                     },
+                    restoreCreateCustomConnectorFocus = restoreCreateCustomFocus,
+                    onCreateCustomConnector = ::openNewCustomConnector,
+                    onCreateCustomConnectorFocusRestored = { restoreCreateCustomFocus = false },
                 )
             }
         },
@@ -686,13 +765,16 @@ internal fun WorkspaceHubStandalone(
                     }
                 HubDetailKind.Connector ->
                     Box(detailModifier) {
-                        if (!wide || searchState.type == WorkspaceSearchType.All) {
+                        if (
+                            (!wide || searchState.type == WorkspaceSearchType.All) &&
+                                !connectorEditorOwnsBack
+                        ) {
                             BackHandler(onBack = ::closeConnectorDetail)
                         }
                         ConnectorDetailHost(
                             model = connectors,
                             state = connectorState,
-                            selected = connectorDirectory.target,
+                            selected = effectiveConnectorTarget,
                             filter = connectorBrowseFilter,
                             scope = connectorDirectory.scope,
                             wide = wide,
@@ -700,6 +782,13 @@ internal fun WorkspaceHubStandalone(
                             actionsEnabled = actionsEnabled,
                             startupRecovery = startupRecovery,
                             onBack = ::closeConnectorDetail,
+                            pendingEditorExit = pendingConnectorEditorExit,
+                            dismissEditorExit = { pendingConnectorEditorExit = null },
+                            onCustomCreated = ::selectCreatedCustomConnector,
+                            webOrigin = BuildConfig.WEB_ORIGIN,
+                            handleCleanCreateBack = false,
+                            onPickCustomIcon = onPickCustomIcon,
+                            normalizeCustomIcon = normalizeCustomIcon,
                             onDeleted = ::clearDeletedConnectorDetail,
                         )
                     }

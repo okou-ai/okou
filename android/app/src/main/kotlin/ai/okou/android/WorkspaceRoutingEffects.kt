@@ -450,6 +450,13 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     LaunchedEffect(connectors, hub.connectorsOpen, hub.selectedConnector) {
         if (hub.connectorsOpen) connectors?.select(hub.selectedConnector)
     }
+    val pendingCreatedCustom = state.connectorNavigation?.value?.createdCustomConnector
+    LaunchedEffect(connectors, pendingCreatedCustom?.id) {
+        if (connectors != null && pendingCreatedCustom != null) {
+            connectors.consumeCreatedCustomConnector(pendingCreatedCustom.id)
+            state.actions.selectCreatedCustomConnector(pendingCreatedCustom)
+        }
+    }
     val activeConnectorFilter = hub.connectorBrowseFilter.takeIf { hub.searchActive }
     LaunchedEffect(connectors, hub.connectorsOpen, activeConnectorFilter) {
         if (hub.connectorsOpen) connectors?.setFilter(activeConnectorFilter)
@@ -1064,6 +1071,7 @@ internal fun rememberWorkspaceBackNavigation(
     val target = state.target
     val linkedFrom = state.linkedFrom
     val connectorPermissionsOpen = state.connectorPermissionsOpen
+    val connectorEditorOwnsBack = state.connectorEditorOwnsBack
 
     val directTool = hub.showingDirectWorkflow || showingDirectConnector
     val phonePage = settings == null && !directTool && listWidth == null
@@ -1285,7 +1293,9 @@ internal fun rememberWorkspaceBackNavigation(
             expandedCode -> WorkspacePaneBack(WorkspacePane.Start, actions::closeCodeReader)
             phoneHubBack == HubDetailKind.Artifact ->
                 WorkspacePaneBack(WorkspacePane.Start, actions::closeHubArtifactDetail)
-            phoneHubBack == HubDetailKind.Connector && !connectorPermissionsOpen ->
+            phoneHubBack == HubDetailKind.Connector &&
+                !connectorPermissionsOpen &&
+                !connectorEditorOwnsBack ->
                 WorkspacePaneBack(WorkspacePane.Start, actions::closeHubConnectorDetail)
             phoneHubBack == HubDetailKind.Workflow && !workflowGuardActive ->
                 WorkspacePaneBack(WorkspacePane.Start, actions::closeHubWorkflowDetail)
@@ -1359,6 +1369,7 @@ internal fun rememberWorkspaceBackNavigation(
             showWorkspaceBack = state.showWorkspaceBack,
             searchActive = hub.searchActive,
             hasFindVisit = findVisit != null,
+            connectorEditorOwnsBack = connectorEditorOwnsBack,
         )
     val fallbackBackStep =
         resolveFallbackBackStep(

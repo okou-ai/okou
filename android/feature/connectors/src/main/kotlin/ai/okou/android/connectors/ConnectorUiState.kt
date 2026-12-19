@@ -69,6 +69,18 @@ data class ConnectorAction(
 
 data class ConnectorImpact(val accountId: String, val read: ConnectorRead<Long>)
 
+data class CustomConnectorEditorState(
+    val session: CustomConnectorEditorSession,
+    val saving: Boolean = false,
+    val problem: CustomConnectorSaveProblem? = null,
+    val oauthConfirmPending: Boolean = false,
+    val iconLoading: Boolean = false,
+    val iconError: CustomConnectorIconError? = null,
+) {
+    val canExitWithoutConfirmation: Boolean
+        get() = !saving && !session.isDirty
+}
+
 enum class ConnectorPermissionSave {
     Idle,
     Saving,
@@ -100,6 +112,8 @@ data class ConnectorUiState(
     val permissionsOpen: Boolean = false,
     val impact: ConnectorImpact? = null,
     val action: ConnectorAction? = null,
+    val customEditor: CustomConnectorEditorState? = null,
+    val createdCustomConnector: CustomConnectorDefinition? = null,
 ) {
     val slug: String?
         get() = (target as? ConnectorTarget.Builtin)?.slug
@@ -128,10 +142,13 @@ data class ConnectorUiState(
         }
 
     val canChangeAccounts: Boolean
-        get() = accounts.data != null && action?.blocksOtherActions != true
+        get() =
+            accounts.data != null &&
+                action?.blocksOtherActions != true &&
+                customEditor?.saving != true
 
     val canChangeDefinition: Boolean
-        get() = action?.blocksOtherActions != true
+        get() = action?.blocksOtherActions != true && customEditor?.saving != true
 
     val permissionAccess: ConnectorPermissionAccess
         get() {
