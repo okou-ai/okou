@@ -2063,6 +2063,16 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                             this.info?.let {
                                 it.copy(item = it.item.copy(kind = ArtifactKind.File))
                             },
+                        access =
+                            this.access?.let { current ->
+                                current.copy(
+                                    type = "application/octet-stream",
+                                    save =
+                                        current.save?.copy(
+                                            contentType = "application/octet-stream",
+                                        ),
+                                )
+                            },
                     )
                 }
             }
@@ -2271,6 +2281,16 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                         info =
                             this.info?.let {
                                 it.copy(item = it.item.copy(kind = ArtifactKind.File))
+                            },
+                        access =
+                            this.access?.let { current ->
+                                current.copy(
+                                    type = "application/octet-stream",
+                                    save =
+                                        current.save?.copy(
+                                            contentType = "application/octet-stream",
+                                        ),
+                                )
                             },
                     )
                 }

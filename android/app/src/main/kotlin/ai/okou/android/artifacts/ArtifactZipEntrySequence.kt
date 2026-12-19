@@ -361,18 +361,6 @@ internal fun ZipEntrySequenceScreen(
     val canExportSettled = archiveExportable && !settledEntry.isEncrypted
     val safeFilename =
         remember(settledEntry.filename) { sanitizeAttachmentFilename(settledEntry.filename) }
-    val exportMediaType =
-        remember(settledEntry.mimeType, settledEntry.filename) {
-            normalizeExportMediaType(settledEntry.mimeType, settledEntry.filename)
-        }
-    val openContentType =
-        remember(settledEntry.mimeType, exportMediaType, safeFilename) {
-            if (requiresPackageInstallConfirmation(settledEntry.mimeType, safeFilename)) {
-                settledEntry.mimeType
-            } else {
-                exportMediaType
-            }
-        }
     val settledPrepared =
         if (preparedKey == settledEntry.key) {
             preparedState
@@ -381,6 +369,22 @@ internal fun ZipEntrySequenceScreen(
                 settledEntry.isEncrypted -> ZipEntryPrepared.Encrypted
                 settledEntry.kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
                 else -> ZipEntryPrepared.Loading
+            }
+        }
+    val demotedNonSqlite =
+        settledEntry.kind == ZipEntryKind.Database &&
+            settledPrepared == ZipEntryPrepared.Unsupported
+    val exportMediaType =
+        remember(settledEntry.mimeType, settledEntry.filename, demotedNonSqlite) {
+            if (demotedNonSqlite) "application/octet-stream"
+            else normalizeExportMediaType(settledEntry.mimeType, settledEntry.filename)
+        }
+    val openContentType =
+        remember(settledEntry.mimeType, exportMediaType, safeFilename) {
+            if (requiresPackageInstallConfirmation(settledEntry.mimeType, safeFilename)) {
+                settledEntry.mimeType
+            } else {
+                exportMediaType
             }
         }
     val canOpenSettled =

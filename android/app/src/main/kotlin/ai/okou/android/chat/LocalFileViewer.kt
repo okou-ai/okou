@@ -482,8 +482,12 @@ internal fun LocalFileViewer(
     }
     val rootViewer: @Composable () -> Unit = {
         var unsafeArchiveKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+        var nonSqliteKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+        val effectiveSelectedMediaType =
+            if (selectedItem.accessKey in nonSqliteKeys) "application/octet-stream"
+            else selectedMediaType
         val openContentType =
-            remember(selectedItem.contentType, selectedMediaType, selectedSafeFilename) {
+            remember(selectedItem.contentType, effectiveSelectedMediaType, selectedSafeFilename) {
                 if (
                     requiresPackageInstallConfirmation(
                         selectedItem.contentType,
@@ -492,7 +496,7 @@ internal fun LocalFileViewer(
                 ) {
                     selectedItem.contentType
                 } else {
-                    selectedMediaType
+                    effectiveSelectedMediaType
                 }
             }
         val canOpenSelected =
@@ -586,7 +590,7 @@ internal fun LocalFileViewer(
                                 export.save(
                                     selectedItem.accessKey,
                                     selectedSafeFilename,
-                                    selectedMediaType,
+                                    effectiveSelectedMediaType,
                                 )
                             }
                         },
@@ -598,7 +602,7 @@ internal fun LocalFileViewer(
                                     shareOriginalFile(
                                         context = context,
                                         filename = selectedSafeFilename,
-                                        contentType = selectedMediaType,
+                                        contentType = effectiveSelectedMediaType,
                                         canCommit = { canCommitSelected(shareKey) },
                                     ) { copy ->
                                         copySelectedForHandoff(shareKey, copy)
@@ -785,6 +789,11 @@ internal fun LocalFileViewer(
                                 if (matchingReturn != null && sqliteReturnFocus == matchingReturn) {
                                     sqliteReturnFocus = null
                                 }
+                            },
+                            onNonSqliteChanged = { demoted ->
+                                nonSqliteKeys =
+                                    if (demoted) nonSqliteKeys + item.accessKey
+                                    else nonSqliteKeys - item.accessKey
                             },
                             modifier = pageModifier,
                         )
@@ -1416,11 +1425,14 @@ private fun LocalSqlitePreviewPage(
     onOpenObject: (File, SqliteSchemaObject) -> Unit,
     returnFocusKey: String?,
     onReturnFocusConsumed: () -> Unit,
+    onNonSqliteChanged: (Boolean) -> Unit,
     modifier: Modifier,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
+    val latestOnNonSqliteChanged by rememberUpdatedState(onNonSqliteChanged)
+    DisposableEffect(Unit) { onDispose { latestOnNonSqliteChanged(false) } }
     var loadState by
-        remember(file) {
+        remember(file, mediaType, filename) {
             mutableStateOf<LocalSqliteLoadState>(
                 when (file) {
                     LocalFileState.Loading -> LocalSqliteLoadState.Loading
@@ -1430,12 +1442,15 @@ private fun LocalSqlitePreviewPage(
             )
         }
     LaunchedWhenInteractive(file, mediaType, filename) {
-        loadState =
+        if (file is LocalFileState.Ready && loadState !is LocalSqliteLoadState.Loading) {
+            latestOnNonSqliteChanged(loadState == LocalSqliteLoadState.NotSqlite)
+            return@LaunchedWhenInteractive
+        }
+        val nextState =
             when (file) {
                 LocalFileState.Loading -> LocalSqliteLoadState.Loading
                 LocalFileState.Unavailable -> LocalSqliteLoadState.Unavailable
                 is LocalFileState.Ready -> {
-                    loadState = LocalSqliteLoadState.Loading
                     val readable =
                         withContext(Dispatchers.IO) { file.file.isFile && file.file.canRead() }
                     if (!readable) {
@@ -1456,6 +1471,8 @@ private fun LocalSqlitePreviewPage(
                     }
                 }
             }
+        loadState = nextState
+        latestOnNonSqliteChanged(nextState == LocalSqliteLoadState.NotSqlite)
     }
     val showLoading = rememberPreparationSkeleton(loadState == LocalSqliteLoadState.Loading)
     val demotedNonSqlite = loadState == LocalSqliteLoadState.NotSqlite

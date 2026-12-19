@@ -184,6 +184,8 @@ class ArtifactSqlitePreviewStoreTest {
             assertEquals(ArtifactKind.File, state.item?.kind)
             assertEquals(ArtifactKind.File, state.info?.item?.kind)
             assertFalse(state.isSqlite)
+            assertEquals("application/octet-stream", state.access?.type)
+            assertEquals("application/octet-stream", state.access?.save?.contentType)
             assertNotNull(state.access?.save)
         }
     }

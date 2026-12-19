@@ -7,6 +7,7 @@ import ai.okou.android.chat.LocalFilePreviewItem
 import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.core.media.R as MediaR
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -23,11 +24,13 @@ import androidx.sqlite.execSQL
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalTestApi::class)
@@ -131,6 +134,14 @@ class ArtifactSqlitePreviewUiTest {
             hasText(compose.activity.getString(MediaR.string.artifact_preview_unsupported)),
             5_000,
         )
+        compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed().performClick()
+        var launched: Intent? = null
+        compose.waitUntil(5_000) {
+            launched = shadowOf(compose.activity).nextStartedActivity
+            launched != null
+        }
+        assertEquals(Intent.ACTION_VIEW, checkNotNull(launched).action)
+        assertEquals("application/octet-stream", checkNotNull(launched).type)
     }
 
     @Test
