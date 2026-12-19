@@ -7,10 +7,12 @@ import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -178,7 +180,8 @@ class ArtifactSqlitePreviewTest {
         compose.onNodeWithText("4 columns · 2 rows").assertIsDisplayed()
         compose.onNodeWithText("Alpha").assertIsDisplayed()
         compose.onNodeWithText("9.5").assertIsDisplayed()
-        compose.onNodeWithText("NULL").assertIsDisplayed()
+        compose.onAllNodesWithText("NULL").assertCountEquals(2)
+        compose.onAllNodesWithText("NULL")[0].assertIsDisplayed()
         compose.onNodeWithText("[BLOB, $blobSize]").assertIsDisplayed()
     }
 
