@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.84.1](https://github.com/okou-ai/okou/compare/api-v3.84.0...api-v3.84.1) (2026-12-19)
+
+
+### Refactoring
+
+* **api:** use cloudflare native otlp for worker telemetry ([#57753](https://github.com/okou-ai/okou/issues/57753)) ([8f3eda8](https://github.com/okou-ai/okou/commit/8f3eda8b8eda67e2756ab1f3067f778e3b91683a))
+
 ## [3.84.0](https://github.com/okou-ai/okou/compare/api-v3.83.0...api-v3.84.0) (2026-12-19)
 
 

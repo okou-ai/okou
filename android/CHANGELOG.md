@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.172.1](https://github.com/okou-ai/okou/compare/android-v0.172.0...android-v0.172.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **android:** align remote device, duration, mail review, and elicitation chat cards with design ([#57747](https://github.com/okou-ai/okou/issues/57747)) ([9bb96b4](https://github.com/okou-ai/okou/commit/9bb96b4fc6c8e942c4bdf187b481a168964bfc63))
+* **android:** polish custom connector oauth errors, editor security, and validation ([#57741](https://github.com/okou-ai/okou/issues/57741)) ([5450778](https://github.com/okou-ai/okou/commit/5450778e9a02f06461d352a11c1e49e6c0a688e2))
+* **android:** unify action button focus/ripples, contrast, and icon tints ([#57748](https://github.com/okou-ai/okou/issues/57748)) ([7b45051](https://github.com/okou-ai/okou/commit/7b45051a41b8c8d442da9368277e9b4d001451c1))
+
 ## [0.172.0](https://github.com/okou-ai/okou/compare/android-v0.171.0...android-v0.172.0) (2026-12-19)
 
 

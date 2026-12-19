@@ -1,5 +1,12 @@
 # Changelog
 
+## [11.47.0](https://github.com/okou-ai/okou/compare/cli-v11.46.0...cli-v11.47.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** generate connector skills from mcp tool discovery ([#57760](https://github.com/okou-ai/okou/issues/57760)) ([2cdad75](https://github.com/okou-ai/okou/commit/2cdad751824f659eda71dd0c29af4b258d2dee62))
+
 ## [11.46.0](https://github.com/okou-ai/okou/compare/cli-v11.45.2...cli-v11.46.0) (2026-12-19)
 
 
