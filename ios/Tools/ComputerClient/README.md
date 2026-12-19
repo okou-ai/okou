@@ -8,13 +8,13 @@ Only computers advertising Tunnel v3 and service sessions can open a viewer. The
 
 Xcode uses the checked-in resources, including in sparse PR checkouts. Regeneration requires the V3-only web client and its four-argument `runDesktopClient`. The build checks that the previous transport is absent.
 
-Until [#57767](https://github.com/okou-ai/okou/pull/57767) lands, prepare the shared dependency in an isolated checkout of the iOS branch. The current bundle uses `6cb66f50ddcc2f6fbf9928f41938d8d5ceb941ba`. Leave the application branch and its API fixtures on the target base.
+Until [#57767](https://github.com/okou-ai/okou/pull/57767) lands, prepare the shared dependency in an isolated checkout of the iOS branch. The current bundle uses `e1fd64a1b54932d11e11c8329326ee0ffc27e47b`. Leave the application branch and its API fixtures on the target base.
 
 ```sh
-git fetch origin 6cb66f50ddcc2f6fbf9928f41938d8d5ceb941ba
+git fetch origin e1fd64a1b54932d11e11c8329326ee0ffc27e47b
 git worktree add --detach ../ios-tunnel-build HEAD
 cd ../ios-tunnel-build
-git merge --no-commit --no-ff 6cb66f50ddcc2f6fbf9928f41938d8d5ceb941ba
+git merge --no-commit --no-ff e1fd64a1b54932d11e11c8329326ee0ffc27e47b
 ```
 
 Run the following from the full checkout with the V3-only shared sources. After the cutover, run it directly in the application checkout.
