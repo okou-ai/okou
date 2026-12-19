@@ -610,8 +610,7 @@ data class McpToolCallback(
     val `refused`: Boolean,
 )
 
-@Serializable(with = McpToolConfirmationSerializer::class)
-sealed interface McpToolConfirmation
+@Serializable(with = McpToolConfirmationSerializer::class) sealed interface McpToolConfirmation
 
 @Serializable
 enum class McpToolConfirmationVariant1Source {

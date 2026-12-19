@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -577,6 +578,42 @@ class MemberConfirmationElicitationModelTest {
     }
 
     @Test
+    fun passiveReceiptDuringConflictRecoveryIsNotOverwrittenWithIdle() = runWithModel {
+        val payload = memberPayload(fields = "", required = "")
+        val readGate = CompletableDeferred<Unit>()
+        backend.onRead = { _, _ ->
+            MemberConfirmationForm.Pending(
+                payload,
+                MemberConfirmationTestToken,
+                MemberConfirmationSource.Provider,
+            )
+        }
+        model.activate(request)
+        model.loadMemberConfirmation(request)
+        runCurrent()
+
+        backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(404, null, null, null) }
+        backend.onRead = { _, _ ->
+            readGate.await()
+            MemberConfirmationForm.Answered(
+                payload,
+                MemberConfirmationCallback("Saved elsewhere", refused = false),
+            )
+        }
+        model.submit(request)
+        runCurrent()
+
+        history.value =
+            historyWithInput(request.threadId, request.requestId, FollowupDelivery.Revoked)
+        readGate.complete(Unit)
+        runCurrent()
+
+        history.value = ConversationUiState()
+        runCurrent()
+        assertEquals(Revoked, card().entry)
+    }
+
+    @Test
     fun actionsAreBlockedBeforeAuthoritativePayloadLoads() = runWithModel {
         val spoofed =
             memberConfirmationFixtureRequest(
@@ -647,7 +684,7 @@ class MemberConfirmationElicitationModelTest {
                                 .trimIndent(),
                         ),
                     )
-                    server.enqueue(jsonResponse("""{"required":false}"""))
+                    server.enqueue(jsonResponse("""{"enabled":true,"required":false}"""))
                     server.enqueue(
                         jsonResponse("""{"message":"Approved share.","refused":false}"""),
                     )
@@ -716,9 +753,10 @@ class MemberConfirmationElicitationModelTest {
                         answered.callback,
                     )
 
-                    val badPayloadError =
-                        runCatching { service.readForm(CHAT_PERSONAL, ElicitationTestId) }
-                            .exceptionOrNull()
+                    val badPayloadError = runCatching {
+                        service.readForm(CHAT_PERSONAL, ElicitationTestId)
+                    }
+                        .exceptionOrNull()
                     assertTrue(badPayloadError is ApiFailure.IncompatibleResponse)
 
                     val getRequest = server.requireRequest()

@@ -205,8 +205,7 @@ internal constructor(
                 if (entry.isReceipt) null
                 else state.editor?.takeIf { it.request.resourceKey == request.resourceKey },
             inlineDraft = inlineDraft,
-            pendingAction =
-                if (entry == FollowupState.Sending) state.pendingActions[key] else null,
+            pendingAction = if (entry == FollowupState.Sending) state.pendingActions[key] else null,
             memberConfirmation = memberConfirmation,
         )
     }
@@ -681,8 +680,7 @@ internal constructor(
             if (reconcileRecorded(key)) return@launchExclusive
             var pending = pendingMemberConfirmation(request) ?: return@launchExclusive
             if (pending.answerUnconfirmed) {
-                pending =
-                    reconcileMemberConfirmationBeforeRetry(key, service) ?: return@launchExclusive
+                pending = reconcileMemberConfirmation(key, service) ?: return@launchExclusive
             }
             if (
                 pending.source == MemberConfirmationSource.Okou &&
@@ -703,7 +701,9 @@ internal constructor(
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
                     if (error is ApiFailure.Http && (error.status == 404 || error.status == 409)) {
-                        reconcileMemberConfirmationAfterConflict(key, service, error)
+                        if (reconcileMemberConfirmation(key, service) != null) {
+                            handleMemberWriteFailure(key, error, closeEditor = false)
+                        }
                     } else {
                         handleMemberWriteFailure(key, error, closeEditor = false)
                     }
@@ -714,7 +714,7 @@ internal constructor(
         }
     }
 
-    private suspend fun reconcileMemberConfirmationBeforeRetry(
+    private suspend fun reconcileMemberConfirmation(
         key: ElicitationReceiptKey,
         service: MemberConfirmationService,
     ): MemberConfirmationState.Pending? {
@@ -730,7 +730,7 @@ internal constructor(
                             answerUnconfirmed = false,
                         )
                     setMemberConfirmation(key, refreshed)
-                    refreshed
+                    if (reconcileRecorded(key)) null else refreshed
                 }
                 is MemberConfirmationForm.Answered -> {
                     setMemberConfirmation(
@@ -738,7 +738,7 @@ internal constructor(
                         MemberConfirmationState.Answered(form.payload, form.callback),
                         closeEditor = true,
                     )
-                    setEntry(key, FollowupState.Idle)
+                    if (!reconcileRecorded(key)) setEntry(key, FollowupState.Idle)
                     null
                 }
             }
@@ -750,55 +750,11 @@ internal constructor(
                     MemberConfirmationState.Unavailable,
                     closeEditor = true,
                 )
-                setEntry(key, FollowupState.Idle)
+                if (!reconcileRecorded(key)) setEntry(key, FollowupState.Idle)
             } else {
                 handleMemberWriteFailure(key, error, closeEditor = false)
             }
             null
-        }
-    }
-
-    private suspend fun reconcileMemberConfirmationAfterConflict(
-        key: ElicitationReceiptKey,
-        service: MemberConfirmationService,
-        postError: ApiFailure.Http,
-    ) {
-        if (reconcileRecorded(key)) return
-        try {
-            when (val form = service.readForm(key.threadId, key.requestId)) {
-                is MemberConfirmationForm.Answered -> {
-                    setMemberConfirmation(
-                        key,
-                        MemberConfirmationState.Answered(form.payload, form.callback),
-                        closeEditor = true,
-                    )
-                    setEntry(key, FollowupState.Idle)
-                }
-                is MemberConfirmationForm.Pending -> {
-                    setMemberConfirmation(
-                        key,
-                        MemberConfirmationState.Pending(
-                            form.payload,
-                            form.token,
-                            form.source,
-                            answerUnconfirmed = false,
-                        ),
-                    )
-                    handleMemberWriteFailure(key, postError, closeEditor = false)
-                }
-            }
-        } catch (error: ApiFailure) {
-            currentCoroutineContext().ensureActive()
-            if (error is ApiFailure.Http && error.status == 404) {
-                setMemberConfirmation(
-                    key,
-                    MemberConfirmationState.Unavailable,
-                    closeEditor = true,
-                )
-                setEntry(key, FollowupState.Idle)
-            } else {
-                handleMemberWriteFailure(key, error, closeEditor = false)
-            }
         }
     }
 
@@ -839,7 +795,6 @@ internal constructor(
 
 private fun MemberConfirmationForm.toMemberConfirmationState(): MemberConfirmationState =
     when (this) {
-        is MemberConfirmationForm.Pending ->
-            MemberConfirmationState.Pending(payload, token, source)
+        is MemberConfirmationForm.Pending -> MemberConfirmationState.Pending(payload, token, source)
         is MemberConfirmationForm.Answered -> MemberConfirmationState.Answered(payload, callback)
     }
