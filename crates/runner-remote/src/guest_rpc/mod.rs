@@ -1,5 +1,6 @@
 //! One assignment-bound guest RPC owner; each consumer retains its business authority.
 
+mod session_output;
 #[cfg(test)]
 mod tests;
 
@@ -94,6 +95,7 @@ struct Consumers {
     usage: Option<Arc<run_usage::Run>>,
     telemetry: Option<crate::telemetry::RunSink>,
     debug_events: Option<crate::debug_events::RunSink>,
+    output: Option<Arc<session_output::Publisher>>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
 }
 
@@ -102,6 +104,7 @@ struct RunServices {
     usage: Option<Arc<run_usage::Run>>,
     telemetry: Option<crate::telemetry::RunSink>,
     debug_events: Option<crate::debug_events::RunSink>,
+    output: Option<Arc<session_output::Publisher>>,
     browser_endpoint: Option<Arc<dyn LazyGuestRpcEndpoint>>,
 }
 
@@ -165,6 +168,7 @@ impl Runtime {
                 usage,
                 telemetry,
                 debug_events,
+                output: session_output::Publisher::for_run(context),
                 browser_endpoint,
             },
         ))
@@ -214,6 +218,7 @@ impl Runtime {
             usage,
             telemetry,
             debug_events,
+            output,
             browser_endpoint,
         } = services;
         let cancel = cancel.child_token();
@@ -233,6 +238,7 @@ impl Runtime {
                 usage,
                 telemetry,
                 debug_events,
+                output,
                 connectors: self.connectors.clone(),
             },
         ));
@@ -312,6 +318,7 @@ async fn dispatch(
         browser,
         usage,
         debug_events,
+        output,
         telemetry,
         connectors,
     } = consumers;
@@ -327,6 +334,18 @@ async fn dispatch(
     if request.method == runner_rpc_proto::TELEMETRY_METHOD {
         if let Some(sink) = telemetry {
             sink.dispatch(input, request, started, scope).await;
+        } else {
+            scope.error(input, ErrorCode::Unavailable).await;
+        }
+    } else if request.method == runner_rpc_proto::SESSION_OUTPUT_METHOD {
+        if let Some(output) = output {
+            let scope = Scope {
+                deadline: scope
+                    .deadline
+                    .min(started + runner_rpc_proto::SESSION_OUTPUT_TIMEOUT),
+                ..scope
+            };
+            output.dispatch(input, &request.params, scope).await;
         } else {
             scope.error(input, ErrorCode::Unavailable).await;
         }

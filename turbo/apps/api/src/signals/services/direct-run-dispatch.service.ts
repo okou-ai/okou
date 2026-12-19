@@ -235,7 +235,7 @@ function startPreCommitOffer(
       }
       const threadHidden = false;
       const preparedBeforeMs = now();
-      const completion = completeDirectRunPreparation(
+      const completion = await completeDirectRunPreparation(
         {
           ...args.input,
           run: {
@@ -246,6 +246,7 @@ function startPreCommitOffer(
         },
         args.context,
       );
+      signal.throwIfAborted();
       const body = serializeDispatch({
         runnerId: target.runnerId,
         heartbeatGeneration: target.heartbeatGeneration,
@@ -420,7 +421,8 @@ export const prepareDirectRunDispatch$ = command(
         );
       const completion = completionValid
         ? preEncoded.completion
-        : completeDirectRunPreparation(input, context.value);
+        : await completeDirectRunPreparation(input, context.value);
+      signal.throwIfAborted();
       const preEncodedFirstOffer =
         completionValid &&
         preEncoded.offer !== undefined &&

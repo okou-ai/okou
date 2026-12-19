@@ -266,6 +266,7 @@ pub(super) async fn execute_codex_app_server_for_runtime(
     )?;
 
     let session_output = session_output::start(
+        runtime.session_output,
         http,
         runtime.run_id.as_ref(),
         user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),

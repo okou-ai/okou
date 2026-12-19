@@ -17,6 +17,7 @@ pub fn execution_context_for_test(run_id: RunId) -> ExecutionContext {
         vars: None,
         sandbox_token: "tok".into(),
         firewall_token: None,
+        session_output_publisher: None,
         storage_manifest: None,
         environment: None,
         platform_environment: HashMap::new(),

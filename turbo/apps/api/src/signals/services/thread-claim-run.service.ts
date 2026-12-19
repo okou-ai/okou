@@ -3286,6 +3286,10 @@ function prepareRunnerLaunch(input: {
     realAgentInPreview: args.realAgentInPreview || undefined,
     apiStartTime: args.apiStartTime,
     featureFlags: {
+      [FeatureSwitchKey.SessionOutputRpc]: isFeatureEnabled(
+        FeatureSwitchKey.SessionOutputRpc,
+        args.featureSwitchContext,
+      ),
       [FeatureSwitchKey.ArtifactThreePointTiming]: isFeatureEnabled(
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,

@@ -285,27 +285,52 @@ function platformRealtimeCapability(
   return capability;
 }
 
+export async function createSessionOutputPublisher(
+  userId: string,
+  orgId: string,
+  runId: string,
+  threadId: string,
+) {
+  const channel = sessionOutputChannelName(userId, orgId, runId);
+  // Match the Run control lifetime. A preview failure must not block dispatch.
+  const signed = await settleIncludingAbort(() => {
+    return signRealtimeJwt({ [channel]: ["publish"] }, 3 * 60 * 60);
+  });
+  if (!signed.ok) {
+    L.warn(`Failed to sign session output publisher for Run ${runId}`);
+    return undefined;
+  }
+  return { channel, threadId, token: signed.value };
+}
+
+function signRealtimeJwt(
+  capability: Record<string, CapabilityOp[]>,
+  ttlSeconds: number,
+  clientId?: string,
+): Promise<string> {
+  const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
+  const issuedAt = Math.floor(now() / 1000);
+  return new SignJWT({
+    "x-ably-capability": JSON.stringify(capability),
+    ...(clientId !== undefined ? { "x-ably-clientId": clientId } : {}),
+  })
+    .setProtectedHeader({ typ: "JWT", alg: "HS256", kid: keyName })
+    .setIssuedAt(issuedAt)
+    .setExpirationTime(issuedAt + ttlSeconds)
+    .sign(new TextEncoder().encode(keySecret));
+}
+
 export async function createPlatformRealtimeJwt(
   userId: string,
   orgId: string | undefined,
   signal: AbortSignal,
 ): Promise<string> {
   signal.throwIfAborted();
-  const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
-  const issuedAt = Math.floor(now() / 1000);
-  const capability = platformRealtimeCapability(userId, orgId);
-  const token = await new SignJWT({
-    "x-ably-capability": JSON.stringify(capability),
-    "x-ably-clientId": userId,
-  })
-    .setProtectedHeader({
-      typ: "JWT",
-      alg: "HS256",
-      kid: keyName,
-    })
-    .setIssuedAt(issuedAt)
-    .setExpirationTime(issuedAt + PLATFORM_REALTIME_TOKEN_TTL_SECONDS)
-    .sign(new TextEncoder().encode(keySecret));
+  const token = await signRealtimeJwt(
+    platformRealtimeCapability(userId, orgId),
+    PLATFORM_REALTIME_TOKEN_TTL_SECONDS,
+    userId,
+  );
   signal.throwIfAborted();
   const scope = `user:${userId}${orgId === undefined ? "" : `/org:${orgId}`}`;
   L.debug(`Generated platform realtime JWT for ${scope}`);
