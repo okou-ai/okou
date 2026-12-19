@@ -238,6 +238,7 @@ jobs:
           android/core/media/build/test-results/testDebugUnitTest
           android/core/network/build/test-results/test
           android/core/push/build/test-results/testDebugUnitTest
+          android/core/realtime/build/test-results/testDebugUnitTest
           android/core/ui/build/test-results/testDebugUnitTest
           android/feature/artifacts/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest

@@ -37,9 +37,9 @@ import ai.okou.android.artifacts.ArtifactWorkspaceResources
 import ai.okou.android.artifacts.ChatUploadGrant
 import ai.okou.android.artifacts.RelatedChatResource
 import ai.okou.android.artifacts.WorkflowResource
-import ai.okou.android.chat.AblyRealtimeConnection
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
+import ai.okou.android.chat.CanonicalRealtimeService
 import ai.okou.android.chat.CanonicalRemoteDeviceActionService
 import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
@@ -97,12 +97,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
@@ -220,6 +216,8 @@ class CanonicalWorkspaceSession(
             allowLoopbackCleartext = BuildConfig.DEBUG,
         )
     private val api = ApiClient(transport)
+    private val realtime =
+        CanonicalRealtimeService(identity.userId, identity.workspaceId, api::realtimeToken)
     private val settingsService =
         CanonicalWorkspaceSettingsService(transport, identity.apiOrigin.toHttpUrl())
     private val preferencesService = settingsService.memberPreferences(locale, timezone)
@@ -377,35 +375,7 @@ class CanonicalWorkspaceSession(
         target: StateFlow<RunOutputTarget?>,
         output: suspend (RunOutputTarget, RunOutputSignal) -> Unit,
         observe: suspend (RealtimeSnapshot) -> Unit,
-    ): Nothing =
-        withContext(Dispatchers.IO) {
-            AblyRealtimeConnection(
-                    identity.userId,
-                    identity.workspaceId,
-                    currentCoroutineContext(),
-                ) {
-                    api.realtimeToken()
-                }
-                .use { connection ->
-                    coroutineScope {
-                        launch {
-                            target.collectLatest { selected ->
-                                if (selected != null)
-                                    connection.runOutput(selected).collect { signal ->
-                                        withContext(Dispatchers.Main.immediate) {
-                                            output(selected, signal)
-                                        }
-                                    }
-                            }
-                        }
-                        connection.state.collect {
-                            val next = connection.takeObservation()
-                            next.failure?.let { throw it }
-                            withContext(Dispatchers.Main.immediate) { observe(next) }
-                        }
-                    }
-                }
-        }
+    ): Nothing = realtime.observeRealtime(target, output, observe)
 
     override suspend fun chatEvents(since: Long?) = api.chatEvents(since)
 

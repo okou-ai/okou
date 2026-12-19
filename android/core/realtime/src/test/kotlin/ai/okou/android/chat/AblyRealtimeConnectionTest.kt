@@ -1,17 +1,21 @@
 package ai.okou.android.chat
 
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -23,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35])
 class AblyRealtimeConnectionTest {
     private val threadId = "11111111-1111-4111-8111-111111111111"
     private val runId = "99999999-9999-4999-8999-999999999999"
@@ -283,6 +287,64 @@ class AblyRealtimeConnectionTest {
                     assertEquals(RealtimePhase.Connecting, sdk.state.value.phase)
                 }
             ended.await()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun observeAblyRealtimeStreamsSnapshotsOutputAndPropagatesTokenFailures() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            AblyProtocolFixture().use { remote ->
+                val target = MutableStateFlow<RunOutputTarget?>(null)
+                val connected = CompletableDeferred<RealtimeSnapshot>()
+                val outputDelta = CompletableDeferred<Pair<RunOutputTarget, RunOutputSignal>>()
+                val job = launch {
+                    observeAblyRealtime(
+                        userId = "user-a",
+                        workspaceId = "org-a",
+                        target = target,
+                        output = { selected, signal -> outputDelta.complete(selected to signal) },
+                        observe = { snapshot ->
+                            if (snapshot.phase == RealtimePhase.Connected) {
+                                connected.complete(snapshot)
+                            }
+                        },
+                        clientFactory = remote::client,
+                        token = remote::jwt,
+                    )
+                }
+                try {
+                    repeat(2) { remote.attach(remote.attachments.receive()) }
+                    val snapshot = connected.await()
+                    assertEquals(RealtimePhase.Connected, snapshot.phase)
+                    target.value = outputTarget
+                    assertEquals(outputChannel, remote.attachments.receive())
+                    remote.attach(outputChannel)
+                    remote.output(outputChannel, runId, runOutputWire(0, delta = "streamed"))
+                    val (selected, signal) = outputDelta.await()
+                    assertEquals(outputTarget, selected)
+                    assertEquals("streamed", (signal as RunOutputSignal.Delta).value.delta)
+                } finally {
+                    job.cancelAndJoin()
+                }
+                remote.closed.await()
+            }
+
+            val denied = ApiFailure.Unauthenticated()
+            val thrown = runCatching {
+                observeAblyRealtime(
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    target = MutableStateFlow(null),
+                    output = { _, _ -> },
+                    observe = {},
+                    token = { throw denied },
+                )
+            }
+            assertEquals(denied, thrown.exceptionOrNull())
+        } finally {
+            Dispatchers.resetMain()
         }
     }
 

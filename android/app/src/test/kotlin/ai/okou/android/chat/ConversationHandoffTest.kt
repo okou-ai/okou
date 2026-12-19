@@ -153,16 +153,6 @@ class ConversationHandoffTest {
     }
 
     @Test
-    fun walletInvalidationRequiresTheActiveWorkspace() {
-        assertEquals(
-            ChatChanges(wallet = true),
-            walletChange("""{"orgId":"workspace"}""", "workspace"),
-        )
-        assertNull(walletChange("""{"orgId":"other"}""", "workspace"))
-        assertNull(walletChange("""{"orgId":1}""", "1"))
-    }
-
-    @Test
     fun planReturnRefreshesModelEligibilityOnlyWhenBillingChanges() {
         var billing = HandoffResult(HandoffStatus.Open, tier = "free", restrictedModels = true)
         var invalidations = 0

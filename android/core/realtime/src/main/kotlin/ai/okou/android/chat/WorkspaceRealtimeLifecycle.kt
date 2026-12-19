@@ -6,17 +6,22 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
+fun interface RealtimeForegroundController {
+    fun foreground(value: Boolean)
+}
+
 @Composable
-fun WorkspaceRealtimeLifecycle(model: ChatUpdatesModel) {
+fun WorkspaceRealtimeLifecycle(controller: RealtimeForegroundController) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(model, lifecycle) {
-        fun update() = model.foreground(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    DisposableEffect(controller, lifecycle) {
+        fun update() =
+            controller.foreground(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         val observer = LifecycleEventObserver { _, _ -> update() }
         lifecycle.addObserver(observer)
         update()
         onDispose {
             lifecycle.removeObserver(observer)
-            model.foreground(false)
+            controller.foreground(false)
         }
     }
 }

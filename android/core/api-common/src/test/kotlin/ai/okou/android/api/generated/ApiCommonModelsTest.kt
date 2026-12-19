@@ -35,6 +35,18 @@ class ApiCommonModelsTest {
             upgrade,
             json.decodeFromString<AndroidUpgradeRequired>(json.encodeToString(upgrade)),
         )
+
+        val delta =
+            SessionOutputDelta(
+                threadId = "11111111-1111-4111-8111-111111111111",
+                runId = "99999999-9999-4999-8999-999999999999",
+                eventId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                runEventId = "message",
+                createdAt = "2026-11-16T00:00:00Z",
+                chunkIndex = 0L,
+                delta = "hello",
+            )
+        assertEquals(delta, json.decodeFromString<SessionOutputDelta>(json.encodeToString(delta)))
         assertEquals("Android", ApiHeaders.CLIENT_TYPE)
     }
 }

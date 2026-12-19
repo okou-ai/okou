@@ -6,8 +6,9 @@ export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android
 
 module_lint=(
   :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:media:lintDebug
-  :core:push:lintDebug :core:ui:lintDebug :feature:artifacts:lintDebug :feature:connectors:lintDebug
-  :feature:remote-devices:lintDebug :feature:settings:lintDebug :feature:workflows:lintDebug
+  :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug :feature:artifacts:lintDebug
+  :feature:connectors:lintDebug :feature:remote-devices:lintDebug :feature:settings:lintDebug
+  :feature:workflows:lintDebug
 )
 if [[ ${1:-} == --ci-lint ]]; then
   shift
@@ -36,9 +37,10 @@ checks=(
   :core:api-connectors:test :core:api-push:test :core:api-remote-devices:test
   :core:api-settings:test :core:api-workflows:test :core:auth:testDebugUnitTest
   :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test
-  :core:push:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest
-  :feature:connectors:testDebugUnitTest :feature:remote-devices:testDebugUnitTest
-  :feature:settings:testDebugUnitTest :feature:workflows:testDebugUnitTest
+  :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest :core:ui:testDebugUnitTest
+  :feature:artifacts:testDebugUnitTest :feature:connectors:testDebugUnitTest
+  :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest
+  :feature:workflows:testDebugUnitTest
 )
 if [[ ${1:-} == --ci-build ]]; then
   # Separate CI jobs own app tests, lint and APK assembly.

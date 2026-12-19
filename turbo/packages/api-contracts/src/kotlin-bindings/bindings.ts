@@ -2233,6 +2233,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "common",
     name: "SessionOutputDelta",
     schema: sessionOutputDeltaSchema,
     direction: "output",

@@ -614,6 +614,7 @@ assert core_count_step['run'] == (
     'android/core/media/build/test-results/testDebugUnitTest '
     'android/core/network/build/test-results/test '
     'android/core/push/build/test-results/testDebugUnitTest '
+    'android/core/realtime/build/test-results/testDebugUnitTest '
     'android/core/ui/build/test-results/testDebugUnitTest '
     'android/feature/artifacts/build/test-results/testDebugUnitTest '
     'android/feature/connectors/build/test-results/testDebugUnitTest '
@@ -774,14 +775,14 @@ fi
         ':core:api-remote-devices:test', ':core:api-settings:test', ':core:api-workflows:test',
         ':core:auth:testDebugUnitTest',
         ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:network:test',
-        ':core:push:testDebugUnitTest', ':core:ui:testDebugUnitTest',
+        ':core:push:testDebugUnitTest', ':core:realtime:testDebugUnitTest', ':core:ui:testDebugUnitTest',
         ':feature:artifacts:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
         ':feature:remote-devices:testDebugUnitTest', ':feature:settings:testDebugUnitTest',
         ':feature:workflows:testDebugUnitTest',
     ]
     module_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:media:lintDebug', ':core:push:lintDebug', ':core:ui:lintDebug',
+        ':core:media:lintDebug', ':core:push:lintDebug', ':core:realtime:lintDebug', ':core:ui:lintDebug',
         ':feature:artifacts:lintDebug', ':feature:connectors:lintDebug',
         ':feature:remote-devices:lintDebug', ':feature:settings:lintDebug',
         ':feature:workflows:lintDebug',

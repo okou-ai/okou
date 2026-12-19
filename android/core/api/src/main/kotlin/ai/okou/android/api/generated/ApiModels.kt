@@ -5511,17 +5511,6 @@ data class WalletSpendStatus(
     val `status`: WalletSpendStatusStatus,
 )
 
-@Serializable
-data class SessionOutputDelta(
-    val `threadId`: String,
-    val `runId`: String,
-    val `eventId`: String,
-    val `runEventId`: String,
-    val `createdAt`: String,
-    val `chunkIndex`: Long,
-    val `delta`: String,
-)
-
 @Serializable(with = HistoryCatchUpRequestItemSerializer::class)
 data class HistoryCatchUpRequestItem(
     val item1: String,
