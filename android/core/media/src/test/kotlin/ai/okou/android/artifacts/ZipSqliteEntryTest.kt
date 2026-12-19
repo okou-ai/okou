@@ -57,19 +57,19 @@ class ZipSqliteEntryTest {
                 "INSERT INTO events VALUES (1, 'launch')",
             )
         val zipFile = writeZip("bundle.zip", listOf("db/events.sqlite" to dbBytes))
-        val index = (ZipArchiveReader.readIndex(zipFile) as ZipIndexResult.Ready).index
+        val index = (ZipArchiveReader.inspect(zipFile) as ZipInspectResult.Ready).index
         val entry = index.entries.single()
         assertEquals(ZipEntryKind.Database, entry.kind)
 
-        val extracted = File(temporary.newFolder(), "events.sqlite")
         val extraction =
             ZipArchiveReader.extractEntryToFile(
-                zipFile,
-                entry,
-                extracted,
-                ZipArchiveReader.previewByteLimit(entry.kind),
+                archiveFile = zipFile,
+                entry = entry,
+                targetDir = temporary.newFolder(),
+                maxBytes = ZipArchiveReader.previewByteLimit(entry.kind),
             )
         assertTrue(extraction is ZipExtractResult.Ready)
+        val extracted = (extraction as ZipExtractResult.Ready).file
 
         val inspected = SqliteDatabaseReader.inspectSchema(extracted) as SqliteInspectResult.Ready
         val table = inspected.index.tables.single()
@@ -88,19 +88,19 @@ class ZipSqliteEntryTest {
     @Test
     fun detectsNonSqliteDbEntryInsideZipAsNotSqlite() = runTest {
         val zipFile = writeZip("legacy.zip", listOf("notes.db" to "plain text".encodeToByteArray()))
-        val index = (ZipArchiveReader.readIndex(zipFile) as ZipIndexResult.Ready).index
+        val index = (ZipArchiveReader.inspect(zipFile) as ZipInspectResult.Ready).index
         val entry = index.entries.single()
         assertEquals(ZipEntryKind.Database, entry.kind)
 
-        val extracted = File(temporary.newFolder(), "notes.db")
         val extraction =
             ZipArchiveReader.extractEntryToFile(
-                zipFile,
-                entry,
-                extracted,
-                ZipArchiveReader.previewByteLimit(entry.kind),
+                archiveFile = zipFile,
+                entry = entry,
+                targetDir = temporary.newFolder(),
+                maxBytes = ZipArchiveReader.previewByteLimit(entry.kind),
             )
         assertTrue(extraction is ZipExtractResult.Ready)
+        val extracted = (extraction as ZipExtractResult.Ready).file
         assertEquals(SqliteInspectResult.NotSqlite, SqliteDatabaseReader.inspectSchema(extracted))
     }
 
@@ -114,29 +114,33 @@ class ZipSqliteEntryTest {
                 "edge.zip",
                 listOf("empty.sqlite" to emptyBytes, "corrupt.sqlite3" to corruptBytes),
             )
-        val index = (ZipArchiveReader.readIndex(zipFile) as ZipIndexResult.Ready).index
+        val index = (ZipArchiveReader.inspect(zipFile) as ZipInspectResult.Ready).index
         val outDir = temporary.newFolder()
 
-        val emptyOut = File(outDir, "empty.sqlite")
-        assertTrue(
+        val emptyExtraction =
             ZipArchiveReader.extractEntryToFile(
-                zipFile,
-                index.entries.first { it.name == "empty.sqlite" },
-                emptyOut,
-                MAX_SQLITE_BYTES,
-            ) is ZipExtractResult.Ready,
+                archiveFile = zipFile,
+                entry = index.entries.first { it.filename == "empty.sqlite" },
+                targetDir = outDir,
+                maxBytes = MAX_SQLITE_BYTES,
+            )
+        assertTrue(emptyExtraction is ZipExtractResult.Ready)
+        assertEquals(
+            SqliteInspectResult.Empty,
+            SqliteDatabaseReader.inspectSchema((emptyExtraction as ZipExtractResult.Ready).file),
         )
-        assertEquals(SqliteInspectResult.Empty, SqliteDatabaseReader.inspectSchema(emptyOut))
 
-        val corruptOut = File(outDir, "corrupt.sqlite3")
-        assertTrue(
+        val corruptExtraction =
             ZipArchiveReader.extractEntryToFile(
-                zipFile,
-                index.entries.first { it.name == "corrupt.sqlite3" },
-                corruptOut,
-                MAX_SQLITE_BYTES,
-            ) is ZipExtractResult.Ready,
+                archiveFile = zipFile,
+                entry = index.entries.first { it.filename == "corrupt.sqlite3" },
+                targetDir = outDir,
+                maxBytes = MAX_SQLITE_BYTES,
+            )
+        assertTrue(corruptExtraction is ZipExtractResult.Ready)
+        assertEquals(
+            SqliteInspectResult.Corrupt,
+            SqliteDatabaseReader.inspectSchema((corruptExtraction as ZipExtractResult.Ready).file),
         )
-        assertEquals(SqliteInspectResult.Corrupt, SqliteDatabaseReader.inspectSchema(corruptOut))
     }
 }

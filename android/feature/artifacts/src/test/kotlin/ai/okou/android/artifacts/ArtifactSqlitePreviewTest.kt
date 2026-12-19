@@ -48,10 +48,13 @@ class ArtifactSqlitePreviewTest {
         return file
     }
 
-    private fun clipboard(): String? {
-        val manager = compose.activity.getSystemService(ClipboardManager::class.java)
-        return manager?.primaryClip?.getItemAt(0)?.coerceToText(compose.activity)?.toString()
-    }
+    private fun clipboard(): String? =
+        compose.activity
+            .getSystemService(ClipboardManager::class.java)
+            .primaryClip
+            ?.getItemAt(0)
+            ?.text
+            ?.toString()
 
     private fun sampleOverlay(
         file: File,

@@ -146,6 +146,9 @@ private val SupplementalMimeExtensions =
         "audio/opus" to "opus",
         "audio/x-matroska" to "mka",
         "text/markdown" to "md",
+        "application/vnd.sqlite3" to "sqlite",
+        "application/x-sqlite3" to "sqlite",
+        "application/sqlite3" to "sqlite",
     )
 
 internal fun String?.isCursorMimeType(): Boolean {

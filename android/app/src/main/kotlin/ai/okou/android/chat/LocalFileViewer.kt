@@ -369,6 +369,7 @@ internal fun LocalFileViewer(
         databaseName: String,
         databaseFile: File,
         schemaObject: SqliteSchemaObject,
+        canExport: Boolean,
         initiallyExpanded: Boolean,
     ) {
         if (schemaObject.kind == SqliteObjectKind.VirtualTable) return
@@ -380,7 +381,7 @@ internal fun LocalFileViewer(
                 databaseName = databaseName,
                 databaseFile = databaseFile,
                 schemaObject = schemaObject,
-                canExport = true,
+                canExport = canExport,
                 initiallyExpanded = initiallyExpanded,
             )
     }
@@ -810,6 +811,7 @@ internal fun LocalFileViewer(
                                     databaseName = item.filename,
                                     databaseFile = readyFile,
                                     schemaObject = schemaObject,
+                                    canExport = canExport(item.accessKey),
                                     initiallyExpanded = expandedState.value,
                                 )
                             },
@@ -870,6 +872,7 @@ internal fun LocalFileViewer(
                         overlay = entry,
                         wide = wide,
                         onBack = { popLocalSqliteOverlay(entry) },
+                        canExport = entry.canExport && canExport(entry.openerArtifactId),
                     )
                 is ZipEntryOverlay ->
                     ZipEntrySequenceScreen(
@@ -887,7 +890,7 @@ internal fun LocalFileViewer(
                                 initiallyExpanded = expanded,
                             )
                         },
-                        onOpenSqliteObject = { name, file, schemaObject, _, expanded ->
+                        onOpenSqliteObject = { name, file, schemaObject, entryCanExport, expanded ->
                             if (zipStack.lastOrNull() === entry) {
                                 openLocalSqliteOverlay(
                                     accessKey = entry.openerArtifactId,
@@ -895,6 +898,7 @@ internal fun LocalFileViewer(
                                     databaseName = name,
                                     databaseFile = file,
                                     schemaObject = schemaObject,
+                                    canExport = entryCanExport,
                                     initiallyExpanded = expanded,
                                 )
                             }
