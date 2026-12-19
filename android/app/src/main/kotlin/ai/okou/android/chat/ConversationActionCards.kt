@@ -624,7 +624,7 @@ private constructor(
                                 },
                             )
                         },
-                    mailReconnectAuthorization = connectorAuthorization,
+                    mailReconnectAuthorization = owner.mailDrafts?.let { connectorAuthorization },
                     browserSessions =
                         owner.browserSessions?.let { service ->
                             BrowserSessionModel(
