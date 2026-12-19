@@ -99,6 +99,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -929,12 +930,16 @@ class WorkspaceChromeAndSkeletonTest {
         val scope = CoroutineScope(Dispatchers.Main)
         try {
             val model = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
+            val nextModel = FeatureSwitchSettings(scope, service, { true }, {}, {}, {})
+            var activeModel by mutableStateOf(model)
+            lateinit var focusManager: FocusManager
             compose.setContent {
+                focusManager = LocalFocusManager.current
                 CompositionLocalProvider(
                     LocalInputModeManager provides WorkspaceKeyboardInputModeManager,
                 ) {
                     OkouTheme(false) {
-                        FeatureSwitchToolbar(model, workspace = "Personal", enabled = true)
+                        FeatureSwitchToolbar(activeModel, workspace = "Personal", enabled = true)
                     }
                 }
             }
@@ -959,9 +964,17 @@ class WorkspaceChromeAndSkeletonTest {
             more.performClick()
             compose.onNodeWithText("Reset all").assertIsDisplayed().performClick()
             compose.onNodeWithText("Reset all feature switches?").assertIsDisplayed()
+            compose.runOnIdle { focusManager.clearFocus(force = true) }
+            more.assertIsNotFocused()
             compose.onNodeWithText("Cancel").performClick()
             compose.waitForIdle()
             more.assertIsFocused()
+
+            more.performClick()
+            compose.onNodeWithText("Reset all").assertIsDisplayed()
+            compose.runOnIdle { activeModel = nextModel }
+            compose.waitForIdle()
+            compose.onNodeWithText("Reset all").assertDoesNotExist()
         } finally {
             scope.cancel()
         }
