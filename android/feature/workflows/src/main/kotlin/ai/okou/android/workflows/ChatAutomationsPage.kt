@@ -7,6 +7,7 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -21,6 +22,7 @@ import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainLivePageContent
 import androidx.compose.foundation.layout.Box
@@ -35,6 +37,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -120,46 +123,53 @@ fun ChatAutomationsPage(
                         Modifier.padding(horizontal = 16.dp),
                     )
                 rules != null ->
-                    LazyColumn(
-                        state = position,
-                        modifier = Modifier.fillMaxSize().testTag("chat_automation_list"),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                    CompositionLocalProvider(
+                        LocalSystemTimeFormatRevision provides
+                            rememberSystemTimeFormatRevisionState(),
                     ) {
-                        groups.forEach { (workflow, group) ->
-                            val id = workflow.id
-                            item(key = "heading:$id") {
-                                WorkspaceSearchGroupHeading(
-                                    workflowDisplayTitle(workflow.name, workflow.displayName),
-                                    Modifier.padding(horizontal = 16.dp),
-                                )
-                            }
-                            itemsIndexed(group, key = { _, rule -> rule.id }) { index, rule ->
-                                OkouSegmentedItem(SegmentedRowPosition(index, group.size)) {
-                                    WorkflowRuleContent(
-                                        rule,
-                                        sources[rule.id],
-                                        timezone,
-                                        rule.needsConnection(workflowState.connections),
-                                        showLastRun = true,
-                                    ) {
-                                        WorkflowAction(
-                                            stringResource(R.string.workflow_view_rule),
-                                            { onOpenRule(id, rule.id) },
-                                            if (target?.key == rule.id)
-                                                PreserveReturnRowPosition.focusRequester(rowFocus)
-                                            else Modifier,
-                                            enabled = enabled,
-                                        )
-                                        WorkflowAction(
-                                            stringResource(R.string.workflow_run_now),
-                                            { model.runChatAutomation(threadId, rule.id) },
-                                            Modifier.testTag("chat_run_${rule.id}"),
-                                            enabled = enabled,
-                                            pendingStatus =
-                                                R.string.workflow_queueing.takeIf {
-                                                    rule.id in state.pending
-                                                },
-                                        )
+                        LazyColumn(
+                            state = position,
+                            modifier = Modifier.fillMaxSize().testTag("chat_automation_list"),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                        ) {
+                            groups.forEach { (workflow, group) ->
+                                val id = workflow.id
+                                item(key = "heading:$id") {
+                                    WorkspaceSearchGroupHeading(
+                                        workflowDisplayTitle(workflow.name, workflow.displayName),
+                                        Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+                                itemsIndexed(group, key = { _, rule -> rule.id }) { index, rule ->
+                                    OkouSegmentedItem(SegmentedRowPosition(index, group.size)) {
+                                        WorkflowRuleContent(
+                                            rule,
+                                            sources[rule.id],
+                                            timezone,
+                                            rule.needsConnection(workflowState.connections),
+                                            showLastRun = true,
+                                        ) {
+                                            WorkflowAction(
+                                                stringResource(R.string.workflow_view_rule),
+                                                { onOpenRule(id, rule.id) },
+                                                if (target?.key == rule.id)
+                                                    PreserveReturnRowPosition.focusRequester(
+                                                        rowFocus,
+                                                    )
+                                                else Modifier,
+                                                enabled = enabled,
+                                            )
+                                            WorkflowAction(
+                                                stringResource(R.string.workflow_run_now),
+                                                { model.runChatAutomation(threadId, rule.id) },
+                                                Modifier.testTag("chat_run_${rule.id}"),
+                                                enabled = enabled,
+                                                pendingStatus =
+                                                    R.string.workflow_queueing.takeIf {
+                                                        rule.id in state.pending
+                                                    },
+                                            )
+                                        }
                                     }
                                 }
                             }
