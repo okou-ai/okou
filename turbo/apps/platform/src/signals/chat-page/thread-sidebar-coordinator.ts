@@ -291,6 +291,7 @@ export const openThreadComputers$ = command(
 export const openThreadAutomations$ = command(
   ({ get, set }, thread: ChatPanelSignals) => {
     set(openOnThread$, thread, { type: "automations" }, get(pageSignal$));
+    set(thread.headerAutomations.reloadAutomations$);
   },
 );
 

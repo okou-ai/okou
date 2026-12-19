@@ -1,6 +1,8 @@
 import { command, computed, state } from "ccstate";
+import { animationFrame } from "signal-timers";
 import { chatThreadEmojiDataUrl as emojiGroupsUrl } from "../../data/chat-thread-emoji-url.ts";
 import { fetchResource } from "../../lib/resource-fetch.ts";
+import { resetSignal } from "../utils.ts";
 
 export interface ChatThreadEmojiItem {
   emoji: string;
@@ -112,6 +114,76 @@ export const setChatThreadEmojiPreview$ = command(
       return;
     }
     set(internalChatThreadEmojiPreview$, value);
+  },
+);
+
+export function chatThreadEmojiSectionId(key: string): string {
+  return `chat-thread-emoji-section-${encodeURIComponent(key)}`;
+}
+
+// Where the feed lands when it jumps to a section. A short final category
+// cannot scroll all the way to its own offset, so clamp to the last reachable
+// position: the jump and the arrival check have to agree on the same number.
+export function chatThreadEmojiScrollTarget(
+  feed: HTMLElement,
+  section: HTMLElement,
+): number {
+  return Math.min(section.offsetTop, feed.scrollHeight - feed.clientHeight);
+}
+
+// Returns whether the feed will actually move. A jump that scrolls nowhere
+// emits no scroll event, so the caller must not wait for one.
+function scrollChatThreadEmojiCategoryIntoView(key: string): boolean {
+  const section = document.getElementById(chatThreadEmojiSectionId(key));
+  const feed = section?.closest<HTMLElement>("[data-chat-thread-emoji-feed]");
+  if (!section || !feed || typeof feed.scrollTo !== "function") {
+    return false;
+  }
+  const top = chatThreadEmojiScrollTarget(feed, section);
+  if (Math.abs(top - feed.scrollTop) <= 1) {
+    return false;
+  }
+  feed.scrollTo({ top, behavior: "smooth" });
+  return true;
+}
+
+const resetEmojiCategoryJump$ = resetSignal();
+
+export const cancelChatThreadEmojiCategoryJump$ = command(({ set }) => {
+  set(resetEmojiCategoryJump$);
+});
+
+export const resetChatThreadEmojiPicker$ = command(({ set }) => {
+  set(resetEmojiCategoryJump$);
+  set(internalChatThreadEmojiQuery$, "");
+  set(internalChatThreadEmojiActiveCategory$, null);
+  set(internalChatThreadEmojiPendingJump$, null);
+  set(internalChatThreadEmojiPreview$, null);
+});
+
+export const jumpToChatThreadEmojiCategory$ = command(
+  ({ get, set }, key: string, pageSignal: AbortSignal) => {
+    if (pageSignal.aborted) {
+      return;
+    }
+    const jumpSignal = set(resetEmojiCategoryJump$, pageSignal);
+    if (get(internalChatThreadEmojiQuery$).trim().length > 0) {
+      set(internalChatThreadEmojiQuery$, "");
+    }
+    set(setChatThreadEmojiActiveCategory$, key);
+    // The sections may only mount once the query clears, so scroll on the next
+    // frame rather than against the pre-clear layout. Only hold the highlight
+    // when the feed really moves — otherwise no scroll event would arrive to
+    // release the hold and the rail would stop following the feed for good.
+    animationFrame(
+      () => {
+        set(
+          internalChatThreadEmojiPendingJump$,
+          scrollChatThreadEmojiCategoryIntoView(key) ? key : null,
+        );
+      },
+      { signal: jumpSignal },
+    );
   },
 );
 
