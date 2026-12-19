@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.33.0](https://github.com/okou-ai/okou/compare/okou-node-v1.32.2...okou-node-v1.33.0) (2026-12-19)
+
+
+### Features
+
+* **tunnel:** bridge chrome v3 control sessions through local iroh ([#57739](https://github.com/okou-ai/okou/issues/57739)) ([216ae76](https://github.com/okou-ai/okou/commit/216ae76f69468b8772dc95b300482b659e3e96a1))
+
+
+### Performance Improvements
+
+* **node:** pace v3 desktop capture using the selected iroh path ([#57744](https://github.com/okou-ai/okou/issues/57744)) ([8112420](https://github.com/okou-ai/okou/commit/8112420d09ff728ffce6c3aef23574c9d59b6d15))
+
 ## [1.32.2](https://github.com/okou-ai/okou/compare/okou-node-v1.32.1...okou-node-v1.32.2) (2026-12-18)
 
 

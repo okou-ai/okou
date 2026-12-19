@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.112.0](https://github.com/okou-ai/okou/compare/ios-v0.111.2...ios-v0.112.0) (2026-12-19)
+
+
+### Features
+
+* review remote permissions in batches and choose grant durations ([#57698](https://github.com/okou-ai/okou/issues/57698)) ([f8a4517](https://github.com/okou-ai/okou/commit/f8a4517addf30e0762f371198e6d663f7985648f))
+
 ## [0.111.2](https://github.com/okou-ai/okou/compare/ios-v0.111.1...ios-v0.111.2) (2026-12-19)
 
 

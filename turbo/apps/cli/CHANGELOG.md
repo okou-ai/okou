@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.46.0](https://github.com/okou-ai/okou/compare/cli-v11.45.2...cli-v11.46.0) (2026-12-19)
+
+
+### Features
+
+* review remote permissions in batches and choose grant durations ([#57698](https://github.com/okou-ai/okou/issues/57698)) ([f8a4517](https://github.com/okou-ai/okou/commit/f8a4517addf30e0762f371198e6d663f7985648f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.78.0
+    * @okouai/core bumped to 8.1004.0
+    * @okouai/pi-agent-runtime bumped to 1.59.3
+
 ## [11.45.2](https://github.com/okou-ai/okou/compare/cli-v11.45.1...cli-v11.45.2) (2026-12-19)
 
 

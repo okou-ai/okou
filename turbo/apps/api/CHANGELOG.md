@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.84.0](https://github.com/okou-ai/okou/compare/api-v3.83.0...api-v3.84.0) (2026-12-19)
+
+
+### Features
+
+* **api:** require desktop 1.36.3 and okou node 1.32.2 ([#57722](https://github.com/okou-ai/okou/issues/57722)) ([5e276fe](https://github.com/okou-ai/okou/commit/5e276fe691a95ecc73fdfc2675a6e449ce6c58ac))
+* review remote permissions in batches and choose grant durations ([#57698](https://github.com/okou-ai/okou/issues/57698)) ([f8a4517](https://github.com/okou-ai/okou/commit/f8a4517addf30e0762f371198e6d663f7985648f))
+* **tunnel:** bridge chrome v3 control sessions through local iroh ([#57739](https://github.com/okou-ai/okou/issues/57739)) ([216ae76](https://github.com/okou-ai/okou/commit/216ae76f69468b8772dc95b300482b659e3e96a1))
+
+
+### Performance Improvements
+
+* **api:** split worker sdks into static modules and defer zod schema construction ([#57737](https://github.com/okou-ai/okou/issues/57737)) ([8d4de51](https://github.com/okou-ai/okou/commit/8d4de51699e42cb00041ac02aff503c2ecd0f084))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.78.0
+    * @okouai/core bumped to 8.1004.0
+    * @okouai/db bumped to 3.42.0
+    * @okouai/pi-agent-runtime bumped to 1.59.3
+
 ## [3.83.0](https://github.com/okou-ai/okou/compare/api-v3.82.1...api-v3.83.0) (2026-12-19)
 
 
