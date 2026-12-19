@@ -666,13 +666,14 @@ fun PdfViewerPage(
                             lastScrolledQuery = null
                             return@LaunchedEffect
                         }
-                        if (targetMatch == null) return@LaunchedEffect
+                        if (targetMatch == null) {
+                            if (lastScrolledQuery != findQuery) lastScrolledQuery = null
+                            return@LaunchedEffect
+                        }
                         val shouldScrollInitial = lastScrolledQuery != findQuery
                         val shouldScrollNavigation =
                             navigationEpoch > 0 && navigationEpoch != lastScrolledEpoch
                         if (shouldScrollInitial || shouldScrollNavigation) {
-                            lastScrolledQuery = findQuery
-                            lastScrolledEpoch = navigationEpoch
                             pdfMatchCenterPoint(targetMatch)?.let { point ->
                                 try {
                                     pdfState.scrollToPosition(point)
@@ -682,6 +683,8 @@ fun PdfViewerPage(
                                     // PdfView can cancel scroll if detached mid-frame.
                                 }
                             }
+                            lastScrolledQuery = findQuery
+                            lastScrolledEpoch = navigationEpoch
                         }
                     }
                     // PdfView only mounts after async open completes, so its per-page Parcelable

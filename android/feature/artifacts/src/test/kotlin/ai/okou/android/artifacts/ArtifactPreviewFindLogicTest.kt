@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import android.graphics.RectF
 import android.util.SparseArray
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -254,6 +255,91 @@ class ArtifactPreviewFindLogicTest {
         assertTrue(supportsPdfTextSearch(sdkInt = 30) { 13 })
         assertTrue(supportsPdfTextSearch(sdkInt = 34) { 14 })
         assertTrue(supportsPdfTextSearch(sdkInt = 35) { 0 })
+    }
+
+    @Test
+    fun commitQueryKeepsActiveMatchIndexUntilDebounceAppliesOrClears() {
+        val controller = PreviewFindController()
+        controller.bind(owner = Any(), findMode = PreviewFindMode.NavigateMatches)
+        controller.open()
+        controller.commitQuery("alpha")
+        controller.applyDebouncedQuery("alpha")
+        controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 0, count = 5))
+        repeat(3) { controller.navigateMatch(forward = true) }
+        assertEquals(3, controller.activeMatchIndex)
+        assertEquals(PreviewFindStatus.Matches(activeIndex = 3, count = 5), controller.status)
+
+        // Pending edit before debounce fires must not jump activeMatchIndex or desync status.
+        controller.commitQuery("alphab")
+        assertEquals(3, controller.activeMatchIndex)
+        assertEquals(PreviewFindStatus.Matches(activeIndex = 3, count = 5), controller.status)
+
+        // Reverting within the debounce window keeps activeMatchIndex and status synchronized.
+        controller.commitQuery("alpha")
+        controller.applyDebouncedQuery("alpha")
+        assertEquals(3, controller.activeMatchIndex)
+        assertEquals(PreviewFindStatus.Matches(activeIndex = 3, count = 5), controller.status)
+
+        // Applying a new debounced query resets activeMatchIndex to 0.
+        controller.commitQuery("alphab")
+        controller.applyDebouncedQuery("alphab")
+        assertEquals(0, controller.activeMatchIndex)
+
+        // Immediate clear resets debouncedQuery, activeMatchIndex, and status together.
+        controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 0, count = 3))
+        controller.navigateMatch(forward = true)
+        assertEquals(1, controller.activeMatchIndex)
+        controller.commitQuery("")
+        assertEquals("", controller.debouncedQuery)
+        assertEquals(0, controller.activeMatchIndex)
+        assertEquals(PreviewFindStatus.Idle, controller.status)
+    }
+
+    @Test
+    fun updateStatusKeepsActiveMatchIndexSynchronizedWhenMatchCountShrinks() {
+        val controller = PreviewFindController()
+        controller.bind(owner = Any(), findMode = PreviewFindMode.NavigateMatches)
+        controller.open()
+        controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 0, count = 6))
+        repeat(4) { controller.navigateMatch(forward = true) }
+        assertEquals(4, controller.activeMatchIndex)
+
+        controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 2, count = 3))
+        assertEquals(2, controller.activeMatchIndex)
+        assertEquals(PreviewFindStatus.Matches(activeIndex = 2, count = 3), controller.status)
+
+        controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 9, count = 2))
+        assertEquals(1, controller.activeMatchIndex)
+        assertEquals(PreviewFindStatus.Matches(activeIndex = 1, count = 2), controller.status)
+
+        controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 1, count = 0))
+        assertEquals(0, controller.activeMatchIndex)
+        assertEquals(PreviewFindStatus.Matches(activeIndex = 0, count = 0), controller.status)
+    }
+
+    @Test
+    fun flushDebounceCommitsLatestTextFieldStateAndResetsOnClear() {
+        val controller = PreviewFindController()
+        controller.bind(owner = Any(), findMode = PreviewFindMode.NavigateMatches)
+        controller.open()
+        controller.queryInput.state.setTextAndPlaceCursorAtEnd("alpha")
+        assertTrue(controller.flushDebounce())
+        assertEquals("alpha", controller.committedQuery)
+        assertEquals("alpha", controller.debouncedQuery)
+        assertFalse(controller.flushDebounce())
+
+        // Simulate same-frame TextFieldState edit before ObserveCommittedSearchInput runs.
+        controller.queryInput.state.setTextAndPlaceCursorAtEnd("beta")
+        assertTrue(controller.flushDebounce())
+        assertEquals("beta", controller.committedQuery)
+        assertEquals("beta", controller.debouncedQuery)
+        assertEquals(0, controller.activeMatchIndex)
+
+        controller.queryInput.state.setTextAndPlaceCursorAtEnd("")
+        assertTrue(controller.flushDebounce())
+        assertEquals("", controller.committedQuery)
+        assertEquals("", controller.debouncedQuery)
+        assertEquals(PreviewFindStatus.Idle, controller.status)
     }
 
     private fun zipEntry(

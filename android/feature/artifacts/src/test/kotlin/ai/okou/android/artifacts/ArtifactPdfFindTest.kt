@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.pdf.Highlight
 import androidx.pdf.content.PageMatchBounds
@@ -405,6 +406,76 @@ internal class ArtifactPdfFindTest {
             val applied = readAppliedHighlights()
             applied.none { it.area.pageNum == 0 } &&
                 applied.any { it.area.pageNum == 10 && it.color == PdfHighlightActiveColor }
+        }
+    }
+
+    @Test
+    fun pdfQueryTransitionThroughZeroMatchesReappliesHighlightsWhenRestored() {
+        attachRobolectricDisplay(compose.activity)
+        val file = tempPdf("query-zero-restore.pdf")
+        val handle =
+            FakePdfDocumentHandle(
+                uri = Uri.fromFile(file),
+                pageCount = 12,
+                searchHandler = { query, pageRange ->
+                    val results = SparseArray<List<PageMatchBounds>>()
+                    if (query == "alpha" && 10 in pageRange) {
+                        results.put(
+                            10,
+                            listOf(PageMatchBounds(listOf(RectF(20f, 30f, 80f, 46f)), 0)),
+                        )
+                    }
+                    results
+                },
+            )
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
+        lateinit var controller: PreviewFindController
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(
+                    LocalPdfDocumentOpener provides opener,
+                    LocalPdfTextSearchSupported provides true,
+                ) {
+                    controller = rememberPreviewFindController(pageKey = "pdf-zero-restore")
+                    Column(Modifier.fillMaxSize()) {
+                        PreviewFindToolbarHost(
+                            find = controller,
+                            wide = false,
+                            expanded = false,
+                            wideDetailInset = false,
+                        ) {}
+                        PdfViewerPage(
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
+                            description = "Restore.pdf",
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            active = true,
+                            find = controller,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        compose.runOnIdle { controller.open() }
+        compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
+        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+        compose.waitUntil(5_000) {
+            readAppliedHighlights().any {
+                it.area.pageNum == 10 && it.color == PdfHighlightActiveColor
+            }
+        }
+
+        compose.onNodeWithTag("artifact_find_input").performTextInput("x")
+        compose.waitUntilExactlyOneExists(hasText("0 / 0"), 5_000)
+        compose.waitUntil(5_000) { readAppliedHighlights().isEmpty() }
+
+        compose.onNodeWithTag("artifact_find_input").performTextReplacement("alpha")
+        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+        compose.waitUntil(5_000) {
+            readAppliedHighlights().any {
+                it.area.pageNum == 10 && it.color == PdfHighlightActiveColor
+            }
         }
     }
 }

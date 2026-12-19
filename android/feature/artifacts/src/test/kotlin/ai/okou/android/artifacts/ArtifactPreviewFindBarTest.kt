@@ -4,6 +4,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.core.ui.R as UiR
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -529,5 +531,95 @@ class ArtifactPreviewFindBarTest {
         compose.onNodeWithTag("artifact_find_input").performKeyInput { pressKey(Key.Escape) }
         compose.waitUntil(5_000) { !controller.isOpen }
         assertFalse(parentObservedEscape)
+    }
+
+    @Test
+    fun codePreviewScrollsToOffscreenActiveMatch() {
+        lateinit var controller: PreviewFindController
+        lateinit var scrollState: ScrollState
+        val lines = buildString {
+            repeat(120) { index ->
+                when (index) {
+                    0 -> appendLine("val needleFirst = 1")
+                    115 -> appendLine("val needleBottom = 2")
+                    else -> appendLine("val fillerLine$index = $index")
+                }
+            }
+        }
+        val structured =
+            ArtifactStructuredText.Code(
+                language = "kotlin",
+                label = "Kotlin",
+                displayText = lines,
+                copyText = lines,
+            )
+        compose.setContent {
+            OkouTheme(dark = false) {
+                controller = rememberPreviewFindController(pageKey = "code-scroll")
+                scrollState = rememberScrollState()
+                Column(Modifier.fillMaxSize()) {
+                    PreviewFindToolbarHost(
+                        find = controller,
+                        wide = false,
+                        expanded = false,
+                        wideDetailInset = true,
+                    ) {}
+                    Column(Modifier.weight(1f).verticalScroll(scrollState)) {
+                        ArtifactTextPreviewBody(
+                            text = lines,
+                            markdown = null,
+                            interactiveActive = true,
+                            documentActions = null,
+                            structured = structured,
+                            active = true,
+                            find = controller,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.runOnIdle { controller.open() }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("needleBottom")
+        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+        compose.waitUntil(5_000) { compose.runOnIdle { scrollState.value > 0 } }
+    }
+
+    @Test
+    fun imeSearchWithPendingEditSearchesNewQueryInsteadOfNavigatingStaleMatches() {
+        lateinit var controller: PreviewFindController
+        compose.setContent {
+            OkouTheme(dark = false) {
+                controller = rememberPreviewFindController(pageKey = "ime-pending")
+                Column(Modifier.fillMaxSize()) {
+                    PreviewFindToolbarHost(
+                        find = controller,
+                        wide = false,
+                        expanded = false,
+                        wideDetailInset = true,
+                    ) {}
+                    ArtifactTextPreviewBody(
+                        text = "alpha one alpha two beta",
+                        markdown = null,
+                        interactiveActive = true,
+                        documentActions = null,
+                        active = true,
+                        find = controller,
+                    )
+                }
+            }
+        }
+
+        compose.runOnIdle { controller.open() }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
+        compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+
+        compose.onNodeWithTag("artifact_find_input").performTextReplacement("beta")
+        compose.onNodeWithTag("artifact_find_input").performImeAction()
+        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+        assertEquals("beta", controller.debouncedQuery)
+        assertEquals(0, controller.activeMatchIndex)
     }
 }

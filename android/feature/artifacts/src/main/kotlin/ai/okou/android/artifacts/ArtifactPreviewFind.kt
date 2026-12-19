@@ -8,6 +8,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.committedSearchText
 import ai.okou.android.contentFade
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.searchClearAction
@@ -406,9 +407,9 @@ class PreviewFindController {
         queryInput.commit(value)
         if (committedQuery == value) return
         committedQuery = value
-        activeMatchIndex = 0
         if (value.isEmpty()) {
             debouncedQuery = ""
+            activeMatchIndex = 0
             status = PreviewFindStatus.Idle
         }
     }
@@ -418,6 +419,9 @@ class PreviewFindController {
         commitQuery("")
     }
 
+    internal val isComposing: Boolean
+        get() = queryInput.state.composition != null
+
     internal fun applyDebouncedQuery(value: String) {
         if (debouncedQuery == value) return
         debouncedQuery = value
@@ -426,18 +430,31 @@ class PreviewFindController {
     }
 
     internal fun flushDebounce(): Boolean {
-        if (queryInput.state.composition != null) return false
-        if (debouncedQuery == committedQuery) return false
-        applyDebouncedQuery(committedQuery)
-        return true
+        val committed = queryInput.state.committedSearchText() ?: return false
+        val previousDebounced = debouncedQuery
+        if (committedQuery != committed) {
+            commitQuery(committed)
+        }
+        if (debouncedQuery != committedQuery) {
+            applyDebouncedQuery(committedQuery)
+        }
+        return debouncedQuery != previousDebounced
     }
 
     fun updateStatus(newStatus: PreviewFindStatus) {
-        status = newStatus
-        if (newStatus is PreviewFindStatus.Matches && newStatus.count > 0) {
-            if (activeMatchIndex !in 0 until newStatus.count) {
-                activeMatchIndex = 0
-            }
+        if (newStatus is PreviewFindStatus.Matches) {
+            val clampedIndex =
+                if (newStatus.count == 0) 0
+                else newStatus.activeIndex.coerceIn(0, newStatus.count - 1)
+            activeMatchIndex = clampedIndex
+            status =
+                if (newStatus.activeIndex == clampedIndex) {
+                    newStatus
+                } else {
+                    newStatus.copy(activeIndex = clampedIndex)
+                }
+        } else {
+            status = newStatus
         }
     }
 
@@ -572,8 +589,8 @@ fun BringTextRangeIntoView(
                 right = (targetBox.right + horizontalPad).coerceAtMost(maxW),
                 bottom = (targetBox.bottom + verticalPad).coerceAtMost(maxH),
             )
-        lastBroughtKey = navigationKey
         bringIntoView.bringIntoView(padded)
+        lastBroughtKey = navigationKey
     }
 }
 
@@ -586,10 +603,10 @@ fun PreviewFindToolbarHost(
     resetKey: Any? = null,
     toolbar: @Composable (onFind: (() -> Unit)?) -> Unit,
 ) {
-    val inputMode = LocalInputModeManager.current.inputMode
+    val inputModeManager = LocalInputModeManager.current
     val onFind: (() -> Unit)? =
         if (find.canFind) {
-            { find.open(restoreTriggerFocus = inputMode == InputMode.Keyboard) }
+            { find.open(restoreTriggerFocus = inputModeManager.inputMode == InputMode.Keyboard) }
         } else null
     Box(Modifier.fillMaxWidth().contentFade(target = find.isOpen, resetKey = resetKey)) {
         if (find.isOpen && find.mode != null) {
@@ -806,21 +823,15 @@ fun PreviewFindBar(
                             state = controller.queryInput.state,
                             label = hint,
                             onClear = searchClearAction(inputFocus, controller::clearQuery),
-                            onSearchAction =
-                                if (isNavigateMode) {
-                                    {
-                                        if (!controller.flushDebounce()) {
-                                            if (navEnabled) controller.navigateMatch(forward = true)
-                                            else keyboard?.hide()
-                                        }
+                            onSearchAction = {
+                                if (!controller.isComposing && !controller.flushDebounce()) {
+                                    if (isNavigateMode && navEnabled) {
+                                        controller.navigateMatch(forward = true)
+                                    } else {
+                                        keyboard?.hide()
                                     }
-                                } else {
-                                    {
-                                        if (!controller.flushDebounce()) {
-                                            keyboard?.hide()
-                                        }
-                                    }
-                                },
+                                }
+                            },
                             modifier =
                                 Modifier.focusRequester(inputFocus)
                                     .semantics {
