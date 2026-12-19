@@ -123,9 +123,6 @@
     <string name="banking_revoke">철회</string>
     <string name="banking_revoke_title">은행 접근 권한을 철회할까요?</string>
     <string name="banking_revoke_body">이 작업 공간에서 선택한 계좌에 Okou가 접근할 수 없게 됩니다. 은행 연결은 유지됩니다.</string>
-    <string name="banking_hour">1시간</string>
-    <string name="banking_day">24시간</string>
-    <string name="banking_week">7일</string>
     <string name="banking_month">30일</string>
     <string name="browser_input_title">브라우저 입력 요청</string>
     <string name="browser_input_enter">입력하기</string>

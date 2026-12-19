@@ -95,8 +95,6 @@
     <string name="settings_model_usage_scope">Consumo di token dell’abbonamento in «%1$s».</string>
     <string name="settings_refreshing_model_usage">Aggiornamento dell’utilizzo dei modelli</string>
     <string name="settings_model_usage_refresh_failed">Impossibile aggiornare l’utilizzo dei modelli. Sono mostrati gli ultimi dati caricati.</string>
-    <string name="settings_model_usage_range_today">Oggi</string>
-    <string name="settings_model_usage_range_yesterday">Ieri</string>
     <string name="settings_model_usage_range_24h">Ultime 24 ore</string>
     <string name="settings_model_usage_range_7d">Ultimi 7 giorni</string>
     <string name="settings_model_usage_range_billing_period">Periodo di fatturazione</string>
@@ -123,10 +121,10 @@
     <string name="settings_proactive_preparing">Preparazione della pianificazione…</string>
     <string name="settings_proactive_schedule_failed">La scelta è stata salvata. Controlla la pianificazione.</string>
     <string name="settings_morning_brief">Riepilogo del mattino</string>
-    <string name="settings_morning_brief_detail">Inviato prima delle 7:00 nel fuso orario scelto</string>
+    <string name="settings_morning_brief_detail">Inviato prima delle 7:00 nel fuso orario scelto.</string>
     <string name="settings_morning_brief_save_failed">Impossibile confermare la modifica a «Riepilogo del mattino».</string>
     <string name="settings_suggestions">Suggerimenti</string>
-    <string name="settings_suggestions_detail">Controlla i contenuti collegati, aggiorna il profilo e offre suggerimenti</string>
+    <string name="settings_suggestions_detail">Controlla i contenuti collegati, aggiorna il profilo e offre suggerimenti.</string>
     <string name="settings_suggestions_partial">Attivazione parziale</string>
     <string name="settings_suggestions_hourly_only">Al momento controlla solo i contenuti e aggiorna il profilo.</string>
     <string name="settings_suggestions_cards_only">Al momento invia solo le schede dei suggerimenti.</string>
@@ -235,5 +233,4 @@
     <string name="palette_golden_hour">Golden hour</string>
     <string name="preference_color_theme">Tema colore</string>
     <string name="preference_language">Lingua</string>
-    <string name="settings_timezone">Fuso orario</string>
 </resources>

@@ -23,5 +23,4 @@
     <string name="conversation_fork_title">建立分支</string>
     <string name="conversation_fork_from">分支自「%1$s」</string>
     <string name="conversation_fork_created">已建立新對話</string>
-    <string name="conversation_fork_open">開啟</string>
 </resources>

@@ -10,6 +10,7 @@ import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
 import ai.okou.android.ScopedEntryLifecycleOwner
@@ -22,6 +23,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
@@ -1121,7 +1123,7 @@ internal fun ConversationRoute(
                 val avatarPlayback =
                     if (animateCurrentTurn && !reducedMotion) rememberReplyAvatarPlayback()
                     else null
-                val markdownTimeFormat = rememberMarkdownTimeFormat()
+                val timeFormatRevision = rememberSystemTimeFormatRevisionState()
                 val htmlViewport =
                     if (htmlPreviewEnabled) {
                         val context = LocalContext.current
@@ -1147,7 +1149,9 @@ internal fun ConversationRoute(
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
+                            LocalSystemTimeFormatRevision provides timeFormatRevision,
                         ) {
+                            val markdownTimeFormat = rememberMarkdownTimeFormat()
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()

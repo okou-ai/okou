@@ -95,8 +95,6 @@
     <string name="settings_model_usage_scope">Consommation de jetons d’abonnement dans «\u00A0%1$s\u00A0».</string>
     <string name="settings_refreshing_model_usage">Actualisation de l’utilisation des modèles</string>
     <string name="settings_model_usage_refresh_failed">Impossible d’actualiser l’utilisation des modèles. Dernières données chargées affichées.</string>
-    <string name="settings_model_usage_range_today">Aujourd’hui</string>
-    <string name="settings_model_usage_range_yesterday">Hier</string>
     <string name="settings_model_usage_range_24h">Dernières 24 heures</string>
     <string name="settings_model_usage_range_7d">Derniers 7 jours</string>
     <string name="settings_model_usage_range_billing_period">Période de facturation</string>
@@ -123,10 +121,10 @@
     <string name="settings_proactive_preparing">Préparation de la planification…</string>
     <string name="settings_proactive_schedule_failed">Votre choix a été enregistré. Vérifiez la planification.</string>
     <string name="settings_morning_brief">Résumé matinal</string>
-    <string name="settings_morning_brief_detail">Livré avant 7 h dans le fuseau horaire choisi</string>
+    <string name="settings_morning_brief_detail">Livré avant 7 h dans le fuseau horaire choisi.</string>
     <string name="settings_morning_brief_save_failed">Impossible de confirmer la modification de « Résumé matinal ».</string>
     <string name="settings_suggestions">Suggestions</string>
-    <string name="settings_suggestions_detail">Consulter le contenu connecté, mettre à jour votre profil et proposer des suggestions</string>
+    <string name="settings_suggestions_detail">Consulter le contenu connecté, mettre à jour votre profil et proposer des suggestions.</string>
     <string name="settings_suggestions_partial">Activation partielle</string>
     <string name="settings_suggestions_hourly_only">Actuellement, seuls le contenu et le profil sont vérifiés et mis à jour.</string>
     <string name="settings_suggestions_cards_only">Actuellement, seules les cartes de suggestions sont envoyées.</string>
@@ -235,5 +233,4 @@
     <string name="palette_golden_hour">Golden hour</string>
     <string name="preference_color_theme">Thème de couleur</string>
     <string name="preference_language">Langue</string>
-    <string name="settings_timezone">Fuseau horaire</string>
 </resources>

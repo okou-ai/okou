@@ -1,9 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouFormFooterAllowance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -51,9 +53,9 @@ internal fun ElicitationActionSheet(
         dismissible = !locked,
         pinActions = true,
         animateSize = true,
-        actionStatusHeight = conversationFormFooterAllowance(),
+        actionStatusHeight = okouFormFooterAllowance(),
         actions = {
-            ConversationFormFooter(
+            OkouFormFooter(
                 statusLabels = elicitationFormStatusLabels,
                 status = { if (!locked) ElicitationStatus(entry) },
             ) {

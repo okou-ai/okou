@@ -49,7 +49,6 @@
     <string name="chat_move_pin_down">下に移動</string>
     <string name="chat_title_field">新しい名前</string>
     <string name="chat_rename_confirm">名前の変更</string>
-    <string name="chat_rename_cancel">キャンセル</string>
     <string name="chat_delete">チャットを削除する</string>
     <string name="chat_delete_rejected">チャットを削除できませんでした。</string>
     <string name="chat_delete_title">チャットを削除しますか?</string>
@@ -63,7 +62,6 @@
     <string name="chat_project_create_checking_status">プロジェクトの作成結果を確認中</string>
     <string name="chat_project_create_failed">プロジェクトを作成できませんでした。入力した名前は保持されています。</string>
     <string name="chat_project_name_too_long">プロジェクト名は%1$d文字以内で入力してください</string>
-    <string name="chat_project_rename_save">保存</string>
     <string name="chat_project_rename_pending">プロジェクト名を変更中…</string>
     <string name="chat_move_project">チャットを移動</string>
     <string name="chat_project_outside">プロジェクト外</string>

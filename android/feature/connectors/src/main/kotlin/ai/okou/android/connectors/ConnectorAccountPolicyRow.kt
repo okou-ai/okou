@@ -39,7 +39,7 @@ fun ConnectorAccountPolicyRow(
         }
     val summary =
         when {
-            !policy.allowed -> stringResource(R.string.connector_access_deny)
+            !policy.allowed -> stringResource(UiR.string.access_deny)
             remaining == null -> stringResource(R.string.connector_access_allow_always)
             remaining <= Duration.ZERO -> stringResource(UiR.string.access_expired)
             else ->
@@ -148,5 +148,5 @@ private val policyChoices =
         ConnectorAccountPolicyChoice.AllowDay to R.string.connector_access_allow_day,
         ConnectorAccountPolicyChoice.AllowWeek to R.string.connector_access_allow_week,
         ConnectorAccountPolicyChoice.AllowAlways to R.string.connector_access_allow_always,
-        ConnectorAccountPolicyChoice.Deny to R.string.connector_access_deny,
+        ConnectorAccountPolicyChoice.Deny to UiR.string.access_deny,
     )

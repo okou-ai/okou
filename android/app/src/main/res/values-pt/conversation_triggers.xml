@@ -23,5 +23,4 @@
     <string name="conversation_fork_title">Ramificar conversa</string>
     <string name="conversation_fork_from">Ramificação de %1$s</string>
     <string name="conversation_fork_created">Nova conversa criada</string>
-    <string name="conversation_fork_open">Abrir</string>
 </resources>

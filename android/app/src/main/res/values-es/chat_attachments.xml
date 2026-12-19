@@ -13,14 +13,8 @@
     <string name="chat_attachment_failed">Error al subir</string>
     <string name="chat_attachment_reselect">Volver a elegir el archivo</string>
     <string name="chat_attachment_too_large">El archivo supera los 512 MiB</string>
-    <string name="chat_attachment_type_file">Archivo</string>
     <string name="chat_attachment_type_image">Imagen</string>
-    <string name="chat_attachment_type_video">Vídeo</string>
     <string name="chat_attachment_type_text">Texto</string>
     <string name="chat_attachment_type_size">%1$s · %2$s</string>
     <string name="chat_attachment_preview_unavailable">Vista previa no disponible</string>
-    <string name="chat_attachment_save">Guardar</string>
-    <string name="chat_attachment_open">Abrir con</string>
-    <string name="chat_attachment_open_failed">No se pudo abrir este archivo.</string>
-    <string name="chat_attachment_type_pdf">PDF</string>
 </resources>

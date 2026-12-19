@@ -129,7 +129,6 @@
     <string name="connector_access_scope">Les règles d’accès s’appliquent à toutes vos discussions dans cet espace de travail.</string>
     <string name="connector_access_policy">Règle d’accès</string>
     <string name="connector_access_timed">Autorisé · encore %1$s</string>
-    <string name="connector_access_deny">Refuser</string>
     <string name="connector_access_allow_always">Toujours autoriser</string>
     <string name="connector_access_allow_hour">Autoriser pendant 1\u00A0h</string>
     <string name="connector_access_allow_day">Autoriser pendant 24\u00A0h</string>
@@ -146,7 +145,6 @@
     <string name="connector_basic_auth_toggle">Encoder le nom d’utilisateur et le mot de passe</string>
     <string name="connector_basic_auth_description">Saisissez les identifiants pour les encoder en Base64 pour l’authentification HTTP Basic.</string>
     <string name="connector_basic_auth_username">Nom d’utilisateur</string>
-    <string name="connector_basic_auth_password">Mot de passe</string>
     <string name="connector_basic_auth_username_colon_error">Le nom d’utilisateur ne peut pas contenir de deux-points (:).</string>
     <string name="connector_custom_share">Partager</string>
     <string name="connector_custom_delete">Supprimer</string>
@@ -165,7 +163,6 @@
     <string name="connector_custom_delete_failed">Impossible de supprimer ce connecteur personnalisé. Réessayez.</string>
     <string name="connector_custom_new">Nouveau</string>
     <string name="connector_custom_new_content_description">Nouveau connecteur personnalisé</string>
-    <string name="connector_custom_edit">Modifier</string>
     <string name="connector_custom_create_title">Nouveau connecteur personnalisé</string>
     <string name="connector_custom_edit_title">Modifier le connecteur personnalisé</string>
     <string name="connector_custom_create">Créer</string>

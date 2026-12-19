@@ -23,5 +23,4 @@
     <string name="conversation_fork_title">Chat verzweigen</string>
     <string name="conversation_fork_from">Abgezweigt von %1$s</string>
     <string name="conversation_fork_created">Neuer Chat erstellt</string>
-    <string name="conversation_fork_open">Öffnen</string>
 </resources>

@@ -121,7 +121,6 @@
     <string name="connector_access_scope">存取政策適用於你在此工作區的所有對話。</string>
     <string name="connector_access_policy">存取政策</string>
     <string name="connector_access_timed">允許 · 剩餘 %1$s</string>
-    <string name="connector_access_deny">拒絕</string>
     <string name="connector_access_allow_always">始終允許</string>
     <string name="connector_access_allow_hour">允許 1 小時</string>
     <string name="connector_access_allow_day">允許 24 小時</string>
@@ -138,7 +137,6 @@
     <string name="connector_basic_auth_toggle">編碼使用者名稱與密碼</string>
     <string name="connector_basic_auth_description">輸入憑證以編碼為 Base64，供 HTTP Basic 驗證使用。</string>
     <string name="connector_basic_auth_username">使用者名稱</string>
-    <string name="connector_basic_auth_password">密碼</string>
     <string name="connector_basic_auth_username_colon_error">使用者名稱不可包含冒號 (:)。</string>
     <string name="connector_custom_share">分享</string>
     <string name="connector_custom_delete">刪除</string>
@@ -157,7 +155,6 @@
     <string name="connector_custom_delete_failed">無法刪除此自訂連接器，請再試一次。</string>
     <string name="connector_custom_new">新增</string>
     <string name="connector_custom_new_content_description">新增自訂連接器</string>
-    <string name="connector_custom_edit">編輯</string>
     <string name="connector_custom_create_title">新增自訂連接器</string>
     <string name="connector_custom_edit_title">編輯自訂連接器</string>
     <string name="connector_custom_create">建立</string>

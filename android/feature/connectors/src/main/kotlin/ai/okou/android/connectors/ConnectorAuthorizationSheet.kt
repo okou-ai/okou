@@ -2,6 +2,8 @@ package ai.okou.android.connectors
 
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLayout
@@ -529,10 +531,10 @@ fun ConnectorAuthorizationSheet(
                         !idle || waitingForDevice || step is ConnectorAuthorization.GoogleNative,
                     secondaryAction = {
                         if (browserVerification || browserReceipt)
-                            ConnectorButton(
+                            OkouActionButton(
                                 stringResource(R.string.connector_open_provider),
                                 continueInBrowser,
-                                treatment = ConnectorButtonTreatment.Outline,
+                                treatment = OkouActionTreatment.Outline,
                                 enabled = canContinue,
                             )
                     },
@@ -668,10 +670,10 @@ private fun ConnectorExternalCodeForm(
             else -> null
         }
     Text(stringResource(R.string.connector_external_instructions), style = connectorBodyType())
-    ConnectorButton(
+    OkouActionButton(
         stringResource(R.string.connector_open_provider),
         openProvider,
-        treatment = ConnectorButtonTreatment.Outline,
+        treatment = OkouActionTreatment.Outline,
         enabled = editable,
     )
     ConnectorInput(

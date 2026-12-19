@@ -6,6 +6,8 @@ import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
@@ -1499,10 +1501,10 @@ private fun ConnectorDirectoryEmpty(
         if (action == null) null
         else {
             {
-                ConnectorButton(
+                OkouActionButton(
                     stringResource(action),
                     onAction,
-                    treatment = ConnectorButtonTreatment.Text,
+                    treatment = OkouActionTreatment.Text,
                 )
             }
         }

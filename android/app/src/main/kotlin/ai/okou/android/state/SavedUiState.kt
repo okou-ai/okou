@@ -85,11 +85,6 @@ internal fun rememberUpdateDetailsOpen(): MutableState<Boolean> = rememberSaveab
 }
 
 @Composable
-internal fun rememberSettingsReturnFocus(): MutableState<SettingsDestination?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
 internal fun rememberWorkspaceSwitchTarget(): MutableState<String?> = rememberSaveable {
     mutableStateOf(null)
 }
@@ -358,22 +353,6 @@ internal fun rememberDraftAttachmentPreview(): MutableState<String?> = rememberS
 }
 
 @Composable
-internal fun rememberLocalFileSaveTarget(): MutableState<String?> =
-    rememberSaveable(
-        stateSaver =
-            Saver<String?, String>(
-                save = { target ->
-                    target?.takeIf { it.isNotEmpty() && !it.isInMemoryOnlyArtifactLink() }
-                },
-                restore = { saved ->
-                    saved.takeIf { it.isNotEmpty() && !it.isInMemoryOnlyArtifactLink() }
-                },
-            ),
-    ) {
-        mutableStateOf(null)
-    }
-
-@Composable
 internal fun rememberDraftAttachmentsOpen(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)
 }
@@ -614,14 +593,6 @@ internal class ChatSearchState(
             }
     }
 }
-
-// Keep absent metadata out of the Activity Bundle, especially in nested return histories.
-private fun savedRecord(vararg fields: Pair<String, Any?>): HashMap<String, Any> =
-    HashMap<String, Any>().apply {
-        for ((key, value) in fields) {
-            if (value != null) put(key, value)
-        }
-    }
 
 // A closing pane can still be drawing the previous visit after navigation resets Search.
 internal class ChatSearchHost(

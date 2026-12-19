@@ -5,15 +5,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.ContentObserver
 import android.icu.util.Calendar
 import android.icu.util.GregorianCalendar
 import android.icu.util.TimeZone as IcuTimeZone
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -21,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 import java.util.TimeZone
 
 data class LocalCalendarDay(val julianDay: Int)
@@ -95,16 +100,23 @@ class LocalActivityDates(
         else formatDate.format(value)
 }
 
+val LocalSystemTimeFormatRevision = compositionLocalOf<IntState?> { null }
+
 @Composable
-fun rememberLocalActivityDates(): LocalActivityDates {
+fun rememberSystemTimeFormatRevisionState(): IntState {
     val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0]
-    var calendarRevision by remember { mutableIntStateOf(0) }
+    val revision = remember { mutableIntStateOf(0) }
     LifecycleStartEffect(context) {
         val receiver =
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    calendarRevision++
+                    revision.intValue++
+                }
+            }
+        val hourCycleObserver =
+            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    revision.intValue++
                 }
             }
         val filter =
@@ -118,9 +130,67 @@ fun rememberLocalActivityDates(): LocalActivityDates {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        calendarRevision++
-        onStopOrDispose { context.unregisterReceiver(receiver) }
+        val resolver = context.contentResolver
+        resolver.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.TIME_12_24),
+            false,
+            hourCycleObserver,
+        )
+        revision.intValue++
+        onStopOrDispose {
+            resolver.unregisterContentObserver(hourCycleObserver)
+            context.unregisterReceiver(receiver)
+        }
     }
+    return revision
+}
+
+@Composable
+fun rememberSystemTimeFormatRevision(): Int =
+    (LocalSystemTimeFormatRevision.current ?: rememberSystemTimeFormatRevisionState()).intValue
+
+fun formatClockTime(
+    context: Context,
+    locale: Locale,
+    epochMillis: Long,
+    zone: TimeZone = TimeZone.getDefault(),
+): String {
+    val skeleton = if (DateFormat.is24HourFormat(context)) "Hm" else "hm"
+    return SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+        .apply { timeZone = zone }
+        .format(Date(epochMillis))
+}
+
+fun formatShortDateTime(
+    context: Context,
+    locale: Locale,
+    epochMillis: Long,
+    zone: TimeZone = TimeZone.getDefault(),
+): String {
+    val skeleton = if (DateFormat.is24HourFormat(context)) "yMMMdHm" else "yMMMdhm"
+    return SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+        .apply { timeZone = zone }
+        .format(Date(epochMillis))
+}
+
+@Composable
+fun rememberShortDateTime(
+    epochMillis: Long,
+    zone: TimeZone? = null,
+): String {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val revision = rememberSystemTimeFormatRevision()
+    return remember(context, locale, epochMillis, zone, revision) {
+        formatShortDateTime(context, locale, epochMillis, zone ?: TimeZone.getDefault())
+    }
+}
+
+@Composable
+fun rememberLocalActivityDates(): LocalActivityDates {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val calendarRevision = rememberSystemTimeFormatRevision()
     val todayLabel = stringResource(R.string.artifact_today)
     val yesterdayLabel = stringResource(R.string.artifact_yesterday)
     return remember(context, locale, calendarRevision, todayLabel, yesterdayLabel) {

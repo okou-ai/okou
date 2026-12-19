@@ -66,13 +66,11 @@
     <string name="artifact_pdf_unavailable">PDF を利用できません</string>
     <string name="artifact_pdf_password_title">パスワードが必要です</string>
     <string name="artifact_pdf_password_message">この PDF を開くにはパスワードを入力してください。</string>
-    <string name="artifact_pdf_password_label">パスワード</string>
     <string name="artifact_pdf_password_incorrect">パスワードが正しくありません。もう一度お試しください。</string>
     <string name="artifact_pdf_password_unlock">ロック解除</string>
     <string name="artifact_pdf_password_locked">この PDF はパスワードで保護されています</string>
     <string name="artifact_pdf_password_unsupported">このデバイスではパスワード保護された PDF に対応していません</string>
     <string name="artifact_pdf_link_title">リンクを開きますか？</string>
-    <string name="artifact_pdf_link_open">開く</string>
     <string name="artifact_pdf_link_unsupported">このリンクを開けませんでした。</string>
     <string name="artifact_zip">アーカイブ</string>
     <plurals name="artifact_zip_file_count">

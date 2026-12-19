@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
@@ -71,7 +70,7 @@ internal class PackageOpenConfirmationTest {
                 }
             }
 
-            val openLabel = str(R.string.chat_attachment_open)
+            val openLabel = str(MediaR.string.artifact_open_with)
             val title = str(MediaR.string.artifact_open_package_title)
             val confirm = str(MediaR.string.artifact_open_package_confirm)
             val cancel = str(UiR.string.settings_cancel)
@@ -150,7 +149,7 @@ internal class PackageOpenConfirmationTest {
                 }
             }
 
-            val openLabel = str(R.string.chat_attachment_open)
+            val openLabel = str(MediaR.string.artifact_open_with)
             val title = str(MediaR.string.artifact_open_package_title)
             val confirm = str(MediaR.string.artifact_open_package_confirm)
 
@@ -226,7 +225,7 @@ internal class PackageOpenConfirmationTest {
                 }
             }
 
-            compose.onNodeWithText(str(R.string.chat_attachment_open)).performClick()
+            compose.onNodeWithText(str(MediaR.string.artifact_open_with)).performClick()
             compose
                 .onNodeWithText(str(MediaR.string.artifact_open_package_title))
                 .assertDoesNotExist()
@@ -410,7 +409,7 @@ internal class PackageOpenConfirmationTest {
                 }
             }
 
-            val openLabel = str(R.string.chat_attachment_open)
+            val openLabel = str(MediaR.string.artifact_open_with)
             val title = str(MediaR.string.artifact_open_package_title)
             val confirm = str(MediaR.string.artifact_open_package_confirm)
             val cancel = str(UiR.string.settings_cancel)

@@ -27,10 +27,12 @@ import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
+import ai.okou.android.formatShortDateTime
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFormSelection
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
@@ -90,10 +92,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import java.text.DateFormat
 import java.text.DateFormatSymbols
 import java.text.NumberFormat
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.flow.first
@@ -267,7 +267,7 @@ internal fun WorkflowRuleRow(
             )
             if (editable != null)
                 WorkflowEditorAction(
-                    R.string.workflow_edit,
+                    UiR.string.okou_action_edit,
                     enabled = actionsEnabled && !state.writing && pendingToggle == null,
                     restoreFocus = restoreEditorFocus,
                     onFocusRestored = onEditorFocusRestored,
@@ -340,12 +340,17 @@ private fun ruleScheduleZone(rule: WorkflowAutomation): String? =
 
 @Composable
 private fun workflowTimestamp(time: String, timezone: String): String {
+    val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    return remember(time, timezone, locale) {
+    val revision = rememberSystemTimeFormatRevision()
+    return remember(context, time, timezone, locale, revision) {
         try {
-            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
-                .apply { timeZone = TimeZone.getTimeZone(timezone) }
-                .format(Date(parseApiTimestampMillis(time)))
+            formatShortDateTime(
+                context,
+                locale,
+                parseApiTimestampMillis(time),
+                TimeZone.getTimeZone(timezone),
+            )
         } catch (_: ApiFailure.IncompatibleResponse) {
             time
         }
@@ -515,7 +520,7 @@ internal fun WorkflowEditor(
                 verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap),
             ) {
                 OkouActionButton(
-                    stringResource(R.string.workflow_cancel),
+                    stringResource(UiR.string.settings_cancel),
                     onCancel,
                     Modifier.focusRequester(cancelFocus),
                     enabled = !state.writing,
@@ -531,7 +536,7 @@ internal fun WorkflowEditor(
                         enabled = !state.writing && onViewConnection != null,
                     )
                 }
-                val saveLabel = stringResource(R.string.workflow_save)
+                val saveLabel = stringResource(UiR.string.instructions_save)
                 val savingLabel = stringResource(UiR.string.settings_saving)
                 val pendingSemantics =
                     if (state.writing)
@@ -1074,7 +1079,7 @@ private fun WorkflowTimezone(
     fieldFocus: WorkflowFieldFocus,
     pick: (String) -> Unit,
 ) {
-    val title = stringResource(R.string.workflow_timezone)
+    val title = stringResource(UiR.string.settings_timezone)
     Box {
         SettingsTrigger(
             enabled = enabled,

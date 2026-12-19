@@ -13,14 +13,8 @@
     <string name="chat_attachment_failed">Caricamento non riuscito</string>
     <string name="chat_attachment_reselect">Scegli di nuovo il file</string>
     <string name="chat_attachment_too_large">Il file supera 512 MiB</string>
-    <string name="chat_attachment_type_file">File</string>
     <string name="chat_attachment_type_image">Immagine</string>
-    <string name="chat_attachment_type_video">Video</string>
     <string name="chat_attachment_type_text">Testo</string>
     <string name="chat_attachment_type_size">%1$s · %2$s</string>
     <string name="chat_attachment_preview_unavailable">Anteprima non disponibile</string>
-    <string name="chat_attachment_save">Salva</string>
-    <string name="chat_attachment_open">Apri con</string>
-    <string name="chat_attachment_open_failed">Impossibile aprire questo file.</string>
-    <string name="chat_attachment_type_pdf">PDF</string>
 </resources>

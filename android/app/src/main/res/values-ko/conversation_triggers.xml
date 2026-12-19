@@ -23,5 +23,4 @@
     <string name="conversation_fork_title">채팅 분기</string>
     <string name="conversation_fork_from">%1$s에서 분기됨</string>
     <string name="conversation_fork_created">새 채팅을 만들었습니다</string>
-    <string name="conversation_fork_open">열기</string>
 </resources>

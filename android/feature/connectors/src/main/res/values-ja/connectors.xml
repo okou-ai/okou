@@ -121,7 +121,6 @@
     <string name="connector_access_scope">アクセス ポリシーは、このワークスペース内のすべてのチャットに適用されます。</string>
     <string name="connector_access_policy">アクセス ポリシー</string>
     <string name="connector_access_timed">許可 · 残り %1$s</string>
-    <string name="connector_access_deny">拒否</string>
     <string name="connector_access_allow_always">常に許可</string>
     <string name="connector_access_allow_hour">1時間許可</string>
     <string name="connector_access_allow_day">24時間許可</string>
@@ -138,7 +137,6 @@
     <string name="connector_basic_auth_toggle">ユーザー名とパスワードをエンコード</string>
     <string name="connector_basic_auth_description">認証情報を入力すると、HTTP Basic 認証用に Base64 エンコードされます。</string>
     <string name="connector_basic_auth_username">ユーザー名</string>
-    <string name="connector_basic_auth_password">パスワード</string>
     <string name="connector_basic_auth_username_colon_error">ユーザー名にコロン (:) は使用できません。</string>
     <string name="connector_custom_share">共有</string>
     <string name="connector_custom_delete">削除</string>
@@ -157,7 +155,6 @@
     <string name="connector_custom_delete_failed">このカスタムコネクタを削除できませんでした。もう一度お試しください。</string>
     <string name="connector_custom_new">新規</string>
     <string name="connector_custom_new_content_description">新しいカスタムコネクタ</string>
-    <string name="connector_custom_edit">編集</string>
     <string name="connector_custom_create_title">新しいカスタムコネクタ</string>
     <string name="connector_custom_edit_title">カスタムコネクタを編集</string>
     <string name="connector_custom_create">作成</string>

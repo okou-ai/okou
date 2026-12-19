@@ -95,8 +95,6 @@
     <string name="settings_model_usage_scope">Penggunaan token langganan di “%1$s”.</string>
     <string name="settings_refreshing_model_usage">Memperbarui penggunaan model</string>
     <string name="settings_model_usage_refresh_failed">Gagal memperbarui penggunaan model. Menampilkan data terakhir yang dimuat.</string>
-    <string name="settings_model_usage_range_today">Hari ini</string>
-    <string name="settings_model_usage_range_yesterday">Kemarin</string>
     <string name="settings_model_usage_range_24h">24 jam terakhir</string>
     <string name="settings_model_usage_range_7d">7 hari terakhir</string>
     <string name="settings_model_usage_range_billing_period">Periode penagihan</string>
@@ -123,10 +121,10 @@
     <string name="settings_proactive_preparing">Menyiapkan jadwal…</string>
     <string name="settings_proactive_schedule_failed">Pilihan Anda tersimpan. Periksa jadwalnya.</string>
     <string name="settings_morning_brief">Ringkasan pagi</string>
-    <string name="settings_morning_brief_detail">Dikirim sebelum pukul 07.00 di zona waktu yang dipilih</string>
+    <string name="settings_morning_brief_detail">Dikirim sebelum pukul 07.00 di zona waktu yang dipilih.</string>
     <string name="settings_morning_brief_save_failed">Perubahan setelan “Ringkasan pagi” tidak dapat dikonfirmasi.</string>
     <string name="settings_suggestions">Saran</string>
-    <string name="settings_suggestions_detail">Periksa konten yang terhubung, perbarui profil, dan berikan saran</string>
+    <string name="settings_suggestions_detail">Periksa konten yang terhubung, perbarui profil, dan berikan saran.</string>
     <string name="settings_suggestions_partial">Aktif sebagian</string>
     <string name="settings_suggestions_hourly_only">Saat ini hanya memeriksa konten dan memperbarui profil Anda.</string>
     <string name="settings_suggestions_cards_only">Saat ini hanya mengirim kartu saran.</string>
@@ -235,5 +233,4 @@
     <string name="palette_golden_hour">Golden hour</string>
     <string name="preference_color_theme">Tema warna</string>
     <string name="preference_language">Bahasa</string>
-    <string name="settings_timezone">Zona waktu</string>
 </resources>

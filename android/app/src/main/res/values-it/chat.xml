@@ -49,7 +49,6 @@
     <string name="chat_move_pin_down">Sposta giù</string>
     <string name="chat_title_field">Nuovo nome</string>
     <string name="chat_rename_confirm">Rinomina</string>
-    <string name="chat_rename_cancel">Annulla</string>
     <string name="chat_delete">Elimina la chat</string>
     <string name="chat_delete_rejected">Impossibile eliminare la chat.</string>
     <string name="chat_delete_title">Eliminare la chat?</string>
@@ -63,7 +62,6 @@
     <string name="chat_project_create_checking_status">Verifica della creazione del progetto</string>
     <string name="chat_project_create_failed">Impossibile creare il progetto. Il nome è stato conservato.</string>
     <string name="chat_project_name_too_long">Il nome del progetto non può superare %1$d caratteri</string>
-    <string name="chat_project_rename_save">Salva</string>
     <string name="chat_project_rename_pending">Ridenominazione del progetto…</string>
     <string name="chat_move_project">Sposta chat</string>
     <string name="chat_project_outside">Fuori dai progetti</string>

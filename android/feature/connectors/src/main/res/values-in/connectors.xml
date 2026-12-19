@@ -121,7 +121,6 @@
     <string name="connector_access_scope">Kebijakan akses berlaku untuk semua chat Anda di ruang kerja ini.</string>
     <string name="connector_access_policy">Kebijakan akses</string>
     <string name="connector_access_timed">Diizinkan · tersisa %1$s</string>
-    <string name="connector_access_deny">Tolak</string>
     <string name="connector_access_allow_always">Selalu izinkan</string>
     <string name="connector_access_allow_hour">Izinkan selama 1 jam</string>
     <string name="connector_access_allow_day">Izinkan selama 24 jam</string>
@@ -138,7 +137,6 @@
     <string name="connector_basic_auth_toggle">Enkode nama pengguna dan kata sandi</string>
     <string name="connector_basic_auth_description">Masukkan kredensial untuk mengenkodenya sebagai Base64 guna autentikasi HTTP Basic.</string>
     <string name="connector_basic_auth_username">Nama pengguna</string>
-    <string name="connector_basic_auth_password">Kata sandi</string>
     <string name="connector_basic_auth_username_colon_error">Nama pengguna tidak boleh berisi titik dua (:).</string>
     <string name="connector_custom_share">Bagikan</string>
     <string name="connector_custom_delete">Hapus</string>
@@ -157,7 +155,6 @@
     <string name="connector_custom_delete_failed">Gagal menghapus konektor kustom ini. Coba lagi.</string>
     <string name="connector_custom_new">Baru</string>
     <string name="connector_custom_new_content_description">Konektor kustom baru</string>
-    <string name="connector_custom_edit">Edit</string>
     <string name="connector_custom_create_title">Konektor kustom baru</string>
     <string name="connector_custom_edit_title">Edit konektor kustom</string>
     <string name="connector_custom_create">Buat</string>

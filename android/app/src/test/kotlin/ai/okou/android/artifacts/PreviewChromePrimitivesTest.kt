@@ -332,7 +332,7 @@ class PreviewChromePrimitivesTest {
         val archive = File(temporary.root, "bundle.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         compose.setContent { InteractiveTheme { AttachmentFilePreviewHost(archive) } }
 
-        val saveButton = compose.onNodeWithText(str(R.string.chat_attachment_save))
+        val saveButton = compose.onNodeWithText(str(UiR.string.instructions_save))
         saveButton.assertIsEnabled().performClick()
         val firstLaunch = nextActivityForResult()
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, firstLaunch.intent.action)
@@ -356,7 +356,7 @@ class PreviewChromePrimitivesTest {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { InteractiveTheme { AttachmentFilePreviewHost(archive) } }
 
-        val saveButton = compose.onNodeWithText(str(R.string.chat_attachment_save))
+        val saveButton = compose.onNodeWithText(str(UiR.string.instructions_save))
         saveButton.assertIsEnabled().performClick()
         val launch = nextActivityForResult()
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
