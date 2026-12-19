@@ -15,6 +15,8 @@ enum class SettingsDestination {
     ModelAccounts,
     ModelUsage,
     CreditBalance,
+    MemberCreditBalances,
+    CreditUsage,
     Account,
     ProactiveServices,
     BuiltInTools,

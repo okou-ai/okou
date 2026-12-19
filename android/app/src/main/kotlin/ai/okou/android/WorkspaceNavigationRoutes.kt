@@ -144,7 +144,11 @@ internal sealed interface WorkspaceScreen {
 
     data class DirectWorkflow(val route: WorkflowsRoute, override val depth: Int) : WorkspaceScreen
 
-    data class Settings(val page: SettingsDestination, val baseDepth: Int) : WorkspaceScreen {
+    data class Settings(
+        val page: SettingsDestination,
+        val baseDepth: Int,
+        val creditUsageFromBalance: Boolean = false,
+    ) : WorkspaceScreen {
         override val depth: Int
             get() =
                 baseDepth +
@@ -152,7 +156,9 @@ internal sealed interface WorkspaceScreen {
                         SettingsDestination.Overview,
                         SettingsDestination.Instructions -> 1
                         SettingsDestination.FeatureSwitches,
-                        SettingsDestination.OpenSourceLicenseDetail -> 3
+                        SettingsDestination.OpenSourceLicenseDetail,
+                        SettingsDestination.MemberCreditBalances -> 3
+                        SettingsDestination.CreditUsage -> if (creditUsageFromBalance) 3 else 2
                         else -> 2
                     }
     }

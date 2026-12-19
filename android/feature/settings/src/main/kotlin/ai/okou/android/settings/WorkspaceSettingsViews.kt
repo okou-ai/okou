@@ -131,16 +131,27 @@ fun WorkspaceSettingsProgress(
         )
         return
     }
+    if (destination == SettingsDestination.CreditUsage) {
+        val state by model.creditUsage.state.collectAsStateWithLifecycle()
+        ContentReadProgress(
+            R.string.settings_refreshing_credit_usage,
+            visible = state.activeRefreshing,
+        )
+        return
+    }
     val label =
         when (destination) {
             SettingsDestination.ModelAccounts -> R.string.settings_refreshing_model_accounts
-            SettingsDestination.CreditBalance -> R.string.settings_refreshing_credit_balance
+            SettingsDestination.CreditBalance,
+            SettingsDestination.MemberCreditBalances -> R.string.settings_refreshing_credit_balance
             else -> return
         }
     val state by model.uiState.collectAsStateWithLifecycle()
     val refreshing =
         when (destination) {
             SettingsDestination.ModelAccounts -> state.accounts.refreshing
+            SettingsDestination.MemberCreditBalances ->
+                state.usagePack.refreshing || state.orgMembers.refreshing
             else -> state.usagePack.refreshing || state.workspaceCredits.refreshing
         }
     key(model, destination) {
@@ -166,8 +177,10 @@ fun WorkspaceSettingsVisibility(
             model.proactive?.leaveSettings()
             if (activity?.isChangingConfigurations == true) {
                 model.modelUsage.hide()
+                model.creditUsage.hide()
             } else {
                 model.modelUsage.leaveSettings()
+                model.creditUsage.leaveSettings()
             }
         }
     }
@@ -216,13 +229,23 @@ fun WorkspaceSettingsFeedback(
                     model.modelUsage::dismissRefreshFailure,
                 )
             }
-            SettingsDestination.CreditBalance ->
+            SettingsDestination.CreditBalance,
+            SettingsDestination.MemberCreditBalances ->
                 settingsRefreshError(
                     snackbar,
                     state.creditRefreshFailure,
                     R.string.settings_credit_unavailable,
                     model::dismissRefreshFailure,
                 )
+            SettingsDestination.CreditUsage -> {
+                val usageState by model.creditUsage.state.collectAsStateWithLifecycle()
+                settingsRefreshError(
+                    snackbar,
+                    usageState.activeRefreshFailure,
+                    R.string.settings_credit_usage_refresh_failed,
+                    model.creditUsage::dismissRefreshFailure,
+                )
+            }
             SettingsDestination.Overview ->
                 settingsRefreshError(
                     snackbar,
@@ -316,6 +339,9 @@ fun WorkspaceSettingsDataPage(
     webOrigin: String,
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
+    onOpenMemberBalances: () -> Unit = {},
+    onOpenCreditUsage: () -> Unit = {},
+    rowFocusModifier: (SettingsDestination) -> Modifier = { Modifier },
 ) {
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
     val current = modelState?.value ?: remember { WorkspaceSettingsState() }
@@ -325,6 +351,7 @@ fun WorkspaceSettingsDataPage(
                 accounts = current.accounts.copy(unavailable = true),
                 usagePack = current.usagePack.copy(unavailable = true),
                 workspaceCredits = current.workspaceCredits.copy(unavailable = true),
+                orgMembers = current.orgMembers.copy(unavailable = true),
             )
         } else current
     when (destination) {
@@ -341,9 +368,17 @@ fun WorkspaceSettingsDataPage(
             )
         SettingsDestination.CreditBalance ->
             CreditBalance(
-                workspace,
-                state,
-                openOnWeb = settingsWebClick(webOrigin, "usage", snackbar),
+                workspace = workspace,
+                state = state,
+                waitingForWorkspace = model == null,
+                onOpenMemberBalances = onOpenMemberBalances,
+                onOpenCreditUsage = onOpenCreditUsage,
+                rowFocusModifier = rowFocusModifier,
+            )
+        SettingsDestination.MemberCreditBalances ->
+            MemberCreditBalancesPage(
+                workspace = workspace,
+                state = state,
                 waitingForWorkspace = model == null,
             )
         else -> Unit
@@ -1045,98 +1080,7 @@ private data class RelativeDateTimeParts(
 )
 
 @Composable
-private fun CreditBalance(
-    workspace: String,
-    state: WorkspaceSettingsState,
-    openOnWeb: () -> Unit,
-    waitingForWorkspace: Boolean,
-) {
-    val member = state.usagePack.value
-    val shared = state.workspaceCredits.value
-    SettingsDetailStatus(stringResource(R.string.settings_credit_scope, workspace))
-    SettingsSection(stringResource(R.string.settings_credit_member)) {
-        if (member != null) {
-            CreditCard(
-                member.totalCredits,
-                listOf(
-                    stringResource(R.string.settings_credit_purchased) to member.purchasedCredits,
-                    stringResource(R.string.settings_credit_bonus) to member.bonusCredits,
-                ),
-            )
-        } else CreditReadState(state.usagePack, waitingForWorkspace)
-    }
-    if (state.showWorkspaceCredits) {
-        SettingsSection(stringResource(R.string.settings_credit_workspace)) {
-            if (shared != null) {
-                val byCategory =
-                    shared.creditBreakdown
-                        .groupingBy { it.category }
-                        .fold(0.0) { credits, item -> credits + item.credits }
-                CreditCard(
-                    shared.credits,
-                    byCategory.map { (category, credits) ->
-                        val label =
-                            when (category) {
-                                WorkspaceBillingCategory.PLAN -> R.string.settings_credit_plan
-                                WorkspaceBillingCategory.FREE -> R.string.settings_credit_free
-                                WorkspaceBillingCategory.PROMOTIONAL ->
-                                    R.string.settings_credit_bonus
-                                WorkspaceBillingCategory.PAYASYOUGO ->
-                                    R.string.settings_credit_top_up
-                            }
-                        stringResource(label) to credits
-                    },
-                )
-            } else CreditReadState(state.workspaceCredits, waitingForWorkspace)
-        }
-    }
-    SettingsWebAction(stringResource(R.string.settings_credit_web), openOnWeb)
-}
-
-@Composable
-private fun CreditReadState(state: SettingsRead<*>, waitingForWorkspace: Boolean) {
-    if (state.initialFailure) {
-        SettingsReadError()
-    } else
-        SettingsPlaceholder(
-            visible =
-                rememberContentPresentationSkeleton(
-                    state.initialReadStartedAt,
-                    preparing = waitingForWorkspace,
-                ),
-        )
-}
-
-@Composable
-private fun CreditCard(balance: Number, breakdown: List<Pair<String, Number>>) {
-    val typography = MaterialTheme.typography
-    SettingsGroup {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FlowRow(
-                itemVerticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    formatBalance(balance),
-                    style = typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    stringResource(R.string.settings_credit_unit),
-                    Modifier.padding(bottom = 2.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = typography.bodyMedium,
-                )
-            }
-            breakdown.forEach { (label, value) ->
-                SettingsDetailRow(label, formatBalance(value))
-            }
-        }
-    }
-}
-
-@Composable
-private fun formatBalance(value: Number): String =
+internal fun formatBalance(value: Number): String =
     NumberFormat.getNumberInstance(LocalLocale.current.platformLocale)
         .apply { maximumFractionDigits = 2 }
         .format(value)

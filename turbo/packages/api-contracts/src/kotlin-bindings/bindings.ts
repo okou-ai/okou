@@ -89,6 +89,8 @@ import {
   billingUsagePackCreditsContract,
 } from "../contracts/billing";
 import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
+import { usageRecordContract } from "../contracts/usage-record";
+import { usageMembersContract } from "../contracts/usage";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
@@ -984,6 +986,18 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "subscriptionTokenUsage",
     response: "UsageSubscriptionTokens",
     route: usageSubscriptionTokensContract.get,
+  },
+  {
+    domain: "settings",
+    name: "usageRecord",
+    response: "UsageRecord",
+    route: usageRecordContract.get,
+  },
+  {
+    domain: "settings",
+    name: "usageMembers",
+    response: "UsageMembers",
+    route: usageMembersContract.get,
   },
   {
     domain: "settings",
@@ -2528,17 +2542,24 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "settings",
     name: "UsagePackCredits",
     schema: billingUsagePackCreditsContract.get.responses[200],
-    readSchema: billingUsagePackCreditsContract.get.responses[200].pick({
-      totalCredits: true,
-      purchasedCredits: true,
-      bonusCredits: true,
-    }),
     direction: "output",
   },
   {
     domain: "settings",
     name: "UsageSubscriptionTokens",
     schema: usageSubscriptionTokensContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "settings",
+    name: "UsageRecord",
+    schema: usageRecordContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "settings",
+    name: "UsageMembers",
+    schema: usageMembersContract.get.responses[200],
     direction: "output",
   },
   {

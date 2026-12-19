@@ -708,6 +708,7 @@ internal data class WorkspaceNavigation(
     val searchMessageAnchor: SearchMessageAnchor? = null,
     val forYouReturnThread: String? = null,
     val settingsReturnDirectly: Boolean = false,
+    val creditUsageFromBalance: Boolean = false,
 ) : WorkflowDraftOrigin
 
 internal const val RetainedExternalImagePreview = "external-image"
@@ -827,6 +828,7 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
             artifacts?.searchResultMode?.takeUnless { it == ArtifactPreviewMode.Standard }?.name,
         "artifactDocOrigin" to artifacts?.documentOrigin?.savedFields(),
         "settingsReturnDirectly" to settingsReturnDirectly.takeIf { it },
+        "creditUsageFromBalance" to creditUsageFromBalance.takeIf { it },
     )
 }
 
@@ -881,6 +883,7 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
         searchMessageAnchor = searchMessageAnchor,
         forYouReturnThread = (fields["forYouReturnThread"] as? String)?.ifEmpty { null },
         settingsReturnDirectly = fields["settingsReturnDirectly"] == true,
+        creditUsageFromBalance = fields["creditUsageFromBalance"] == true,
     )
 }
 

@@ -184,7 +184,6 @@ class SettingsFeedbackRootTest {
         val pages =
             listOf(
                 Triple("Model accounts", "Manage model accounts on Web", "model"),
-                Triple("Credit balance", "View credit details on Web", "usage"),
                 Triple("Account and security", "Manage account on Web", "preference"),
             )
         for ((page, action, section) in pages) {
@@ -204,6 +203,10 @@ class SettingsFeedbackRootTest {
             clickBack()
             absent("Couldn’t open a browser.")
         }
+        openSection("Credit balance")
+        awaitShown("860")
+        absent("View credit details on Web")
+        clickBack()
     }
 
     @Test

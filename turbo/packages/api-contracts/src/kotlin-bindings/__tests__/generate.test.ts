@@ -541,6 +541,8 @@ describe("selected Kotlin wire generation", () => {
     expect(settingsApi).toContain('@GET("/api/billing/status")');
     expect(settingsApi).toContain('@GET("/api/billing/usage-pack-credits")');
     expect(settingsApi).toContain('@GET("/api/usage/subscription-tokens")');
+    expect(settingsApi).toContain('@GET("/api/usage/record")');
+    expect(settingsApi).toContain('@GET("/api/usage/members")');
     expect(settingsApi).toContain(
       '@POST("/api/me/model-provider-accounts/{id}/activate")',
     );
@@ -640,6 +642,8 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/billing/status");
     expect(coreApi).not.toContain("/api/billing/usage-pack-credits");
     expect(coreApi).not.toContain("/api/usage/subscription-tokens");
+    expect(coreApi).not.toContain("/api/usage/record");
+    expect(coreApi).not.toContain("/api/usage/members");
     expect(coreApi).not.toContain("/api/me/model-provider-accounts");
     expect(coreApi).not.toContain("/api/connectors/connected");
     expect(coreApi).not.toContain("/api/workflows");

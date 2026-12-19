@@ -75,11 +75,26 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     val resetRequests = CopyOnWriteArrayList<Pair<String, String>>()
     private val redeemedResetKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile var billingStatus = 200
+    @Volatile var billingResponse: (() -> String)? = null
     @Volatile var usagePackStatus = 200
+    @Volatile var usagePackResponse: (() -> String)? = null
+    @Volatile var orgMembersStatus = 200
+    @Volatile var orgMembersResponse: (() -> String)? = null
+    @Volatile var creditUsageRecordStatus = 200
+    @Volatile
+    var creditUsageRecordResponse:
+        ((range: String, tz: String, page: Int, pageSize: Int) -> String)? =
+        null
+    @Volatile var creditUsageMembersStatus = 200
+    @Volatile var creditUsageMembersEmptyBillingPeriod = false
+    @Volatile var creditUsageMembersResponse: ((range: String, tz: String) -> String)? = null
     @Volatile var modelUsageStatus = 200
     @Volatile var modelUsageEmptyBillingPeriod = false
     @Volatile var modelUsageResponse: ((range: String, tz: String) -> String)? = null
     val modelUsageReads = CopyOnWriteArrayList<Pair<String, String>>()
+    val creditUsageRecordReads = CopyOnWriteArrayList<Triple<String, String, Int>>()
+    val creditUsageMembersReads = CopyOnWriteArrayList<Pair<String, String>>()
+    val orgMembersReads = AtomicInteger()
     @Volatile var emailSubscribed = false
     @Volatile var emailDelivery = "available"
     @Volatile var emailReadStatus = 200
@@ -232,10 +247,45 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 path == "/api/billing/usage-pack-credits" -> {
                     usagePackReads.incrementAndGet()
                     if (usagePackStatus != 200) failed(usagePackStatus)
-                    else
-                        jsonResponse(
-                            """{"totalCredits":860,"purchasedCredits":800,"bonusCredits":60,"creditGrants":[]}""",
-                        )
+                    else {
+                        val payload = usagePackResponse?.invoke() ?: defaultUsagePackJson()
+                        jsonResponse(payload)
+                    }
+                }
+                path == "/api/org/members" -> {
+                    orgMembersReads.incrementAndGet()
+                    if (orgMembersStatus != 200) failed(orgMembersStatus)
+                    else {
+                        val payload = orgMembersResponse?.invoke() ?: defaultOrgMembersJson()
+                        jsonResponse(payload)
+                    }
+                }
+                path == "/api/usage/record" -> {
+                    val range = request.requestUrl?.queryParameter("range").orEmpty()
+                    val tz = request.requestUrl?.queryParameter("tz").orEmpty()
+                    val page = request.requestUrl?.queryParameter("page")?.toIntOrNull() ?: 1
+                    val pageSize =
+                        request.requestUrl?.queryParameter("pageSize")?.toIntOrNull() ?: 20
+                    creditUsageRecordReads += Triple(range, tz, page)
+                    if (creditUsageRecordStatus != 200) failed(creditUsageRecordStatus)
+                    else {
+                        val payload =
+                            creditUsageRecordResponse?.invoke(range, tz, page, pageSize)
+                                ?: defaultCreditUsageRecordJson(page, pageSize)
+                        jsonResponse(payload)
+                    }
+                }
+                path == "/api/usage/members" -> {
+                    val range = request.requestUrl?.queryParameter("range").orEmpty()
+                    val tz = request.requestUrl?.queryParameter("tz").orEmpty()
+                    creditUsageMembersReads += range to tz
+                    if (creditUsageMembersStatus != 200) failed(creditUsageMembersStatus)
+                    else {
+                        val payload =
+                            creditUsageMembersResponse?.invoke(range, tz)
+                                ?: defaultCreditUsageMembersJson(range)
+                        jsonResponse(payload)
+                    }
                 }
                 path == "/api/usage/subscription-tokens" -> {
                     val range = request.requestUrl?.queryParameter("range").orEmpty()
@@ -253,22 +303,28 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     billingReads.incrementAndGet()
                     if (billingStatus != 200) failed(billingStatus)
                     else {
-                        val previous =
-                            Json.parseToJsonElement(RecoveryApiFixture.billing).jsonObject
-                        val breakdown =
-                            Json.parseToJsonElement(
-                                """[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}]""",
-                            )
-                        jsonResponse(
-                            JsonObject(
-                                    previous +
-                                        mapOf(
-                                            "credits" to JsonPrimitive(2400),
-                                            "creditBreakdown" to breakdown,
-                                        ),
+                        val override = billingResponse?.invoke()
+                        if (override != null) {
+                            jsonResponse(override)
+                        } else {
+                            val previous =
+                                Json.parseToJsonElement(RecoveryApiFixture.billing).jsonObject
+                            val breakdown =
+                                Json.parseToJsonElement(
+                                    """[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}]""",
                                 )
-                                .toString(),
-                        )
+                            jsonResponse(
+                                JsonObject(
+                                        previous +
+                                            mapOf(
+                                                "tier" to JsonPrimitive("team"),
+                                                "credits" to JsonPrimitive(2400),
+                                                "creditBreakdown" to breakdown,
+                                            ),
+                                    )
+                                    .toString(),
+                            )
+                        }
                     }
                 }
                 else -> previous(request)
@@ -359,6 +415,22 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
 
     private fun window(remaining: Int, seconds: Int, reset: Instant) =
         """{"usedPercent":${100 - remaining},"remainingPercent":$remaining,"windowSeconds":$seconds,"resetAt":"$reset"}"""
+
+    private fun defaultUsagePackJson(): String =
+        """{"totalCredits":860,"purchasedCredits":800,"bonusCredits":60,"creditGrants":[{"id":"grant-pack-1","grantType":"purchased","amount":800,"remaining":800,"createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-01-31T00:00:00Z"},{"id":"grant-pack-2","grantType":"bonus","amount":60,"remaining":60,"createdAt":"2026-12-05T00:00:00Z","expiresAt":"2027-02-05T00:00:00Z"}],"hasUsagePack":true,"memberCredits":[{"memberId":"user-1","totalCredits":860,"purchasedCredits":800,"bonusCredits":60,"creditGrants":[{"id":"grant-pack-1","grantType":"purchased","amount":800,"remaining":800,"createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-01-31T00:00:00Z"}]}]}"""
+
+    private fun defaultOrgMembersJson(): String =
+        """{"members":[{"userId":"user-1","email":"alex@okou.ai","firstName":"Alex","lastName":"Chen","imageUrl":"","role":"admin","joinedAt":"2026-01-01T00:00:00Z"},{"userId":"user-2","email":"sam@okou.ai","firstName":"Sam","lastName":"Patel","imageUrl":"","role":"member","joinedAt":"2026-02-01T00:00:00Z"}]}"""
+
+    private fun defaultCreditUsageRecordJson(page: Int, pageSize: Int): String =
+        """{"period":{"start":"2026-12-13T00:00:00.000Z","end":"2026-12-13T23:59:59.000Z"},"rows":[{"threadId":"$CHAT_PERSONAL","title":"Quarterly forecast","credits":120.5,"tokens":45000,"breakdown":[{"kind":"model","credits":100.5,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":100.5,"usageKinds":[{"kind":"model","credits":100.5}]}]},{"kind":"other","credits":20.0,"providers":[{"provider":"exa","credits":20.0,"usageKinds":[{"kind":"web-search","credits":20.0}]}]}],"member":{"userId":"user-1","email":"alex@okou.ai"},"lastActivityAt":"2026-12-13T10:00:00.000Z"},{"threadId":null,"title":null,"credits":30.0,"tokens":8000,"breakdown":[{"kind":"image","credits":30.0,"providers":[{"provider":"gpt-image-2","credits":30.0,"usageKinds":[{"kind":"image","credits":30.0}]}]}],"member":{"userId":"user-1","email":"alex@okou.ai"},"lastActivityAt":"2026-12-13T09:00:00.000Z"}],"totalCredits":150.5,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
+
+    private fun defaultCreditUsageMembersJson(range: String): String {
+        if (range == "billingPeriod" && creditUsageMembersEmptyBillingPeriod) {
+            return """{"period":null,"members":[]}"""
+        }
+        return """{"period":{"start":"2026-12-01T00:00:00.000Z","end":"2026-12-31T23:59:59.000Z"},"members":[{"userId":"user-1","email":"alex@okou.ai","inputTokens":30000,"outputTokens":15000,"cacheReadInputTokens":10000,"cacheCreationInputTokens":2000,"creditsCharged":240.0,"breakdown":[{"kind":"model","credits":240.0,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":240.0,"usageKinds":[{"kind":"model","credits":240.0}]}]}]},{"userId":"user-2","email":"sam@okou.ai","inputTokens":10000,"outputTokens":5000,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"creditsCharged":80.0,"breakdown":[{"kind":"connector","credits":80.0,"providers":[{"provider":"slack","credits":80.0,"usageKinds":[{"kind":"connector","credits":80.0}]}]}]}]}"""
+    }
 
     private fun defaultModelUsageJson(range: String, tz: String): String {
         val granularity = if (range in setOf("7d", "billingPeriod")) "day" else "hour"

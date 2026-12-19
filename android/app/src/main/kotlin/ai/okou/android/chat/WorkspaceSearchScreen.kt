@@ -31,7 +31,6 @@ import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.feature.connectors.R as ConnectorsR
-import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberDestinationResumed
@@ -1362,7 +1361,7 @@ private fun SearchResults(
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.displayName, keyword),
                             icon =
-                                if (hit.sharedWithMe) RemoteDevicesR.drawable.ic_group
+                                if (hit.sharedWithMe) UiR.drawable.okou_ic_group
                                 else UiR.drawable.okou_ic_computer,
                             badge =
                                 if (row in topMatches) R.string.chat_search_computer_match

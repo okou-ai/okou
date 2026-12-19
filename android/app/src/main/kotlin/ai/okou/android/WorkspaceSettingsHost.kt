@@ -19,6 +19,7 @@ import ai.okou.android.settings.OpenSourceLicensesList
 import ai.okou.android.settings.OpenSourceLicensesReadStatus
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -51,6 +52,9 @@ internal fun settingsTitle(destination: SettingsDestination, licenseName: String
         SettingsDestination.ModelUsage -> stringResource(SettingsR.string.settings_model_usage)
         SettingsDestination.CreditBalance ->
             stringResource(SettingsR.string.settings_credit_balance)
+        SettingsDestination.MemberCreditBalances ->
+            stringResource(SettingsR.string.settings_credit_member_balances)
+        SettingsDestination.CreditUsage -> stringResource(SettingsR.string.settings_credit_usage)
         SettingsDestination.ProactiveServices ->
             stringResource(SettingsR.string.settings_proactive_services)
         SettingsDestination.BuiltInTools -> stringResource(SettingsR.string.settings_built_in_tools)
@@ -100,8 +104,10 @@ internal fun WorkspaceSettingsScreenHost(
         (
             SettingsDestination,
             viewportHeight: Dp,
+            scroll: ScrollState,
             open: (SettingsDestination) -> Unit,
             close: () -> Unit,
+            openChat: (String) -> Boolean,
         ) -> Unit,
 ) {
     val onBack = { state.actions.back(backStep) }
@@ -147,8 +153,10 @@ internal fun WorkspaceSettingsScreenHost(
                     settingsContent(
                         destination,
                         viewport,
+                        scroll,
                         state.actions::openSettingsPage,
                         onBack,
+                        state.actions::openUsageChat,
                     )
                 }
         }

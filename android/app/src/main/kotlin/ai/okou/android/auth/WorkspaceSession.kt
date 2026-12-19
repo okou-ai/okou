@@ -94,6 +94,7 @@ import ai.okou.android.settings.CanonicalWorkspaceSettingsService
 import ai.okou.android.settings.DefaultModelPreferenceUpdate
 import ai.okou.android.settings.ModelUsageRange
 import ai.okou.android.settings.ProactivePreferencesService
+import ai.okou.android.settings.WorkspaceMemberProfile
 import ai.okou.android.settings.WorkspaceSettingsService
 import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowService
@@ -228,7 +229,21 @@ class CanonicalWorkspaceSession(
     private val realtime =
         CanonicalRealtimeService(identity.userId, identity.workspaceId, api::realtimeToken)
     private val settingsService =
-        CanonicalWorkspaceSettingsService(transport, identity.apiOrigin.toHttpUrl())
+        CanonicalWorkspaceSettingsService(
+            transport,
+            identity.apiOrigin.toHttpUrl(),
+            readOrgMembers = {
+                api.orgMembers().members.map { member ->
+                    WorkspaceMemberProfile(
+                        userId = member.userId,
+                        email = member.email,
+                        firstName = member.firstName,
+                        lastName = member.lastName,
+                        imageUrl = member.imageUrl,
+                    )
+                }
+            },
+        )
     private val preferencesService = settingsService.memberPreferences(locale, timezone)
     private val instructionsService = settingsService.personalInstructions(identity)
     override val proactivePreferences: ProactivePreferencesService
@@ -513,8 +528,20 @@ class CanonicalWorkspaceSession(
 
     override suspend fun usagePackCredits() = settingsService.usagePackCredits()
 
+    override suspend fun orgMembers() = settingsService.orgMembers()
+
     override suspend fun subscriptionTokenUsage(range: ModelUsageRange, timezone: String) =
         settingsService.subscriptionTokenUsage(range, timezone)
+
+    override suspend fun usageRecord(
+        range: ModelUsageRange,
+        timezone: String,
+        page: Int,
+        pageSize: Int,
+    ) = settingsService.usageRecord(range, timezone, page, pageSize)
+
+    override suspend fun usageMembers(range: ModelUsageRange, timezone: String) =
+        settingsService.usageMembers(range, timezone)
 
     override suspend fun activateModelAccount(accountId: String) =
         settingsService.activateModelAccount(accountId)

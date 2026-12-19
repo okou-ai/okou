@@ -14,7 +14,7 @@ active chat, draft, or list. Web account management uses
 
 | Group          | Contents                                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Workspace      | Workspace switcher row; [Credit balance](models-and-usage.md#credit-balance). Switching workspaces returns to the new list. |
+| Workspace      | Workspace switcher row; [Credit balance](models-and-usage.md#credit-balance); [Credit usage](models-and-usage.md#credit-usage). Switching workspaces returns to the new list. |
 | Models         | [Default model](models-and-usage.md#model-panel), [Model accounts](models-and-usage.md#model-accounts-and-quota), and [Model usage](models-and-usage.md#model-usage) (when enabled for the workspace). |
 | Tools          | Built-in tools (including image generation model). Omit this group when Built-in tools is unavailable.                     |
 | My Okou        | Personal Instructions and Proactive services.                                                                              |
@@ -60,8 +60,8 @@ active chat, draft, or list. Web account management uses
 | Morning Brief and Suggestions       | Off without a local record; Morning Brief requires a saved time zone; toggling Suggestions updates checks, profile updates, and card delivery together.                                          |
 | For You card sources                | `What’s new`, `Offers`, and `System updates` default on when confirmed unset; turning off stops future cards/alerts while keeping already-delivered cards.                                       |
 
-Workspace administration, billing, invoices, wallet, and detailed credit
-ledgers open on Web via their existing roles and routes.
+Workspace administration, billing, invoices, and wallet open on Web via their
+existing roles and routes.
 
 ## Synchronization and feedback
 
