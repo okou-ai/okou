@@ -36,12 +36,12 @@ import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.remotedevices.ActiveCloudChat
-import ai.okou.android.remotedevices.CloudComputersItemKey
 import ai.okou.android.remotedevices.ComputersCatalogBody
 import ai.okou.android.remotedevices.ComputersFilterButton
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceItem
+import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computersCatalogSections
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
@@ -141,6 +141,7 @@ internal fun WorkspaceHubPane(
     onCreateCustomConnectorFocusRestored: () -> Unit = {},
     onSelectComputersScope: (ComputersDirectoryScope) -> Unit = {},
     onSelectComputerItem: (RemoteDeviceItem) -> Unit = {},
+    onOpenCloudActiveChat: (ConfirmedChat) -> Unit = onOpenChat,
     onManageCloudLimit: () -> Boolean = { false },
 ) {
     val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
@@ -458,8 +459,8 @@ internal fun WorkspaceHubPane(
                         .toList()
                 }
             val cloudRunningKeys =
-                remember(activeCloudChats.isNotEmpty()) {
-                    if (activeCloudChats.isNotEmpty()) setOf(CloudComputersItemKey) else emptySet()
+                remember(activeCloudChats) {
+                    activeCloudChats.mapTo(mutableSetOf()) { activeCloudChatRowKey(it.id) }
                 }
             val runningFrame = rememberRunningWaveFrame(computersPosition, cloudRunningKeys)
             ComputersCatalogBody(
@@ -496,7 +497,7 @@ internal fun WorkspaceHubPane(
                 onOpenChat = { chatId ->
                     listState.value.threadsByRecency
                         .firstOrNull { it.id == chatId && it.hidden != true && !it.archived }
-                        ?.let(onOpenChat)
+                        ?.let(onOpenCloudActiveChat)
                 },
                 onManageLimit = onManageCloudLimit,
             )

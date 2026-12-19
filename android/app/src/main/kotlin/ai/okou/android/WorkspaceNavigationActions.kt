@@ -37,6 +37,7 @@ import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.CustomConnectorEditorState
 import ai.okou.android.connectors.toConnectorEntry
 import ai.okou.android.remotedevices.RemoteDeviceItem
+import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactsDestination
@@ -223,6 +224,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun clearComputerSelection() {
         chrome.computersOpeningRow = null
+        chrome.computersReturnChatKey = null
         state.computersDirectory.deviceId = null
         models.computers?.select(null)
     }
@@ -392,6 +394,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         models.connectors?.closeCustomEditor()
         models.connectors?.select(null)
         chrome.computersOpeningRow = null
+        chrome.computersReturnChatKey = null
         chrome.computersReturnFocus.cancel()
         chrome.computersPosition.requestScrollToItem(0)
         state.computersDirectory.reset()
@@ -712,6 +715,22 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         clearConversationLinks()
         closeResources()
         val search = returnSearchRoute(state.navigation.search, state.listWidth != null)
+        val returnChatKey = chrome.computersReturnChatKey
+        chrome.computersReturnChatKey = null
+        if (
+            returnChatKey != null &&
+                search.isOpen &&
+                state.activeHubSearch.type == WorkspaceSearchType.Computers
+        ) {
+            chrome.computersReturnFocus.returningFrom(
+                returnChatKey,
+                platform.returnInputMode.inputMode,
+                keyboardOnly = false,
+                previousIndex = chrome.computersOpeningRow?.index,
+                rowOffset = chrome.computersOpeningRow?.offset,
+            )
+            chrome.computersOpeningRow = null
+        }
         resetSearchOnExit(search)
         state.navigation =
             state.navigation.copy(
@@ -1472,6 +1491,20 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         openChat(chat, fromSearch = true, leftWorkflowChat = leftWorkflowChat)
     }
 
+    fun openCloudActiveChat(chat: ConfirmedChat) {
+        val rowKey = activeCloudChatRowKey(chat.id)
+        val row =
+            chrome.computersPosition.layoutInfo.visibleItemsInfo.firstOrNull {
+                it.key == rowKey
+            }
+        val openingRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
+        openHubChat(chat)
+        if (models.listOwner != null) {
+            chrome.computersOpeningRow = openingRow
+            chrome.computersReturnChatKey = rowKey
+        }
+    }
+
     fun selectHubSearchType(next: WorkspaceSearchType): Boolean {
         val defersUntilDiscard =
             models.workflows?.state?.value?.hasUnsavedEdits == true ||
@@ -1545,6 +1578,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun openSearchComputer(hit: SearchComputerHit) {
         releaseSearchFocus()
         clearHubDetails(keepComputer = true)
+        chrome.computersReturnChatKey = null
         state.computersDirectory.deviceId = hit.id
         models.computers?.select(hit.id)
     }
@@ -1738,6 +1772,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun selectComputersScope(next: ComputersDirectoryScope) {
         if (state.computersDirectory.scope != next) {
             chrome.computersOpeningRow = null
+            chrome.computersReturnChatKey = null
             chrome.computersPosition.requestScrollToItem(0)
             state.computersDirectory.scope = next
         }
@@ -1749,6 +1784,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             activeHubSearch.cancelComposition()
             chrome.computersReturnFocus.cancel()
             clearHubDetails(keepComputer = true)
+            chrome.computersReturnChatKey = null
             val rowKey = computerRowKey(device.id)
             val row =
                 chrome.computersPosition.layoutInfo.visibleItemsInfo.firstOrNull {

@@ -272,6 +272,7 @@ internal class WorkspaceChromeState(
     var computersDetailAnnouncements by mutableStateOf(PaneReadAnnouncements())
     var computersReturnFocus by mutableStateOf(DirectoryReturnFocus())
     var computersOpeningRowState by mutableStateOf(mutableStateOf<DirectoryOpeningRow?>(null))
+    var computersReturnChatKey by mutableStateOf<String?>(null)
     var previousArtifactQueryState by mutableStateOf(mutableStateOf(ArtifactQuery()))
     var listUndoFocus by mutableStateOf(DirectoryReturnFocus())
     var restoreShareFocusState by mutableStateOf(mutableStateOf(false))

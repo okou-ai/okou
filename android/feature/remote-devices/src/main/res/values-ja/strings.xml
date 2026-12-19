@@ -28,6 +28,8 @@
     <string name="computers_loading">コンピュータを読み込んでいます</string>
     <string name="computers_refresh_failed">更新できませんでした。前回読み込んだコンピュータを表示しています。</string>
     <string name="computers_load_failed">コンピュータを読み込めませんでした</string>
+    <string name="computers_load_failed_notice">コンピュータを読み込めませんでした。</string>
+    <string name="computers_unavailable">このコンピュータは利用できません。</string>
     <string name="computers_empty_mine">リンクされたコンピュータはまだありません</string>
     <string name="computers_empty_shared">共有されたコンピュータはありません</string>
     <string name="computers_show_all">すべてのコンピュータを表示</string>
@@ -58,6 +60,7 @@
     <string name="computers_product_node">Okou Node</string>
     <string name="computers_update_action">アップデート</string>
     <string name="computers_update_dialog_title">%1$s をアップデートしますか？</string>
+    <string name="computers_update_info_title">%1$s をアップデート</string>
     <string name="computers_update_dialog_body">再起動中、このコンピュータ上のアクティブなセッションが一時的に中断される場合があります。</string>
     <string name="computers_update_offline_body">リモートでアップデートするには、このコンピュータがオンラインである必要があります。</string>
     <string name="computers_update_manual_desktop">このコンピュータ上の Okou Desktop アプリから直接アップデートしてください。</string>
@@ -97,8 +100,7 @@
     <string name="computers_feedback_access_limit">より短いアクセス期間を選択してください。</string>
     <string name="computers_feedback_revocation_pending">以前のアクセスを終了中です。しばらくしてからお試しください。</string>
     <string name="computers_feedback_policy_failed">アクセスポリシーの変更を保存できませんでした。</string>
-    <string name="computers_feedback_sharing_failed">共有設定を更新できませんでした。</string>
-    <string name="computers_feedback_rename_failed">このコンピュータの名前を変更できませんでした。</string>
+    <string name="computers_feedback_sharing_failed">共有設定を保存できませんでした。変更内容は保持されています。</string>
     <string name="computers_feedback_delete_failed">このコンピュータを削除できませんでした。</string>
     <string name="computers_feedback_update_offline">コンピュータがオフラインか、すでに最新バージョンです。</string>
     <string name="computers_feedback_update_unconfirmed">アップデート要求を確認できませんでした。</string>

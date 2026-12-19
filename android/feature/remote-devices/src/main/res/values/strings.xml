@@ -33,6 +33,8 @@
     <string name="computers_loading">Loading computers</string>
     <string name="computers_refresh_failed">Couldn’t refresh. Showing the last loaded computers.</string>
     <string name="computers_load_failed">Couldn’t load computers</string>
+    <string name="computers_load_failed_notice">Couldn’t load computers.</string>
+    <string name="computers_unavailable">This computer is unavailable.</string>
     <string name="computers_empty_mine">No computers linked yet</string>
     <string name="computers_empty_shared">No shared computers</string>
     <string name="computers_show_all">Show all computers</string>
@@ -63,6 +65,7 @@
     <string name="computers_product_node">Okou Node</string>
     <string name="computers_update_action">Update</string>
     <string name="computers_update_dialog_title">Update %1$s?</string>
+    <string name="computers_update_info_title">Update %1$s</string>
     <string name="computers_update_dialog_body">Active sessions on this computer may briefly interrupt while it restarts.</string>
     <string name="computers_update_offline_body">This computer must be online to update remotely.</string>
     <string name="computers_update_manual_desktop">Update Okou Desktop directly from the app on this computer.</string>
@@ -102,8 +105,7 @@
     <string name="computers_feedback_access_limit">Choose a shorter access duration.</string>
     <string name="computers_feedback_revocation_pending">Still closing previous access. Try again shortly.</string>
     <string name="computers_feedback_policy_failed">Couldn’t save the access policy change.</string>
-    <string name="computers_feedback_sharing_failed">Couldn’t update sharing.</string>
-    <string name="computers_feedback_rename_failed">Couldn’t rename this computer.</string>
+    <string name="computers_feedback_sharing_failed">Couldn’t save sharing changes. Your changes are kept.</string>
     <string name="computers_feedback_delete_failed">Couldn’t delete this computer.</string>
     <string name="computers_feedback_update_offline">Computer is offline or already updated.</string>
     <string name="computers_feedback_update_unconfirmed">Couldn’t confirm the update request.</string>

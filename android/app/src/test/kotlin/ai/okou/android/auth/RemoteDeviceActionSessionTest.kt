@@ -5,10 +5,15 @@ import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.Organization
+import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.ApprovedRemoteDevice
+import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.FollowupState
+import ai.okou.android.chat.RealtimePhase
+import ai.okou.android.chat.RealtimeSnapshot
 import ai.okou.android.chat.RemoteDeviceAccessTarget
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.chat.RemoteDeviceActionService
@@ -150,6 +155,98 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
 
             assertEquals(Status.Ready, actions.currentState(request).status)
             assertEquals(listOf(request.actionId), backend.sends)
+        }
+    }
+
+    @Test
+    fun realtimeOrganizationAndBillingChangesRefreshWorkspaceOrganizationAndCancelOnSwitch() {
+        val auth = TestAuthentication()
+        var orgAReads = 0
+        var orgAComputerLimit = 2L
+        var orgARole = OrganizationRole.MEMBER
+        var secondRefreshGate: CompletableDeferred<Organization>? = null
+        check(
+            auth,
+            configure = { resource ->
+                if (resource.identity.workspaceId == "org-a") {
+                    resource.verifyOrganization = {
+                        orgAReads++
+                        val gate = secondRefreshGate
+                        if (gate != null) {
+                            gate.await()
+                        } else {
+                            Organization(
+                                id = "org-a",
+                                name = "Workspace A",
+                                role = orgARole,
+                                computerLimit = orgAComputerLimit,
+                            )
+                        }
+                    }
+                }
+            },
+        ) { model, resources ->
+            model.foregroundChanged(true)
+            runCurrent()
+            val orgAResource = resources.single()
+            model.readyWorkspace().chats.updates.foreground(true)
+            runCurrent()
+            assertEquals(2L, model.readyWorkspace().organization.computerLimit)
+            assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
+            assertEquals(1, orgAReads)
+
+            // computerAccessLimitChanged -> ChatChanges(organization = true) refreshes
+            // computerLimit
+            orgAComputerLimit = 10L
+            orgAResource.realtime.snapshot.value =
+                RealtimeSnapshot(
+                    RealtimePhase.Connected,
+                    revision = 1,
+                    changes = ChatChanges(remoteDevices = true, organization = true),
+                )
+            runCurrent()
+            assertEquals(2, orgAReads)
+            assertEquals(10L, model.readyWorkspace().organization.computerLimit)
+
+            // billing:changed -> ChatChanges(billing = true) refreshes role/plan metadata
+            orgAComputerLimit = 25L
+            orgARole = OrganizationRole.ADMIN
+            orgAResource.realtime.snapshot.value =
+                RealtimeSnapshot(
+                    RealtimePhase.Connected,
+                    revision = 2,
+                    changes = ChatChanges(billing = true),
+                )
+            runCurrent()
+            assertEquals(3, orgAReads)
+            assertEquals(25L, model.readyWorkspace().organization.computerLimit)
+            assertEquals(OrganizationRole.ADMIN, model.readyWorkspace().organization.role)
+
+            // In-flight organization refresh is cancelled and ignored when switching workspaces
+            val staleRefresh = CompletableDeferred<Organization>()
+            secondRefreshGate = staleRefresh
+            orgAResource.realtime.snapshot.value =
+                RealtimeSnapshot(
+                    RealtimePhase.Connected,
+                    revision = 3,
+                    changes = ChatChanges(organization = true),
+                )
+            runCurrent()
+            assertEquals(4, orgAReads)
+
+            model.chooseWorkspace("org-b", model.uiState.value.generation)
+            runCurrent()
+            staleRefresh.complete(
+                Organization(
+                    id = "org-a",
+                    name = "Stale Workspace A",
+                    role = OrganizationRole.ADMIN,
+                    computerLimit = 99L,
+                ),
+            )
+            runCurrent()
+            assertEquals("org-b", model.readyWorkspace().identity.workspaceId)
+            assertEquals("org-b", model.readyWorkspace().organization.id)
         }
     }
 

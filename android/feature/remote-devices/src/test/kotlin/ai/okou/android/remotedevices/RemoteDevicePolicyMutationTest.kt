@@ -2,8 +2,10 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.RemoteDeviceAccessTarget
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,10 +112,10 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         // Expand Private -> Members (reverify = true)
         val membersA = RemoteDeviceSharingAudience.Members(listOf("u-1"))
         h.service.listDevicesHandler = { listOf(device.copy(sharing = membersA)) }
-        var result = false
+        var result: RemoteDeviceMutationResult? = null
         h.model.saveSharing(device.id, membersA) { result = it }
         runCurrent()
-        assertTrue(result)
+        assertEquals(RemoteDeviceMutationResult.Succeeded, result)
 
         // Expand Members(u-1) -> Members(u-1, u-2) (reverify = true)
         val membersAB = RemoteDeviceSharingAudience.Members(listOf("u-1", "u-2"))
@@ -154,60 +156,63 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         h.model.setOpen(open = true, catalogOpen = true)
         runCurrent()
 
-        var emptyMembersResult = true
+        var emptyMembersResult: RemoteDeviceMutationResult? = null
         h.model.saveSharing(mine.id, RemoteDeviceSharingAudience.Members(emptyList())) {
             emptyMembersResult = it
         }
-        var tooManyMembersResult = true
+        var tooManyMembersResult: RemoteDeviceMutationResult? = null
         val overLimit = (1..(RemoteDeviceSharingMaxMembers + 1)).map { "u-$it" }
         h.model.saveSharing(mine.id, RemoteDeviceSharingAudience.Members(overLimit)) {
             tooManyMembersResult = it
         }
-        var sharedDeviceResult = true
+        var sharedDeviceResult: RemoteDeviceMutationResult? = null
         h.model.saveSharing(shared.id, RemoteDeviceSharingAudience.Private) {
             sharedDeviceResult = it
         }
         runCurrent()
 
-        assertFalse(emptyMembersResult)
-        assertFalse(tooManyMembersResult)
-        assertFalse(sharedDeviceResult)
+        assertEquals(RemoteDeviceMutationResult.Cancelled, emptyMembersResult)
+        assertEquals(RemoteDeviceMutationResult.Cancelled, tooManyMembersResult)
+        assertEquals(RemoteDeviceMutationResult.Cancelled, sharedDeviceResult)
         assertTrue(h.service.sharingCalls.isEmpty())
     }
 
     @Test
-    fun saveSharingFailureSurfacesRevocationPendingOrGenericFeedback() = runHarness { h ->
-        val device = ownedDevice(sharing = RemoteDeviceSharingAudience.Private)
-        h.service.listDevicesHandler = { listOf(device) }
-        h.model.setOpen(open = true, catalogOpen = true)
-        runCurrent()
+    fun saveSharingFailureReturnsInlineRevocationPendingOrGenericFailureWithoutPaneFeedback() =
+        runHarness { h ->
+            val device = ownedDevice(sharing = RemoteDeviceSharingAudience.Private)
+            h.service.listDevicesHandler = { listOf(device) }
+            h.model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
 
-        h.service.setSharingHandler = { _, _, _ ->
-            throw ApiFailure.Http(503, "REVOCATION_PENDING", "Pending", null)
-        }
-        var succeeded = true
-        h.model.saveSharing(device.id, RemoteDeviceSharingAudience.Organization) { succeeded = it }
-        runCurrent()
-        assertFalse(succeeded)
-        val first = h.model.uiState.value.detailFeedback.single()
-        assertEquals(
-            RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.RevocationPending),
-            first.value,
-        )
-        h.model.dismissFeedback(first)
+            h.service.setSharingHandler = { _, _, _ ->
+                throw ApiFailure.Http(503, "REVOCATION_PENDING", "Pending", null)
+            }
+            var firstResult: RemoteDeviceMutationResult? = null
+            h.model.saveSharing(device.id, RemoteDeviceSharingAudience.Organization) {
+                firstResult = it
+            }
+            runCurrent()
+            assertEquals(
+                RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.RevocationPending),
+                firstResult,
+            )
+            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
 
-        h.service.setSharingHandler = { _, _, _ ->
-            throw ApiFailure.Http(500, null, "Failed", null)
+            h.service.setSharingHandler = { _, _, _ ->
+                throw ApiFailure.Http(500, null, "Failed", null)
+            }
+            var secondResult: RemoteDeviceMutationResult? = null
+            h.model.saveSharing(device.id, RemoteDeviceSharingAudience.Organization) {
+                secondResult = it
+            }
+            runCurrent()
+            assertEquals(
+                RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.SharingSaveFailed),
+                secondResult,
+            )
+            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
         }
-        h.model.saveSharing(device.id, RemoteDeviceSharingAudience.Organization)
-        runCurrent()
-        assertEquals(
-            listOf(
-                RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.SharingSaveFailed),
-            ),
-            h.model.uiState.value.detailFeedback.map { it.value },
-        )
-    }
 
     @Test
     fun isSharingAudienceExpandedCoversAllTransitions() {
@@ -250,4 +255,78 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             assertNull(h.model.uiState.value.directoryConfirmedAt)
             assertEquals(listCallsBefore, h.service.listCalls)
         }
+
+    @Test
+    fun policyAndSharingRetryUnexecuted429AndRefreshOn404() = runHarness { h ->
+        val device = ownedDevice(sharing = RemoteDeviceSharingAudience.Private)
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+
+        var policyAttempts = 0
+        h.service.setServiceAccessHandler = { _, _, _ ->
+            if (++policyAttempts == 1) throw ApiFailure.Http(429, null, "Rate limited", 1L)
+        }
+        h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Deny)
+        runCurrent()
+        assertEquals(1, policyAttempts)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(2, policyAttempts)
+        assertEquals(2, h.service.listCalls)
+
+        h.service.setServiceAccessHandler = { _, _, _ ->
+            throw ApiFailure.Http(404, null, "Missing", null)
+        }
+        h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Ask)
+        runCurrent()
+        assertEquals(3, h.service.listCalls)
+
+        var sharingAttempts = 0
+        h.service.setSharingHandler = { _, _, _ ->
+            if (++sharingAttempts == 1) throw ApiFailure.Http(429, null, "Rate limited", 1L)
+        }
+        var sharingResult: RemoteDeviceMutationResult? = null
+        h.model.saveSharing(device.id, RemoteDeviceSharingAudience.Organization) {
+            sharingResult = it
+        }
+        runCurrent()
+        assertEquals(1, sharingAttempts)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(2, sharingAttempts)
+        assertEquals(RemoteDeviceMutationResult.Succeeded, sharingResult)
+        assertEquals(4, h.service.listCalls)
+
+        h.service.setSharingHandler = { _, _, _ ->
+            throw ApiFailure.Http(404, null, "Missing", null)
+        }
+        var missingResult: RemoteDeviceMutationResult? = null
+        h.model.saveSharing(device.id, RemoteDeviceSharingAudience.Private) { missingResult = it }
+        runCurrent()
+        assertEquals(
+            RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.SharingSaveFailed),
+            missingResult,
+        )
+        assertEquals(5, h.service.listCalls)
+    }
+
+    @Test
+    fun saveSharingReverificationCancellationReturnsCancelledSilently() = runHarness { h ->
+        val device = ownedDevice(sharing = RemoteDeviceSharingAudience.Private)
+        h.service.listDevicesHandler = { listOf(device) }
+        h.service.setSharingHandler = { _, _, _ ->
+            throw CancellationException("reverify cancelled")
+        }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+
+        var result: RemoteDeviceMutationResult? = null
+        h.model.saveSharing(device.id, RemoteDeviceSharingAudience.Organization) { result = it }
+        runCurrent()
+
+        assertEquals(RemoteDeviceMutationResult.Cancelled, result)
+        assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
+    }
 }

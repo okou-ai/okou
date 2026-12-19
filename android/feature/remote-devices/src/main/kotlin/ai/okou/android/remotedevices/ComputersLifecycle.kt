@@ -170,7 +170,7 @@ internal fun remoteDeviceFeedbackMessageRes(kind: RemoteDeviceFeedbackKind): Int
         RemoteDeviceFeedbackKind.RevocationPending -> R.string.computers_feedback_revocation_pending
         RemoteDeviceFeedbackKind.PolicySaveFailed -> R.string.computers_feedback_policy_failed
         RemoteDeviceFeedbackKind.SharingSaveFailed -> R.string.computers_feedback_sharing_failed
-        RemoteDeviceFeedbackKind.RenameFailed -> R.string.computers_feedback_rename_failed
+        RemoteDeviceFeedbackKind.RenameFailed -> UiR.string.chat_rename_save_failed
         RemoteDeviceFeedbackKind.DeleteFailed -> R.string.computers_feedback_delete_failed
         RemoteDeviceFeedbackKind.UpdateOffline -> R.string.computers_feedback_update_offline
         RemoteDeviceFeedbackKind.UpdateUnconfirmed -> R.string.computers_feedback_update_unconfirmed

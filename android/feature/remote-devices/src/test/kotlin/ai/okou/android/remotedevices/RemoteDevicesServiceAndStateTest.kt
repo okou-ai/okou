@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.chat.RemoteDeviceAccessTarget
@@ -34,6 +35,64 @@ class RemoteDevicesServiceAndStateTest {
         state.reset()
         assertNull(state.deviceId)
         assertEquals(ComputersDirectoryScope.All, state.scope)
+    }
+
+    @Test
+    fun computersReturnRowPositionIndexesActiveChatsAndDeviceRows() {
+        val owned = RemoteDeviceItem("dev-1", "Mac Studio", accessAllowed = true)
+        val shared =
+            RemoteDeviceItem("dev-2", "Shared Mac", accessAllowed = true, sharedWithMe = true)
+        val sections = ComputersCatalogSections(mine = listOf(owned), shared = listOf(shared))
+        val chats = listOf(ActiveCloudChat("chat-1", "Build"), ActiveCloudChat("chat-2", "Test"))
+
+        // Cloud card (0), My active chats heading (1), chat-1 (2), chat-2 (3), scope hint (4),
+        // My devices heading (5), dev-1 (6), Shared with me heading (7), dev-2 (8).
+        assertEquals(
+            RowPosition(activeCloudChatRowKey("chat-2"), 3),
+            computersReturnRowPosition(
+                sections = sections,
+                showCloudCard = true,
+                key = activeCloudChatRowKey("chat-2"),
+                activeChats = chats,
+                showEmptyActiveChats = false,
+                showActiveChatsScopeHint = true,
+            ),
+        )
+        assertEquals(
+            RowPosition(computerRowKey("dev-1"), 6),
+            computersReturnRowPosition(
+                sections = sections,
+                showCloudCard = true,
+                key = computerRowKey("dev-1"),
+                activeChats = chats,
+                showEmptyActiveChats = false,
+                showActiveChatsScopeHint = true,
+            ),
+        )
+        assertEquals(
+            RowPosition(computerRowKey("dev-2"), 8),
+            computersReturnRowPosition(
+                sections = sections,
+                showCloudCard = true,
+                key = computerRowKey("dev-2"),
+                activeChats = chats,
+                showEmptyActiveChats = false,
+                showActiveChatsScopeHint = true,
+            ),
+        )
+        // With empty active chats + no scope hint: cloud card (0), heading (1), empty (2),
+        // My devices heading (3), dev-1 (4).
+        assertEquals(
+            RowPosition(computerRowKey("dev-1"), 4),
+            computersReturnRowPosition(
+                sections = sections,
+                showCloudCard = true,
+                key = computerRowKey("dev-1"),
+                activeChats = emptyList(),
+                showEmptyActiveChats = true,
+                showActiveChatsScopeHint = false,
+            ),
+        )
     }
 
     @Test

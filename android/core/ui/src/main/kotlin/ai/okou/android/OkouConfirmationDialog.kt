@@ -45,7 +45,7 @@ fun OkouConfirmationDialog(
     confirmEnabled: Boolean = true,
     dismissEnabled: Boolean = true,
     destructive: Boolean = false,
-    dismissLabel: String = stringResource(R.string.settings_cancel),
+    dismissLabel: String? = stringResource(R.string.settings_cancel),
     pendingConfirmLabel: String? = null,
     confirmPending: Boolean = false,
     actionStatus: (@Composable () -> Unit)? = null,
@@ -109,14 +109,16 @@ fun OkouConfirmationDialog(
                                 val buttonPadding =
                                     if (compact) PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                     else ButtonDefaults.TextButtonContentPadding
-                                WithButtonFocusOutline(colors.onSurface) {
-                                    TextButton(
-                                        onClick = onDismiss,
-                                        modifier = Modifier.heightIn(min = 48.dp),
-                                        enabled = dismissEnabled,
-                                        contentPadding = buttonPadding,
-                                    ) {
-                                        Text(dismissLabel)
+                                if (dismissLabel != null) {
+                                    WithButtonFocusOutline(colors.onSurface) {
+                                        TextButton(
+                                            onClick = onDismiss,
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                            enabled = dismissEnabled,
+                                            contentPadding = buttonPadding,
+                                        ) {
+                                            Text(dismissLabel)
+                                        }
                                     }
                                 }
                                 OkouActionButton(

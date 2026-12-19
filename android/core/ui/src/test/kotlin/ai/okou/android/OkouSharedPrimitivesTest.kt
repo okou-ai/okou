@@ -34,6 +34,8 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -552,6 +554,88 @@ class OkouSharedPrimitivesTest {
             "SettingsSheetBackButton should draw a 2dp keyboard focus outline",
             hasAddedColorPixels(before, after, colors.onBackground.toArgb()),
         )
+    }
+
+    @Test
+    fun okouConfirmationDialogOmitsCancelButtonWhenDismissLabelIsNull() {
+        var confirmed = 0
+        compose.setContent {
+            OkouTheme(dark = false) {
+                OkouConfirmationDialog(
+                    title = "Update Mac Studio",
+                    confirm = "Close",
+                    dismissLabel = null,
+                    onDismiss = {},
+                    onConfirm = { confirmed++ },
+                ) {
+                    Text("This computer must be online to update remotely.")
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Update Mac Studio").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").assertDoesNotExist()
+        compose.onNodeWithText("Close").assertIsDisplayed().performClick()
+        assertEquals(1, confirmed)
+    }
+
+    @Test
+    fun okouFieldCheckboxAndRadioRenderStatesSupportingTextAndDisabledStyle() {
+        val checked = mutableStateOf(false)
+        val selected = mutableStateOf(0)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Surface {
+                    Column {
+                        OkouFieldRadio(
+                            label = "Only me",
+                            selected = selected.value == 0,
+                            enabled = true,
+                            modifier = Modifier.testTag("field_radio_0"),
+                        ) {
+                            selected.value = 0
+                        }
+                        OkouFieldRadio(
+                            label = "Whole organization",
+                            selected = selected.value == 1,
+                            enabled = true,
+                            modifier = Modifier.testTag("field_radio_1"),
+                        ) {
+                            selected.value = 1
+                        }
+                        OkouFieldCheckbox(
+                            label = "Alice",
+                            checked = checked.value,
+                            enabled = true,
+                            supportingText = "alice@okou.ai",
+                            modifier = Modifier.testTag("field_checkbox_enabled"),
+                        ) {
+                            checked.value = it
+                        }
+                        OkouFieldCheckbox(
+                            label = "Disabled member",
+                            checked = false,
+                            enabled = false,
+                            supportingText = "disabled@okou.ai",
+                            modifier = Modifier.testTag("field_checkbox_disabled"),
+                        ) {}
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("field_radio_0").assertIsSelected()
+        compose.onNodeWithTag("field_radio_1").assertIsNotSelected().performClick()
+        compose.onNodeWithTag("field_radio_1").assertIsSelected()
+        compose.onNodeWithTag("field_radio_0").assertIsNotSelected()
+
+        compose.onNodeWithText("alice@okou.ai").assertIsDisplayed()
+        compose.onNodeWithTag("field_checkbox_enabled").assertIsOff().performClick()
+        compose.onNodeWithTag("field_checkbox_enabled").assertIsOn()
+
+        compose.onNodeWithTag("field_checkbox_disabled").assertIsNotEnabled()
     }
 
     private fun hasColorPixels(pixels: PixelMap, targetArgb: Int): Boolean {

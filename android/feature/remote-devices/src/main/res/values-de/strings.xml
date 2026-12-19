@@ -30,6 +30,8 @@
     <string name="computers_loading">Computer werden geladen</string>
     <string name="computers_refresh_failed">Konnte nicht aktualisiert werden. Zuletzt geladene Computer werden angezeigt.</string>
     <string name="computers_load_failed">Computer konnten nicht geladen werden</string>
+    <string name="computers_load_failed_notice">Computer konnten nicht geladen werden.</string>
+    <string name="computers_unavailable">Dieser Computer ist nicht verfügbar.</string>
     <string name="computers_empty_mine">Noch keine Computer verknüpft</string>
     <string name="computers_empty_shared">Keine geteilten Computer</string>
     <string name="computers_show_all">Alle Computer anzeigen</string>
@@ -60,6 +62,7 @@
     <string name="computers_product_node">Okou Node</string>
     <string name="computers_update_action">Aktualisieren</string>
     <string name="computers_update_dialog_title">%1$s aktualisieren?</string>
+    <string name="computers_update_info_title">%1$s aktualisieren</string>
     <string name="computers_update_dialog_body">Aktive Sitzungen auf diesem Computer können während des Neustarts kurz unterbrochen werden.</string>
     <string name="computers_update_offline_body">Dieser Computer muss online sein, um aus der Ferne aktualisiert zu werden.</string>
     <string name="computers_update_manual_desktop">Aktualisiere Okou Desktop direkt in der App auf diesem Computer.</string>
@@ -99,8 +102,7 @@
     <string name="computers_feedback_access_limit">Wähle eine kürzere Zugriffsdauer.</string>
     <string name="computers_feedback_revocation_pending">Vorheriger Zugriff wird noch geschlossen. Versuch es gleich erneut.</string>
     <string name="computers_feedback_policy_failed">Änderung der Zugriffsrichtlinie konnte nicht gespeichert werden.</string>
-    <string name="computers_feedback_sharing_failed">Freigabe konnte nicht aktualisiert werden.</string>
-    <string name="computers_feedback_rename_failed">Dieser Computer konnte nicht umbenannt werden.</string>
+    <string name="computers_feedback_sharing_failed">Freigabeänderungen konnten nicht gespeichert werden. Deine Änderungen sind noch da.</string>
     <string name="computers_feedback_delete_failed">Dieser Computer konnte nicht gelöscht werden.</string>
     <string name="computers_feedback_update_offline">Der Computer ist offline oder bereits aktualisiert.</string>
     <string name="computers_feedback_update_unconfirmed">Die Update-Anfrage konnte nicht bestätigt werden.</string>

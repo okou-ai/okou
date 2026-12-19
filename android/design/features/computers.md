@@ -51,7 +51,9 @@ unfiltered `Computers` tab when the search query is empty:
   unlimited) that opens the workspace Computers web page via
   [External links](../shared/layout-and-navigation.md#external-links) (showing
   `Couldn’t open a browser.` on launch failure).
-- **Concurrency summary:** Top-aligned tabular-digit KPIs (`Working for you`,
+- **Concurrency summary:** Top-aligned tabular-digit KPIs (`headlineSmall`
+  `Medium` `OnSurface` numerals, or `titleMedium` `Medium` when stacked, paired
+  with `8dp` legend dots matching the 3-segment bar for `Working for you`,
   `Other members`, and `Available now` when a finite limit applies), followed on
   finite-limit plans by an `8dp` rounded 3-segment activity bar using `Primary`
   (working for you), `Secondary` (other members), and `SurfaceVariant`
@@ -62,14 +64,15 @@ unfiltered `Computers` tab when the search query is empty:
   `SurfaceContainerHigh` callout with `schedule` icon: `All cloud computers are
   busy. New messages wait until a slot opens.`
 - **My active chats:** List the current member’s locally synchronized running
-  chats directly below the concurrency summary with the count beside the
-  heading. Each clickable row reuses the `16dp` breathing hollow `Primary`
-  running ring from [Inbox](inbox.md#chat-and-project-rows), chat title, and
-  trailing `chevron_right`; tapping opens the conversation (with Back restoring
-  `Computers`). When no chats are running and `Working for you` is `0`, show
-  `No active chats right now.`. When `Working for you` differs from the visible
-  active chat count, show `Some active runs may belong to background tasks or
-  archived chats.`
+  chats as a top-level section directly below the Cloud Computers card (staying
+  visible even while cloud concurrency is loading or failed) with the count
+  beside the heading. Each clickable segmented row reuses the `16dp` breathing
+  hollow `Primary` running ring from [Inbox](inbox.md#chat-and-project-rows),
+  chat title, and trailing `chevron_right`; tapping opens the conversation (with
+  Back restoring `Computers` and returning focus to that row). When no chats are
+  running and `Working for you` is `0`, show `No active chats right now.`. When
+  `Working for you` differs from the visible active chat count, show `Some
+  active runs may belong to background tasks or archived chats.`
 - **Independent degradation:** Load cloud concurrency independently from the
   remote devices directory, refreshing on tab entry, foreground return, resync,
   workspace run-queue changes, and chat-activity updates. If the concurrency
@@ -116,35 +119,47 @@ strictly hide Rename, Delete, Sharing, Software updates, and owner host probes.
 
 ### Software updates
 
-- **Online with remote update support:** Tapping `Update` opens a shared
-  confirmation dialog (`Update <name>?`, `vCurrent → vLatest`, warning that
-  active sessions may interrupt briefly, `Cancel` / `Update`). Confirming locks
-  the version badge to `Updating…` until the computer re-registers on the new
-  version. Surface offline/stale rejections (`Computer is offline or already
+- **Confirmed online with remote update support:** Tapping `Update` opens a
+  shared confirmation dialog (`Update <name>?`, `vCurrent → vLatest`, warning
+  that active sessions may interrupt briefly, `Cancel` / `Update`). Confirming
+  locks the version badge to `Updating…` until the computer re-registers on the
+  new version. Surface offline/stale rejections (`Computer is offline or already
   updated.`) and delivery failures (`Couldn’t confirm the update request.`) via
   Snackbar.
-- **Offline or manual update only:** Tapping `Update` explains that the
-  computer must be online to update remotely, or provides manual update
-  instructions for Okou Desktop or Okou Node.
+- **Offline, unconfirmed presence, or manual update only:** Tapping `Update`
+  opens the same shared confirmation dialog with a non-question title
+  (`Update <name>`) and a single `Close` action explaining that the computer
+  must be online to update remotely, or providing manual update instructions for
+  Okou Desktop or Okou Node.
 
 ### Sharing, rename, and delete
 
-- **Sharing panel:** Single-choice `RadioButton` rows for `Only me`, `Whole
-  organization`, and `Specific members` (expanding a multi-select `Checkbox`
-  list of other workspace members loaded on open, showing `Couldn’t load
-  members` on read failure). Enable `Save` only when the audience changed and
-  is valid (at least one member selected for `Specific members`). Trigger
+- **Sharing panel:** Mixed form sheet with leading-control `RadioButton` rows
+  for `Only me`, `Whole organization`, and `Specific members` (expanding a
+  multi-select leading-control `Checkbox` list of other workspace members loaded
+  on open with a `250ms`-delayed static skeleton, or showing `Couldn’t load
+  members` on read failure). Enable `Save` only when the audience changed and is
+  valid (at least one member selected for `Specific members`). Trigger
   reverification only when expanding the audience (`Only me` → members/org,
-  members → org, or adding new members), never when narrowing.
+  members → org, or adding new members), never when narrowing. Keep the sheet
+  open on save failure and display the error (`Couldn’t save sharing changes.
+  Your changes are kept.` or `Still closing previous access. Try again
+  shortly.`) inline in the `Error` status row `8dp` above the actions; restore
+  focus to the `Sharing` row on dismiss or save.
 - **Rename panel:** Single-line outlined text field (`1..120` trimmed
   characters) using shared rename form validation (`Enter a name.` / `Name is
-  too long.`), enabling `Save` only when trimmed text differs from the
-  confirmed name.
+  too long.`), enabling `Save` only when trimmed text differs from the confirmed
+  name. Keep the sheet open on save failure with inline supporting text
+  (`Couldn’t save. Your changes are kept.`), keep the sheet open with edits
+  intact if the user typed a newer name while a save succeeded, and restore
+  focus to `Rename` when dismissed or saved.
 - **Delete confirmation:** Destructive shared confirmation dialog explaining
   that linked agent access will be revoked (`Delete computer?`, `Delete` in
   `Error`). On confirmed deletion, remove the computer from the directory and
-  return to the catalog (phone) or placeholder (wide). On pending revocation,
-  show `Still closing previous access. Try again shortly.` in a Snackbar.
+  return to the catalog (phone) or placeholder (wide). On failure or pending
+  revocation (`Still closing previous access. Try again shortly.`), keep the
+  confirmation dialog open and show the error inline in `actionStatus`; restore
+  focus to `Delete computer` on cancel.
 
 ## Verification
 

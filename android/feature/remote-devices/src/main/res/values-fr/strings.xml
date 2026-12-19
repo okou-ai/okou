@@ -32,6 +32,8 @@
     <string name="computers_loading">Chargement des ordinateurs</string>
     <string name="computers_refresh_failed">Actualisation impossible. Affichage des derniers ordinateurs chargés.</string>
     <string name="computers_load_failed">Impossible de charger les ordinateurs</string>
+    <string name="computers_load_failed_notice">Impossible de charger les ordinateurs.</string>
+    <string name="computers_unavailable">Cet ordinateur n’est pas disponible.</string>
     <string name="computers_empty_mine">Aucun ordinateur associé</string>
     <string name="computers_empty_shared">Aucun ordinateur partagé</string>
     <string name="computers_show_all">Afficher tous les ordinateurs</string>
@@ -62,6 +64,7 @@
     <string name="computers_product_node">Okou Node</string>
     <string name="computers_update_action">Mettre à jour</string>
     <string name="computers_update_dialog_title">Mettre à jour %1$s ?</string>
+    <string name="computers_update_info_title">Mettre à jour %1$s</string>
     <string name="computers_update_dialog_body">Les sessions actives sur cet ordinateur peuvent être brièvement interrompues pendant le redémarrage.</string>
     <string name="computers_update_offline_body">Cet ordinateur doit être en ligne pour être mis à jour à distance.</string>
     <string name="computers_update_manual_desktop">Mettez à jour Okou Desktop directement depuis l’application sur cet ordinateur.</string>
@@ -101,8 +104,7 @@
     <string name="computers_feedback_access_limit">Choisissez une durée d’accès plus courte.</string>
     <string name="computers_feedback_revocation_pending">Fermeture de l’accès précédent en cours. Réessayez dans un instant.</string>
     <string name="computers_feedback_policy_failed">Impossible d’enregistrer la modification de la politique d’accès.</string>
-    <string name="computers_feedback_sharing_failed">Impossible de mettre à jour le partage.</string>
-    <string name="computers_feedback_rename_failed">Impossible de renommer cet ordinateur.</string>
+    <string name="computers_feedback_sharing_failed">Impossible d’enregistrer les modifications de partage. Vos modifications sont conservées.</string>
     <string name="computers_feedback_delete_failed">Impossible de supprimer cet ordinateur.</string>
     <string name="computers_feedback_update_offline">L’ordinateur est hors ligne ou déjà à jour.</string>
     <string name="computers_feedback_update_unconfirmed">Impossible de confirmer la demande de mise à jour.</string>

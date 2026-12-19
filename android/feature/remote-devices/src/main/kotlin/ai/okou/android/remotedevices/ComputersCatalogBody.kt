@@ -36,6 +36,7 @@ import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -104,6 +105,8 @@ import kotlin.time.Instant
 
 const val CloudComputersItemKey = "cloud-computers"
 
+fun activeCloudChatRowKey(id: String): String = "cloud-active-chat-$id"
+
 fun computerRowKey(id: String): String = "computer:$id"
 
 data class ActiveCloudChat(
@@ -140,9 +143,25 @@ internal fun computersReturnRowPosition(
     sections: ComputersCatalogSections?,
     showCloudCard: Boolean,
     key: String,
+    activeChats: List<ActiveCloudChat> = emptyList(),
+    showEmptyActiveChats: Boolean = false,
+    showActiveChatsScopeHint: Boolean = false,
 ): RowPosition? {
+    var offset = 0
+    if (showCloudCard) {
+        offset += 2 // CloudComputersItemKey + section-active-chats heading
+        if (activeChats.isNotEmpty()) {
+            val chatIndex = activeChats.indexOfFirst { activeCloudChatRowKey(it.id) == key }
+            if (chatIndex >= 0) return RowPosition(key, offset + chatIndex)
+            offset += activeChats.size
+        } else if (showEmptyActiveChats) {
+            offset++ // cloud-active-chats-empty
+        }
+        if (showActiveChatsScopeHint) {
+            offset++ // cloud-scope-hint
+        }
+    }
     if (sections == null) return null
-    var offset = if (showCloudCard) 1 else 0
     if (sections.mine.isNotEmpty()) {
         offset++ // section-mine heading
         val mineIndex = sections.mine.indexOfFirst { computerRowKey(it.id) == key }
@@ -247,21 +266,38 @@ fun ComputersCatalogBody(
                 ?.let { PaneReadNotice(it, R.string.computers_cloud_refresh_failed) },
         )
 
+    val cloudMine = directory.cloudUsage?.activeFor(currentUserId) ?: 0
+    val showEmptyActiveChats = showCloudCard && activeChats.isEmpty() && cloudMine == 0
+    val showActiveChatsScopeHint =
+        showCloudCard && directory.cloudUsage != null && cloudMine != activeChats.size
+
     val restoreFocus = remember { FocusRequester() }
     val returnRequest = returnFocus.pending
     val restoreRow = returnRequest?.rowKey
     val returnRow = restoreRow?.let { key ->
-        computersReturnRowPosition(sections, showCloudCard, key)
+        computersReturnRowPosition(
+            sections = sections,
+            showCloudCard = showCloudCard,
+            key = key,
+            activeChats = activeChats,
+            showEmptyActiveChats = showEmptyActiveChats,
+            showActiveChatsScopeHint = showActiveChatsScopeHint,
+        )
     }
-    val canChooseAlternative =
-        returnRequest != null && returnRow == null && sections != null && !sections.isEmpty
+    val hasFocusableRows =
+        (sections != null && !sections.isEmpty) || (showCloudCard && activeChats.isNotEmpty())
+    val canChooseAlternative = returnRequest != null && returnRow == null && hasFocusableRows
+    val returnReady =
+        sections != null ||
+            directory.directoryFailure != null ||
+            (showCloudCard && returnRow != null)
 
     Column(
         modifier
             .fillMaxSize()
             .restoreDirectoryFocus(
                 returnFocus,
-                sections != null || directory.directoryFailure != null,
+                returnReady,
                 position,
                 restoreFocus,
                 fallbackFocus,
@@ -303,9 +339,8 @@ fun ComputersCatalogBody(
             val bodyHeight = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
 
             @Composable
-            fun rowModifier(device: RemoteDeviceItem): Modifier {
-                val rowKey = computerRowKey(device.id)
-                return when {
+            fun focusableRowModifier(rowKey: String, stillPresent: () -> Boolean): Modifier =
+                when {
                     returnRow?.key == rowKey ->
                         Modifier.then(PreserveReturnRowPosition)
                             .focusRequester(restoreFocus)
@@ -313,7 +348,7 @@ fun ComputersCatalogBody(
                                 if (
                                     !it.hasFocus &&
                                         returnRequest.refreshRow?.key == rowKey &&
-                                        rowStillPresent(device.id)
+                                        stillPresent()
                                 ) {
                                     returnFocus.finish(returnRequest)
                                 }
@@ -324,7 +359,10 @@ fun ComputersCatalogBody(
                         }
                     else -> Modifier
                 }.testTag(rowKey)
-            }
+
+            @Composable
+            fun rowModifier(device: RemoteDeviceItem): Modifier =
+                focusableRowModifier(computerRowKey(device.id)) { rowStillPresent(device.id) }
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("computers-directory"),
@@ -333,15 +371,12 @@ fun ComputersCatalogBody(
             ) {
                 if (showCloudCard) {
                     item(key = CloudComputersItemKey) {
-                        CloudComputersSection(
+                        CloudComputersCard(
                             usage = directory.cloudUsage,
                             failed = directory.cloudFailed,
                             showSkeleton = showCloudSkeleton,
                             currentUserId = currentUserId,
                             isWorkspaceAdmin = isWorkspaceAdmin,
-                            activeChats = activeChats,
-                            runningIndicator = runningIndicator,
-                            onOpenChat = onOpenChat,
                             onManageLimit = {
                                 if (!onManageLimit()) {
                                     browserUnavailable =
@@ -349,6 +384,70 @@ fun ComputersCatalogBody(
                                 }
                             },
                         )
+                    }
+                    item(key = "section-active-chats") {
+                        ComputersSectionHeading(
+                            title = stringResource(R.string.computers_cloud_active_chats),
+                            trailingLabel = activeChats.size.toString(),
+                            topPadding = 12.dp,
+                        )
+                    }
+                    if (activeChats.isNotEmpty()) {
+                        itemsIndexed(
+                            activeChats,
+                            key = { _, chat -> activeCloudChatRowKey(chat.id) },
+                        ) { index, chat ->
+                            val rowKey = activeCloudChatRowKey(chat.id)
+                            OkouSegmentedItem(
+                                position = SegmentedRowPosition(index, activeChats.size),
+                                onClick = { onOpenChat(chat.id) },
+                                modifier =
+                                    focusableRowModifier(rowKey) {
+                                        activeChats.any { it.id == chat.id }
+                                    },
+                                leadingContent = {
+                                    Box(
+                                        Modifier.size(24.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        runningIndicator(index)
+                                    }
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        painterResource(UiR.drawable.okou_ic_chevron_right),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                },
+                            ) {
+                                Text(
+                                    chat.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    } else if (showEmptyActiveChats) {
+                        item(key = "cloud-active-chats-empty") {
+                            Text(
+                                stringResource(R.string.computers_cloud_no_active_chats),
+                                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (showActiveChatsScopeHint) {
+                        item(key = "cloud-scope-hint") {
+                            Text(
+                                stringResource(R.string.computers_cloud_scope_hint),
+                                Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .testTag("cloud-scope-hint"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
@@ -512,15 +611,12 @@ fun ComputersCatalogBody(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CloudComputersSection(
+private fun CloudComputersCard(
     usage: CloudComputersUsage?,
     failed: Boolean,
     showSkeleton: Boolean,
     currentUserId: String?,
     isWorkspaceAdmin: Boolean,
-    activeChats: List<ActiveCloudChat>,
-    runningIndicator: @Composable (Int) -> Unit,
-    onOpenChat: (String) -> Unit,
     onManageLimit: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -531,193 +627,139 @@ private fun CloudComputersSection(
     val available = usage?.available?.takeIf { it >= 0 }
     val showManageLimit = isWorkspaceAdmin && hasFiniteLimit
 
-    Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp).testTag("cloud-computers-section"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    Surface(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                .testTag("cloud-computers-section"),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceContainerLow,
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = colors.surfaceContainerLow,
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        itemVerticalAlignment = Alignment.CenterVertically,
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier =
+                            Modifier.padding(vertical = 4.dp).semantics(mergeDescendants = true) {
+                                heading()
+                            },
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier =
-                                Modifier.padding(vertical = 4.dp).semantics(
-                                    mergeDescendants = true,
-                                ) {
-                                    heading()
-                                },
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_cloud),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = colors.primary,
-                            )
-                            Text(
-                                stringResource(R.string.computers_cloud_title),
-                                style =
-                                    typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.onSurface,
-                            )
-                        }
-                        if (showManageLimit) {
-                            TextButton(
-                                onClick = onManageLimit,
-                                modifier =
-                                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                        .workspaceSearchFocusOutline(ButtonDefaults.textShape)
-                                        .testTag("cloud-manage-limit"),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(stringResource(R.string.computers_cloud_manage_limit))
-                                    Icon(
-                                        painterResource(UiR.drawable.okou_ic_open_in_new),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Text(
-                        stringResource(R.string.computers_cloud_description),
-                        style = typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-
-                when {
-                    usage != null -> {
-                        CloudConcurrencyKpis(
-                            mine = mine,
-                            others = others,
-                            available = available,
+                        Icon(
+                            painterResource(R.drawable.ic_cloud),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = colors.onSurfaceVariant,
                         )
-                        if (hasFiniteLimit) {
-                            CloudConcurrencyBar(
-                                mine = mine,
-                                others = others,
-                                available = usage.available.coerceAtLeast(0),
-                            )
-                        }
                         Text(
-                            stringResource(R.string.computers_cloud_isolation_note),
-                            style = typography.bodySmall,
-                            color = colors.onSurfaceVariant,
+                            stringResource(R.string.computers_cloud_title),
+                            style = typography.titleMedium,
+                            color = colors.onSurface,
                         )
-                        if (hasFiniteLimit && usage.available == 0) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().testTag("cloud-busy-callout"),
-                                shape = RoundedCornerShape(12.dp),
-                                color = colors.surfaceContainerHigh,
+                    }
+                    if (showManageLimit) {
+                        TextButton(
+                            onClick = onManageLimit,
+                            modifier =
+                                Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .workspaceSearchFocusOutline(ButtonDefaults.textShape)
+                                    .testTag("cloud-manage-limit"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        painterResource(UiR.drawable.okou_ic_schedule),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
-                                        tint = colors.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        stringResource(R.string.computers_cloud_busy_notice),
-                                        style = typography.bodySmall,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                }
+                                Text(stringResource(R.string.computers_cloud_manage_limit))
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_open_in_new),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     }
-                    failed -> {
-                        ContentReadFeedback(
-                            R.string.computers_cloud_load_failed,
-                            Modifier.fillMaxWidth().testTag("cloud-load-failed"),
-                        )
-                    }
-                    showSkeleton -> {
-                        CloudConcurrencySkeleton()
-                    }
                 }
-            }
-        }
-
-        if (activeChats.isNotEmpty() || usage != null) {
-            ComputersSectionHeading(
-                title = stringResource(R.string.computers_cloud_active_chats),
-                trailingLabel = activeChats.size.toString(),
-                topPadding = 4.dp,
-            )
-            if (activeChats.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth()) {
-                    activeChats.forEachIndexed { index, chat ->
-                        OkouSegmentedItem(
-                            position = SegmentedRowPosition(index, activeChats.size),
-                            onClick = { onOpenChat(chat.id) },
-                            modifier = Modifier.testTag("cloud-active-chat-${chat.id}"),
-                            leadingContent = {
-                                Box(
-                                    Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    runningIndicator(index)
-                                }
-                            },
-                            trailingContent = {
-                                Icon(
-                                    painterResource(UiR.drawable.okou_ic_chevron_right),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            },
-                        ) {
-                            Text(
-                                chat.title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            } else if (mine == 0) {
                 Text(
-                    stringResource(R.string.computers_cloud_no_active_chats),
-                    Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    stringResource(R.string.computers_cloud_description),
                     style = typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
             }
-            if (usage != null && mine != activeChats.size) {
-                Text(
-                    stringResource(R.string.computers_cloud_scope_hint),
-                    Modifier.padding(horizontal = 24.dp, vertical = 2.dp)
-                        .testTag("cloud-scope-hint"),
-                    style = typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
+
+            when {
+                usage != null -> {
+                    CloudConcurrencyKpis(
+                        mine = mine,
+                        others = others,
+                        available = available,
+                    )
+                    if (hasFiniteLimit) {
+                        CloudConcurrencyBar(
+                            mine = mine,
+                            others = others,
+                            available = usage.available.coerceAtLeast(0),
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.computers_cloud_isolation_note),
+                        style = typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    if (hasFiniteLimit && usage.available == 0) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().testTag("cloud-busy-callout"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.surfaceContainerHigh,
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_schedule),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = colors.onSurfaceVariant,
+                                )
+                                Text(
+                                    stringResource(R.string.computers_cloud_busy_notice),
+                                    style = typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                failed -> {
+                    ContentReadFeedback(
+                        R.string.computers_cloud_load_failed,
+                        Modifier.fillMaxWidth().testTag("cloud-load-failed"),
+                    )
+                }
+                showSkeleton -> {
+                    CloudConcurrencySkeleton()
+                }
             }
         }
     }
 }
+
+private data class CloudConcurrencyMetric(
+    val label: String,
+    val count: Int,
+    val dotColor: Color,
+    val dotBorderColor: Color? = null,
+)
 
 @Composable
 private fun CloudConcurrencyKpis(
@@ -732,52 +774,59 @@ private fun CloudConcurrencyKpis(
         val stacked = maxWidth < 260.dp || fontScale > 1.3f
         val metrics = buildList {
             add(
-                Triple(
-                    stringResource(R.string.computers_cloud_working_for_you),
-                    mine,
-                    colors.primary,
+                CloudConcurrencyMetric(
+                    label = stringResource(R.string.computers_cloud_working_for_you),
+                    count = mine,
+                    dotColor = colors.primary,
                 ),
             )
             add(
-                Triple(
-                    stringResource(R.string.computers_cloud_other_members),
-                    others,
-                    colors.secondary,
+                CloudConcurrencyMetric(
+                    label = stringResource(R.string.computers_cloud_other_members),
+                    count = others,
+                    dotColor = colors.secondary,
                 ),
             )
             if (available != null) {
                 add(
-                    Triple(
-                        stringResource(R.string.computers_cloud_available_now),
-                        available,
-                        colors.onSurface,
+                    CloudConcurrencyMetric(
+                        label = stringResource(R.string.computers_cloud_available_now),
+                        count = available,
+                        dotColor = colors.surfaceVariant,
+                        dotBorderColor = colors.outlineVariant,
                     ),
                 )
             }
         }
         if (stacked) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((label, count, accent) in metrics) {
+                for (metric in metrics) {
                     Row(
                         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            label,
+                        Row(
                             Modifier.weight(1f),
-                            style = typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CloudLegendDot(metric.dotColor, metric.dotBorderColor)
+                            Text(
+                                metric.label,
+                                style = typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            count.toString(),
+                            metric.count.toString(),
                             style =
                                 typography.titleMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Medium,
                                     fontFeatureSettings = "tnum",
                                 ),
-                            color = accent,
+                            color = colors.onSurface,
                         )
                     }
                 }
@@ -787,30 +836,48 @@ private fun CloudConcurrencyKpis(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                for ((label, count, accent) in metrics) {
+                for (metric in metrics) {
                     Column(
                         Modifier.weight(1f).semantics(mergeDescendants = true) {},
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            count.toString(),
+                            metric.count.toString(),
                             style =
                                 typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Medium,
                                     fontFeatureSettings = "tnum",
                                 ),
-                            color = accent,
+                            color = colors.onSurface,
                         )
-                        Text(
-                            label,
-                            style = typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CloudLegendDot(metric.dotColor, metric.dotBorderColor)
+                            Text(
+                                metric.label,
+                                style = typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CloudLegendDot(
+    color: Color,
+    borderColor: Color?,
+) {
+    Box(
+        Modifier.size(8.dp).background(color, CircleShape).let {
+            if (borderColor != null) it.border(1.dp, borderColor, CircleShape) else it
+        },
+    )
 }
 
 internal data class CloudBarSegment(
@@ -994,7 +1061,7 @@ private fun ComputerDirectoryRow(
                                     else R.string.computers_update_available,
                                 ),
                                 color = if (updating) colors.onSurfaceVariant else colors.primary,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1041,7 +1108,7 @@ private fun ComputersReadFailure(
 ) {
     if (failure == RemoteDeviceReadFailure.Unavailable) {
         ContentReadFeedback(
-            R.string.computers_load_failed,
+            R.string.computers_load_failed_notice,
             modifier.padding(top = 24.dp),
         )
     } else {

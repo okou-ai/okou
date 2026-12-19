@@ -284,10 +284,10 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             h.model.foregroundChanged(false)
             h.model.foregroundChanged(true)
             runCurrent()
-            var deleted = false
-            h.model.deleteDevice(device.id) { deleted = it }
+            var deleteResult: RemoteDeviceMutationResult? = null
+            h.model.deleteDevice(device.id) { deleteResult = it }
             runCurrent()
-            assertTrue(deleted)
+            assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
             assertEquals(emptyList<RemoteDeviceItem>(), h.model.uiState.value.devices)
             assertNotNull(h.model.uiState.value.directoryConfirmedAt)
 
