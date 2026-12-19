@@ -1,10 +1,9 @@
 // Run from a full checkout after pnpm install --frozen-lockfile in turbo.
 // Xcode builds (including sparse iOS checkouts) require neither Node nor network.
 import { createRequire } from "node:module";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const turbo = resolve(here, "../../../turbo");
@@ -120,14 +119,8 @@ await writeFile(
   resolve(resources, "ComputerClient.js"),
   result.outputFiles[0].contents,
 );
-// WebKit's isolated content world can reject the Blob stream during gzip
-// decoding. The shared loader accepts raw WebAssembly bytes directly.
-const compressed = resolve(
-  turbo,
-  "packages/tunnel-wasm/dist/okou_tunnel_wasm_bg.wasm.gz",
-);
-await writeFile(
-  resolve(resources, "ComputerTunnel.wasm"),
-  gunzipSync(await readFile(compressed)),
+await copyFile(
+  resolve(turbo, "packages/tunnel-wasm/dist/okou_tunnel_wasm_bg.wasm.gz"),
+  resolve(resources, "ComputerTunnel.wasm.gz"),
 );
 console.log("ComputerClient.js", result.outputFiles[0].contents.byteLength);

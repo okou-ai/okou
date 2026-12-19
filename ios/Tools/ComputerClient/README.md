@@ -25,6 +25,8 @@ turbo/apps/platform/node_modules/.bin/tsc -p ios/Tools/ComputerClient
 node ios/Tools/ComputerClient/build.mjs
 ```
 
-When using a separate checkout, copy only `ComputerClient.js`, `ComputerTunnel.wasm` and `ComputerNotices.txt` from `ios/Okou/Resources` back to the application checkout. Review the sources and all three resources together. The build decompresses the shared iroh module so the isolated WebKit content world can compile it directly. The worker is inlined because a local WebKit document cannot use Vite's worker loader.
+When using a separate checkout, copy only `ComputerClient.js`, `ComputerTunnel.wasm.gz` and `ComputerNotices.txt` from `ios/Okou/Resources` back to the application checkout. Review the sources and all three resources together. The worker is inlined because a local WebKit document cannot use Vite's worker loader.
+
+Xcode uses the compressed module as a build input. The app target expands it into `ComputerTunnel.wasm` and packages only the raw module. This avoids passing a gzip stream through the isolated WebKit world, which can reject the stream before the first connection. The hosted resource test compiles the bundled module in that world and verifies its iroh entry point.
 
 Check the signed-in app with the workspace's `computers` switch off and on. Use a disposable computer registered with verified V3 presence. Check the directory capabilities, a Control connection and one iroh pairing for each operation. Check viewing from chat before enabling input, verify terminal ownership on two clients, close and reconnect, and confirm that interactive use leaves agent grants unchanged.
