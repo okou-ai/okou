@@ -147,7 +147,7 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
     @Test
     fun unavailablePlayServicesStartsBrowserDirectlyWithoutNativeNegotiation() =
         withModel("gmail", configure = { it.enableAndroidGoogleNative = true }) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap(), allowGoogleNative = false)
+            model.startAuthorization(null, "oauth", emptyMap(), allowNativeApp = false)
             val pending = model.await {
                 it.action?.busy == false &&
                     it.action.authorization is ConnectorAuthorization.Browser
@@ -193,7 +193,7 @@ internal class GoogleNativeAuthorizationModelTest : ConnectorModelTestFixture() 
             assertEquals(1, reverifyCalls.get())
             assertTrue(model.beginGoogleNativeAuthorization(step.attemptId))
 
-            model.fallbackGoogleNativeToBrowser(step.attemptId)
+            model.fallbackNativeToBrowser(step.attemptId)
             val fallback = model.await {
                 it.action?.busy == false &&
                     it.action.authorization is ConnectorAuthorization.Browser &&

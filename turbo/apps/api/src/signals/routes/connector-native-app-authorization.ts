@@ -16,6 +16,9 @@ import type { AuthUrlResult } from "@okouai/connectors/auth-providers/provider-f
 const STRAVA_IOS_AUTHORIZATION_CONTEXT = JSON.stringify({
   iosConnectorAppAuthorization: "strava-v1",
 });
+const STRAVA_ANDROID_AUTHORIZATION_CONTEXT = JSON.stringify({
+  androidConnectorAppAuthorization: "strava-v1",
+});
 const ANDROID_GOOGLE_AUTHORIZATION_CONTEXT = JSON.stringify({
   androidGoogleAuthorization: "v1",
 });
@@ -56,9 +59,18 @@ export function connectorNativeAppAuthorization(args: {
     return args.authorization;
   }
   if (args.platform === "android") {
-    return isGoogleOAuthConnectorSlug(args.connectorSlug)
-      ? androidGoogleAuthorization(args.authorization)
-      : args.authorization;
+    if (isGoogleOAuthConnectorSlug(args.connectorSlug)) {
+      return androidGoogleAuthorization(args.authorization);
+    }
+    if (args.connectorSlug === "strava") {
+      return {
+        ...args.authorization,
+        url: stravaMobileAuthorizationUrl(args.authorization.url),
+        oauthContext: STRAVA_ANDROID_AUTHORIZATION_CONTEXT,
+        nativeAppAuthorization: { provider: "strava" },
+      };
+    }
+    return args.authorization;
   }
   if (args.platform !== "ios" || args.callbackTarget !== "app") {
     return args.authorization;
@@ -210,13 +222,14 @@ function stravaMobileAuthorizationUrl(authorizationUrl: string): string {
   return url.toString();
 }
 
-export function isStravaIosAuthorization(
+export function isStravaMobileAuthorization(
   state: StoredBuiltinOAuthState,
 ): boolean {
   return (
     state.connectorSlug === "strava" &&
     state.authMethod === "oauth" &&
-    state.oauthContext === STRAVA_IOS_AUTHORIZATION_CONTEXT
+    (state.oauthContext === STRAVA_IOS_AUTHORIZATION_CONTEXT ||
+      state.oauthContext === STRAVA_ANDROID_AUTHORIZATION_CONTEXT)
   );
 }
 
@@ -237,12 +250,16 @@ export function nativeConnectorCallbackResponse(
   const httpsReturn = connectorHttpsReturn(state);
   if (
     httpsReturn ||
-    (state.connectorSlug !== null && isStravaIosAuthorization(state))
+    (state.connectorSlug !== null && isStravaMobileAuthorization(state))
   ) {
     response.headers.set(NATIVE_ATTEMPT_HEADER, state.id);
     response.headers.set(
       NATIVE_PLATFORM_HEADER,
-      httpsReturn ? httpsReturn.platform : "ios",
+      httpsReturn
+        ? httpsReturn.platform
+        : state.oauthContext === STRAVA_ANDROID_AUTHORIZATION_CONTEXT
+          ? "android"
+          : "ios",
     );
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");

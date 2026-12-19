@@ -81,6 +81,15 @@ Services is unavailable, Android starts Chrome Custom Tabs directly, and if the 
 Client ID/SHA-1 is not registered for the installed build, Android falls back automatically to a
 browser authorization attempt and App Link return flow.
 
+Native Strava connector OAuth on Android uses Strava's public mobile authorization endpoint
+(`https://www.strava.com/oauth/mobile/authorize`) when `com.strava` is installed (declared via
+`<queries>` in `:feature:connectors`). Android launches `com.strava` with `ACTION_VIEW` and
+`FLAG_ACTIVITY_REQUIRE_NON_BROWSER` (API 30+), keeping the registered HTTPS callback
+(`https://app.okou.ai/connectors/strava/callback`), confidential client secret, state, and full
+granted-scope verification strictly on the API and returning through the existing verified App Link
+(`/native/connector-authorization`). When `com.strava` is unavailable or fails to launch, Android
+starts or falls back automatically to browser OAuth in Chrome Custom Tabs.
+
 Privileged workspace actions gated by `/api/org/reverification` use Clerk's prebuilt
 `Clerk.reverify(ReverificationConfig.Strict)` UI (`ReverificationActivity`,
 `exported="false"`), supporting passkeys, biometrics, and other Clerk-configured
