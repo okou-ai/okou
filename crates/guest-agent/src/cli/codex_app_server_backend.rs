@@ -7,7 +7,9 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
+use api_contracts::generated::constants::runners::{
+    NATIVE_CONTEXT_RECOVERY_PROMPT, WEB_IMAGE_UPLOAD_WHISPER,
+};
 use serde_json::{Map, Value, json};
 
 use crate::env::Framework;
@@ -61,10 +63,6 @@ struct PreparedNotificationIngest {
     active_input_ready: bool,
     terminal_exit_code: Option<i32>,
 }
-
-// The native tool tells Codex its images are already visible. Okou Web needs
-// artifact links, so remind the model once per turn, including multi-image runs.
-const WEB_IMAGE_UPLOAD_REMINDER: &str = "Okou Web delivery reminder: The user cannot see native Codex images, even if the tool reports that they are already displayed. For each generated image you intend to deliver this turn, use its saved path from the tool output with `okou web upload-file -f <savedPath> --json` unless already uploaded. Choose the appropriate returned presentation for your reply: inlineMarkdownLink or previewMarkdownBlock.";
 
 #[derive(Default, PartialEq, Eq)]
 enum ImageUploadReminder {
@@ -475,25 +473,12 @@ async fn run_codex_app_server(
         }
 
         let exit_code = loop {
-            // Both normal ingestion and the queue drained during a user steer
-            // reach this point only while the turn is still active.
-            if notification_state.image_upload == ImageUploadReminder::Pending {
-                notification_state.image_upload = ImageUploadReminder::Off;
-                let input = inputs.prepare(WEB_IMAGE_UPLOAD_REMINDER, None).await;
-                steer_internal_input(
-                    &mut client,
-                    &thread_identity.wire_id,
-                    &turn_id,
-                    input,
-                    heartbeat_monitor,
-                )
-                .await?;
-            }
             let event = next_codex_run_event(
                 &mut client,
                 &mut active_input,
                 active_input_open,
                 turn_started_observed,
+                &mut notification_state.image_upload,
                 heartbeat_monitor,
             )
             .await?;
@@ -814,13 +799,24 @@ async fn next_codex_run_event(
     active_input: &mut ActiveInputWriter,
     active_input_open: bool,
     active_input_ready: bool,
+    image_upload: &mut ImageUploadReminder,
     heartbeat_monitor: &mut HeartbeatMonitor,
 ) -> Result<CodexRunEvent, NativeRunError> {
     let active_input_can_be_read = can_read_active_input(active_input_open, active_input_ready);
     // Do not let buffered terminal notifications overtake input the control
     // path already accepted.
-    if active_input_can_be_read && let Some(frame) = active_input.try_next_frame() {
-        return Ok(CodexRunEvent::ActiveInput(Some(frame)));
+    if active_input_can_be_read {
+        if let Some(frame) = active_input.try_next_frame() {
+            return Ok(CodexRunEvent::ActiveInput(Some(frame)));
+        }
+        // A saved image already has its whisper ready. Use the same ephemeral
+        // frame as background sources without scheduling another task.
+        if *image_upload == ImageUploadReminder::Pending {
+            *image_upload = ImageUploadReminder::Off;
+            if let Some(frame) = active_input.whisper_frame(WEB_IMAGE_UPLOAD_WHISPER.to_owned()) {
+                return Ok(CodexRunEvent::ActiveInput(Some(frame)));
+            }
+        }
     }
     if let Some(notification) = client.pop_notification() {
         return Ok(CodexRunEvent::Notification(notification));

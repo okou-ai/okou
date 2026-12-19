@@ -13,7 +13,7 @@ import { generateAuxiliary } from "./auxiliary-generation.service";
 import { projectUserMessage } from "./chat-user-message.service";
 import { connectorWhisperCandidates } from "./connector-skill.service";
 import { MCP_INSTRUCTION } from "./connectors-context.service";
-import { whisper } from "./inner-voice";
+import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
 import type { ConnectorMember } from "./member-connector-selection";
 import { openRouterKey$ } from "./openrouter-key";
 

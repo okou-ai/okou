@@ -51,7 +51,7 @@ import {
 } from "./artifact-mention.service";
 import { createDeviceMentionPrompt } from "./device-mention.service";
 import { resolveWorkspaceMentionPrompt$ } from "./workspace-mention.service";
-import { whisper } from "./inner-voice";
+import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
 
 type ChatEventContextType = NonNullable<
   (typeof chatEvents.$inferSelect)["contextType"]

@@ -940,7 +940,7 @@ impl ActiveInputWriter {
         self.whispers.spawn(source);
     }
 
-    fn whisper_frame(&self, text: String) -> Option<ActiveInputFrame> {
+    pub(crate) fn whisper_frame(&self, text: String) -> Option<ActiveInputFrame> {
         let mut state = self
             .controller
             .inner

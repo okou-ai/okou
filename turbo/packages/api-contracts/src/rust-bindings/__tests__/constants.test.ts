@@ -26,6 +26,7 @@ import {
   CLIENT_TYPE_RUNNER,
   CLIENT_VERSION_HEADER,
 } from "../../contracts/client-headers";
+import { WEB_IMAGE_UPLOAD_WHISPER } from "../../contracts/inner-voice";
 import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "../../contracts/native-context-recovery";
 import {
   ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES,
@@ -343,6 +344,14 @@ const expectedBindings = [
     rustConstName: "CLIENT_TYPE_RUNNER",
     value: rustString(CLIENT_TYPE_RUNNER),
     rustDoc: ["Client type value for the runner."],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "WEB_IMAGE_UPLOAD_WHISPER",
+    value: rustString(WEB_IMAGE_UPLOAD_WHISPER),
+    rustDoc: [
+      "Inner Voice reminder after the first saved native image in a Web turn.",
+    ],
   },
   {
     rustModulePath: ["runners"],
