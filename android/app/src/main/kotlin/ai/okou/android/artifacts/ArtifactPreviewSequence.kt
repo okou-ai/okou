@@ -690,7 +690,10 @@ private fun ArtifactPreviewSequenceContent(
                                 onOpenWith = toolbarOpenWith.takeIf { active },
                                 openWithEnabled = export.enabled,
                                 textSelectionModifier =
-                                    artifactTextSelectionModifier(quoteTarget, leaveForQuote),
+                                    rememberArtifactTextSelectionModifier(
+                                        quoteTarget,
+                                        leaveForQuote,
+                                    ),
                             )
                         }
                         if (showEdgeFeedback && entryMode != ArtifactPreviewMode.Video) {

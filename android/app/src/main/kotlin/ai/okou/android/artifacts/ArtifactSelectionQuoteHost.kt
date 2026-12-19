@@ -63,6 +63,7 @@ internal fun rememberChatArtifactQuoteHandler(
     parseArtifact: (String) -> MessageArtifact?,
     onQuoteAccepted: () -> Unit,
 ): ArtifactQuoteHandler? {
+    val currentEnabled by rememberUpdatedState(enabled)
     val canQuoteDraft by
         remember(enabled, chatId, composer, composerInput) {
             derivedStateOf(structuralEqualityPolicy()) {
@@ -84,7 +85,7 @@ internal fun rememberChatArtifactQuoteHandler(
                 val source = remember(metadata) { metadata.toFeedbackSource() }
                 return remember(source, composer, chatId) {
                     ArtifactQuoteTarget(source = source) { selection, beforeNavigate ->
-                        if (!canQuoteIntoChat(composer.uiState.value, chatId)) {
+                        if (!currentEnabled || !canQuoteIntoChat(composer.uiState.value, chatId)) {
                             false
                         } else {
                             composer
@@ -159,26 +160,38 @@ internal fun rememberHubArtifactQuoteHandler(
     }
 }
 
-internal fun artifactTextSelectionModifier(
+@Composable
+internal fun rememberArtifactTextSelectionModifier(
     quoteTarget: ArtifactQuoteTarget?,
     onAccepted: () -> Unit,
-): (@Composable (SelectionState) -> Modifier)? = quoteTarget?.let { target ->
-    { selectionState ->
-        val context = LocalContext.current
-        val inputModeManager = LocalInputModeManager.current
-        val selectAllLabel = stringResource(android.R.string.selectAll)
-        val quoteLabel = stringResource(R.string.conversation_selection_quote)
-        val currentTarget by rememberUpdatedState(target)
-        val currentOnAccepted by rememberUpdatedState(onAccepted)
-        Modifier.conversationSelectionContextMenu(
-            selectionState = selectionState,
-            context = context,
-            selectAllLabel = selectAllLabel,
-            inputModeManager = inputModeManager,
-            quoteLabel = quoteLabel,
-            source = target.source,
-            onQuote = { selection -> currentTarget.onQuote(selection, currentOnAccepted) },
-        )
+): (@Composable (SelectionState) -> Modifier)? {
+    val currentTarget by rememberUpdatedState(quoteTarget)
+    val currentOnAccepted by rememberUpdatedState(onAccepted)
+    if (quoteTarget == null) return null
+    return remember {
+        { selectionState ->
+            val target = currentTarget
+            if (target == null) {
+                Modifier
+            } else {
+                val context = LocalContext.current
+                val inputModeManager = LocalInputModeManager.current
+                val selectAllLabel = stringResource(android.R.string.selectAll)
+                val quoteLabel = stringResource(R.string.conversation_selection_quote)
+                Modifier.conversationSelectionContextMenu(
+                    selectionState = selectionState,
+                    context = context,
+                    selectAllLabel = selectAllLabel,
+                    inputModeManager = inputModeManager,
+                    quoteLabel = quoteLabel,
+                    source = target.source,
+                    onQuote = { selection ->
+                        val live = currentTarget
+                        if (live == null) false else live.onQuote(selection, currentOnAccepted)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -187,20 +200,20 @@ internal fun rememberArtifactPdfSelectionQuoteAction(
     quoteTarget: ArtifactQuoteTarget?,
     onAccepted: () -> Unit,
 ): PdfSelectionQuoteAction? {
-    if (quoteTarget == null) return null
-    val quoteLabel = stringResource(R.string.conversation_selection_quote)
     val currentTarget by rememberUpdatedState(quoteTarget)
     val currentOnAccepted by rememberUpdatedState(onAccepted)
+    if (quoteTarget == null) return null
+    val quoteLabel = stringResource(R.string.conversation_selection_quote)
     return remember(quoteLabel) {
         PdfSelectionQuoteAction(
             label = quoteLabel,
-            canQuote = { raw -> raw.trimWebWhitespace().isNotEmpty() },
+            canQuote = { raw -> currentTarget != null && raw.trimWebWhitespace().isNotEmpty() },
             onQuote = { raw ->
                 val quote = raw.trimWebWhitespace()
-                if (quote.isEmpty()) {
+                val live = currentTarget
+                if (quote.isEmpty() || live == null) {
                     false
                 } else {
-                    val live = currentTarget
                     live.onQuote(
                         ComposerFeedbackSelection(quote = quote, source = live.source),
                         currentOnAccepted,
