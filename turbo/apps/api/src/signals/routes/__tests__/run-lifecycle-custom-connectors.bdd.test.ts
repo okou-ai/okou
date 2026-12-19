@@ -39,6 +39,7 @@ import {
   UNKNOWN_PERMISSION_GRANT,
   type ExecutionFirewallEntry,
 } from "@okouai/connectors/firewall-types";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -80,6 +81,8 @@ import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { connectorWhisper } from "./helpers/connector-inner-voice";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import {
@@ -802,6 +805,13 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       const mcpToken = "mcp-runtime-token";
 
       await envSetup.awaitBootstrap();
+      await updateFeatureSwitchesForUser(
+        context,
+        { ...actor, orgId: envSetup.orgId },
+        {
+          [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+        },
+      );
 
       const [mcpCreated, httpCreated] = await Promise.all([
         accept(
@@ -2383,7 +2393,11 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       const prompt = started.execution.appendSystemPrompt ?? "";
       expect(prompt).toContain("# Agent Tools");
       expect(prompt).toContain("okou connector custom share");
-      const mcpSection = extractPromptSection(prompt, "# MCP Connectors");
+      expect(prompt).not.toContain("# MCP Connectors");
+      const mcpSection = await connectorWhisper(
+        context,
+        bearerHeaders(started.execution.sandboxToken),
+      );
 
       expect(mcpSection).toContain("okou mcp list --json");
       for (const entry of createdConnected) {

@@ -10,6 +10,7 @@ import { settleIncludingAbort } from "../../utils";
 import { builtinConnectorsRoutes } from "../connectors";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
+import { connectorWhisper } from "./helpers/connector-inner-voice";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import {
   createChatEventsFixture,
@@ -145,7 +146,7 @@ describe("builtin MCP Run admission", () => {
         return added.body.connectionId;
       });
 
-      const { execution } = await runOwned(async () => {
+      const { execution, sandboxHeaders } = await runOwned(async () => {
         const claimed = await fixture.runExecution(run.runId);
         owner.rememberExecution(run.runId, claimed.execution.sandboxToken);
         return claimed;
@@ -184,7 +185,13 @@ describe("builtin MCP Run admission", () => {
       expect(mountedSkillNames).not.toContain("public-mcp");
       expect(mountedSkillNames).not.toContain("manual-mcp");
 
-      expect(execution.appendSystemPrompt).toContain("okou mcp list --json");
+      expect(execution.appendSystemPrompt).not.toContain(
+        "okou mcp list --json",
+      );
+      const hint = await connectorWhisper(context, sandboxHeaders);
+      expect(hint).toContain("okou mcp list --json");
+      expect(hint).not.toContain("public-mcp");
+      expect(hint).not.toContain("manual-mcp");
       expect(execution.appendSystemPrompt).not.toContain("- `public-mcp`");
       expect(execution.appendSystemPrompt).not.toContain("- `manual-mcp`");
       expect(execution.networkPolicies?.["manual-mcp"]).toMatchObject({

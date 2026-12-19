@@ -21,7 +21,6 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
-    FeatureSwitchKey.OnDemandConnectorSkills,
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatForms,
@@ -53,6 +52,7 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.OnDemandConnectorSkills, "released"],
     [FeatureSwitchKey.RemoteBatchApproval, "released"],
     [FeatureSwitchKey.MailBatchSend, "released"],
     [FeatureSwitchKey.MailBounceStatus, "released"],

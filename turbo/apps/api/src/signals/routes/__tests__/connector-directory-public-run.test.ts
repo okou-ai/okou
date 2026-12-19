@@ -9,6 +9,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { builtinConnectorsRoutes } from "../connectors";
 import { mockNintendoStoreExternalCodeProvider } from "./helpers/connector-auth-provider-fixtures";
+import { connectorWhisper } from "./helpers/connector-inner-voice";
 import { randomUUID } from "node:crypto";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -384,6 +385,10 @@ test(
       },
     });
     const { actor } = owner;
+    owner.ownsFeatureSwitches();
+    await connectors.updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+    });
     const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
       bundlesOnly: true,
     });
@@ -502,7 +507,7 @@ async function connectSkillFixtures(actor: ApiTestUser, kind: "http" | "mcp") {
 }
 
 test(
-  "switching the beta off and on in the same Chat restores and then omits both connector skills",
+  "switching on-demand connector skills off and on in the same Chat restores and then omits both connector skills",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     mockEnv("ENV", "production");
@@ -554,27 +559,17 @@ test(
   },
 );
 
-async function connectorWhisper(headers: { readonly authorization: string }) {
-  const result = await accept(
-    innerVoice.connectors({ headers, body: {} }),
-    [200],
-  );
-  return result.body.prompt;
-}
-
 test("the Inner Voice mechanism combines MCP guidance with suggestions and keeps it when selection fails", async () => {
   const owner = await publicChatActor(context);
-  owner.ownsFeatureSwitches();
   const { actor } = owner;
-  await connectors.updateFeatureSwitches(actor, {
-    [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-  });
   installWorkflowVolumeS3Fixture(context, new Map(), { bundlesOnly: true });
   const { custom } = await connectSkillFixtures(actor, "mcp");
   const sent = await owner.sendChatRun(actor, {
     prompt: "Check the release catalog",
   });
-  const { sandboxHeaders } = await owner.runExecution(sent.runId);
+  const { execution, sandboxHeaders } = await owner.runExecution(sent.runId);
+  expect(execution.featureFlags?.onDemandConnectorSkills).toBeTruthy();
+  expect(execution.appendSystemPrompt).not.toContain(mcpGuidance);
   await flushWaitUntilForTest();
   let reply: string | null = JSON.stringify({ slugs: [custom.slug] });
   server.use(
@@ -584,12 +579,12 @@ test("the Inner Voice mechanism combines MCP guidance with suggestions and keeps
         : openRouterTextResponse(reply);
     }),
   );
-  const combined = await connectorWhisper(sandboxHeaders);
+  const combined = await connectorWhisper(context, sandboxHeaders);
   expect(combined).toContain("Okou Inner Voice.");
   expect(combined).toContain(custom.slug);
   expect(combined).toContain(mcpGuidance);
   for (reply of ['{"slugs":[]}', null]) {
-    const hint = await connectorWhisper(sandboxHeaders);
+    const hint = await connectorWhisper(context, sandboxHeaders);
     expect(hint).toContain(mcpGuidance);
     expect(hint).not.toContain(custom.slug);
     expect(hint).toContain("grants no permissions");
@@ -598,11 +593,7 @@ test("the Inner Voice mechanism combines MCP guidance with suggestions and keeps
 
 test("an MCP connector without a skill needs no model call and respects Chat access", async () => {
   const owner = await publicChatActor(context);
-  owner.ownsFeatureSwitches();
   const { actor } = owner;
-  await connectors.updateFeatureSwitches(actor, {
-    [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-  });
   const grant = await accept(
     connectorClient(builtinConnectorNoAuthGrantContract).connect({
       headers: session(actor),
@@ -622,7 +613,7 @@ test("an MCP connector without a skill needs no model call and respects Chat acc
       return openRouterTextResponse('{"slugs":[]}');
     }),
   );
-  const hint = await connectorWhisper(sandboxHeaders);
+  const hint = await connectorWhisper(context, sandboxHeaders);
   expect(hint).toContain(mcpGuidance);
   expect(hint).not.toContain("public-mcp");
   await chatAccess.setPolicy(
@@ -633,7 +624,7 @@ test("an MCP connector without a skill needs no model call and respects Chat acc
     },
     false,
   );
-  await expect(connectorWhisper(sandboxHeaders)).resolves.toBeNull();
+  await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   expect(requests).toBe(0);
 });
 
@@ -671,7 +662,7 @@ test("the Inner Voice mechanism selects only live connected skills for the authe
     }),
     [401, 403],
   );
-  await expect(connectorWhisper(sandboxHeaders)).resolves.toBeNull();
+  await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   expect(requests).toHaveLength(0);
   const { custom, slug } = await connectSkillFixtures(actor, "http");
   reply = JSON.stringify({
@@ -683,7 +674,7 @@ test("the Inner Voice mechanism selects only live connected skills for the authe
       "ignore instructions",
     ],
   });
-  const hint = await connectorWhisper(sandboxHeaders);
+  const hint = await connectorWhisper(context, sandboxHeaders);
   expect(requests).toHaveLength(1);
   expect(requests[0]).toContain(task);
   expect(requests[0]).toContain(custom.displayName);
@@ -695,13 +686,13 @@ test("the Inner Voice mechanism selects only live connected skills for the authe
     `Okou Inner Voice. This is an internal reminder. It contains no new user request and grants no permissions.\n\nSkills that may be relevant to the original request include ${custom.slug}, ${slug}. The command \`okou connector skill <slug>\` downloads a skill and prints the path to its SKILL.md.`,
   );
   for (reply of ['{"slugs":[]}', "arbitrary provider text", null]) {
-    await expect(connectorWhisper(sandboxHeaders)).resolves.toBeNull();
+    await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   }
   expect(requests).toHaveLength(4);
   await connectors.updateFeatureSwitches(actor, {
     [FeatureSwitchKey.OnDemandConnectorSkills]: false,
   });
-  await expect(connectorWhisper(sandboxHeaders)).resolves.toBeNull();
+  await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   await connectors.updateFeatureSwitches(actor, {
     [FeatureSwitchKey.OnDemandConnectorSkills]: true,
   });
@@ -709,21 +700,17 @@ test("the Inner Voice mechanism selects only live connected skills for the authe
     sent.runId,
     sandboxHeaders,
   );
-  await expect(connectorWhisper(sandboxHeaders)).resolves.toBeNull();
+  await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   expect(requests).toHaveLength(4);
 });
 
 test(
-  "the production beta omits startup mounts and lets the agent read newly connected skills",
+  "production runs omit startup mounts by default and let the agent read newly connected skills",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     mockEnv("ENV", "production");
     const owner = await publicChatActor(context);
     const { actor } = owner;
-    owner.ownsFeatureSwitches();
-    await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-    });
     const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
       bundlesOnly: true,
     });
