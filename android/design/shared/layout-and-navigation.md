@@ -83,6 +83,38 @@ original attempt on return.
   in their operation status area using `Error`. Android product UI never uses
   Toasts.
 
+### Authenticated first-party in-app WebView
+
+Approved first-party interactive web surfaces that require the active Okou
+session and workspace (such as Cloud Browser sessions at `/browsers/<threadId>`)
+open in a private full-screen authenticated WebView activity
+(`AuthenticatedWebActivity`) above the workspace when Android WebView supports
+`MULTI_PROFILE` and Chromium `>= 138`. Devices that do not meet both checks fall
+back directly to [External links](#external-links) (Custom Tabs). The activity
+is transient: it does not restore after process death (returning to the
+underlying conversation instead).
+
+- **Session & storage isolation:** Bind the WebView to a dedicated AndroidX
+  WebKit profile (`okou-auth-web`) isolated from hosted presentation previews,
+  clearing the profile's cookies and web storage before each fresh Clerk Native
+  to Web SSO handoff (`Clerk.auth.loadInWebView`) and on sign-out or account
+  reset.
+- **Navigation safety:** Permit in-WebView top-level navigation only for
+  `WEB_ORIGIN` (blocking `/sign-in*` and `/sign-up*` forms) and the configured
+  Clerk Frontend API host during SSO handoff. Fail closed to the shared error
+  illustration with `Try again` on session-transfer failure, auth-form redirect,
+  main-frame HTTP/network/TLS error, or renderer crash without ever exposing
+  Web login forms or logging/persisting transfer URLs. Route external links and
+  popups to Custom Tabs (and `mailto:` to email apps).
+- **Chrome & Back:** Use the small Material 3 `TopAppBar` (`close` button,
+  page title, `more_horiz` overflow menu with `Open in browser` using only an
+  allowed destination URL), an overlay `LinearProgressIndicator` while loading
+  with no layout shift, and a theme-matched WebView background to avoid white
+  flashes. Honor `safeDrawing`/IME `adjustResize`, file chooser intents,
+  render-process crash recovery, and Back precedence `IME → WebView history →
+  close activity`. Sign-out, workspace switch, or required updates close the
+  activity immediately.
+
 ## Back and restoration
 
 Honor system Back and predictive Back everywhere. Dismissal precedence is:

@@ -237,7 +237,12 @@ private val mailLocalPartSegment = Regex("""[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+""
 private val mailDomainLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 
 fun parseMailtoUri(value: String): String? {
-    if (value.any { it.isWhitespace() || it.isISOControl() }) return null
+    if (
+        !value.startsWith("mailto:", ignoreCase = true) ||
+            value.any { it.isWhitespace() || it.isISOControl() }
+    ) {
+        return null
+    }
     val uri =
         try {
             URI(value)
