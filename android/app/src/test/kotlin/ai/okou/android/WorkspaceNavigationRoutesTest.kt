@@ -18,6 +18,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 internal class WorkspaceNavigationRoutesTest {
+    private val rev1 = "rev-1".encodeUtf8()
+    private val rev2 = "rev-2".encodeUtf8()
+    private val linkOrigin =
+        ArtifactDocumentChatOrigin(
+            artifactId = "art-1",
+            revision = rev1,
+            openingFocus = "link:chat",
+        )
+
+    @Test
+    fun wideLayoutUsesTheWindowWidthAndMinimumHeight() {
+        assertEquals(null, workspaceListPaneWidth(839, 900))
+        assertEquals(null, workspaceListPaneWidth(1100, 479))
+        assertEquals(320, workspaceListPaneWidth(840, 480))
+        assertEquals(320, workspaceListPaneWidth(1099, 900))
+        assertEquals(344, workspaceListPaneWidth(1100, 480))
+    }
+
     @Test
     fun deduplicateBackStackKeepsLatestOccurrenceAndPreservesResourcesKey() {
         assertEquals(emptyList<String>(), deduplicateBackStack(emptyList()))
@@ -172,33 +190,26 @@ internal class WorkspaceNavigationRoutesTest {
     @Test
     fun artifactChatReturnCompletesNormallyWithUnavailableAndRecreationFallback() {
         val state = ArtifactChatReturnState()
-        val rev = "rev-1".encodeUtf8()
-        val origin =
-            ArtifactDocumentChatOrigin(
-                artifactId = "art-1",
-                revision = rev,
-                openingFocus = "link:chat",
-            )
 
         assertFalse(state.completeReturn(origin = null))
         assertNull(state.pending)
 
-        assertTrue(state.completeReturn(origin))
+        assertTrue(state.completeReturn(linkOrigin))
         assertEquals(
             ArtifactChatReturn(
                 artifactId = "art-1",
-                revision = rev,
+                revision = rev1,
                 openingFocus = "link:chat",
                 chatUnavailable = false,
             ),
             state.pending,
         )
 
-        assertTrue(state.completeReturn(origin, chatUnavailable = true))
+        assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
         assertEquals(
             ArtifactChatReturn(
                 artifactId = "art-1",
-                revision = rev,
+                revision = rev1,
                 openingFocus = "link:chat",
                 chatUnavailable = true,
             ),
@@ -238,20 +249,13 @@ internal class WorkspaceNavigationRoutesTest {
     @Test
     fun unavailableFeedbackAndFocusReturnConsumeIndependentlyInEitherOrder() {
         val state = ArtifactChatReturnState()
-        val rev = "rev-1".encodeUtf8()
-        val origin =
-            ArtifactDocumentChatOrigin(
-                artifactId = "art-1",
-                revision = rev,
-                openingFocus = "link:chat",
-            )
 
         // Consuming unavailable feedback first keeps focus return pending.
-        assertTrue(state.completeReturn(origin, chatUnavailable = true))
+        assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
         assertTrue(
             state.pending?.hasPendingFocus(
                 "art-1",
-                markdownRevision = rev,
+                markdownRevision = rev1,
                 hasContent = true,
                 unavailable = false,
             ) == true,
@@ -259,7 +263,7 @@ internal class WorkspaceNavigationRoutesTest {
         assertFalse(
             state.pending?.hasPendingFocus(
                 "art-1",
-                markdownRevision = "rev-2".encodeUtf8(),
+                markdownRevision = rev2,
                 hasContent = true,
                 unavailable = false,
             ) == true,
@@ -267,7 +271,7 @@ internal class WorkspaceNavigationRoutesTest {
         assertFalse(
             state.pending?.hasPendingFocus(
                 "art-1",
-                markdownRevision = rev,
+                markdownRevision = rev1,
                 hasContent = false,
                 unavailable = true,
             ) == true,
@@ -281,7 +285,7 @@ internal class WorkspaceNavigationRoutesTest {
         assertNull(state.pending)
 
         // Consuming focus return first keeps unavailable feedback pending.
-        assertTrue(state.completeReturn(origin, chatUnavailable = true))
+        assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
         state.consumeFocus(state.pending)
         assertNull(state.pending?.openingFocus)
         assertTrue(state.pending?.chatUnavailable == true)
@@ -305,7 +309,7 @@ internal class WorkspaceNavigationRoutesTest {
         )
         assertFalse(
             state.pending?.isStale(
-                markdownRevision = "rev-2".encodeUtf8(),
+                markdownRevision = rev2,
                 hasContent = true,
                 unavailable = false,
             ) == true,
@@ -331,11 +335,8 @@ internal class WorkspaceNavigationRoutesTest {
     @Test
     fun channelReconcileAndSelectionClearStaleReturnsWhilePreservingMatchingRevision() {
         val state = ArtifactChatReturnState()
-        val rev1 = "rev-1".encodeUtf8()
-        val rev2 = "rev-2".encodeUtf8()
-        val origin = ArtifactDocumentChatOrigin("art-1", rev1, "link:chat")
 
-        state.completeReturn(origin)
+        state.completeReturn(linkOrigin)
 
         // Same artifact and matching revision stay pending.
         state.onArtifactSelected("art-1")
@@ -357,7 +358,7 @@ internal class WorkspaceNavigationRoutesTest {
         assertNull(state.pending)
 
         // Unavailable artifact clears pending return.
-        state.completeReturn(origin)
+        state.completeReturn(linkOrigin)
         state.reconcile(
             "art-1",
             markdownRevision = null,
@@ -367,11 +368,11 @@ internal class WorkspaceNavigationRoutesTest {
         assertNull(state.pending)
 
         // Opening an overlay or switching to another artifact clears pending return.
-        state.completeReturn(origin)
+        state.completeReturn(linkOrigin)
         state.clearOnOverlayOpen()
         assertNull(state.pending)
 
-        state.completeReturn(origin)
+        state.completeReturn(linkOrigin)
         state.onArtifactSelected("art-2")
         assertNull(state.pending)
     }

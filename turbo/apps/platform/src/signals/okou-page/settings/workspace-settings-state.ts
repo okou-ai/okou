@@ -131,6 +131,11 @@ export const clearPendingLogo$ = command(({ set }) => {
   set(internalPendingLogoPreview$, null);
 });
 
+export const discardProfileChanges$ = command(({ set }, orgName: string) => {
+  set(internalProfileName$, orgName);
+  set(clearPendingLogo$);
+});
+
 export const initProfileName$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const org = await get(org$);
@@ -252,6 +257,7 @@ export const inviteEmail$ = computed((get) => {
 
 export const setInviteEmail$ = command(({ set }, value: string) => {
   set(internalInviteEmail$, value);
+  set(internalInviteTouched$, false);
 });
 
 const internalInviteTouched$ = state(false);
@@ -412,7 +418,7 @@ export const setRevokeInvitationDialogTarget$ = command(
 // org-billing-tab: DowngradeConfirmDialog selectedTarget
 // ---------------------------------------------------------------------------
 
-type BillingDowngradeTargetTier = "limited-free-1" | "pro";
+export type BillingDowngradeTargetTier = "limited-free-1" | "pro";
 
 const internalSelectedTarget$ =
   state<BillingDowngradeTargetTier>("limited-free-1");

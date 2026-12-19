@@ -11,7 +11,9 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
+import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
@@ -39,11 +41,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -103,58 +101,35 @@ class RecoveryResetOverlayTest {
                 val activeHistory =
                     ConversationHistoryModel(api.service, activeLease, scope, { true }, {}, {})
                         .also { history = it }
-                var controlsRef: RunControlsModel? = null
-                var recoveryRef: AssistantRecoveryModel? = null
-                var composerRef: ChatComposerModel? = null
-                val provider =
-                    ViewModelProvider(
-                        owners,
-                        viewModelFactory {
-                            initializer {
-                                RunControlsModel(
-                                    api.service,
-                                    RunControlOwners(),
-                                    api.identity,
-                                    activeHistory,
-                                    { true },
-                                    {},
-                                )
-                            }
-                            initializer {
-                                AssistantRecoveryModel(
-                                    api.service,
-                                    activeHistory,
-                                    checkNotNull(controlsRef),
-                                    { true },
-                                    {},
-                                )
-                            }
-                            initializer {
-                                ChatComposerModel(
-                                    api.service,
-                                    journalStore,
-                                    api.identity,
-                                    { true },
-                                    {},
-                                    {},
-                                    checkNotNull(recoveryRef),
-                                )
-                            }
-                            initializer {
-                                ConversationActionCards.forTesting {
-                                    ConversationActionCardStores(
-                                        recovery = checkNotNull(recoveryRef),
-                                        composer = checkNotNull(composerRef),
-                                    )
-                                }
-                            }
-                        },
-                    )
-                controlsRef = provider[RunControlsModel::class.java]
+                val controls =
+                    RunControlsModel(
+                            api.service,
+                            RunControlOwners(),
+                            api.identity,
+                            activeHistory,
+                            { true },
+                            {},
+                        )
+                        .also { owners.put("controls", it) }
                 val recovery =
-                    provider[AssistantRecoveryModel::class.java].also { recoveryRef = it }
-                val composer = provider[ChatComposerModel::class.java].also { composerRef = it }
-                val cards = provider[ConversationActionCards::class.java]
+                    AssistantRecoveryModel(api.service, activeHistory, controls, { true }, {})
+                        .also { owners.put("recovery", it) }
+                val composer =
+                    ChatComposerModel(
+                            api.service,
+                            journalStore,
+                            api.identity,
+                            { true },
+                            {},
+                            {},
+                            recovery,
+                        )
+                        .also { owners.put("composer", it) }
+                val cards =
+                    ConversationActionCards.forTesting {
+                            ConversationActionCardStores(recovery = recovery, composer = composer)
+                        }
+                        .also { owners.put("cards", it) }
                 val thread =
                     Json.decodeFromString<ChatArchive>(
                             """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"selectedModel":"gpt-recovery","serviceTier":"priority"}]}""",
@@ -178,15 +153,30 @@ class RecoveryResetOverlayTest {
                 block(Harness(remote, activeHistory, recovery, composer, cards, target, failure))
             }
         } finally {
-            compose.runOnUiThread {
-                owners.clear()
-                history?.close()
-                lease?.close()
-                scope.cancel()
-            }
-            runBlocking {
-                journalStore.close()
-                cacheStore.close()
+            try {
+                compose.runOnUiThread {
+                    try {
+                        owners.clear()
+                    } finally {
+                        try {
+                            history?.close()
+                        } finally {
+                            try {
+                                lease?.close()
+                            } finally {
+                                scope.cancel()
+                            }
+                        }
+                    }
+                }
+            } finally {
+                runBlocking {
+                    try {
+                        journalStore.close()
+                    } finally {
+                        cacheStore.close()
+                    }
+                }
             }
         }
     }
@@ -255,22 +245,7 @@ class RecoveryResetOverlayTest {
     ) {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
-        try {
-            block(entered, release)
-        } finally {
-            release.countDown()
-        }
-    }
-
-    private inline fun withKeyboardMode(block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
+        releaseLatches(release) { block(entered, release) }
     }
 
     @Test
@@ -351,48 +326,45 @@ class RecoveryResetOverlayTest {
     }
 
     @Test
-    fun recoveryCheckOriginalResetRetainsKeyboardFocusWhileChecking() {
-        withKeyboardMode {
-            withLatchGate { enteredRetry, releaseRetry ->
-                withHarness(
-                    setup = { remote ->
-                        var count = 0
-                        remote.reset = {
-                            if (++count == 1) {
-                                jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost"}}""")
-                                    .setResponseCode(503)
-                            } else {
-                                enteredRetry.countDown()
-                                check(releaseRetry.await(5, TimeUnit.SECONDS))
-                                jsonResponse("""{"outcome":"alreadyRedeemed"}""")
-                            }
+    fun recoveryCheckOriginalResetRetainsKeyboardFocusWhileChecking() = compose.withKeyboardInput {
+        withLatchGate { enteredRetry, releaseRetry ->
+            withHarness(
+                setup = { remote ->
+                    var count = 0
+                    remote.reset = {
+                        if (++count == 1) {
+                            jsonResponse("""{"error":{"code":"UNKNOWN","message":"Lost"}}""")
+                                .setResponseCode(503)
+                        } else {
+                            enteredRetry.countDown()
+                            check(releaseRetry.await(5, TimeUnit.SECONDS))
+                            jsonResponse("""{"outcome":"alreadyRedeemed"}""")
                         }
-                    },
-                ) { harness ->
-                    mountRecovery(harness)
-                    openResetDialog()
-                    confirmResetDialog()
+                    }
+                },
+            ) { harness ->
+                mountRecovery(harness)
+                openResetDialog()
+                confirmResetDialog()
 
-                    val checkResetButton = hasText("Check original reset") and hasClickAction()
-                    focusAndClick(checkResetButton)
-                    awaitIdle { enteredRetry.count == 0L }
-                    val checkingButton =
-                        hasText("Checking the original request…") and hasClickAction()
-                    compose.waitUntilAtLeastOneExists(checkingButton, 10_000)
-                    compose.onNode(checkingButton).assertIsNotEnabled().assertIsFocused()
+                val checkResetButton = hasText("Check original reset") and hasClickAction()
+                focusAndClick(checkResetButton)
+                awaitIdle { enteredRetry.count == 0L }
+                val checkingButton = hasText("Checking the original request…") and hasClickAction()
+                compose.waitUntilAtLeastOneExists(checkingButton, 10_000)
+                compose.onNode(checkingButton).assertIsNotEnabled().assertIsFocused()
+                compose
+                    .onNodeWithText("The original reset is still unconfirmed.")
+                    .assertDoesNotExist()
+                assertEquals(
+                    1,
                     compose
-                        .onNodeWithText("The original reset is still unconfirmed.")
-                        .assertDoesNotExist()
-                    assertEquals(
-                        1,
-                        compose
-                            .onAllNodesWithText("Checking the original request…")
-                            .fetchSemanticsNodes()
-                            .size,
-                    )
-                    releaseRetry.countDown()
-                    awaitIdle { harness.remote.inputs.size == 1 }
-                }
+                        .onAllNodesWithText("Checking the original request…")
+                        .fetchSemanticsNodes()
+                        .size,
+                )
+                releaseRetry.countDown()
+                awaitIdle { harness.remote.inputs.size == 1 }
             }
         }
     }
@@ -499,43 +471,38 @@ class RecoveryResetOverlayTest {
     }
 
     @Test
-    fun initialRecoveryResetRetainsKeyboardFocusWhileResetting() {
-        withKeyboardMode {
-            withLatchGate { enteredReset, releaseReset ->
-                withHarness(
-                    setup = { remote ->
-                        remote.reset = {
-                            enteredReset.countDown()
-                            check(releaseReset.await(5, TimeUnit.SECONDS))
-                            jsonResponse("""{"outcome":"reset"}""")
-                        }
-                    },
-                ) { harness ->
-                    mountRecovery(harness)
-                    focusAndClick(panelResetButton)
-                    confirmResetDialog()
+    fun initialRecoveryResetRetainsKeyboardFocusWhileResetting() = compose.withKeyboardInput {
+        withLatchGate { enteredReset, releaseReset ->
+            withHarness(
+                setup = { remote ->
+                    remote.reset = {
+                        enteredReset.countDown()
+                        check(releaseReset.await(5, TimeUnit.SECONDS))
+                        jsonResponse("""{"outcome":"reset"}""")
+                    }
+                },
+            ) { harness ->
+                mountRecovery(harness)
+                focusAndClick(panelResetButton)
+                confirmResetDialog()
 
-                    awaitIdle { enteredReset.count == 0L }
-                    val workingButton =
-                        hasText("Preparing to continue…") and
-                            hasClickAction() and
-                            !hasAnyAncestor(isDialog())
-                    compose.waitUntilAtLeastOneExists(workingButton, 10_000)
-                    compose.onNode(workingButton).assertIsNotEnabled().assertIsFocused()
-                    assertEquals(
-                        1,
-                        compose
-                            .onAllNodesWithText("Preparing to continue…")
-                            .fetchSemanticsNodes()
-                            .size,
-                    )
-                    compose
-                        .onNode(hasText("Continue") and hasClickAction())
-                        .assertIsNotEnabled()
-                        .assert(isNotFocusable())
-                    releaseReset.countDown()
-                    awaitIdle { harness.remote.inputs.size == 1 }
-                }
+                awaitIdle { enteredReset.count == 0L }
+                val workingButton =
+                    hasText("Preparing to continue…") and
+                        hasClickAction() and
+                        !hasAnyAncestor(isDialog())
+                compose.waitUntilAtLeastOneExists(workingButton, 10_000)
+                compose.onNode(workingButton).assertIsNotEnabled().assertIsFocused()
+                assertEquals(
+                    1,
+                    compose.onAllNodesWithText("Preparing to continue…").fetchSemanticsNodes().size,
+                )
+                compose
+                    .onNode(hasText("Continue") and hasClickAction())
+                    .assertIsNotEnabled()
+                    .assert(isNotFocusable())
+                releaseReset.countDown()
+                awaitIdle { harness.remote.inputs.size == 1 }
             }
         }
     }
@@ -569,48 +536,45 @@ class RecoveryResetOverlayTest {
     }
 
     @Test
-    fun continueAfterNoCreditHidesStaleNoCreditErrorWhilePreparing() {
-        withKeyboardMode {
-            withLatchGate { enteredValidate, releaseValidate ->
-                var gateValidate = false
-                withHarness(
-                    setup = { remote ->
-                        remote.reset = { jsonResponse("""{"outcome":"noCredit"}""") }
-                    },
-                    wrapApi = { api ->
-                        val previous = api.commandResponse
-                        api.commandResponse = { request ->
-                            if (
-                                gateValidate &&
-                                    request.requestUrl?.encodedPath ==
-                                        "/api/me/3rd-party-subscriptions"
-                            ) {
-                                enteredValidate.countDown()
-                                check(releaseValidate.await(5, TimeUnit.SECONDS))
-                            }
-                            previous(request)
+    fun continueAfterNoCreditHidesStaleNoCreditErrorWhilePreparing() = compose.withKeyboardInput {
+        withLatchGate { enteredValidate, releaseValidate ->
+            var gateValidate = false
+            withHarness(
+                setup = { remote ->
+                    remote.reset = { jsonResponse("""{"outcome":"noCredit"}""") }
+                },
+                wrapApi = { api ->
+                    val previous = api.commandResponse
+                    api.commandResponse = { request ->
+                        if (
+                            gateValidate &&
+                                request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions"
+                        ) {
+                            enteredValidate.countDown()
+                            check(releaseValidate.await(5, TimeUnit.SECONDS))
                         }
-                    },
-                ) { harness ->
-                    mountRecovery(harness)
-                    openResetDialog()
-                    confirmResetDialog()
+                        previous(request)
+                    }
+                },
+            ) { harness ->
+                mountRecovery(harness)
+                openResetDialog()
+                confirmResetDialog()
 
-                    val noCredits = "The previous reset found no available credit."
-                    compose.waitUntilAtLeastOneExists(hasText(noCredits), 10_000)
-                    compose.onNodeWithText(noCredits).assertIsDisplayed()
+                val noCredits = "The previous reset found no available credit."
+                compose.waitUntilAtLeastOneExists(hasText(noCredits), 10_000)
+                compose.onNodeWithText(noCredits).assertIsDisplayed()
 
-                    gateValidate = true
-                    focusAndClick(hasText("Continue") and hasClickAction())
-                    awaitIdle { enteredValidate.count == 0L }
-                    val workingButton = hasText("Preparing to continue…") and hasClickAction()
-                    compose.waitUntilAtLeastOneExists(workingButton, 10_000)
-                    compose.onNode(workingButton).assertIsNotEnabled().assertIsFocused()
-                    compose.onNodeWithText(noCredits).assertDoesNotExist()
+                gateValidate = true
+                focusAndClick(hasText("Continue") and hasClickAction())
+                awaitIdle { enteredValidate.count == 0L }
+                val workingButton = hasText("Preparing to continue…") and hasClickAction()
+                compose.waitUntilAtLeastOneExists(workingButton, 10_000)
+                compose.onNode(workingButton).assertIsNotEnabled().assertIsFocused()
+                compose.onNodeWithText(noCredits).assertDoesNotExist()
 
-                    releaseValidate.countDown()
-                    awaitIdle { harness.remote.inputs.size == 1 }
-                }
+                releaseValidate.countDown()
+                awaitIdle { harness.remote.inputs.size == 1 }
             }
         }
     }

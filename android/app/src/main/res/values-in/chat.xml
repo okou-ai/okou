@@ -60,7 +60,6 @@
     <string name="chat_project_create_confirm">Buat</string>
     <string name="chat_project_create_and_move">Buat dan pindahkan</string>
     <string name="chat_project_creating">Sedang membuat…</string>
-    <string name="chat_project_checking">Sedang memeriksa…</string>
     <string name="chat_project_create_checking_status">Memeriksa apakah proyek berhasil dibuat</string>
     <string name="chat_project_create_failed">Proyek tidak dapat dibuat. Nama tetap tersimpan.</string>
     <string name="chat_project_name_too_long">Nama proyek tidak boleh lebih dari %1$d karakter</string>

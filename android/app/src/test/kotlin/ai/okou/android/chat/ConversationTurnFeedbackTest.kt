@@ -45,11 +45,15 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -59,6 +63,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
@@ -1148,5 +1153,50 @@ class ConversationTurnFeedbackTest {
             assertScrolledTextDisplayed("Open Model accounts").performClick()
             compose.runOnIdle { assertEquals(listOf(false), modelAccountsOpens) }
         }
+    }
+
+    @Test
+    fun suggestionChipDrawsOnSurfaceKeyboardFocusOutline() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Surface {
+                        ConversationCompletionRow(
+                            ConversationFollowup("Review release", ConversationFollowupKind.Talk),
+                            Modifier.width(350.dp),
+                            onFollowup = {},
+                        )
+                    }
+                }
+            }
+        }
+        val chip = compose.onNodeWithTag("conversation_followup")
+        val before = chip.assertIsDisplayed().captureToImage().toPixelMap()
+        chip.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val after = chip.captureToImage().toPixelMap()
+        var added = false
+        for (x in 0 until minOf(before.width, after.width)) {
+            for (y in 0 until minOf(before.height, after.height)) {
+                if (
+                    after[x, y].toArgb() == colors.onSurface.toArgb() &&
+                        before[x, y].toArgb() != colors.onSurface.toArgb()
+                ) {
+                    added = true
+                    break
+                }
+            }
+            if (added) break
+        }
+        assertTrue(
+            "SuggestionChip should draw an onSurface keyboard focus outline when focused",
+            added,
+        )
     }
 }

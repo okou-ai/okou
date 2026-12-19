@@ -28,6 +28,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -49,6 +50,56 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class ConnectorModelTestFixture {
+    protected suspend fun withMainModel(
+        main: CoroutineDispatcher,
+        configure: (ConnectorApiFixture) -> Unit = {},
+        includeGrantExamples: Boolean = false,
+        clock: TimeSource = TimeSource.Monotonic,
+        isAuthorized: () -> Boolean = { true },
+        permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+        onPermissionsSaved: () -> Unit = {},
+        onSessionFailure: (Exception) -> Unit = {
+            throw AssertionError("Unexpected session failure", it)
+        },
+        exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) {
+        ConnectorApiFixture(includeGrantExamples).use { fixture ->
+            configure(fixture)
+            Dispatchers.setMain(main)
+            try {
+                withContext(main) {
+                    val store = ViewModelStore()
+                    val model =
+                        ViewModelProvider.create(
+                                store,
+                                viewModelFactory {
+                                    initializer {
+                                        ConnectorModel(
+                                            fixture.service,
+                                            isAuthorized,
+                                            clock = clock,
+                                            snapshotClock = clock,
+                                            permissionInvalidations = permissionInvalidations,
+                                            onPermissionsSaved = onPermissionsSaved,
+                                            sessionFailure = onSessionFailure,
+                                        )
+                                    }
+                                },
+                            )[ConnectorModel::class]
+                    val modelJob = model.viewModelScope.coroutineContext.job
+                    try {
+                        exercise(fixture, model)
+                    } finally {
+                        store.clear()
+                        withContext(NonCancellable) { modelJob.join() }
+                    }
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
+
     protected fun withModel(
         slug: String,
         configure: (ConnectorApiFixture) -> Unit = {},
@@ -59,49 +110,20 @@ internal abstract class ConnectorModelTestFixture {
         awaitOverviewFirst: Boolean = false,
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) = runBlocking {
-        ConnectorApiFixture(includeGrantExamples).use { fixture ->
-            configure(fixture)
-            Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
-                Dispatchers.setMain(main)
-                try {
-                    withContext(main) {
-                        val store = ViewModelStore()
-                        val model =
-                            ViewModelProvider.create(
-                                    store,
-                                    viewModelFactory {
-                                        initializer {
-                                            ConnectorModel(
-                                                fixture.service,
-                                                { true },
-                                                clock = clock,
-                                                snapshotClock = clock,
-                                                permissionInvalidations = permissionInvalidations,
-                                                onPermissionsSaved = onPermissionsSaved,
-                                            ) {
-                                                throw AssertionError(
-                                                    "Unexpected session failure",
-                                                    it,
-                                                )
-                                            }
-                                        }
-                                    },
-                                )[ConnectorModel::class]
-                        val modelJob = model.viewModelScope.coroutineContext.job
-                        try {
-                            model.setOpen(true)
-                            if (awaitOverviewFirst) model.await { it.connected.data != null }
-                            model.select(ConnectorTarget.Builtin(slug))
-                            model.await { it.detail.data != null && it.accounts.data != null }
-                            exercise(fixture, model)
-                        } finally {
-                            store.clear()
-                            withContext(NonCancellable) { modelJob.join() }
-                        }
-                    }
-                } finally {
-                    Dispatchers.resetMain()
-                }
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
+            withMainModel(
+                main = main,
+                configure = configure,
+                includeGrantExamples = includeGrantExamples,
+                clock = clock,
+                permissionInvalidations = permissionInvalidations,
+                onPermissionsSaved = onPermissionsSaved,
+            ) { fixture, model ->
+                model.setOpen(true)
+                if (awaitOverviewFirst) model.await { it.connected.data != null }
+                model.select(ConnectorTarget.Builtin(slug))
+                model.await { it.detail.data != null && it.accounts.data != null }
+                exercise(fixture, model)
             }
         }
     }

@@ -56,4 +56,9 @@
     <string name="conversation_action_continue">Weiter</string>
     <string name="composer_sending">Wird gesendet…</string>
     <string name="access_duration">Zugriffsdauer</string>
+    <string name="retry">Erneut versuchen</string>
+    <string name="composer_send">Senden</string>
+    <string name="conversation_action_check_status">Status prüfen</string>
+    <string name="chat_project_checking">Wird geprüft…</string>
+    <string name="settings_account_reconnect">Erneute Verbindung erforderlich</string>
 </resources>

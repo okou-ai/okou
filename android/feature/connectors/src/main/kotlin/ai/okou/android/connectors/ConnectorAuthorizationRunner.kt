@@ -33,6 +33,7 @@ internal data class AuthorizationSnapshot(
     val browserAttempt: ConnectorBrowserAttempt?,
     val problem: ConnectorProblem?,
     val canHandleNativeReturn: Boolean,
+    val awaitingGoogleNativeReceipt: Boolean = false,
 )
 
 internal enum class BrowserLaunchOutcome {
@@ -210,6 +211,15 @@ internal class ConnectorAuthorizationRunner(
         return true
     }
 
+    suspend fun readOauthCompletion(readCompletion: suspend () -> String?): String? {
+        var receipt = fenced { readCompletion() }
+        if (receipt == null) {
+            delay(OAUTH_COMPLETION_RECHECK_DELAY_MILLIS)
+            receipt = fenced { readCompletion() }
+        }
+        return receipt
+    }
+
     fun checkBrowserCompletion(
         onStart: () -> Unit,
         readCompletion: suspend () -> String?,
@@ -221,11 +231,7 @@ internal class ConnectorAuthorizationRunner(
             onStart = onStart,
             onFailure = { onFailure(classifyBrowserCompletionFailure(it)) },
         ) {
-            var receipt = fenced { readCompletion() }
-            if (receipt == null) {
-                delay(OAUTH_COMPLETION_RECHECK_DELAY_MILLIS)
-                receipt = fenced { readCompletion() }
-            }
+            val receipt = readOauthCompletion(readCompletion)
             if (receipt != null) {
                 onReceipt(receipt)
             } else {
@@ -323,7 +329,8 @@ internal class ConnectorAuthorizationRunner(
     private fun isVerificationEligible(): Boolean {
         val snapshot = readSnapshot() ?: return false
         return snapshot.reconciling ||
-            snapshot.browserAttempt?.browserOpened == true &&
+            (snapshot.browserAttempt?.browserOpened == true ||
+                snapshot.awaitingGoogleNativeReceipt) &&
                 (snapshot.problem == ConnectorProblem.VerificationPending ||
                     snapshot.problem == ConnectorProblem.VerificationNetwork)
     }
@@ -360,7 +367,7 @@ internal class ConnectorAuthorizationRunner(
         verificationJob = null
     }
 
-    private fun recordRetryAfter(error: Exception) {
+    internal fun recordRetryAfter(error: Exception) {
         retryAfterDelayMillis(error.retryAfterSeconds())?.let {
             verificationNotBefore = clock.markNow() + it.milliseconds
         }

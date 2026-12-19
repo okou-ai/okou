@@ -472,25 +472,6 @@ class WorkspaceSearchModelTest {
     }
 
     @Test
-    fun workflowSearchCatalogOrdersPrivateWorkflowsAheadOfSharedMatches() {
-        val state =
-            WorkflowState(
-                catalog =
-                    listOf(
-                        workflowSummary("team-a", WorkflowVisibility.Public),
-                        workflowSummary("team-b", WorkflowVisibility.Public),
-                        workflowSummary("team-c", WorkflowVisibility.Public),
-                        workflowSummary("mine", WorkflowVisibility.Private),
-                    ),
-            )
-        val result = state.searchCatalog("daily") as SearchRead.Ready
-        assertEquals(
-            listOf("mine", "team-a", "team-b", "team-c"),
-            result.rows.map { it.id },
-        )
-    }
-
-    @Test
     fun sessionFailureAndArtifactDenialStopBoundedRetryWithoutExtraAttempts() = runTest {
         val reported = mutableListOf<Exception>()
         var catalogDenied = 0
@@ -546,6 +527,15 @@ class WorkspaceSearchModelTest {
                 description = "Shared release notes",
                 canManage = false,
             )
+        val sharedSecond =
+            workflowSummary(
+                id = "shared-b",
+                visibility = WorkflowVisibility.Public,
+                name = "release-shared-b",
+                displayName = "Shared release B",
+                description = "Secondary release notes",
+                canManage = false,
+            )
         val privateWorkflow =
             workflowSummary(
                 id = "private-wf",
@@ -554,7 +544,7 @@ class WorkspaceSearchModelTest {
                 displayName = "Private release",
                 description = "Personal checklist",
             )
-        val rows = listOf(shared, privateWorkflow)
+        val rows = listOf(shared, sharedSecond, privateWorkflow)
 
         assertEquals(SearchRead.Loading, WorkflowState().searchCatalog("release"))
         assertEquals(
@@ -575,7 +565,7 @@ class WorkspaceSearchModelTest {
             WorkflowState(catalog = rows, catalogStartedAt = started).searchCatalog("release")
                 as SearchRead.Ready
         assertEquals(SearchRefresh.Reading, refreshing.refresh)
-        assertEquals(listOf("private-wf", "shared-wf"), refreshing.rows.map { it.id })
+        assertEquals(listOf("private-wf", "shared-wf", "shared-b"), refreshing.rows.map { it.id })
 
         val failedRefresh =
             WorkflowState(catalog = rows, catalogFailure = WorkflowReadFailure.Failed(2))

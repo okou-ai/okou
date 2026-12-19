@@ -1651,8 +1651,6 @@ jobs:
           # Set these variables to their slugs; CI only attaches the exports.
           CF_API_TRACES_DESTINATION: ${{ vars.CF_API_TRACES_DESTINATION }}
           CF_API_LOGS_DESTINATION: ${{ vars.CF_API_LOGS_DESTINATION }}
-          # Validate native export on isolated PR Workers before staging rollout.
-          CF_API_NATIVE_TELEMETRY: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/api-worker-preview.cjs deploy
 

@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
@@ -28,16 +29,20 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -349,6 +354,236 @@ class OkouSharedPrimitivesTest {
         )
 
         compose.onNodeWithTag("disabled_chip").assertIsNotEnabled()
+    }
+
+    @Test
+    fun okouActionButtonDrawsPairedKeyboardFocusOutlinesAndSuppressesPendingRipples() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        val pending = mutableStateOf(false)
+        var primaryClicks = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Surface {
+                        Column(Modifier.padding(12.dp)) {
+                            Box(Modifier.padding(4.dp).testTag("primary_action_host")) {
+                                OkouActionButton(
+                                    label = if (pending.value) "Saving…" else "Save",
+                                    onClick = { primaryClicks++ },
+                                    modifier = Modifier.testTag("primary_action_btn"),
+                                    enabled = !pending.value,
+                                    treatment = OkouActionTreatment.Primary,
+                                    layoutLabels = listOf("Save", "Saving…"),
+                                    retainDisabledFocus = pending.value,
+                                )
+                            }
+                            Box(Modifier.padding(4.dp).testTag("outline_action_host")) {
+                                OkouActionButton(
+                                    label = "Retry",
+                                    onClick = {},
+                                    modifier = Modifier.testTag("outline_action_btn"),
+                                    treatment = OkouActionTreatment.Outline,
+                                )
+                            }
+                            Box(Modifier.padding(4.dp).testTag("text_action_host")) {
+                                OkouActionButton(
+                                    label = "Cancel",
+                                    onClick = {},
+                                    modifier = Modifier.testTag("text_action_btn"),
+                                    treatment = OkouActionTreatment.Text,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val expectedTouchMarginPx = with(compose.density) { 4.dp.roundToPx() }
+
+        val outlineHost = compose.onNodeWithTag("outline_action_host")
+        val outlineButton = compose.onNodeWithTag("outline_action_btn")
+        val outlineHostBefore = outlineHost.captureToImage().toPixelMap()
+        val outlineButtonBefore = outlineButton.captureToImage().toPixelMap()
+        val outlineTouchMarginPx = (outlineHostBefore.height - outlineButtonBefore.height) / 2
+        assertTrue(
+            "Outline host (${outlineHostBefore.height}px) should wrap the centered 40dp pill (${outlineButtonBefore.height}px) with a 4dp touch margin",
+            outlineTouchMarginPx >= expectedTouchMarginPx,
+        )
+        outlineButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val outlineHostAfter = outlineHost.captureToImage().toPixelMap()
+        val outlineButtonAfter = outlineButton.captureToImage().toPixelMap()
+        assertTrue(
+            "Outline OkouActionButton should draw an onSurface keyboard focus outline",
+            hasAddedColorPixels(outlineButtonBefore, outlineButtonAfter, colors.onSurface.toArgb()),
+        )
+        assertFalse(
+            "Outline OkouActionButton focus outline must stay inside its centered 40dp pill",
+            hasAddedColorPixelsInMargin(
+                outlineHostBefore,
+                outlineHostAfter,
+                colors.onSurface.toArgb(),
+                outlineTouchMarginPx,
+            ),
+        )
+
+        val textHost = compose.onNodeWithTag("text_action_host")
+        val textBefore = textHost.captureToImage().toPixelMap()
+        compose
+            .onNodeWithTag("text_action_btn")
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused()
+        assertTrue(
+            "Text OkouActionButton should draw an onSurface keyboard focus outline",
+            hasAddedColorPixels(
+                textBefore,
+                textHost.captureToImage().toPixelMap(),
+                colors.onSurface.toArgb(),
+            ),
+        )
+
+        val primaryHost = compose.onNodeWithTag("primary_action_host")
+        val primaryButton = compose.onNodeWithTag("primary_action_btn")
+        val primaryHostBefore = primaryHost.captureToImage().toPixelMap()
+        val primaryButtonBefore = primaryButton.captureToImage().toPixelMap()
+        val primaryTouchMarginPx = (primaryHostBefore.height - primaryButtonBefore.height) / 2
+        assertTrue(
+            "Primary host (${primaryHostBefore.height}px) should wrap the centered 40dp pill (${primaryButtonBefore.height}px) with a 4dp touch margin",
+            primaryTouchMarginPx >= expectedTouchMarginPx,
+        )
+        primaryButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val enabledPrimaryImage = primaryHost.captureToImage()
+        val enabledPrimaryBitmap = enabledPrimaryImage.asAndroidBitmap()
+        val enabledPrimaryHostPixels = enabledPrimaryImage.toPixelMap()
+        val enabledPrimaryButtonPixels = primaryButton.captureToImage().toPixelMap()
+        assertTrue(
+            "Enabled Primary OkouActionButton should draw an onPrimary keyboard focus outline",
+            hasAddedColorPixels(
+                primaryButtonBefore,
+                enabledPrimaryButtonPixels,
+                colors.onPrimary.toArgb(),
+            ),
+        )
+        assertFalse(
+            "Enabled Primary OkouActionButton focus outline must stay inside its centered 40dp pill",
+            hasAddedColorPixelsInMargin(
+                primaryHostBefore,
+                enabledPrimaryHostPixels,
+                colors.onPrimary.toArgb(),
+                primaryTouchMarginPx,
+            ),
+        )
+
+        primaryButton.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(1, primaryClicks)
+            pending.value = true
+        }
+        primaryButton.assertIsFocused().assertIsNotEnabled()
+        val pendingImage = primaryHost.captureToImage()
+        assertTrue(
+            "Pending Primary OkouActionButton should retain an onSurface keyboard focus outline",
+            hasColorPixels(pendingImage.toPixelMap(), colors.onSurface.toArgb()),
+        )
+        val pendingBitmap = pendingImage.asAndroidBitmap()
+        primaryButton.performMouseInput { moveTo(center) }
+        assertTrue(
+            "Pending OkouActionButton should suppress hover ripples",
+            pendingBitmap.sameAs(primaryHost.captureToImage().asAndroidBitmap()),
+        )
+        primaryButton.performMouseInput { press() }
+        compose.mainClock.advanceTimeBy(150)
+        assertTrue(
+            "Pending OkouActionButton should suppress press ripples",
+            pendingBitmap.sameAs(primaryHost.captureToImage().asAndroidBitmap()),
+        )
+        primaryButton.performMouseInput {
+            release()
+            exit()
+        }
+        primaryButton.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(1, primaryClicks)
+            pending.value = false
+        }
+        primaryButton.assertIsEnabled().assertIsFocused()
+        assertTrue(
+            "Returning from pending to enabled should restore the onPrimary focus outline",
+            enabledPrimaryBitmap.sameAs(primaryHost.captureToImage().asAndroidBitmap()),
+        )
+    }
+
+    @Test
+    fun settingsSheetBackButtonDrawsKeyboardFocusOutline() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    SettingsSheet(
+                        title = "Accounts",
+                        onDismiss = {},
+                        showBack = true,
+                        onBack = {},
+                    ) {
+                        Text("Body")
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val back = compose.onNodeWithContentDescription(compose.activity.getString(UiR.string.back))
+        back.assertIsDisplayed().assertIsNotFocused()
+        val before = back.captureToImage().toPixelMap()
+        back.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val after = back.captureToImage().toPixelMap()
+        assertTrue(
+            "SettingsSheetBackButton should draw a 2dp keyboard focus outline",
+            hasAddedColorPixels(before, after, colors.onBackground.toArgb()),
+        )
+    }
+
+    private fun hasColorPixels(pixels: PixelMap, targetArgb: Int): Boolean {
+        for (x in 0 until pixels.width) {
+            for (y in 0 until pixels.height) {
+                if (pixels[x, y].toArgb() == targetArgb) return true
+            }
+        }
+        return false
+    }
+
+    private fun hasAddedColorPixelsInMargin(
+        before: PixelMap,
+        after: PixelMap,
+        targetArgb: Int,
+        marginPx: Int,
+    ): Boolean {
+        val width = minOf(before.width, after.width)
+        val height = minOf(before.height, after.height)
+        for (x in 0 until width) {
+            for (y in 0 until minOf(marginPx, height)) {
+                if (after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb) {
+                    return true
+                }
+            }
+            for (y in (height - marginPx).coerceAtLeast(0) until height) {
+                if (after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private fun hasAddedColorPixels(

@@ -11,11 +11,14 @@ import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.artifactProblem
+import ai.okou.android.releaseLatches
+import ai.okou.android.runWithManualClock
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -27,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -124,8 +128,7 @@ class ConversationUsageMotionTest {
 
         compose.mainClock.advanceTimeBy(300)
         assertEquals(255, darkestPixel())
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             val settled = assertFadeIn("cold")
 
             display("late", RunUsageResult(0, null))
@@ -140,8 +143,6 @@ class ConversationUsageMotionTest {
             display("no-motion", null)
             display("no-motion", zero)
             assertEquals(settled, darkestPixel())
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -241,8 +242,7 @@ class ConversationUsageMotionTest {
         val card = compose.onNodeWithTag("conversation_code_card")
         val collapsedHeight = card.getUnclippedBoundsInRoot().height
 
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             compose.onNodeWithText("Show source").performClick()
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
@@ -255,55 +255,23 @@ class ConversationUsageMotionTest {
                 settledHeight > collapsedHeight,
             )
             assertEquals(settledHeight, snappedHeight)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
     fun inlineImageSnapsWhenPlatformMotionIsDisabled() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val releaseThumbnail = CountDownLatch(1)
         // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() disables fade
         // animation via LocalPlatformAnimationScale.
-        scale.floatValue = 1f
-        val platformScale = mutableFloatStateOf(0f)
-        val releaseThumbnail = CountDownLatch(1)
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = InlineImageFixture(api)
-                fixture.beforeReadyThumbnail = {
-                    assertTrue(releaseThumbnail.await(10, TimeUnit.SECONDS))
-                }
-                fixture.install(earlier = false)
-                val images = InlineArtifactImages(api.service.artifacts, scope) { throw it }
-                val artifacts =
-                    ChatArtifactActions(
-                        threadId = "t-1",
-                        open = { _, _ -> },
-                        restoreKey = null,
-                        restored = {},
-                        images = images,
-                    )
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        CompositionLocalProvider(
-                            LocalPlatformAnimationScale provides platformScale,
-                            LocalDestinationInteractive provides true,
-                        ) {
-                            Box(Modifier.width(260.dp).testTag("inline_image_motion")) {
-                                ConversationInlineImage(
-                                    alt = fixture.readyAlt,
-                                    source = "/artifacts/${fixture.readyReference}",
-                                    outerLink = null,
-                                    focusKey = "img-motion",
-                                    artifacts = artifacts,
-                                    links = null,
-                                    find = null,
-                                )
-                            }
-                        }
-                    }
-                }
+        withInlineImageMotion(
+            platformMotionScale = 0f,
+            tag = "inline_image_motion",
+            focusKey = "img-motion",
+            configureFixture = {
+                beforeReadyThumbnail = { assertTrue(releaseThumbnail.await(10, TimeUnit.SECONDS)) }
+            },
+        ) { fixture, _, loaded, container ->
+            releaseLatches(releaseThumbnail) {
                 val loading =
                     hasContentDescription(fixture.readyAlt) and
                         SemanticsMatcher.expectValue(
@@ -311,18 +279,10 @@ class ConversationUsageMotionTest {
                             "Loading image…",
                         )
                 compose.waitUntilExactlyOneExists(loading, 8_000)
-                val loaded =
-                    hasContentDescription(fixture.readyAlt) and
-                        SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
-                val container = compose.onNodeWithTag("inline_image_motion")
 
-                compose.mainClock.autoAdvance = false
-                try {
+                compose.runWithManualClock {
                     releaseThumbnail.countDown()
-                    compose.waitUntil(8_000) {
-                        compose.mainClock.advanceTimeByFrame()
-                        compose.onAllNodes(loaded).fetchSemanticsNodes().isNotEmpty()
-                    }
+                    awaitLoadedByFrame(loaded)
                     val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
                     compose.mainClock.advanceTimeBy(300)
                     compose.waitForIdle()
@@ -331,34 +291,94 @@ class ConversationUsageMotionTest {
                         "Expected inline image to snap to full opacity without intermediate fade frames",
                         firstFrame.contentEquals(settledFrame),
                     )
-                } finally {
-                    compose.mainClock.autoAdvance = true
                 }
             }
-        } finally {
-            releaseThumbnail.countDown()
-            scope.cancel()
         }
     }
 
     @Test
-    fun cachedInlineImageSnapsWithoutFadeAtNormalMotionScale() {
+    fun cachedInlineImageSnapsWithoutFadeAtNormalMotionScale() =
+        withInlineImageMotion(
+            platformMotionScale = 1f,
+            tag = "inline_image_cache_motion",
+            focusKey = "img-cache-motion",
+            onImageFailure = { error ->
+                artifactProblem(error).also { problem ->
+                    if (problem != ArtifactProblem.Missing) throw error
+                }
+            },
+        ) { fixture, source, loaded, container ->
+            val readySource = source.value
+            val deniedSource = "/artifacts/${fixture.deniedReference}"
+            val unavailable =
+                hasContentDescription(fixture.readyAlt) and
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        "Image unavailable",
+                    )
+            compose.waitUntilExactlyOneExists(loaded, 8_000)
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+
+            // Keep the same composable mounted and visible while dropping bitmap opacity to 0f.
+            compose.runOnIdle { source.value = deniedSource }
+            compose.waitUntilExactlyOneExists(unavailable, 8_000)
+            compose.waitForIdle()
+
+            compose.runWithManualClock {
+                compose.runOnUiThread { source.value = readySource }
+                awaitLoadedByFrame(loaded)
+                val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                compose.mainClock.advanceTimeBy(64)
+                val midFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                compose.mainClock.advanceTimeBy(300)
+                compose.waitForIdle()
+                val settledFrame = container.captureToImage().toPixelMap().buffer
+                assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
+                assertTrue(
+                    "Expected cached inline image to snap to full opacity on frame 1",
+                    firstFrame.contentEquals(settledFrame),
+                )
+                assertTrue(
+                    "Expected cached inline image to stay at full opacity without fading",
+                    midFrame.contentEquals(settledFrame),
+                )
+            }
+        }
+
+    private fun awaitLoadedByFrame(loaded: SemanticsMatcher) {
+        compose.waitUntil(8_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodes(loaded).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun withInlineImageMotion(
+        platformMotionScale: Float,
+        tag: String,
+        focusKey: String,
+        configureFixture: InlineImageFixture.() -> Unit = {},
+        onImageFailure: (Exception) -> ArtifactProblem = { throw it },
+        block:
+            (
+                InlineImageFixture,
+                MutableState<String>,
+                SemanticsMatcher,
+                SemanticsNodeInteraction,
+            ) -> Unit,
+    ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scale.floatValue = 1f
-        val platformScale = mutableFloatStateOf(1f)
+        val platformScale = mutableFloatStateOf(platformMotionScale)
         try {
             ChatListApiFixture().use { api ->
-                val fixture = InlineImageFixture(api)
-                fixture.install(earlier = false)
-                val readySource = "/artifacts/${fixture.readyReference}"
-                val deniedSource = "/artifacts/${fixture.deniedReference}"
-                val source = mutableStateOf(readySource)
-                val images =
-                    InlineArtifactImages(api.service.artifacts, scope) { error ->
-                        artifactProblem(error).also { problem ->
-                            if (problem != ArtifactProblem.Missing) throw error
-                        }
+                val fixture =
+                    InlineImageFixture(api).apply {
+                        configureFixture()
+                        install(earlier = false)
                     }
+                val source = mutableStateOf("/artifacts/${fixture.readyReference}")
+                val images = InlineArtifactImages(api.service.artifacts, scope, onImageFailure)
                 val artifacts =
                     ChatArtifactActions(
                         threadId = "t-1",
@@ -373,12 +393,12 @@ class ConversationUsageMotionTest {
                             LocalPlatformAnimationScale provides platformScale,
                             LocalDestinationInteractive provides true,
                         ) {
-                            Box(Modifier.width(260.dp).testTag("inline_image_cache_motion")) {
+                            Box(Modifier.width(260.dp).testTag(tag)) {
                                 ConversationInlineImage(
                                     alt = fixture.readyAlt,
                                     source = source.value,
                                     outerLink = null,
-                                    focusKey = "img-cache-motion",
+                                    focusKey = focusKey,
                                     artifacts = artifacts,
                                     links = null,
                                     find = null,
@@ -390,47 +410,7 @@ class ConversationUsageMotionTest {
                 val loaded =
                     hasContentDescription(fixture.readyAlt) and
                         SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
-                val unavailable =
-                    hasContentDescription(fixture.readyAlt) and
-                        SemanticsMatcher.expectValue(
-                            SemanticsProperties.StateDescription,
-                            "Image unavailable",
-                        )
-                compose.waitUntilExactlyOneExists(loaded, 8_000)
-                compose.mainClock.advanceTimeBy(300)
-                compose.waitForIdle()
-
-                // Keep the same composable mounted and visible while dropping bitmap opacity to 0f.
-                compose.runOnIdle { source.value = deniedSource }
-                compose.waitUntilExactlyOneExists(unavailable, 8_000)
-                compose.waitForIdle()
-
-                val container = compose.onNodeWithTag("inline_image_cache_motion")
-                compose.mainClock.autoAdvance = false
-                try {
-                    compose.runOnUiThread { source.value = readySource }
-                    compose.waitUntil(8_000) {
-                        compose.mainClock.advanceTimeByFrame()
-                        compose.onAllNodes(loaded).fetchSemanticsNodes().isNotEmpty()
-                    }
-                    val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
-                    compose.mainClock.advanceTimeBy(64)
-                    val midFrame = container.captureToImage().toPixelMap().buffer.copyOf()
-                    compose.mainClock.advanceTimeBy(300)
-                    compose.waitForIdle()
-                    val settledFrame = container.captureToImage().toPixelMap().buffer
-                    assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
-                    assertTrue(
-                        "Expected cached inline image to snap to full opacity on frame 1",
-                        firstFrame.contentEquals(settledFrame),
-                    )
-                    assertTrue(
-                        "Expected cached inline image to stay at full opacity without fading",
-                        midFrame.contentEquals(settledFrame),
-                    )
-                } finally {
-                    compose.mainClock.autoAdvance = true
-                }
+                block(fixture, source, loaded, compose.onNodeWithTag(tag))
             }
         } finally {
             scope.cancel()

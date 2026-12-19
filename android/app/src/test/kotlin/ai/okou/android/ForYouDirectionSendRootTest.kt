@@ -66,7 +66,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         get() = compose.onNodeWithTag("message_input")
 
     private val send
-        get() = compose.onNodeWithContentDescription(label(R.string.composer_send))
+        get() = compose.onNodeWithContentDescription(label(UiR.string.composer_send))
 
     private val optionsButton
         get() = compose.onNodeWithTag("chat-options-button")
@@ -373,7 +373,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         val message = label(R.string.composer_first_send_rejected)
         awaitText(message)
         compose.onAllNodes(hasText(message)).assertCountEquals(1)
-        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
         val notice = compose.onNodeWithText(message).getUnclippedBoundsInRoot()
         val editor = compose.onNodeWithTag("chat_input_card").getUnclippedBoundsInRoot()
         assertTrue(notice.bottom <= editor.top)
@@ -384,7 +384,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
 
     private fun assertChecking() {
         assertNoSnackbar()
-        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
         awaitDestination("Personal chat")
         input.assertIsNotEnabled().assertTextContains(SUGGESTION_NOTE)
         send.assertIsNotEnabled()

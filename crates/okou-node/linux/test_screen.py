@@ -238,6 +238,28 @@ class ScreenTest(unittest.TestCase):
         proc.stdin.write(struct.pack(">BI", 1, len(text)) + text)
         self.clip_read(proc, 7)
 
+    def test_v3_grants_one_picture_at_a_time_and_closes_while_waiting(self):
+        node = self.helper()
+        node.stdin.write(b"1\nV\n")
+        node.stdin.flush()
+        self.assertTrue(select.select([node.stdout], [], [], 5)[0])
+        self.assertEqual(struct.unpack(">HHB", node.stdout.read(5))[2], 1)
+
+        def picture():
+            kind, size = struct.unpack(">BI", node.stdout.read(5))
+            self.assertTrue(node.stdout.read(size).startswith(b"\x00\x00\x00\x01"))
+            self.assertFalse(select.select([node.stdout], [], [], 0.1)[0])
+            return kind
+
+        self.assertEqual(picture(), 1)
+        node.stdin.write(b"B 1500000\nG\n")
+        node.stdin.flush()
+        self.assertTrue(select.select([node.stdout], [], [], 5)[0])
+        self.assertEqual(picture(), 2)
+        output, error = node.communicate(timeout=5)
+        self.assertEqual(output, b"")
+        self.assertEqual(node.returncode, 0, error)
+
     def test_controller_gets_cursor_shapes_and_observer_gets_the_pointer_in_video(self):
         node = self.helper()
         node.stdin.write(b"1\nR\n")
@@ -387,7 +409,8 @@ class ScreenTest(unittest.TestCase):
         pw.w = 64
         pw.h = 64
         pw.frame = pw.shape = pw.sent = pw.position = None
-        pipe = mod.pipeline(mod.PipeWire.source, 64, 64, pw)
+        pipe = mod.pipeline(mod.PipeWire.source, 64, 64)
+        mod.send_frames(pipe, pw)
         pw.src = pipe.get_by_name("capture")
         pw.overlay = pipe.get_by_name("pointer")
         pw.src.set_property("caps", mod.Gst.Caps.from_string(

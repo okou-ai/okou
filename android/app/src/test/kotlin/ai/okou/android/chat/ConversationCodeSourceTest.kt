@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.resolvePalette
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -310,5 +311,25 @@ class ConversationCodeSourceTest {
         } finally {
             Locale.setDefault(previousLocale)
         }
+    }
+
+    @Test
+    fun highlightedCodeRejectsStaleThemeBackgroundLanguageOrText() {
+        val light = lightColorScheme()
+        val dark = darkColorScheme()
+        val source = "val answer = 42"
+        val styled =
+            HighlightedCode(
+                language = "kt",
+                colors = light,
+                background = light.surfaceContainerLow,
+                text = codeHighlight(source, "kt", light, light.surfaceContainerLow),
+            )
+        assertTrue(styled.matches("kt", light, light.surfaceContainerLow, source))
+        assertFalse(styled.matches("kt", dark, dark.surfaceContainerLow, source))
+        assertFalse(styled.matches("kt", dark, light.surfaceContainerLow, source))
+        assertFalse(styled.matches("kt", light, light.surface, source))
+        assertFalse(styled.matches("py", light, light.surfaceContainerLow, source))
+        assertFalse(styled.matches("kt", light, light.surfaceContainerLow, "val answer = 43"))
     }
 }

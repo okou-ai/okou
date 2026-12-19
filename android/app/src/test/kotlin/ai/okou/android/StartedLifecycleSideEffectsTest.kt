@@ -5,9 +5,7 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.artifacts.ArtifactCatalogModel
@@ -30,9 +28,9 @@ import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceLogo
 import ai.okou.android.auth.WorkspaceMembership
+import ai.okou.android.chat.AppMailAttachmentHost
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ConversationActionBlock
 import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationCodeActions
@@ -49,6 +47,8 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.MailDraft
 import ai.okou.android.chat.MailDraftAttachment
+import ai.okou.android.chat.MailDraftBatch
+import ai.okou.android.chat.MailDraftBatchSendResponse
 import ai.okou.android.chat.MailDraftBody
 import ai.okou.android.chat.MailDraftImage
 import ai.okou.android.chat.MailDraftModel
@@ -472,12 +472,13 @@ internal class StartedLifecycleSideEffectsTest {
                 CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     Column {
                         MailReviewCard(
-                            ConversationActionBlock.Mail(
-                                "https://app.okou.ai/mail/drafts/$draftId",
-                                MailReviewLink.Single(draftId),
-                            ),
+                            review = MailReviewLink.Single(draftId),
+                            model = model,
+                            canOpen = false,
+                            onOpen = {},
                             focusKey = "mail-card",
-                            links = null,
+                            restoreFocusKey = null,
+                            onFocusRestored = {},
                             unavailable = {},
                         )
                         MailDraftBody(model, draftId, draft) {}
@@ -513,7 +514,9 @@ internal class StartedLifecycleSideEffectsTest {
                 downloadedFile = file
             },
         ) { _, model ->
-            val lifecycle = mountScoped { MailPartPreview(model, draftId, attachment, close = {}) }
+            val lifecycle = mountScoped {
+                MailPartPreview(model, draftId, attachment, AppMailAttachmentHost, close = {})
+            }
             lifecycle.onIdleThenResume {
                 assertEquals(0, downloads.get())
                 assertNull(downloadedFile)
@@ -1171,7 +1174,7 @@ internal class StartedLifecycleSideEffectsTest {
 
                 override suspend fun send(id: String): MailDraft = error("Unused in test")
 
-                override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+                override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
                     error("Unused in test")
 
                 override suspend fun delete(id: String) = Unit

@@ -211,7 +211,7 @@ class NativeChatListTest {
             assertTrue(device.wait(Until.hasObject(syncing), 10_000))
             text("Research")
             assertFalse(
-                device.hasObject(By.pkg(app.packageName).text(app.getString(R.string.retry))),
+                device.hasObject(By.pkg(app.packageName).text(app.getString(UiR.string.retry))),
             )
             fail.set(false)
             text(app.getString(R.string.chat_empty_unread))

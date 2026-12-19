@@ -9,6 +9,7 @@ import { logger, writeNativeTelemetry } from "../../lib/log";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
+import { waitUntil } from "../context/wait-until";
 import {
   awaitWithSignal,
   safeJsonParse,
@@ -68,11 +69,20 @@ export function ingestToAxiom(
   dataset: string,
   events: readonly Record<string, unknown>[],
 ): boolean {
-  if (
-    currentRequestRuntime()?.nativeTelemetry &&
-    (dataset === getDatasetName("web-logs") ||
-      dataset === getDatasetName("request-log"))
-  ) {
+  const runtime = currentRequestRuntime();
+  if (runtime) {
+    if (dataset === getDatasetName("run-context")) {
+      // Snapshots contain prompts and belong only in their private store.
+      // A Worker cannot share an SDK batch or an in-flight flush across requests.
+      waitUntil(writePrivateSnapshots(dataset, events, runtime.signal));
+      return true;
+    }
+    if (
+      dataset !== getDatasetName("web-logs") &&
+      dataset !== getDatasetName("request-log")
+    ) {
+      throw new Error("Worker telemetry requires an explicit destination");
+    }
     for (const event of events) {
       writeNativeTelemetry(dataset, event);
     }
@@ -534,8 +544,25 @@ export async function ingestAxiomDirect(
   return { configured: true };
 }
 
+async function writePrivateSnapshots(
+  dataset: string,
+  events: readonly Record<string, unknown>[],
+  signal: AbortSignal,
+): Promise<void> {
+  const result = await settleIncludingAbort(
+    ingestAxiomDirect(dataset, events, signal),
+  );
+  if (!result.ok || !result.value.configured) {
+    // Never copy a private ingest response into a shared log.
+    L.error("Run context delivery failed", {
+      dataset,
+      eventCount: events.length,
+    });
+  }
+}
+
 export async function flushAxiom(): Promise<void> {
-  if (!optionalEnv("AXIOM_TOKEN_TELEMETRY")) {
+  if (currentRequestRuntime() || !optionalEnv("AXIOM_TOKEN_TELEMETRY")) {
     return;
   }
   const flushes = Array.from(axiomIngestClients(), ([dataset, client]) => {

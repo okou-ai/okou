@@ -5,6 +5,7 @@ import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
 import ai.okou.android.FixtureCustomHeaderInjection
+import ai.okou.android.FixtureCustomOAuthConfig
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
@@ -12,13 +13,16 @@ import ai.okou.android.WorkspaceHubStandalone
 import ai.okou.android.chat.WorkspaceSearchType
 import android.net.Uri
 import android.os.Looper
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -34,6 +38,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -46,6 +53,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -140,11 +149,16 @@ class CustomConnectorEditorUiTest {
                 )
             createButton.assertIsEnabled().performClick()
 
-            // 400 Invalid prefix URL surfaces inline on the prefixes field and clears on edit.
+            // 400 Invalid prefix URL surfaces inline on the prefixes field, focuses it, and clears
+            // on edit.
             compose.waitUntilAtLeastOneExists(
                 hasText("Enter valid HTTPS URL prefixes, one per line."),
                 10_000,
             )
+            compose.waitForIdle()
+            compose
+                .onNode(hasTestTag("custom-connector-prefixes") and hasSetTextAction())
+                .assertIsFocused()
             compose
                 .onNode(hasTestTag("custom-connector-prefixes") and hasSetTextAction())
                 .performScrollTo()
@@ -454,6 +468,320 @@ class CustomConnectorEditorUiTest {
             compose.onNode(hasText("Discard") and onDialog).performClick()
             compose.waitUntilDoesNotExist(hasTestTag("custom-connector-editor"), 10_000)
             compose.waitUntilAtLeastOneExists(hasTestTag("connector-new-custom"), 10_000)
+        }
+    }
+
+    @Test
+    fun confidentialOAuthEditorSetsFlagSecureAndRestoresOnPublicAndExit() {
+        withHub { _, _ ->
+            fun hasFlagSecure(): Boolean = compose.runOnIdle {
+                (compose.activity.window.attributes.flags and
+                    WindowManager.LayoutParams.FLAG_SECURE) != 0
+            }
+
+            compose.waitUntilAtLeastOneExists(hasTestTag("connector-new-custom"), 10_000)
+            assertFalse(hasFlagSecure())
+
+            compose.onNodeWithTag("connector-new-custom").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("custom-connector-editor"), 10_000)
+            assertFalse(hasFlagSecure())
+
+            // Confidential OAuth sets FLAG_SECURE on the activity window.
+            compose.onNodeWithTag("custom-connector-auth-mode").performScrollTo().performClick()
+            compose.onNode(hasText("Custom OAuth app") and hasAnyAncestor(isPopup())).performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasTestTag("custom-connector-oauth-client-secret"),
+                10_000,
+            )
+            assertTrue(hasFlagSecure())
+
+            // Switching to public client clears FLAG_SECURE.
+            compose
+                .onNodeWithTag("custom-connector-oauth-client-auth")
+                .performScrollTo()
+                .performClick()
+            compose
+                .onNode(hasText("None (public client)") and hasAnyAncestor(isPopup()))
+                .performClick()
+            compose.waitUntilDoesNotExist(
+                hasTestTag("custom-connector-oauth-client-secret"),
+                10_000,
+            )
+            assertFalse(hasFlagSecure())
+
+            // Restoring confidential client auth re-enables FLAG_SECURE; exiting clears it.
+            compose
+                .onNodeWithTag("custom-connector-oauth-client-auth")
+                .performScrollTo()
+                .performClick()
+            compose
+                .onNode(hasText("Client secret in request body") and hasAnyAncestor(isPopup()))
+                .performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasTestTag("custom-connector-oauth-client-secret"),
+                10_000,
+            )
+            assertTrue(hasFlagSecure())
+
+            compose
+                .onNode(
+                    hasText("Cancel") and
+                        hasClickAction() and
+                        hasAnyAncestor(hasTestTag("custom-connector-editor")),
+                )
+                .performClick()
+            val onDialog = hasAnyAncestor(isDialog())
+            compose.waitUntilAtLeastOneExists(
+                hasText("Discard unsaved changes?") and onDialog,
+                10_000,
+            )
+            assertTrue(hasFlagSecure())
+            compose.onNode(hasText("Discard") and onDialog).performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("custom-connector-editor"), 10_000)
+            assertFalse(hasFlagSecure())
+        }
+    }
+
+    @Test
+    fun editorSurfacesBlurValidationMissingSecretOAuthReentryAndKeptSaveErrors() {
+        withHub(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = EDITOR_OTHER_ID,
+                        slug = "_oauth_edit",
+                        displayName = "OAuth Edit",
+                        kind = "http",
+                        prefixTemplates = listOf("https://oauth.example.com/v1"),
+                        authMode = "oauth",
+                        providerAdapter = "standard",
+                        accessMode = "private",
+                        accessOwner = true,
+                        oauthConfig =
+                            FixtureCustomOAuthConfig(
+                                clientId = "client-orig",
+                                authorizationUrl = "https://auth.example.com/authorize",
+                                tokenUrl = "https://auth.example.com/token",
+                                scopes = listOf("read"),
+                            ),
+                    ),
+                )
+            },
+        ) { fixture, _ ->
+            compose.waitUntilAtLeastOneExists(hasTestTag("connector-new-custom"), 10_000)
+            compose.onNodeWithTag("connector-new-custom").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("custom-connector-editor"), 10_000)
+
+            // Edited-then-cleared required field shows inline error on blur.
+            compose
+                .onNode(hasTestTag("custom-connector-name") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("Temp")
+            compose
+                .onNode(hasTestTag("custom-connector-name") and hasSetTextAction())
+                .performTextReplacement("")
+            compose
+                .onNode(hasTestTag("custom-connector-prefixes") and hasSetTextAction())
+                .performScrollTo()
+                .performClick()
+            compose.waitUntilAtLeastOneExists(hasText("This field is required."), 10_000)
+
+            // Removing {{secret}} surfaces inline error immediately and disables Create.
+            compose
+                .onNode(hasTestTag("custom-connector-name") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("Manual API")
+            compose
+                .onNode(hasTestTag("custom-connector-prefixes") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("https://manual.example.com/v1")
+            compose.onNodeWithTag("custom-connector-auth-mode").performScrollTo().performClick()
+            compose
+                .onNode(hasText("API authentication") and hasAnyAncestor(isPopup()))
+                .performClick()
+            compose
+                .onNode(hasTestTag("custom-connector-injection-value-0") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("Bearer static-only")
+            compose.waitUntilAtLeastOneExists(
+                hasTestTag("custom-connector-injection-secret-error"),
+                10_000,
+            )
+            compose
+                .onNodeWithText("Include {{secret}} in at least one header or query parameter.")
+                .performScrollTo()
+                .assertIsDisplayed()
+            val createButton =
+                compose.onNode(
+                    hasText("Create") and
+                        hasClickAction() and
+                        hasAnyAncestor(hasTestTag("custom-connector-editor")),
+                )
+            createButton.assertIsNotEnabled()
+
+            // Restoring {{secret}} clears the error; failed create keeps draft.
+            compose
+                .onNode(hasTestTag("custom-connector-injection-value-0") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("Bearer {{secret}}")
+            compose.waitUntilDoesNotExist(
+                hasTestTag("custom-connector-injection-secret-error"),
+                10_000,
+            )
+            fixture.customCreateStatus = 500
+            createButton.assertIsEnabled().performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Couldn’t create this custom connector. Your draft is kept."),
+                10_000,
+            )
+
+            // Discard create draft and open OAuth edit to verify re-entry hint, toggle target, and
+            // kept edit error copy.
+            compose.onNodeWithContentDescription("Back").performClick()
+            val onDialog = hasAnyAncestor(isDialog())
+            compose.waitUntilAtLeastOneExists(
+                hasText("Discard unsaved changes?") and onDialog,
+                10_000,
+            )
+            compose.onNode(hasText("Discard") and onDialog).performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("custom-connector-editor"), 10_000)
+
+            val oauthRowTag = ConnectorTarget.Custom(EDITOR_OTHER_ID).rowKey
+            compose.waitUntilAtLeastOneExists(hasTestTag(oauthRowTag), 10_000)
+            compose.onNodeWithTag(oauthRowTag).performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("connector-more-actions"), 10_000)
+            compose.onNodeWithTag("connector-more-actions").performClick()
+            compose.onNode(hasText("Edit") and hasAnyAncestor(isPopup())).performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("custom-connector-editor"), 10_000)
+
+            compose
+                .onNodeWithText("Leave blank to keep the saved client secret.")
+                .performScrollTo()
+                .assertIsDisplayed()
+            compose
+                .onNode(hasTestTag("custom-connector-oauth-client-id") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("client-next")
+            compose
+                .onNodeWithText("Enter the client secret to save these OAuth changes.")
+                .performScrollTo()
+                .assertIsDisplayed()
+            val saveButton =
+                compose.onNode(
+                    hasText("Save") and
+                        hasClickAction() and
+                        hasAnyAncestor(hasTestTag("custom-connector-editor")),
+                )
+            saveButton.assertIsNotEnabled()
+
+            val optionsToggle = compose.onNodeWithTag("custom-connector-oauth-options-toggle")
+            val toggleBounds =
+                optionsToggle.performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(toggleBounds.width >= 48.dp)
+            assertTrue(toggleBounds.height >= 48.dp)
+
+            // Over-limit optional OAuth param error persists across collapsing/re-expanding.
+            optionsToggle.performClick()
+            compose
+                .onNode(hasTestTag("custom-connector-oauth-resource") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("x".repeat(2049))
+            compose
+                .onNode(hasTestTag("custom-connector-oauth-audience") and hasSetTextAction())
+                .performScrollTo()
+                .performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Must be 2048 characters or fewer."),
+                10_000,
+            )
+            optionsToggle.performScrollTo().performClick()
+            compose.waitUntilDoesNotExist(
+                hasTestTag("custom-connector-oauth-resource"),
+                10_000,
+            )
+            optionsToggle.performScrollTo().performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Must be 2048 characters or fewer."),
+                10_000,
+            )
+            compose
+                .onNode(hasTestTag("custom-connector-oauth-resource") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("")
+            compose.waitUntilDoesNotExist(
+                hasText("Must be 2048 characters or fewer."),
+                10_000,
+            )
+
+            compose
+                .onNode(hasTestTag("custom-connector-oauth-client-secret") and hasSetTextAction())
+                .performScrollTo()
+                .performTextReplacement("new-secret")
+            fixture.customUpdateStatus = 500
+            saveButton.assertIsEnabled().performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Disconnect existing OAuth connections?") and onDialog,
+                10_000,
+            )
+            compose.onNode(hasText("Save and disconnect") and onDialog).performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Couldn’t save. Your changes are kept."),
+                10_000,
+            )
+        }
+    }
+
+    @Test
+    fun automaticOAuthErrorDisplaysActionableCopyAndRemainsRetryableInSheet() {
+        withHub(
+            configure = { fixture ->
+                fixture.addCustomConnector(
+                    FixtureCustomConnector(
+                        id = EDITOR_OTHER_ID,
+                        slug = "_mcp_auto_ui",
+                        displayName = "Auto MCP",
+                        kind = "mcp",
+                        endpoint = "https://mcp.example.com/mcp",
+                        prefixTemplates = emptyList(),
+                        authMode = "automatic",
+                        fields = emptyList(),
+                    ),
+                )
+            },
+        ) { fixture, _ ->
+            val rowTag = ConnectorTarget.Custom(EDITOR_OTHER_ID).rowKey
+            compose.waitUntilAtLeastOneExists(hasTestTag(rowTag), 10_000)
+            compose.onNodeWithTag(rowTag).performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("connector-detail"), 10_000)
+            compose.waitUntilAtLeastOneExists(hasText("Connect account"), 10_000)
+            compose.onNodeWithText("Connect account").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("connector-sheet"), 10_000)
+
+            val continueButton =
+                compose.onNode(
+                    hasText("Continue to provider") and
+                        hasClickAction() and
+                        hasAnyAncestor(hasTestTag("connector-authorization-actions")),
+                )
+            fixture.customOAuthStartError = 502 to "MCP_OAUTH_PROVIDER_UNAVAILABLE"
+            continueButton.assertIsEnabled().performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText(
+                    "The MCP OAuth provider is temporarily unavailable or rate-limited. Try again later.",
+                ),
+                10_000,
+            )
+            continueButton.assertIsEnabled()
+
+            fixture.customOAuthStartError = 400 to "MCP_OAUTH_CLIENT_REGISTRATION_UNAVAILABLE"
+            continueButton.performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText(
+                    "This OAuth provider doesn’t support automatic client registration. Use Custom OAuth app if you have client credentials.",
+                ),
+                10_000,
+            )
+            continueButton.assertIsEnabled()
         }
     }
 

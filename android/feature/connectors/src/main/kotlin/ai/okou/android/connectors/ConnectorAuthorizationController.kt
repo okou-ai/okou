@@ -67,6 +67,8 @@ internal class ConnectorAuthorizationController(
                             },
                         problem = action.problem,
                         canHandleNativeReturn = isOpen(),
+                        awaitingGoogleNativeReceipt =
+                            action.authorization is ConnectorAuthorization.GoogleNativeVerification,
                     )
                 }
             },
@@ -162,7 +164,12 @@ internal class ConnectorAuthorizationController(
         )
     }
 
-    fun startAuthorization(id: String?, methodId: String, values: Map<String, String>) {
+    fun startAuthorization(
+        id: String?,
+        methodId: String,
+        values: Map<String, String>,
+        allowGoogleNative: Boolean = true,
+    ) {
         val state = mutableState.value
         val detail = state.detail.data ?: return
         val builtinTarget = detail.entry.target as? ConnectorTarget.Builtin ?: return
@@ -195,7 +202,11 @@ internal class ConnectorAuthorizationController(
                 if (current.connected.startedAt == null) current
                 else current.copy(connected = current.connected.copy(startedAt = null))
             }
-            when (val step = runner.fenced { service.start(target, method, values) }) {
+            when (
+                val step = runner.fenced {
+                    service.start(target, method, values, allowGoogleNative)
+                }
+            ) {
                 is ConnectorAuthorization.Receipt ->
                     finishAuthorization(
                         target,
@@ -249,6 +260,118 @@ internal class ConnectorAuthorizationController(
                 updateAction { it.copy(problem = ConnectorProblem.BrowserUnavailable) }
             BrowserLaunchOutcome.Opened ->
                 updateAction { it.copy(browserOpened = true, problem = null) }
+        }
+    }
+
+    fun beginGoogleNativeAuthorization(attemptId: String): Boolean {
+        if (!runner.ensureAuthorized()) return false
+        val action = mutableState.value.action ?: return false
+        val step = action.authorization as? ConnectorAuthorization.GoogleNative ?: return false
+        if (
+            !isOpen() ||
+                action.busy ||
+                runner.isActionActive ||
+                action.googleNativeLaunched ||
+                step.attemptId != attemptId
+        ) {
+            return false
+        }
+        if (runner.isExpired()) {
+            updateAction {
+                it.copy(
+                    authorization = null,
+                    googleNativeLaunched = false,
+                    problem = ConnectorProblem.AuthorizationIncomplete,
+                )
+            }
+            return false
+        }
+        updateAction { it.copy(googleNativeLaunched = true, problem = null) }
+        return true
+    }
+
+    fun resetGoogleNativeLaunch(attemptId: String) {
+        val action = mutableState.value.action ?: return
+        val step = action.authorization as? ConnectorAuthorization.GoogleNative ?: return
+        if (action.busy || !action.googleNativeLaunched || step.attemptId != attemptId) return
+        updateAction { it.copy(googleNativeLaunched = false) }
+    }
+
+    fun fallbackGoogleNativeToBrowser(attemptId: String) {
+        if (!runner.ensureAuthorized()) return
+        val action = mutableState.value.action ?: return
+        val step = action.authorization as? ConnectorAuthorization.GoogleNative ?: return
+        if (!isOpen() || action.busy || step.attemptId != attemptId) return
+        if (runner.isExpired()) {
+            updateAction {
+                it.copy(
+                    authorization = null,
+                    googleNativeLaunched = false,
+                    problem = ConnectorProblem.AuthorizationIncomplete,
+                )
+            }
+            return
+        }
+        runAuthorization(
+            action = action.copy(authorization = null, googleNativeLaunched = false),
+            classifyFailure = { error -> error.directStartFailure(mayAuthorize = false) },
+        ) {
+            val browser = runner.fenced {
+                service.startBrowserOAuthFallback(action.target, step.methodId)
+            }
+            runner.setDeadline(OAUTH_AUTHORIZATION_WINDOW)
+            updateAction {
+                it.copy(
+                    authorization = browser,
+                    browserOpened = false,
+                    googleNativeLaunched = false,
+                    problem = null,
+                )
+            }
+        }
+    }
+
+    fun cancelGoogleNativeAuthorization(attemptId: String) {
+        val action = mutableState.value.action ?: return
+        val step = action.authorization as? ConnectorAuthorization.GoogleNative ?: return
+        if (action.busy || step.attemptId != attemptId) return
+        dismissAction()
+    }
+
+    fun completeGoogleNativeAuthorization(attemptId: String, serverAuthCode: String) {
+        if (!runner.ensureAuthorized()) return
+        val action = mutableState.value.action ?: return
+        val step = action.authorization as? ConnectorAuthorization.GoogleNative ?: return
+        if (!isOpen() || action.busy || step.attemptId != attemptId) return
+        val slug = action.target.slug ?: return
+        val trimmed = serverAuthCode.trim()
+        if (trimmed.isEmpty()) {
+            fallbackGoogleNativeToBrowser(attemptId)
+            return
+        }
+        if (runner.isExpired()) {
+            updateAction {
+                it.copy(
+                    authorization = null,
+                    googleNativeLaunched = false,
+                    problem = ConnectorProblem.AuthorizationIncomplete,
+                )
+            }
+            return
+        }
+        runner.runExclusive(
+            onStart = { startBusyAction(action) },
+            onFailure = { error -> handleGoogleNativeFailure(action.target, error) },
+        ) {
+            runner.fenced { service.completeGoogleNative(slug, step.state, trimmed) }
+            runner.clearDeadline()
+            updateAction {
+                it.copy(
+                    authorization = ConnectorAuthorization.GoogleNativeVerification(step.attemptId),
+                    googleNativeLaunched = false,
+                )
+            }
+            checkGoogleNativeReceipt(action.target, slug, step.attemptId)
         }
     }
 
@@ -461,7 +584,29 @@ internal class ConnectorAuthorizationController(
                     onFailure = { outcome -> applyAuthorizationFailure(action.target, outcome) },
                 )
             }
+            is ConnectorAuthorization.GoogleNativeVerification -> {
+                val slug = action.target.slug ?: return
+                runner.runExclusive(
+                    onStart = { startBusyAction(action) },
+                    onFailure = { error -> handleGoogleNativeFailure(action.target, error) },
+                ) {
+                    checkGoogleNativeReceipt(action.target, slug, step.attemptId)
+                }
+            }
             else -> Unit
+        }
+    }
+
+    private suspend fun checkGoogleNativeReceipt(
+        target: ConnectorAccountTarget,
+        slug: String,
+        attemptId: String,
+    ) {
+        val receipt = runner.readOauthCompletion { service.oauthCompletion(slug, attemptId) }
+        if (receipt != null) {
+            finishAuthorization(target, receipt)
+        } else {
+            updateAction { it.copy(problem = ConnectorProblem.AuthorizationIncomplete) }
         }
     }
 
@@ -610,6 +755,52 @@ internal class ConnectorAuthorizationController(
             afterSuccess()
         }
 
+    private fun handleGoogleNativeFailure(target: ConnectorAccountTarget, error: Exception) {
+        val current = mutableState.value.action?.authorization
+        val definitive = error.isDefinitiveAuthorizationFailure()
+        val connectionFailed = error.connectionFailed()
+        if (
+            current is ConnectorAuthorization.GoogleNative &&
+                !definitive &&
+                error.hasUncertainResponse()
+        ) {
+            runner.clearDeadline()
+            runner.recordRetryAfter(error)
+            updateAction {
+                it.copy(
+                    authorization =
+                        ConnectorAuthorization.GoogleNativeVerification(current.attemptId),
+                    googleNativeLaunched = false,
+                    problem = ConnectorProblem.VerificationPending,
+                )
+            }
+            if (isOpen() && isForeground()) {
+                refreshDirectory.refresh(browse = true)
+                refreshDetail()
+            }
+            return
+        }
+        if (
+            current is ConnectorAuthorization.GoogleNativeVerification &&
+                error.isTransientApiFailure()
+        ) {
+            runner.recordRetryAfter(error)
+            val problem =
+                if (connectionFailed) ConnectorProblem.VerificationNetwork
+                else ConnectorProblem.VerificationPending
+            applyAuthorizationFailure(
+                target,
+                AuthorizationFailureOutcome(problem = problem, clearStep = false),
+            )
+            return
+        }
+        val problem = if (connectionFailed) ConnectorProblem.Network else ConnectorProblem.Failed
+        applyAuthorizationFailure(
+            target,
+            AuthorizationFailureOutcome(problem = problem, clearStep = true),
+        )
+    }
+
     private fun runAuthorization(
         action: ConnectorAction,
         classifyFailure: (Exception) -> AuthorizationFailureOutcome,
@@ -634,6 +825,7 @@ internal class ConnectorAuthorizationController(
             it.copy(
                 authorization = if (outcome.clearStep) null else it.authorization,
                 browserOpened = if (outcome.clearStep) false else it.browserOpened,
+                googleNativeLaunched = if (outcome.clearStep) false else it.googleNativeLaunched,
                 problem = outcome.problem,
             )
         }

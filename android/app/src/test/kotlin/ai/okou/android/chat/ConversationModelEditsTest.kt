@@ -17,6 +17,7 @@ import java.net.SocketTimeoutException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -30,14 +31,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ConversationModelEditsTest : ChatListModelTestFixture() {
-    @Test
-    fun receiptSurvivesEarlierListReadAndYieldsToCanonicalEvents() = runTest {
-        val acknowledge = CompletableDeferred<Unit>()
-        val releaseOlderRead = CompletableDeferred<Unit>()
-        val service = ModelService { acknowledge.await() }
+    private fun modelEditTest(
+        write: suspend (SetThreadModelRequest) -> Unit = {},
+        block: suspend TestScope.(ModelService, ChatListModel) -> Unit,
+    ) = runTest {
+        val service = ModelService(write)
         withCatchUpModel(service) { model ->
             model.refresh()
             runCurrent()
+            block(service, model)
+        }
+    }
+
+    private fun ChatListModel.selectModel(model: String) =
+        saveConversationModel(CHAT_PERSONAL, model, null, false, selectingModel = true)
+
+    private fun ChatListModel.editModel(
+        model: String,
+        effort: ModelEffort? = null,
+        fast: Boolean? = null,
+    ) = saveConversationModel(CHAT_PERSONAL, model, effort, fast)
+
+    @Test
+    fun receiptSurvivesEarlierListReadAndYieldsToCanonicalEvents() {
+        val acknowledge = CompletableDeferred<Unit>()
+        val releaseOlderRead = CompletableDeferred<Unit>()
+        modelEditTest({ acknowledge.await() }) { service, model ->
             val initialReads = service.reads
             val rename =
                 chatEventWire(
@@ -50,13 +69,7 @@ internal class ConversationModelEditsTest : ChatListModelTestFixture() {
                 releaseOlderRead.await()
                 page(listOf(rename))
             }
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "first-model",
-                null,
-                false,
-                selectingModel = true,
-            )
+            model.selectModel("first-model")
             model.refreshList()
             runCurrent()
             assertEquals(initialReads + 1, service.reads)
@@ -89,19 +102,10 @@ internal class ConversationModelEditsTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun delayedHttpReceiptKeepsTheNewerCanonicalModel() = runTest {
+    fun delayedHttpReceiptKeepsTheNewerCanonicalModel() {
         val acknowledge = CompletableDeferred<Unit>()
-        val service = ModelService { acknowledge.await() }
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "first-model",
-                null,
-                false,
-                selectingModel = true,
-            )
+        modelEditTest({ acknowledge.await() }) { service, model ->
+            model.selectModel("first-model")
             runCurrent()
             service.listRead = { page(confirmedEvents(service.requests.single(), seq = 18)) }
             model.refreshList()
@@ -118,18 +122,9 @@ internal class ConversationModelEditsTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun replacementSnapshotCanAdvancePastAnAcknowledgedModelWrite() = runTest {
-        val service = ModelService {}
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "first-model",
-                null,
-                false,
-                selectingModel = true,
-            )
+    fun replacementSnapshotCanAdvancePastAnAcknowledgedModelWrite() =
+        modelEditTest { service, model ->
+            model.selectModel("first-model")
             runCurrent()
             assertEquals("first-model", model.confirmedChat.selectedModel)
             service.snapshot =
@@ -149,37 +144,21 @@ internal class ConversationModelEditsTest : ChatListModelTestFixture() {
             assertEquals("from-snapshot", model.confirmedChat.selectedModel)
             assertNull(model.edits)
         }
-    }
 
     @Test
-    fun unknownWriteDropsDependentEffortAndKeepsLaterValidChoices() = runTest {
+    fun unknownWriteDropsDependentEffortAndKeepsLaterValidChoices() {
         val loseResponse = CompletableDeferred<Unit>()
-        val service = ModelService { request ->
+        modelEditTest({ request ->
             if (request.model == "lost-model") {
                 loseResponse.await()
                 throw ApiFailure.Network(SocketTimeoutException())
             }
-        }
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
+        }) { service, model ->
             val initialReads = service.reads
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "lost-model",
-                null,
-                false,
-                selectingModel = true,
-            )
-            model.saveConversationModel(CHAT_PERSONAL, "lost-model", ModelEffort.HIGH, null)
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "next-model",
-                null,
-                false,
-                selectingModel = true,
-            )
-            model.saveConversationModel(CHAT_PERSONAL, "next-model", ModelEffort.MEDIUM, null)
+            model.selectModel("lost-model")
+            model.editModel("lost-model", effort = ModelEffort.HIGH)
+            model.selectModel("next-model")
+            model.editModel("next-model", effort = ModelEffort.MEDIUM)
             runCurrent()
             assertEquals(listOf("lost-model"), service.requests.map { it.model })
             assertEquals("next-model", model.displayedChat.selectedModel)
@@ -210,41 +189,20 @@ internal class ConversationModelEditsTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun rapidModelAndSettingChangesCoalesceWhileAWriteIsInFlight() = runTest {
+    fun rapidModelAndSettingChangesCoalesceWhileAWriteIsInFlight() {
         val holdFirst = CompletableDeferred<Unit>()
-        val service = ModelService { request ->
-            if (request.model == "first-model") holdFirst.await()
-        }
-        withCatchUpModel(service) { model ->
-            model.refresh()
+        modelEditTest({ request -> if (request.model == "first-model") holdFirst.await() }) {
+            service,
+            model ->
+            model.selectModel("first-model")
             runCurrent()
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "first-model",
-                null,
-                false,
-                selectingModel = true,
-            )
-            runCurrent()
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "second-model",
-                null,
-                false,
-                selectingModel = true,
-            )
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "third-model",
-                null,
-                false,
-                selectingModel = true,
-            )
-            model.saveConversationModel(CHAT_PERSONAL, "third-model", ModelEffort.HIGH, null)
-            model.saveConversationModel(CHAT_PERSONAL, "third-model", null, true)
-            model.saveConversationModel(CHAT_PERSONAL, "third-model", ModelEffort.MEDIUM, null)
-            model.saveConversationModel(CHAT_PERSONAL, "third-model", null, false)
-            model.saveConversationModel(CHAT_PERSONAL, "third-model", null, true)
+            model.selectModel("second-model")
+            model.selectModel("third-model")
+            model.editModel("third-model", effort = ModelEffort.HIGH)
+            model.editModel("third-model", fast = true)
+            model.editModel("third-model", effort = ModelEffort.MEDIUM)
+            model.editModel("third-model", fast = false)
+            model.editModel("third-model", fast = true)
             assertEquals(listOf("first-model"), service.requests.map { it.model })
             assertEquals("third-model", model.displayedChat.selectedModel)
 
@@ -272,99 +230,71 @@ internal class ConversationModelEditsTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun revertingDuringThrottledRetrySettlesWithoutExtraWriteButConvergesAfterUncertainWrite() =
-        runTest {
-            var mode = "seed"
-            val holdUncertain = CompletableDeferred<Unit>()
-            val service = ModelService { request ->
-                when (mode) {
-                    "seed" -> Unit
-                    "throttle" -> throw ApiFailure.Http(429, null, null, 10L)
-                    "uncertain" ->
-                        if (
-                            request.codexServiceTier ==
-                                CanonicalOptional.Present(
-                                    SetThreadModelRequestCodexServiceTier.FAST,
-                                )
-                        ) {
-                            holdUncertain.await()
-                            throw ApiFailure.Network(SocketTimeoutException())
-                        }
-                }
+    fun revertingDuringThrottledRetrySettlesWithoutExtraWriteButConvergesAfterUncertainWrite() {
+        var mode = "seed"
+        val holdUncertain = CompletableDeferred<Unit>()
+        modelEditTest({ request ->
+            when (mode) {
+                "seed" -> Unit
+                "throttle" -> throw ApiFailure.Http(429, null, null, 10L)
+                "uncertain" ->
+                    if (
+                        request.codexServiceTier ==
+                            CanonicalOptional.Present(SetThreadModelRequestCodexServiceTier.FAST)
+                    ) {
+                        holdUncertain.await()
+                        throw ApiFailure.Network(SocketTimeoutException())
+                    }
             }
-            withCatchUpModel(service) { model ->
-                model.refresh()
-                runCurrent()
-                model.saveConversationModel(
-                    CHAT_PERSONAL,
-                    "gpt-test",
-                    null,
-                    false,
-                    selectingModel = true,
-                )
-                runCurrent()
-                service.requests.clear()
+        }) { service, model ->
+            model.selectModel("gpt-test")
+            runCurrent()
+            service.requests.clear()
 
-                // Toggle Fast on -> 429 backoff -> toggle back to Standard -> settles silently.
-                mode = "throttle"
-                model.saveConversationModel(CHAT_PERSONAL, "gpt-test", null, true)
-                runCurrent()
-                assertEquals(1, service.requests.size)
+            // Toggle Fast on -> 429 backoff -> toggle back to Standard -> settles silently.
+            mode = "throttle"
+            model.editModel("gpt-test", fast = true)
+            runCurrent()
+            assertEquals(1, service.requests.size)
 
-                model.saveConversationModel(CHAT_PERSONAL, "gpt-test", null, false)
-                runCurrent()
-                advanceTimeBy(10_000L)
-                runCurrent()
-                assertEquals(1, service.requests.size)
-                assertNull(model.confirmedChat.serviceTier)
-                assertNull(model.edits)
+            model.editModel("gpt-test", fast = false)
+            runCurrent()
+            advanceTimeBy(10_000L)
+            runCurrent()
+            assertEquals(1, service.requests.size)
+            assertNull(model.confirmedChat.serviceTier)
+            assertNull(model.edits)
 
-                // Toggle Fast on -> uncertain timeout while reverted to Standard -> sends
-                // follow-up.
-                service.requests.clear()
-                mode = "uncertain"
-                model.saveConversationModel(CHAT_PERSONAL, "gpt-test", null, true)
-                runCurrent()
-                model.saveConversationModel(CHAT_PERSONAL, "gpt-test", null, false)
-                holdUncertain.complete(Unit)
-                runCurrent()
-                assertEquals(2, service.requests.size)
-                assertEquals(
-                    CanonicalOptional.Present(null),
-                    service.requests.last().codexServiceTier,
-                )
-                assertNull(model.confirmedChat.serviceTier)
-            }
+            // Toggle Fast on -> uncertain timeout while reverted to Standard -> sends follow-up.
+            service.requests.clear()
+            mode = "uncertain"
+            model.editModel("gpt-test", fast = true)
+            runCurrent()
+            model.editModel("gpt-test", fast = false)
+            holdUncertain.complete(Unit)
+            runCurrent()
+            assertEquals(2, service.requests.size)
+            assertEquals(
+                CanonicalOptional.Present(null),
+                service.requests.last().codexServiceTier,
+            )
+            assertNull(model.confirmedChat.serviceTier)
         }
+    }
 
     @Test
-    fun consecutiveFailedModelEditsDeduplicateRollbackNotices() = runTest {
+    fun consecutiveFailedModelEditsDeduplicateRollbackNotices() {
         val holdFirst = CompletableDeferred<Unit>()
-        val service = ModelService { request ->
+        modelEditTest({ request ->
             if (request.model == "first-fail") {
                 holdFirst.await()
                 throw ApiFailure.Http(503, null, null, null)
             }
             throw ApiFailure.Http(400, null, null, null)
-        }
-        withCatchUpModel(service) { model ->
-            model.refresh()
+        }) { service, model ->
+            model.selectModel("first-fail")
             runCurrent()
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "first-fail",
-                null,
-                false,
-                selectingModel = true,
-            )
-            runCurrent()
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "second-fail",
-                null,
-                false,
-                selectingModel = true,
-            )
+            model.selectModel("second-fail")
             holdFirst.complete(Unit)
             runCurrent()
 

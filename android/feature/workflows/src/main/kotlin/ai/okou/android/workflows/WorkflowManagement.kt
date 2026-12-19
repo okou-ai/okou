@@ -32,7 +32,6 @@ import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreFormSelection
-import ai.okou.android.updateFocusOutline
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
 import android.text.format.DateFormat as AndroidDateFormat
@@ -50,7 +49,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -519,12 +517,7 @@ internal fun WorkflowEditor(
                 OkouActionButton(
                     stringResource(R.string.workflow_cancel),
                     onCancel,
-                    Modifier.focusRequester(cancelFocus)
-                        .updateFocusOutline(
-                            ButtonDefaults.textShape,
-                            colors.onBackground,
-                            keyboardOnly = true,
-                        ),
+                    Modifier.focusRequester(cancelFocus),
                     enabled = !state.writing,
                     treatment = OkouActionTreatment.Text,
                 )
@@ -552,26 +545,18 @@ internal fun WorkflowEditor(
                             disabled()
                         }
                     else Modifier
-                WorkflowActionRipple(state.writing) {
-                    OkouActionButton(
-                        if (state.writing) savingLabel else saveLabel,
-                        onClick = { if (model.canEdit(editing)) model.save(editing.draft) },
-                        enabled = saveEnabled,
-                        layoutLabels = listOf(saveLabel, savingLabel),
-                        retainDisabledFocus = state.writing,
-                        modifier =
-                            Modifier.focusRequester(saveFocus)
-                                .onFocusChanged { saveFocused.value = it.isFocused }
-                                .updateFocusOutline(
-                                    ButtonDefaults.shape,
-                                    if (state.writing) colors.onBackground else colors.onPrimary,
-                                    keyboardOnly = true,
-                                    outlineInset = WorkflowFilledActionFocusInset,
-                                )
-                                .testTag("workflow_save")
-                                .then(pendingSemantics),
-                    )
-                }
+                OkouActionButton(
+                    if (state.writing) savingLabel else saveLabel,
+                    onClick = { if (model.canEdit(editing)) model.save(editing.draft) },
+                    enabled = saveEnabled,
+                    layoutLabels = listOf(saveLabel, savingLabel),
+                    retainDisabledFocus = state.writing,
+                    modifier =
+                        Modifier.focusRequester(saveFocus)
+                            .onFocusChanged { saveFocused.value = it.isFocused }
+                            .testTag("workflow_save")
+                            .then(pendingSemantics),
+                )
             }
         }
     }

@@ -209,13 +209,110 @@ function queryObject(schema: unknown): asserts schema is Readonly<
   }
 }
 
+function assertProjectedQueryField(
+  name: string,
+  field: string,
+  canonicalField: unknown,
+  projectedField: Readonly<Record<string, unknown>>,
+): void {
+  if (!schemaObject(canonicalField)) {
+    throw new Error(
+      `${name}: querySchema field ${field} is not declared by the canonical route query`,
+    );
+  }
+  if (isNever(projectedField)) {
+    return;
+  }
+  if (canonicalField.type !== projectedField.type) {
+    throw new Error(
+      `${name}: querySchema field ${field} type does not match canonical route query`,
+    );
+  }
+  if (
+    canonicalField.const !== undefined &&
+    projectedField.const !== canonicalField.const
+  ) {
+    throw new Error(
+      `${name}: querySchema field ${field} const does not match canonical route query`,
+    );
+  }
+  if (!Array.isArray(canonicalField.enum)) {
+    return;
+  }
+  const projectedValues =
+    projectedField.const !== undefined
+      ? [projectedField.const]
+      : Array.isArray(projectedField.enum)
+        ? projectedField.enum
+        : null;
+  if (
+    !projectedValues ||
+    !projectedValues.every((value) => {
+      return (canonicalField.enum as readonly unknown[]).includes(value);
+    })
+  ) {
+    throw new Error(
+      `${name}: querySchema field ${field} enum does not match canonical route query`,
+    );
+  }
+}
+
+function assertProjectedQuerySubset(
+  name: string,
+  canonicalQuery: ZodType,
+  projectedSchema: Readonly<Record<string, unknown>>,
+): void {
+  const canonical = toJSONSchema(canonicalQuery, { io: "output" });
+  if (
+    !schemaObject(canonical) ||
+    canonical.type !== "object" ||
+    !schemaObject(canonical.properties)
+  ) {
+    throw new Error(`${name}: canonical route query cannot be projected`);
+  }
+  const canonicalRequired = Array.isArray(canonical.required)
+    ? (canonical.required as readonly string[])
+    : [];
+  const unionSchema = projectedSchema.anyOf ?? projectedSchema.oneOf;
+  const branches = Array.isArray(unionSchema) ? unionSchema : [projectedSchema];
+  for (const branch of branches) {
+    queryObject(branch);
+    const branchRequired = new Set(
+      Array.isArray(branch.required) ? branch.required : [],
+    );
+    for (const requiredField of canonicalRequired) {
+      if (!branchRequired.has(requiredField)) {
+        throw new Error(
+          `${name}: querySchema omits required canonical route query field ${requiredField}`,
+        );
+      }
+    }
+    for (const [field, projectedField] of Object.entries(branch.properties)) {
+      assertProjectedQueryField(
+        name,
+        field,
+        canonical.properties[field],
+        projectedField,
+      );
+    }
+  }
+}
+
 export function queryBinding(
   name: string,
   route: KotlinRouteBinding["route"],
+  projectedQuery?: ZodType,
 ): QueryBinding {
-  if (!route.query) return { parameters: [] };
+  if (projectedQuery && !route.query) {
+    throw new Error(`${name}: querySchema requires a canonical route query`);
+  }
+  const effectiveQuery = projectedQuery ?? route.query;
+  if (!effectiveQuery) return { parameters: [] };
   // Query arguments describe post-coercion values. Defaults remain explicit.
-  const schema = toJSONSchema(route.query, { io: "output" });
+  const schema = toJSONSchema(effectiveQuery, { io: "output" });
+  if (projectedQuery) {
+    assertProjectedQuerySubset(name, route.query!, schema);
+  }
   const unionSchema = schema.anyOf ?? schema.oneOf;
   const union = Array.isArray(unionSchema) ? unionSchema : null;
   const hasStringChoices =
@@ -255,7 +352,7 @@ export function queryBinding(
     });
     return {
       parameters: [`@QueryMap parameters: Map<String, String>`],
-      type: { name: queryName, schema: route.query, direction: "output" },
+      type: { name: queryName, schema: effectiveQuery, direction: "output" },
       helper: `fun ${queryName}.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(${queryName}.serializer(), this) as JsonObject
     require(listOf(${checks.join(", ")}).count { it } == 1) { "Invalid ${queryName}" }

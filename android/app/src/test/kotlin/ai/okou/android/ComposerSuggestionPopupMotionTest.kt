@@ -116,7 +116,7 @@ internal class ComposerSuggestionPopupMotionTest {
         compose.onNodeWithTag("editor").assertIsFocused()
         assertTrue(popupWindows().isEmpty())
 
-        withManualClock {
+        compose.runWithManualClock {
             trigger { active = TestSuggestion.Workflow("/release-check") }
             drawFrame()
             compose.onNodeWithTag("editor").assertIsFocused()
@@ -190,7 +190,7 @@ internal class ComposerSuggestionPopupMotionTest {
         popupNode.assertIsDisplayed()
         val restingBottom = popupNode.bottomInWindow()
 
-        withManualClock {
+        compose.runWithManualClock {
             trigger { active = null }
             repeat(4) { drawFrame() }
             popupNode.assertDoesNotExist()
@@ -226,7 +226,7 @@ internal class ComposerSuggestionPopupMotionTest {
         compose.onNodeWithTag("composer-workflow-popup").assertIsDisplayed()
         assertEquals(1, popupWindows().size)
 
-        withManualClock {
+        compose.runWithManualClock {
             trigger { active = TestSuggestion.Mention("@Design") }
             drawFrame()
             assertEquals(
@@ -246,7 +246,7 @@ internal class ComposerSuggestionPopupMotionTest {
         var active by mutableStateOf<TestSuggestion?>(null)
         setPopup({ active })
 
-        withManualClock {
+        compose.runWithManualClock {
             trigger { active = TestSuggestion.Workflow("/instant") }
             drawFrame()
             val window = popupWindows().single()
@@ -278,7 +278,7 @@ internal class ComposerSuggestionPopupMotionTest {
         compose.onNodeWithTag("composer-workflow-popup").assertIsDisplayed()
         assertEquals(1, popupWindows().size)
 
-        withManualClock {
+        compose.runWithManualClock {
             trigger { maxState = Lifecycle.State.STARTED }
             drawFrame()
             compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
@@ -386,15 +386,6 @@ internal class ComposerSuggestionPopupMotionTest {
                             else Modifier,
                         ),
             )
-        }
-    }
-
-    private fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 

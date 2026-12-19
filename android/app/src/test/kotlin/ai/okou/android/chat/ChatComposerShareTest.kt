@@ -2,8 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.MaxChatAttachmentBytes
-import android.content.ContentProvider
-import android.content.ContentValues
+import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.CreateThreadRequest
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -12,7 +12,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
@@ -94,35 +93,15 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     @Test
     fun coldStartDraftComposerStagesLocallyAndAutoUploadsWhenReadyAttaches() =
         check { service, store, _ ->
-            service.enableAttachments()
             val uploaded = mutableListOf<String>()
-            val delegate = checkNotNull(service.attachmentService)
-            service.attachmentService =
-                object : ChatAttachmentService by delegate {
-                    override suspend fun uploadChatAttachment(
-                        file: File,
-                        attachment: DraftChatAttachment,
-                        progress: (Long) -> Unit,
-                    ): ChatAttachmentReference {
-                        uploaded += attachment.filename
-                        return delegate.uploadChatAttachment(file, attachment, progress)
-                    }
-                }
+            service.enableAttachments { uploaded += it.filename }
             val uri = Uri.parse("content://com.external.gallery/cold.png")
             shadowOf(store.contentResolver).registerInputStream(uri, ByteArray(128).inputStream())
 
             val startupOwner = ViewModelStore()
             val readyOwner = ViewModelStore()
             try {
-                val draftComposer =
-                    ViewModelProvider(
-                        startupOwner,
-                        viewModelFactory {
-                            initializer {
-                                ChatComposerModel(null, store, identity, { true }, {}, {})
-                            }
-                        },
-                    )[ChatComposerModel::class.java]
+                val draftComposer = createComposer(startupOwner, null, store)
 
                 draftComposer.receiveShare("Cold start share", listOf(uri))
                 val stagedState =
@@ -137,15 +116,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                 assertTrue(draftComposer.attachmentFile(staged.key).isFile)
                 assertTrue(uploaded.isEmpty())
 
-                val readyComposer =
-                    ViewModelProvider(
-                        readyOwner,
-                        viewModelFactory {
-                            initializer {
-                                ChatComposerModel(service, store, identity, { true }, {}, {})
-                            }
-                        },
-                    )[ChatComposerModel::class.java]
+                val readyComposer = createComposer(readyOwner, service, store)
                 readyComposer.open(ComposerTarget())
                 val uploadedState =
                     readyComposer.uiState.first {
@@ -204,9 +175,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             val oversized = Uri.parse("content://com.external.big/video.mp4")
             ShadowContentResolver.registerProviderInternal(
                 "com.external.big",
-                object : ContentProvider() {
-                    override fun onCreate() = true
-
+                object : StubContentProvider() {
                     override fun query(
                         uri: Uri,
                         projection: Array<out String>?,
@@ -220,21 +189,6 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                             }
 
                     override fun getType(uri: Uri) = "video/mp4"
-
-                    override fun insert(uri: Uri, values: ContentValues?) = null
-
-                    override fun delete(
-                        uri: Uri,
-                        selection: String?,
-                        selectionArgs: Array<out String>?,
-                    ) = 0
-
-                    override fun update(
-                        uri: Uri,
-                        values: ContentValues?,
-                        selection: String?,
-                        selectionArgs: Array<out String>?,
-                    ) = 0
                 },
             )
 
@@ -279,77 +233,55 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     }
 
     @Test
-    fun ignoresShareWhenOutsideProjectFirstSendIsInFlight() = check { service, _, model ->
-        val sendGate = service.gate()
-        service.firstWrite = { request ->
-            sendGate.await()
-            checkNotNull(
-                service.create(
-                    ai.okou.android.api.generated.CreateThreadRequest(
-                        clientThreadId = request.clientThreadId,
-                        eventId = request.chatThreadEventId,
-                    ),
-                ),
-            )
-            ai.okou.android.api.generated.AcceptedInput(request.clientThreadId)
+    fun ignoresShareWhenFirstSendIsInFlight() {
+        for (target in listOf(ComposerTarget(), ComposerTarget(projectId = "proj-1"))) {
+            check { service, _, model ->
+                val sendGate = service.gate()
+                service.firstWrite = { request ->
+                    sendGate.await()
+                    checkNotNull(
+                        service.create(
+                            CreateThreadRequest(
+                                clientThreadId = request.clientThreadId,
+                                eventId = request.chatThreadEventId,
+                                projectId = target.projectId,
+                            ),
+                        ),
+                    )
+                    AcceptedInput(request.clientThreadId)
+                }
+                val composer = model(false, identity)
+                composer.open(target)
+                advanceUntilIdle()
+                composer.edit(target, "First prompt")
+                advanceUntilIdle()
+                composer.send(target)
+                runCurrent()
+
+                assertFalse(composer.uiState.value.canReceiveShare)
+                composer.receiveShare("Should wait", emptyList())
+                runCurrent()
+                assertEquals("", composer.uiState.value.entry(ComposerTarget()).text)
+
+                sendGate.complete(Unit)
+                advanceUntilIdle()
+                val createdId = checkNotNull(composer.uiState.value.entry(target).createdThreadId)
+                assertEquals(
+                    "",
+                    composer.uiState.value.entry(ComposerTarget(threadId = createdId)).text,
+                )
+                assertTrue(composer.uiState.value.canReceiveShare)
+
+                if (target.projectId != null) {
+                    composer.receiveShare("After project send", emptyList())
+                    advanceUntilIdle()
+                    assertEquals(
+                        "After project send",
+                        composer.uiState.value.entry(ComposerTarget()).text,
+                    )
+                }
+            }
         }
-        val composer = model(false, identity)
-        composer.open(ComposerTarget())
-        advanceUntilIdle()
-        composer.edit(ComposerTarget(), "First prompt")
-        advanceUntilIdle()
-        composer.send(ComposerTarget())
-        runCurrent()
-
-        composer.receiveShare("Should wait", emptyList())
-        runCurrent()
-        assertEquals("", composer.uiState.value.entry(ComposerTarget()).text)
-
-        sendGate.complete(Unit)
-        advanceUntilIdle()
-        val createdId = checkNotNull(composer.uiState.value.entry(ComposerTarget()).createdThreadId)
-        assertEquals("", composer.uiState.value.entry(ComposerTarget(threadId = createdId)).text)
-    }
-
-    @Test
-    fun ignoresShareWhenProjectFirstSendIsInFlight() = check { service, _, model ->
-        val sendGate = service.gate()
-        service.firstWrite = { request ->
-            sendGate.await()
-            checkNotNull(
-                service.create(
-                    ai.okou.android.api.generated.CreateThreadRequest(
-                        clientThreadId = request.clientThreadId,
-                        eventId = request.chatThreadEventId,
-                        projectId = "proj-1",
-                    ),
-                ),
-            )
-            ai.okou.android.api.generated.AcceptedInput(request.clientThreadId)
-        }
-        val projectTarget = ComposerTarget(projectId = "proj-1")
-        val composer = model(false, identity)
-        composer.open(projectTarget)
-        advanceUntilIdle()
-        composer.edit(projectTarget, "Project prompt")
-        advanceUntilIdle()
-        composer.send(projectTarget)
-        runCurrent()
-
-        assertFalse(composer.uiState.value.canReceiveShare)
-        composer.receiveShare("Should wait", emptyList())
-        runCurrent()
-        assertEquals("", composer.uiState.value.entry(ComposerTarget()).text)
-
-        sendGate.complete(Unit)
-        advanceUntilIdle()
-        val createdId = checkNotNull(composer.uiState.value.entry(projectTarget).createdThreadId)
-        assertEquals("", composer.uiState.value.entry(ComposerTarget(threadId = createdId)).text)
-        assertTrue(composer.uiState.value.canReceiveShare)
-
-        composer.receiveShare("After project send", emptyList())
-        advanceUntilIdle()
-        assertEquals("After project send", composer.uiState.value.entry(ComposerTarget()).text)
     }
 
     @Test
@@ -380,30 +312,14 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             val startupOwner = ViewModelStore()
             val readyOwner = ViewModelStore()
             try {
-                val draftComposer =
-                    ViewModelProvider(
-                        startupOwner,
-                        viewModelFactory {
-                            initializer {
-                                ChatComposerModel(null, store, identity, { true }, {}, {})
-                            }
-                        },
-                    )[ChatComposerModel::class.java]
+                val draftComposer = createComposer(startupOwner, null, store)
 
                 draftComposer.receiveShare("Retained across retirement", listOf(uri))
                 startupOwner.clear()
                 advanceUntilIdle()
                 assertTrue(enteredRead.await(5, TimeUnit.SECONDS))
 
-                val readyComposer =
-                    ViewModelProvider(
-                        readyOwner,
-                        viewModelFactory {
-                            initializer {
-                                ChatComposerModel(service, store, identity, { true }, {}, {})
-                            }
-                        },
-                    )[ChatComposerModel::class.java]
+                val readyComposer = createComposer(readyOwner, service, store)
                 readyComposer.open(ComposerTarget())
                 releaseRead.countDown()
 
@@ -424,4 +340,16 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                 startupOwner.clear()
             }
         }
+
+    private fun createComposer(
+        owner: ViewModelStore,
+        service: ChatComposerService?,
+        store: ComposerJournalStore,
+    ): ChatComposerModel =
+        ViewModelProvider(
+            owner,
+            viewModelFactory {
+                initializer { ChatComposerModel(service, store, identity, { true }, {}, {}) }
+            },
+        )[ChatComposerModel::class.java]
 }

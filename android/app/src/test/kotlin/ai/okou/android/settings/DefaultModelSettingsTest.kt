@@ -721,10 +721,6 @@ class DefaultModelSettingsTest {
             )
         }
     }
-}
-
-class DefaultModelQueuedSaveTest {
-    @get:Rule val temporary = TemporaryFolder()
 
     @Test
     fun queuedSaveClearsFastWhenTheSubscriptionRouteLosesIt() = withDefaultModel { api, fixture ->
@@ -738,16 +734,7 @@ class DefaultModelQueuedSaveTest {
                 }
                 api.service.updateDefaultModelPreference(update)
             }
-        val m =
-            DefaultModelSettings(
-                backgroundScope,
-                service,
-                api.identity,
-                temporary.modelStore(backgroundScope),
-                { true },
-                nowMillis = { currentTime },
-                onFailure = { throw it },
-            )
+        val m = model(api, service = service)
         assertEquals(2.5, m.openAfterSync().selected?.fastMultiplier)
         m.fast(true)
         assertTrue(m.awaitSettled().fast)

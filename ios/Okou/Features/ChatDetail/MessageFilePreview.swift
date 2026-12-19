@@ -7,21 +7,12 @@ import SwiftUI
 struct MessagePreviewSheet<Content: View, Actions: View>: View {
   let title: String
   let dismiss: () -> Void
-  let isImage: Bool
   var imageNavigation: MessageImageNavigation?
   var showsImageCount = false
   @ViewBuilder var content: () -> Content
   @ViewBuilder var actions: () -> Actions
 
   var body: some View {
-    if isImage {
-      ImagePreviewSwipeDismiss(dismiss: dismiss) { navigation }
-    } else {
-      navigation
-    }
-  }
-
-  private var navigation: some View {
     NavigationStack {
       pageContent
         .frame(maxWidth: .infinity, maxHeight: .infinity)

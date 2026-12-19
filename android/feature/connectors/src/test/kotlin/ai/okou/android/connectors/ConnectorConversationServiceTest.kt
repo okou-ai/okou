@@ -20,160 +20,113 @@ class ConnectorConversationServiceTest {
     private val customId = "44444444-4444-4444-8444-444444444444"
 
     @Test
-    fun customAccountReviewAndApprovalUseTheExactAccountAndTarget() = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(json(account(customId)))
-            server.enqueue(
-                json(
-                    """[{"connectionId":"$id","allowed":false,"enabled":false,"expiresAt":null}]""",
-                ),
-            )
-            server.enqueue(
-                json(
-                    """{"connectionId":"$id","allowed":true,"enabled":true,"expiresAt":"2099-01-01T00:00:00Z"}""",
-                ),
-            )
-            val transport =
-                ApiTransport(
-                    server.url("/"),
-                    { "workspace-token" },
-                    version = "1.0.0",
-                    allowLoopbackCleartext = true,
-                )
-            transport.use {
-                val service = ConnectorService(transport) {}.conversation
-                val request = ConnectorMemberApprovalTarget(customId, custom = true, id)
+    fun customAccountReviewAndApprovalUseTheExactAccountAndTarget() =
+        withConversation(
+            account(customId),
+            """[{"connectionId":"$id","allowed":false,"enabled":false,"expiresAt":null}]""",
+            """{"connectionId":"$id","allowed":true,"enabled":true,"expiresAt":"2099-01-01T00:00:00Z"}""",
+        ) { server, service ->
+            val request = ConnectorMemberApprovalTarget(customId, custom = true, id)
 
-                assertEquals(
-                    MemberApprovalReview(
-                        "Shared calendar",
-                        identity = "shared-calendar",
-                        reconnectRequired = true,
-                        enabled = false,
-                    ),
-                    service.memberApproval(request),
-                )
-                service.approve(request)
+            assertEquals(
+                MemberApprovalReview(
+                    "Shared calendar",
+                    identity = "shared-calendar",
+                    reconnectRequired = true,
+                    enabled = false,
+                ),
+                service.memberApproval(request),
+            )
+            service.approve(request)
 
-                val accountRead = server.requireRequest()
-                assertEquals("/api/connector-accounts/$id", accountRead.requestUrl?.encodedPath)
-                assertEquals(customId, accountRead.requestUrl?.queryParameter("customConnectorId"))
-                val policyRead = server.requireRequest()
-                assertEquals(
-                    "/api/connector-account-access/policies",
-                    policyRead.requestUrl?.encodedPath,
-                )
-                assertEquals(customId, policyRead.requestUrl?.queryParameter("customConnectorId"))
-                val write = server.requireRequest()
-                assertEquals("POST", write.method)
-                assertEquals(
-                    "/api/connector-account-access/$id/approve",
-                    write.requestUrl?.encodedPath,
-                )
-                assertEquals(
-                    Json.parseToJsonElement(
-                        """{"target":{"kind":"custom","customConnectorId":"$customId"}}""",
-                    ),
-                    Json.parseToJsonElement(write.body.readUtf8()),
-                )
+            val accountRead = server.requireRequest()
+            assertEquals("/api/connector-accounts/$id", accountRead.requestUrl?.encodedPath)
+            assertEquals(customId, accountRead.requestUrl?.queryParameter("customConnectorId"))
+            val policyRead = server.requireRequest()
+            assertEquals(
+                "/api/connector-account-access/policies",
+                policyRead.requestUrl?.encodedPath,
+            )
+            assertEquals(customId, policyRead.requestUrl?.queryParameter("customConnectorId"))
+            val write = server.requireRequest()
+            assertEquals("POST", write.method)
+            assertEquals(
+                "/api/connector-account-access/$id/approve",
+                write.requestUrl?.encodedPath,
+            )
+            assertEquals(
+                Json.parseToJsonElement(
+                    """{"target":{"kind":"custom","customConnectorId":"$customId"}}""",
+                ),
+                Json.parseToJsonElement(write.body.readUtf8()),
+            )
+        }
+
+    @Test
+    fun accountFromAnotherConnectorIsRejectedBeforePolicyReview() =
+        withConversation(account("55555555-5555-4555-8555-555555555555")) { server, service ->
+            val result = runCatching {
+                service.memberApproval(ConnectorMemberApprovalTarget(customId, true, id))
             }
+            assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    fun denyPatchesOnlyTheRequestedRuleAndOmitsExpiry() =
+        withConversation(
+            """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:write","action":"deny","expiresAt":null}]}""",
+        ) { server, service ->
+            assertEquals(
+                mapOf(
+                    "repo:write" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Deny, null),
+                ),
+                service.patch("github", listOf("repo:write"), false, PermissionDuration.Day),
+            )
+            val request = server.requireRequest()
+            assertEquals("PUT", request.method)
+            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+            assertEquals("patch", body.getValue("mode").jsonPrimitive.content)
+            assertEquals(
+                Json.parseToJsonElement("""{"permission":"repo:write","action":"deny"}"""),
+                body.getValue("grants").jsonArray.single(),
+            )
+        }
+
+    @Test
+    fun permissionReadsAndWritesUseTheServersActiveGrants() {
+        // The server clock is behind the device and the server still reports an active grant.
+        val active =
+            """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"2000-01-01T01:00:00Z"}]}"""
+        withConversation(active, active) { _, service ->
+            val observed = service.grants("github")
+            val saved = service.patch("github", listOf("repo:read"), true, PermissionDuration.Hour)
+            val expected =
+                mapOf(
+                    "repo:read" to
+                        ConnectorPermissionGrant(
+                            ConnectorFirewallPolicy.Allow,
+                            Instant.parse("2000-01-01T01:00:00Z"),
+                        ),
+                )
+            assertEquals(listOf(expected, expected), listOf(observed, saved))
         }
     }
 
-    @Test
-    fun accountFromAnotherConnectorIsRejectedBeforePolicyReview() = runBlocking {
+    private fun withConversation(
+        vararg bodies: String,
+        block: suspend (MockWebServer, ConnectorConversationService) -> Unit,
+    ) = runBlocking {
         MockWebServer().use { server ->
             server.start()
-            server.enqueue(json(account("55555555-5555-4555-8555-555555555555")))
-            val transport =
-                ApiTransport(
+            bodies.forEach { server.enqueue(json(it)) }
+            ApiTransport(
                     server.url("/"),
                     { "workspace-token" },
                     version = "1.0.0",
                     allowLoopbackCleartext = true,
                 )
-            transport.use {
-                val result = runCatching {
-                    ConnectorService(transport) {}
-                        .conversation
-                        .memberApproval(ConnectorMemberApprovalTarget(customId, true, id))
-                }
-                assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
-                assertEquals(1, server.requestCount)
-            }
-        }
-    }
-
-    @Test
-    fun denyPatchesOnlyTheRequestedRuleAndOmitsExpiry() = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
-            server.enqueue(
-                json(
-                    """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:write","action":"deny","expiresAt":null}]}""",
-                ),
-            )
-            val transport =
-                ApiTransport(
-                    server.url("/"),
-                    { "workspace-token" },
-                    version = "1.0.0",
-                    allowLoopbackCleartext = true,
-                )
-            transport.use {
-                assertEquals(
-                    mapOf(
-                        "repo:write" to
-                            ConnectorPermissionGrant(ConnectorFirewallPolicy.Deny, null),
-                    ),
-                    ConnectorService(transport) {}
-                        .conversation
-                        .patch("github", listOf("repo:write"), false, PermissionDuration.Day),
-                )
-                val request = server.requireRequest()
-                assertEquals("PUT", request.method)
-                val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-                assertEquals("patch", body.getValue("mode").jsonPrimitive.content)
-                assertEquals(
-                    Json.parseToJsonElement("""{"permission":"repo:write","action":"deny"}"""),
-                    body.getValue("grants").jsonArray.single(),
-                )
-            }
-        }
-    }
-
-    @Test
-    fun permissionReadsAndWritesUseTheServersActiveGrants() = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
-            // The server clock is behind the device and the server still reports an active grant.
-            val active =
-                """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"2000-01-01T01:00:00Z"}]}"""
-            server.enqueue(json(active))
-            server.enqueue(json(active))
-            val transport =
-                ApiTransport(
-                    server.url("/"),
-                    { "workspace-token" },
-                    version = "1.0.0",
-                    allowLoopbackCleartext = true,
-                )
-            transport.use {
-                val service = ConnectorService(transport) {}.conversation
-                val observed = service.grants("github")
-                val saved =
-                    service.patch("github", listOf("repo:read"), true, PermissionDuration.Hour)
-                val expected =
-                    mapOf(
-                        "repo:read" to
-                            ConnectorPermissionGrant(
-                                ConnectorFirewallPolicy.Allow,
-                                Instant.parse("2000-01-01T01:00:00Z"),
-                            ),
-                    )
-                assertEquals(listOf(expected, expected), listOf(observed, saved))
-            }
+                .use { transport -> block(server, ConnectorService(transport) {}.conversation) }
         }
     }
 

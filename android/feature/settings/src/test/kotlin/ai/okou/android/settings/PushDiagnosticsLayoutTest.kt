@@ -80,27 +80,14 @@ class PushDiagnosticsLayoutTest {
         compose.onNodeWithText("Not created").assertExists()
         compose.onNodeWithText("Registered").assertExists()
         compose.onNodeWithText("Skipped while workspace was in the foreground").assertExists()
-    }
-
-    @Test
-    fun registrationOutcomesRetainTheirDistinctMeaning() {
-        val events = mutableStateOf(PushDiagnosticSnapshot())
-        compose.setContent {
-            OkouTheme {
-                Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                    PushDiagnosticsContent(
-                        DevicePushStatus(true, true, R.string.settings_notifications_on),
-                        events.value,
-                    )
-                }
-            }
+        compose.runOnIdle {
+            device.value = DevicePushStatus(true, true, R.string.settings_notifications_on)
         }
         val registrationLabels =
             listOf(
                 PushRegistrationOutcome.NotRegistered to "Not registered",
                 PushRegistrationOutcome.PermissionDenied to "Blocked by system settings",
                 PushRegistrationOutcome.Unavailable to "Unavailable",
-                PushRegistrationOutcome.Registered to "Registered",
                 PushRegistrationOutcome.Failed to "Registration sync failed",
             )
         for ((outcome, label) in registrationLabels) {
@@ -112,28 +99,11 @@ class PushDiagnosticsLayoutTest {
             }
             compose.onNodeWithText(label).assertExists()
         }
-    }
-
-    @Test
-    fun receiptOutcomesRetainTheirDistinctMeaning() {
-        val events = mutableStateOf(PushDiagnosticSnapshot())
-        compose.setContent {
-            OkouTheme {
-                Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                    PushDiagnosticsContent(
-                        DevicePushStatus(true, true, R.string.settings_notifications_on),
-                        events.value,
-                    )
-                }
-            }
-        }
         val receiptLabels =
             listOf(
                 NotificationPostResult.Posted to "Posted to notification tray",
                 NotificationPostResult.Blocked to "Blocked by system settings",
                 NotificationPostResult.SessionRejected to "Skipped for current session",
-                NotificationPostResult.ForegroundSuppressed to
-                    "Skipped while workspace was in the foreground",
             )
         for ((outcome, label) in receiptLabels) {
             compose.runOnIdle {

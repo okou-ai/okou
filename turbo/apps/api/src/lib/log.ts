@@ -132,7 +132,7 @@ export function writeNativeTelemetry(
   event: Readonly<Record<string, unknown>>,
   level: TelemetryLevel = "info",
 ): void {
-  if (!currentRequestRuntime()?.nativeTelemetry) {
+  if (!currentRequestRuntime()) {
     return;
   }
 
@@ -487,7 +487,7 @@ function logToAxiom(level: Level, name: string, args: unknown[]): void {
 }
 
 export async function flushLogs(): Promise<void> {
-  if (currentRequestRuntime()?.nativeTelemetry) {
+  if (currentRequestRuntime()) {
     return;
   }
   const axiomLogger = getAxiomLogger();
@@ -504,7 +504,7 @@ export async function flushLogs(): Promise<void> {
 function createLogger(name: string): Logger {
   function log(level: Level, args: unknown[]): void {
     const shouldLog = loggerInstance.shouldLog(level);
-    if (currentRequestRuntime()?.nativeTelemetry) {
+    if (currentRequestRuntime()) {
       // Match the existing Axiom info threshold while retaining opt-in debug
       // console output. Emit only once: the runtime owns export and delivery.
       if (level !== Level.Debug || shouldLog) {

@@ -8,8 +8,8 @@
 // target's own certificate federation configuration. The shared Vercel env file
 // supplies GCP_LLM_PROJECT_ID and
 // GCP_FCM_SERVICE_ACCOUNT_EMAIL, never its OIDC provider for a Worker. Certificate provisioning and rotation are operator-owned.
-// CF_API_NATIVE_TELEMETRY=true requires preconfigured Axiom dev OTLP destination
-// slugs in CF_API_{LOGS,TRACES}_DESTINATION; otherwise those exports are optional.
+// Both native OTLP exports are required. Workflows supply the selected
+// environment's CF_API_{LOGS,TRACES}_DESTINATION slugs.
 // Account destination provisioning and credentials belong to their operator.
 // deploy reads the branch prepared by deploy-api; it never creates or migrates it.
 // deploy-production uses the existing production branch and requires ENV=production,
@@ -89,8 +89,8 @@ function packSecrets(runtime) {
     bytes += size;
   }
   if (part) parts.push(part);
-  // Reserve Hyperdrive, API_NATIVE_TELEMETRY, the part count and optional mTLS.
-  if (parts.length > 125 - Number(Boolean(runtime.GCP_MTLS_CERTIFICATE_CHAIN)))
+  // Reserve Hyperdrive, the part count and optional mTLS.
+  if (parts.length > 126 - Number(Boolean(runtime.GCP_MTLS_CERTIFICATE_CHAIN)))
     throw new Error("Runtime configuration exceeds the Worker binding budget");
   return {
     API_ENV_JSON_PARTS: String(parts.length),
@@ -429,30 +429,26 @@ async function main(mode) {
       !runtime.CLERK_PUBLISHABLE_KEY?.startsWith("pk_live_"))
   )
     throw new Error("Production Worker requires live Clerk keys");
+  // The destination selects the physical dataset for every record. A log
+  // attribute cannot redirect a production event out of a development sink.
+  const suffix = production ? "prod" : "dev";
+  if (runtime.AXIOM_DATASET_SUFFIX !== suffix)
+    throw new Error(
+      `Native telemetry requires an Axiom ${suffix} configuration`,
+    );
+  const destinations = {};
+  for (const kind of ["logs", "traces"]) {
+    const key = `CF_API_${kind.toUpperCase()}_DESTINATION`;
+    const slug = process.env[key];
+    if (slug !== `okou-api-${suffix}-${kind}`)
+      throw new Error(
+        `Native telemetry requires a valid ${key} slug for ${suffix} ${kind}`,
+      );
+    destinations[kind] = slug;
+  }
   const googleCertificates = googleCertificateBinding(runtime);
   if (production && googleCertificates.length !== 1)
     throw new Error("Production Worker requires Google certificate federation");
-  const nativeTelemetry = process.env.CF_API_NATIVE_TELEMETRY === "true";
-  if (nativeTelemetry && !ref.startsWith("pr-"))
-    throw new Error("Native telemetry validation requires a PR preview");
-  const exports = {
-    logs: process.env.CF_API_LOGS_DESTINATION,
-    traces: process.env.CF_API_TRACES_DESTINATION,
-  };
-  if (nativeTelemetry) {
-    if (runtime.AXIOM_DATASET_SUFFIX !== "dev")
-      throw new Error(
-        "Native preview telemetry requires an Axiom dev configuration",
-      );
-    // Validate before building or changing Hyperdrive. CI only references
-    // operator-provisioned destinations; it never manages their credentials.
-    for (const kind of ["logs", "traces"]) {
-      if (!/^[a-z0-9-]+$/.test(exports[kind] ?? ""))
-        throw new Error(
-          `Native preview telemetry requires a valid CF_API_${kind.toUpperCase()}_DESTINATION slug`,
-        );
-    }
-  }
   const subdomain = (await cf("GET", "/workers/subdomain"))?.subdomain;
   if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(subdomain))
     throw new Error("Invalid Workers subdomain");
@@ -500,10 +496,6 @@ async function main(mode) {
     rawConfig.no_bundle !== true
   )
     throw new Error("Unexpected API Worker entrypoint");
-  if (!exports.traces)
-    console.log(
-      "::notice::Native Worker tracing enabled; Axiom export requires the CF_API_TRACES_DESTINATION repository variable and an account OTLP destination",
-    );
   const generated = {
     ...rawConfig,
     name: names.worker,
@@ -512,7 +504,6 @@ async function main(mode) {
     workers_dev: true,
     preview_urls: false,
     triggers: { crons: [] },
-    vars: { API_NATIVE_TELEMETRY: String(nativeTelemetry) },
     env: {},
     hyperdrive: [{ binding: "HYPERDRIVE", id: hyperdrive.id }],
     mtls_certificates: googleCertificates,
@@ -521,12 +512,12 @@ async function main(mode) {
       logs: {
         enabled: true,
         head_sampling_rate: 1,
-        destinations: exports.logs ? [exports.logs] : [],
+        destinations: [destinations.logs],
       },
       traces: {
         enabled: true,
         head_sampling_rate: 1,
-        destinations: exports.traces ? [exports.traces] : [],
+        destinations: [destinations.traces],
       },
     },
   };
@@ -579,7 +570,7 @@ async function main(mode) {
     if (process.env.GITHUB_STEP_SUMMARY)
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `API Worker ${production ? "production" : "preview"}: ${url}\n\nSource: \`${runtime.GIT_COMMIT_SHA}\`\n\nNative Axiom export: ${nativeTelemetry}\n`,
+        `API Worker ${production ? "production" : "preview"}: ${url}\n\nSource: \`${runtime.GIT_COMMIT_SHA}\`\n\nNative OTLP destinations: ${destinations.logs}, ${destinations.traces}\n`,
       );
   } finally {
     fs.rmSync(generatedPath, { force: true });

@@ -7,7 +7,6 @@
     <string name="controls_stop">चल रहा काम रोकें</string>
     <string name="controls_stop_failed">कार्य रोका नहीं जा सका।</string>
     <string name="settings">सेटिंग</string>
-    <string name="retry">फिर से कोशिश करें</string>
     <string name="auth_preparing_workspace">आपका कार्यक्षेत्र तैयार हो रहा है…</string>
     <string name="auth_choose_workspace">अपना कार्यक्षेत्र चुनें</string>
     <string name="auth_no_workspace">अभी कोई सुलभ कार्यक्षेत्र नहीं है</string>
@@ -37,7 +36,6 @@
     <string name="composer_new_project">इस प्रोजेक्ट में नई चैट</string>
     <string name="composer_message">संदेश</string>
     <string name="composer_empty_prompt">मैं कैसे मदद कर सकता हूँ?</string>
-    <string name="composer_send">भेजें</string>
     <string name="composer_send_to">यहाँ भेजें</string>
     <string name="composer_use_project_name">इस नाम का उपयोग करें</string>
     <string name="composer_project_target_unavailable">यह प्रोजेक्ट उपलब्ध नहीं है। कोई दूसरा गंतव्य चुनें।</string>
@@ -103,7 +101,6 @@
     <string name="conversation_browser_session_loading">ब्राउज़र की जानकारी लोड हो रही है…</string>
     <string name="banking_title">व्यक्तिगत बैंकिंग ऐक्सेस</string>
     <string name="banking_scope">केवल पढ़ने का ऐक्सेस · ऑटोमेशन बंद</string>
-    <string name="conversation_action_check_status">स्थिति जाँचें</string>
     <string name="banking_connect">बैंक कनेक्ट करें</string>
     <string name="banking_review">खाते चुनें</string>
     <string name="banking_manage">प्रबंधित करें</string>

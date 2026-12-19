@@ -31,6 +31,9 @@ private const val DEFAULT_QUERY_TEMPLATE = "{{secret}}"
 private const val SECRET_SHORT_PLACEHOLDER = "{{secret}}"
 private const val SECRET_FULL_PLACEHOLDER = "{{secrets.secret}}"
 
+internal fun expandedInjectionTemplateLength(rawTemplate: String): Int =
+    rawTemplate.replace(SECRET_SHORT_PLACEHOLDER, SECRET_FULL_PLACEHOLDER).length
+
 private val SECRET_FIELD_TEMPLATE_REGEX = Regex("""\{\{\s*secrets\.secret\s*\}\}""")
 private val WHITESPACE_SPLIT_REGEX = Regex("""\s+""")
 private val KNOWN_OAUTH_PARAM_KEYS = setOf("access_type", "audience", "prompt", "resource")
@@ -242,6 +245,17 @@ private constructor(
                 current.tokenEndpointAuthMethod == oauthClientAuth
         }
 
+    val requiresClientSecretReentry: Boolean by
+        derivedStateOf(structuralEqualityPolicy()) {
+            val current = baseline?.oauthConfig ?: return@derivedStateOf false
+            authMode == CustomConnectorAuthMode.OAuth &&
+                oauthClientAuth != CustomConnectorOAuthTokenEndpointAuthMethod.None &&
+                current.tokenEndpointAuthMethod !=
+                    CustomConnectorOAuthTokenEndpointAuthMethod.None &&
+                !canKeepStoredClientSecret &&
+                oauthClientSecret.text.toString().trim().isEmpty()
+        }
+
     val hasRawChanges: Boolean by
         derivedStateOf(structuralEqualityPolicy()) { currentRawSnapshot() != initialRawSnapshot }
 
@@ -285,15 +299,11 @@ private constructor(
                     val rowsValid = injections.all { row ->
                         val trimmedKey = row.nameState.text.toString().trim()
                         val rawTemplate = row.valueTemplateState.text.toString()
-                        val expandedTemplate =
-                            rawTemplate.replace(
-                                SECRET_SHORT_PLACEHOLDER,
-                                SECRET_FULL_PLACEHOLDER,
-                            )
                         trimmedKey.isNotEmpty() &&
                             trimmedKey.length <= CUSTOM_CONNECTOR_INJECTION_NAME_LIMIT &&
                             rawTemplate.trim().isNotEmpty() &&
-                            expandedTemplate.length <= CUSTOM_CONNECTOR_INJECTION_TEMPLATE_LIMIT
+                            expandedInjectionTemplateLength(rawTemplate) <=
+                                CUSTOM_CONNECTOR_INJECTION_TEMPLATE_LIMIT
                     }
                     rowsValid && hasSecretPlaceholder && !hasDuplicateInjections
                 }
@@ -353,6 +363,9 @@ private constructor(
             return
         }
         if (authMode != nextMode) {
+            if (authMode == CustomConnectorAuthMode.OAuth) {
+                clearSensitiveInput()
+            }
             authMode = nextMode
         }
     }
@@ -361,11 +374,17 @@ private constructor(
         iconDataUrl = dataUrl
     }
 
+    fun clearSensitiveInput() {
+        if (oauthClientSecret.text.isNotEmpty()) {
+            oauthClientSecret.edit { replace(0, length, "") }
+        }
+    }
+
     fun selectOAuthClientAuth(nextMethod: CustomConnectorOAuthTokenEndpointAuthMethod) {
         oauthClientAuth = nextMethod
         if (nextMethod == CustomConnectorOAuthTokenEndpointAuthMethod.None) {
             oauthPkce = CustomConnectorOAuthPkceMethod.S256
-            oauthClientSecret.edit { replace(0, length, "") }
+            clearSensitiveInput()
         }
     }
 

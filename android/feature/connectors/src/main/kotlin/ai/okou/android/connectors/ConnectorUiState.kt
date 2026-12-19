@@ -35,7 +35,43 @@ enum class ConnectorProblem {
     AuthorizationUnconfirmed,
     VerificationPending,
     VerificationNetwork,
+    AutomaticOAuthAuthenticationResponseInvalid,
+    AutomaticOAuthDiscoveryInvalid,
+    AutomaticOAuthAuthorizationUnsupported,
+    AutomaticOAuthClientRegistrationUnavailable,
+    AutomaticOAuthClientRegistrationRejected,
+    AutomaticOAuthClientRegistrationInvalid,
+    AutomaticOAuthClientRegistrationConflict,
+    AutomaticOAuthUnsafeUrl,
+    AutomaticOAuthProviderUnavailable,
+    AutomaticOAuthBindingChanged,
 }
+
+internal val ConnectorProblem.isError: Boolean
+    get() =
+        when (this) {
+            ConnectorProblem.AuthorizationIncomplete,
+            ConnectorProblem.AuthorizationUnconfirmed,
+            ConnectorProblem.VerificationPending,
+            ConnectorProblem.VerificationNetwork -> false
+            ConnectorProblem.Failed,
+            ConnectorProblem.Network,
+            ConnectorProblem.ConnectorUnavailable,
+            ConnectorProblem.BrowserUnavailable,
+            ConnectorProblem.DeviceAuthorizationDenied,
+            ConnectorProblem.DeviceCodeExpired,
+            ConnectorProblem.DeviceAuthorizationFailed,
+            ConnectorProblem.AutomaticOAuthAuthenticationResponseInvalid,
+            ConnectorProblem.AutomaticOAuthDiscoveryInvalid,
+            ConnectorProblem.AutomaticOAuthAuthorizationUnsupported,
+            ConnectorProblem.AutomaticOAuthClientRegistrationUnavailable,
+            ConnectorProblem.AutomaticOAuthClientRegistrationRejected,
+            ConnectorProblem.AutomaticOAuthClientRegistrationInvalid,
+            ConnectorProblem.AutomaticOAuthClientRegistrationConflict,
+            ConnectorProblem.AutomaticOAuthUnsafeUrl,
+            ConnectorProblem.AutomaticOAuthProviderUnavailable,
+            ConnectorProblem.AutomaticOAuthBindingChanged -> true
+        }
 
 enum class ConnectorResult {
     Authorized,
@@ -50,6 +86,7 @@ data class ConnectorAction(
     val busy: Boolean = false,
     val authorization: ConnectorAuthorization? = null,
     val browserOpened: Boolean = false,
+    val googleNativeLaunched: Boolean = false,
     val problem: ConnectorProblem? = null,
     val result: ConnectorResult? = null,
     val startsAuthorization: Boolean = false,

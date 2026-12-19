@@ -99,11 +99,19 @@ export const builtinConnectorOauthStartResponseSchema = object({
   nativeCallbackUrl: string().optional(),
   connectionId: uuid().optional(),
   oauthAttemptId: uuid(),
-  nativeAppAuthorization: object({
-    provider: zEnum(["strava", "tiktok", "dropbox", "spotify"]),
-    callbackUrl: string().optional(),
-    exchangeUrl: string().optional(),
-  }).optional(),
+  nativeAppAuthorization: discriminatedUnion("provider", [
+    object({
+      provider: zEnum(["strava", "tiktok", "dropbox", "spotify"]),
+      callbackUrl: string().optional(),
+      exchangeUrl: string().optional(),
+    }),
+    object({
+      provider: literal("google"),
+      serverClientId: string(),
+      scopes: array(string()).min(1),
+      state: string(),
+    }),
+  ]).optional(),
 });
 
 export type BuiltinConnectorOauthStartResponse = zInfer<

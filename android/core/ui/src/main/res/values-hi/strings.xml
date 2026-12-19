@@ -56,4 +56,9 @@
     <string name="conversation_action_continue">जारी रखें</string>
     <string name="composer_sending">भेजा जा रहा है…</string>
     <string name="access_duration">एक्सेस की अवधि</string>
+    <string name="retry">फिर से कोशिश करें</string>
+    <string name="composer_send">भेजें</string>
+    <string name="conversation_action_check_status">स्थिति जाँचें</string>
+    <string name="chat_project_checking">जाँच हो रही है…</string>
+    <string name="settings_account_reconnect">दोबारा कनेक्ट करना होगा</string>
 </resources>

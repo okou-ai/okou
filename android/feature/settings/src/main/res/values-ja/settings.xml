@@ -40,7 +40,6 @@
     <string name="settings_accounts_web_manage">Web でモデルアカウントを管理</string>
     <string name="settings_accounts_web_reconnect">Web で再接続</string>
     <string name="settings_model_account_fallback">アカウント %1$d</string>
-    <string name="settings_account_reconnect">再接続が必要</string>
     <string name="settings_account_switching">切り替え中…</string>
     <string name="settings_account_switch_failed">モデルアカウントを切り替えられませんでした。</string>
     <string name="settings_account_reset_title">使用量をリセットしますか？</string>

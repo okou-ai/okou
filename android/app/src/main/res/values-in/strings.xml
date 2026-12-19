@@ -7,7 +7,6 @@
     <string name="controls_stop">Hentikan pekerjaan berjalan</string>
     <string name="controls_stop_failed">Tugas tidak dapat dihentikan.</string>
     <string name="settings">Setelan</string>
-    <string name="retry">Coba lagi</string>
     <string name="auth_preparing_workspace">Menyiapkan ruang kerja Anda…</string>
     <string name="auth_choose_workspace">Pilih ruang kerja</string>
     <string name="auth_no_workspace">Belum ada ruang kerja yang dapat diakses</string>
@@ -37,7 +36,6 @@
     <string name="composer_new_project">Chat baru di Proyek ini</string>
     <string name="composer_message">Pesan</string>
     <string name="composer_empty_prompt">Ada yang bisa saya bantu?</string>
-    <string name="composer_send">Kirim</string>
     <string name="composer_send_to">Kirim ke</string>
     <string name="composer_use_project_name">Gunakan nama ini</string>
     <string name="composer_project_target_unavailable">Proyek ini tidak tersedia. Pilih tujuan lain.</string>
@@ -102,7 +100,6 @@
     <string name="conversation_browser_session_loading">Memuat detail browser…</string>
     <string name="banking_title">Akses perbankan pribadi</string>
     <string name="banking_scope">Hanya baca · Otomatisasi nonaktif</string>
-    <string name="conversation_action_check_status">Periksa status</string>
     <string name="banking_connect">Hubungkan bank</string>
     <string name="banking_review">Pilih rekening</string>
     <string name="banking_manage">Kelola</string>

@@ -15,16 +15,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = ForYouRootApplication::class, sdk = [35])
+@Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ForYouFeedbackRootTest : ForYouRootFixture() {
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun theLastFeedbackReasonCanBeSubmittedAgainWhileTheErrorIsVisible() =
         resubmitLastFeedbackReason(keepCancelFixed = true)
 
@@ -41,7 +39,6 @@ class ForYouFeedbackRootTest : ForYouRootFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun busyFeedbackSubmissionShowsOverlayProgressWithoutMovingCancel() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -58,29 +55,15 @@ class ForYouFeedbackRootTest : ForYouRootFixture() {
         reason.performScrollTo().assertIsDisplayed()
         val initialCancel = cancel.assertIsDisplayed().getUnclippedBoundsInRoot()
         progress.assertDoesNotExist()
-        try {
+        releaseLatches(release) {
             reason.performTouchInput { click() }
             compose.waitUntil(10_000) { started.count == 0L }
             compose.waitUntil(10_000) { progress.fetchSemanticsNodeOrNull() != null }
             progress.assertIsDisplayed()
             assertEquals(initialCancel, cancel.assertIsDisplayed().getUnclippedBoundsInRoot())
-        } finally {
-            release.countDown()
         }
         awaitText(NEXT_SUGGESTION_TITLE)
         progress.assertDoesNotExist()
-    }
-
-    private fun withLargeText(check: () -> Unit) {
-        val fontScale = RuntimeEnvironment.getFontScale()
-        try {
-            RuntimeEnvironment.setFontScale(2f)
-            compose.activityRule.scenario.recreate()
-            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
-            check()
-        } finally {
-            RuntimeEnvironment.setFontScale(fontScale)
-        }
     }
 
     private fun resubmitLastFeedbackReason(keepCancelFixed: Boolean) {
@@ -100,7 +83,7 @@ class ForYouFeedbackRootTest : ForYouRootFixture() {
         assertEquals(1, fixture.feedback.size)
         if (!failure.isDisplayed()) failure.performScrollTo()
         failure.assertIsDisplayed()
-        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
         if (cancelBounds == null) {
             if (!cancel.isDisplayed()) cancel.performScrollTo()
             cancel.assertIsDisplayed()

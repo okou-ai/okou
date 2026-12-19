@@ -22,7 +22,6 @@ import ai.okou.android.api.generated.HistoryCatchUpRequestItem
 import ai.okou.android.api.generated.HistoryRowsQueryVariant1
 import ai.okou.android.api.generated.HistoryRowsQueryVariant2
 import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.MailReviewItem
 import ai.okou.android.api.generated.MarkAllReadRequest
 import ai.okou.android.api.generated.MoveThreadToProjectRequest
 import ai.okou.android.api.generated.Organization
@@ -35,7 +34,6 @@ import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.RunActivityRequest
 import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.api.generated.SaveWorkspaceDraft
-import ai.okou.android.api.generated.SendMailDraftsRequest
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
@@ -45,21 +43,13 @@ import ai.okou.android.api.generated.historyRows
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.ServerDraftTarget
 import java.io.Closeable
-import java.io.File
 import kotlin.time.Duration
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.trySendBlocking
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
 import okhttp3.MultipartBody
-import okhttp3.ResponseBody
 import retrofit2.Response
 
 /** Lazy, origin-bound canonical API client backed by a shared or owned [ApiTransport]. */
@@ -377,93 +367,6 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun <T> write(request: suspend CanonicalApi.(String) -> Response<T>): T =
         write(200, request)
-
-    suspend fun getMailDraft(id: String) = read { mailDraft(it, id) }
-
-    suspend fun getMailDraftBatch(id: String) = read { mailDraftBatch(it, id) }
-
-    suspend fun reviewMailDraftBatch(id: String, onItem: suspend (MailReviewItem) -> Unit) {
-        coroutineScope {
-            val items = Channel<MailReviewItem>(Channel.BUFFERED)
-            val producer = launch {
-                var failure: Throwable? = null
-                try {
-                    read { token ->
-                        val request = reviewMailDraftBatch(token, id).request()
-                        transport.executeRead(request) { response ->
-                            if (response.code != 200) throw ApiFailure.IncompatibleResponse()
-                            val source = checkNotNull(response.body).source()
-                            while (true) {
-                                val line = source.readUtf8Line() ?: break
-                                if (line.isBlank()) continue
-                                val item =
-                                    transport.json.decodeFromString(
-                                        MailReviewItem.serializer(),
-                                        line,
-                                    )
-                                if (items.trySendBlocking(item).isClosed) break
-                            }
-                            Response.success(Unit)
-                        }
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: ApiFailure) {
-                    failure = error
-                } finally {
-                    items.close(failure)
-                }
-            }
-            try {
-                for (item in items) {
-                    onItem(item)
-                }
-            } finally {
-                items.cancel()
-                producer.cancel()
-            }
-        }
-    }
-
-    suspend fun submitMailDraft(id: String) = write { sendMailDraft(it, id) }
-
-    suspend fun submitMailDrafts(ids: List<String>) = write {
-        sendMailDrafts(it, SendMailDraftsRequest(ids))
-    }
-
-    suspend fun discardMailDraft(id: String) = writeNoContent { deleteMailDraft(it, id) }
-
-    suspend fun getMailDraftPart(id: String, partId: String, limit: Long): ByteArray =
-        readMailDraftPart(id, partId, limit) { it.bytes() }
-
-    suspend fun copyMailDraftPart(id: String, partId: String, file: File, limit: Long) {
-        withContext(transport.dispatcher) {
-            file.outputStream().use { output ->
-                readMailDraftPart(id, partId, limit) { body -> body.byteStream().copyTo(output) }
-            }
-        }
-    }
-
-    private suspend fun <T> readMailDraftPart(
-        id: String,
-        partId: String,
-        limit: Long,
-        consume: (ResponseBody) -> T,
-    ): T = read { token ->
-        val request = mailDraftPart(token, id, partId).request()
-        // Keep cancellation active while the binary body is being consumed.
-        transport.executeRead(request) { response ->
-            if (response.code != 200) throw ApiFailure.IncompatibleResponse()
-            val body = checkNotNull(response.body)
-            val result =
-                try {
-                    body.bounded(limit).use(consume)
-                } catch (_: ResponseLimitExceeded) {
-                    throw ApiFailure.IncompatibleResponse()
-                }
-            Response.success(result)
-        }
-    }
 
     private suspend fun <T> write(
         success: Int,

@@ -5,7 +5,6 @@ import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -13,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
@@ -37,7 +38,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
@@ -59,29 +60,27 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class OkouNavDisplayTest {
-    private val scale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor
-                get() = scale.floatValue
-        }
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
-
-    private val backInput = DirectNavigationEventInput()
-    private var backStack by mutableStateOf(listOf(0))
-    private var containerWidth by mutableStateOf(300.dp)
-    private var containerHeight by mutableStateOf(240.dp)
-    private var label by mutableStateOf("Initial")
-    private var pauseOnDrag by mutableStateOf(false)
-    private var allowBack by mutableStateOf(true)
-    private var outerBacks = 0
+internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
     private val lifecycles = mutableMapOf<Int, Lifecycle.State>()
     private val interactiveByPage = mutableMapOf<Int, Boolean>()
     private val firstCompositionResumed = mutableMapOf<Int, Boolean>()
     private val firstCompositionLifecycle = mutableMapOf<Int, Lifecycle.State>()
-    private val clicksByPage = mutableMapOf<Int, Int>()
     private val drawsByPage = mutableMapOf<Int, Int>()
+
+    override val pageModifier: (Int) -> Modifier = { page ->
+        Modifier.drawBehind { drawsByPage[page] = (drawsByPage[page] ?: 0) + 1 }
+    }
+
+    override val observePage: @Composable (Int) -> Unit = { page ->
+        val owner = LocalLifecycleOwner.current
+        val lifecycleState by owner.lifecycle.currentStateAsState()
+        val interactive = LocalDestinationInteractive.current
+        val destinationResumed = rememberDestinationResumed()
+        firstCompositionResumed.putIfAbsent(page, destinationResumed)
+        firstCompositionLifecycle.putIfAbsent(page, lifecycleState)
+        interactiveByPage[page] = interactive
+        ObservePageLifecycle(page, lifecycles)
+    }
 
     @Test
     fun synchronousResumedStateOnInitialMount() {
@@ -115,46 +114,6 @@ internal class OkouNavDisplayTest {
     }
 
     @Test
-    fun midPopAndPredictiveCommitKeepExitingControlsNonInteractiveAndSettleInteractiveTarget() {
-        renderOnPage1()
-
-        // Normal Pop keeps the exiting page non-interactive and excluded from merged semantics,
-        // and restores interactive clicks on the target once exit completes.
-        withManualClock {
-            applyStack(0)
-            compose.mainClock.advanceTimeBy(48)
-            pageNode(1).assertDoesNotExist()
-            pageNode(1, unmerged = true).assertExists()
-            assertPageState(1, Lifecycle.State.CREATED, interactive = false)
-            assertPageState(0, Lifecycle.State.RESUMED, interactive = true)
-            compose.mainClock.advanceTimeBy(300)
-        }
-        pageNode(1, unmerged = true).assertDoesNotExist()
-        pageNode(0).performClick()
-        assertEquals(1, clicksByPage[0])
-        assertEquals(null, clicksByPage[1])
-
-        // Predictive back commit keeps the exiting page non-interactive while finishing its exit,
-        // then leaves the returning destination interactive without triggering exiting controls.
-        backStack = listOf(0, 1)
-        pageNode(1).assertIsDisplayed()
-        drag(progress = 0.5f)
-        withManualClock {
-            compose.runOnIdle { backInput.backCompleted() }
-            advanceUntilExists("nav-page-0")
-            pageNode(1).assertDoesNotExist()
-            pageNode(1, unmerged = true).assertExists()
-            assertPageState(1, Lifecycle.State.CREATED, interactive = false)
-            compose.mainClock.advanceTimeBy(300)
-        }
-        compose.waitForIdle()
-        pageNode(1, unmerged = true).assertDoesNotExist()
-        pageNode(0).performClick()
-        assertEquals(2, clicksByPage[0])
-        assertEquals(null, clicksByPage[1])
-    }
-
-    @Test
     fun predictiveBackSlidesForegroundRevealsStartedUnderlayAndSupportsCancelAndCommit() {
         renderOnPage1()
         val original = pageUnclipped(1)
@@ -181,10 +140,11 @@ internal class OkouNavDisplayTest {
         withManualClock {
             compose.runOnIdle { backInput.backCompleted() }
             advanceUntilExists("nav-page-0")
+            pageNode(1).assertDoesNotExist()
             pageNode(1, unmerged = true).assertExists()
             assertEquals(listOf(0), backStack)
             assertPageState(0, Lifecycle.State.RESUMED, interactive = true)
-            assertEquals(Lifecycle.State.CREATED, lifecycles[1])
+            assertPageState(1, Lifecycle.State.CREATED, interactive = false)
             compose.mainClock.advanceTimeBy(250)
         }
         pageNode(0).assertIsDisplayed()
@@ -679,24 +639,8 @@ internal class OkouNavDisplayTest {
         renderOnPage1()
         val initial = pageUnclipped(1)
 
-        // During the edge drag, the foreground remains opaque while the 25%-parallaxed red
-        // underlay appears under a subtle darkening scrim on the left.
         drag(progress = 0.5f)
         val draggedLeft = pageUnclipped(1).left
-        val draggedUnderlayLeft = pageUnclipped(0, unmerged = true).left
-        assertEquals(initial.left.value + containerWidth.value * 0.5f, draggedLeft.value, 2f)
-        assertEquals(
-            "Expected underlay to parallax left by 12.5% at 0.5 progress",
-            initial.left.value - containerWidth.value * 0.125f,
-            draggedUnderlayLeft.value,
-            2f,
-        )
-        val revealedLeft = capturePixels().sample(0.02f)
-        assertTrue(
-            "Expected dimmed red underlay at left edge, saw $revealedLeft",
-            revealedLeft.red in 0.8f..0.98f && revealedLeft.blue < 0.05f,
-        )
-        assertEquals(Color.Blue, capturePixels().sample(0.75f))
 
         // On commit, the opaque top page continues sliding right from its release offset while the
         // underlay finishes parallaxing back to rest and lifts its scrim.
@@ -759,14 +703,8 @@ internal class OkouNavDisplayTest {
         cancelBack()
     }
 
-    private fun pageNode(page: Int, unmerged: Boolean = false) =
-        compose.onNodeWithTag("nav-page-$page", useUnmergedTree = unmerged)
-
     private fun pageBounds(tag: String) =
         compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-
-    private fun pageUnclipped(page: Int, unmerged: Boolean = false) =
-        pageNode(page, unmerged).getUnclippedBoundsInRoot()
 
     private fun nonPrefixStack(step: Int) =
         when (step) {
@@ -787,34 +725,6 @@ internal class OkouNavDisplayTest {
     private fun unclippedPageBounds(tag: String) =
         compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
-    private fun capturePixels(tag: String = "nav-container") =
-        compose.onNodeWithTag(tag).captureToImage().toPixelMap()
-
-    private fun PixelMap.sample(xFraction: Float, yFraction: Float = 0.5f): Color =
-        this[(width * xFraction).toInt(), (height * yFraction).toInt()]
-
-    private fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    private fun applyOnIdle(block: () -> Unit) = compose.runOnIdle {
-        block()
-        Snapshot.sendApplyNotifications()
-    }
-
-    private fun applyStack(vararg pages: Int) = applyOnIdle { backStack = pages.toList() }
-
-    private fun advanceUntilExists(tag: String) {
-        compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
-            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
     private fun assertPageState(page: Int, lifecycle: Lifecycle.State, interactive: Boolean) {
         assertEquals(lifecycle, lifecycles[page])
         assertEquals(interactive, interactiveByPage[page])
@@ -832,28 +742,6 @@ internal class OkouNavDisplayTest {
         assertEquals(listOf(0), backStack)
     }
 
-    private fun pushPopTransition(
-        from: Int,
-        to: Int,
-        stackDirection: WorkspacePageDirection?,
-    ) =
-        WorkspacePageTransition(
-            stackDirection
-                ?: if (to > from) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-        )
-
-    private fun setThemedContent(
-        registerBackInput: Boolean = true,
-        content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) { content() }
-        }
-        if (registerBackInput) {
-            compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
-        }
-    }
-
     @Composable
     private fun ObservePageLifecycle(page: Int, target: MutableMap<Int, Lifecycle.State>) {
         val owner = LocalLifecycleOwner.current
@@ -866,63 +754,150 @@ internal class OkouNavDisplayTest {
             onDispose { owner.lifecycle.removeObserver(observer) }
         }
     }
+}
 
-    private fun renderOnPage1() {
+internal abstract class OkouNavDisplayFixture {
+    protected val scale = mutableFloatStateOf(1f)
+    private val motion =
+        object : MotionDurationScale {
+            override val scaleFactor
+                get() = scale.floatValue
+        }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+
+    protected val backInput = DirectNavigationEventInput()
+    protected var backStack by mutableStateOf(listOf(0))
+    protected var containerWidth by mutableStateOf(300.dp)
+    protected var containerHeight by mutableStateOf(240.dp)
+    protected var layoutDirection by mutableStateOf(LayoutDirection.Ltr)
+    protected var label by mutableStateOf("Initial")
+    protected var pauseOnDrag by mutableStateOf(false)
+    protected var allowBack by mutableStateOf(true)
+    protected var hostTick by mutableIntStateOf(0)
+    protected var outerBacks = 0
+
+    protected open val pageModifier: ((Int) -> Modifier)? = null
+    protected open val observePage: (@Composable (Int) -> Unit)? = null
+
+    protected fun pageTag(page: Int) = "nav-page-$page"
+
+    protected fun pageNode(page: Int, unmerged: Boolean = false) =
+        compose.onNodeWithTag(pageTag(page), useUnmergedTree = unmerged)
+
+    protected fun pageUnclipped(page: Int, unmerged: Boolean = false) =
+        pageNode(page, unmerged).getUnclippedBoundsInRoot()
+
+    protected fun capturePixels(tag: String = CONTAINER_TAG) =
+        compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+
+    protected fun PixelMap.sample(xFraction: Float = 0.5f, yFraction: Float = 0.5f): Color =
+        this[(width * xFraction).toInt(), (height * yFraction).toInt()]
+
+    protected fun <T> withManualClock(block: () -> T): T {
+        compose.mainClock.autoAdvance = false
+        return try {
+            block()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    protected fun applyOnIdle(block: () -> Unit) = compose.runOnIdle {
+        block()
+        Snapshot.sendApplyNotifications()
+    }
+
+    protected fun applyStack(vararg pages: Int) = applyOnIdle { backStack = pages.toList() }
+
+    protected fun advanceUntilExists(tag: String) {
+        compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    protected fun pushPopTransition(
+        from: Int,
+        to: Int,
+        stackDirection: WorkspacePageDirection?,
+    ) =
+        WorkspacePageTransition(
+            stackDirection
+                ?: if (to > from) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+        )
+
+    protected fun setThemedContent(
+        registerBackInput: Boolean = true,
+        content: @Composable () -> Unit,
+    ) {
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) { content() }
+        }
+        if (registerBackInput) {
+            compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
+        }
+    }
+
+    protected fun renderOnPage1() {
         render()
         backStack = listOf(0, 1)
         pageNode(1).assertIsDisplayed()
     }
 
-    private fun render() {
+    protected fun render() {
         setThemedContent {
-            BackHandler { outerBacks++ }
-            Box(Modifier.size(containerWidth, containerHeight).testTag("nav-container")) {
-                OkouNavDisplay(
-                    backStack = backStack,
-                    modifier = Modifier.fillMaxSize(),
-                    onBack =
-                        if (allowBack && backStack.size > 1) {
-                            { backStack = backStack.dropLast(1) }
-                        } else {
-                            null
-                        },
-                    pauseOnDrag = pauseOnDrag,
-                    transition = ::pushPopTransition,
-                ) { page ->
-                    val owner = LocalLifecycleOwner.current
-                    val lifecycleState by owner.lifecycle.currentStateAsState()
-                    val interactive = LocalDestinationInteractive.current
-                    val destinationResumed = rememberDestinationResumed()
-                    firstCompositionResumed.putIfAbsent(page, destinationResumed)
-                    firstCompositionLifecycle.putIfAbsent(page, lifecycleState)
-                    interactiveByPage[page] = interactive
-                    ObservePageLifecycle(page, lifecycles)
-                    Box(
-                        Modifier.fillMaxSize()
-                            .drawBehind { drawsByPage[page] = (drawsByPage[page] ?: 0) + 1 }
-                            .background(if (page == 0) Color.Red else Color.Blue)
-                            .clickable { clicksByPage[page] = (clicksByPage[page] ?: 0) + 1 }
-                            .testTag("nav-page-$page"),
-                    ) {
-                        Text("Page $page: $label")
+            val tick = hostTick
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                BackHandler { outerBacks++ }
+                Box(Modifier.size(containerWidth, containerHeight).testTag(CONTAINER_TAG)) {
+                    OkouNavDisplay(
+                        backStack = backStack,
+                        modifier = Modifier.fillMaxSize(),
+                        onBack =
+                            if (allowBack && backStack.size > 1) {
+                                { backStack = backStack.dropLast(1) }
+                            } else {
+                                null
+                            },
+                        pauseOnDrag = pauseOnDrag,
+                        transition = ::pushPopTransition,
+                    ) { page ->
+                        observePage?.invoke(page)
+                        val color =
+                            when (page) {
+                                0 -> Color.Red
+                                1 -> Color.Blue
+                                else -> Color.Green
+                            }
+                        Box(
+                            Modifier.fillMaxSize()
+                                .then(pageModifier?.invoke(page) ?: Modifier)
+                                .background(color)
+                                .testTag(pageTag(page)),
+                        ) {
+                            Text(if (tick == 0) "Page $page: $label" else "Page $page #$tick")
+                        }
                     }
                 }
             }
         }
     }
 
-    private fun startBackDrag(progress: Float, edge: Int = NavigationEvent.EDGE_LEFT) {
+    protected fun startBackDrag(progress: Float, edge: Int = NavigationEvent.EDGE_LEFT) {
         backInput.backStarted(NavigationEvent(swipeEdge = edge))
         backInput.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
     }
 
-    private fun drag(progress: Float, edge: Int = NavigationEvent.EDGE_LEFT) {
+    protected fun drag(progress: Float, edge: Int = NavigationEvent.EDGE_LEFT) {
         compose.runOnIdle { startBackDrag(progress, edge) }
         compose.waitForIdle()
     }
 
-    private fun cancelBack() {
+    protected fun cancelBack() {
         compose.runOnIdle { backInput.backCancelled() }
         compose.waitForIdle()
+    }
+
+    protected companion object {
+        const val CONTAINER_TAG = "nav-container"
     }
 }

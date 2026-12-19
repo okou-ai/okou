@@ -134,6 +134,7 @@ import {
   builtinConnectorOauthStartContract,
   builtinConnectorOpenIdStartContract,
 } from "../contracts/connectors";
+import { builtinConnectorsSlugCallbackContract } from "../contracts/connectors-slug-callback";
 import {
   customConnectorAuthModeSchema,
   customConnectorByIdContract,
@@ -157,6 +158,7 @@ export type KotlinApiDomain =
   | "core"
   | "artifacts"
   | "connectors"
+  | "mail"
   | "push"
   | "remote-devices"
   | "settings"
@@ -168,6 +170,8 @@ export interface KotlinRouteBinding {
   readonly name: string;
   readonly response: string;
   readonly request?: string;
+  /** Native query projection when the canonical route accepts additional provider parameters. */
+  readonly querySchema?: ZodType;
   readonly route: {
     readonly method: string;
     readonly path: string;
@@ -259,6 +263,14 @@ const historyReadBindings = [
     route: chatThreadMarkReadContract.markRead,
   },
 ] satisfies readonly KotlinRouteBinding[];
+
+const connectorOauthCallbackQuerySchema = object({
+  code: builtinConnectorsSlugCallbackContract.callback.query.shape.code.unwrap(),
+  state:
+    builtinConnectorsSlugCallbackContract.callback.query.shape.state.unwrap(),
+  responseMode:
+    builtinConnectorsSlugCallbackContract.callback.query.shape.responseMode.unwrap(),
+});
 
 const connectorBindings = [
   {
@@ -369,6 +381,13 @@ const connectorBindings = [
     response: "ConnectorOauthStart",
     request: "ConnectorOauthStartRequest",
     route: builtinConnectorOauthStartContract.start,
+  },
+  {
+    name: "connectorOauthCallback",
+    domain: "connectors",
+    response: "ConnectorOauthCallback",
+    querySchema: connectorOauthCallbackQuerySchema,
+    route: builtinConnectorsSlugCallbackContract.callback,
   },
   {
     name: "connectorOpenIdStart",
@@ -483,37 +502,44 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: bankingWorkspaceContract.revokeGrant,
   },
   {
+    domain: "mail",
     name: "mailDraft",
     response: "MailDraftResponse",
     route: mailContract.getDraft,
   },
   {
+    domain: "mail",
     name: "mailDraftBatch",
     response: "MailDraftBatch",
     route: mailContract.getBatch,
   },
   {
+    domain: "mail",
     name: "reviewMailDraftBatch",
     response: "ResponseBody",
     route: mailContract.reviewBatch,
   },
   {
+    domain: "mail",
     name: "sendMailDraft",
     response: "MailDraftResponse",
     route: mailContract.sendDraft,
   },
   {
+    domain: "mail",
     name: "sendMailDrafts",
     request: "SendMailDraftsRequest",
     response: "SendMailDraftsResponse",
     route: mailContract.sendDrafts,
   },
   {
+    domain: "mail",
     name: "deleteMailDraft",
     response: "Unit",
     route: mailContract.deleteDraft,
   },
   {
+    domain: "mail",
     name: "mailDraftPart",
     response: "ResponseBody",
     route: mailContract.getAttachment,
@@ -1633,22 +1659,26 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "mail",
     name: "MailDraftBatch",
     schema: mailContract.getBatch.responses[200],
     direction: "output",
   },
   {
+    domain: "mail",
     name: "MailReviewDraft",
     schema: mailReviewDraftSchema,
     direction: "output",
     reusableOutput: true,
   },
   {
+    domain: "mail",
     name: "MailReviewItem",
     schema: mailReviewItemSchema,
     direction: "output",
   },
   {
+    domain: "mail",
     name: "MailDraftResponseMailDraft",
     schema: mailDraftSchema,
     readSchema: mailDraftSchema.options[0]
@@ -1685,6 +1715,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    domain: "mail",
     name: "MailDraftResponse",
     schema: mailContract.getDraft.responses[200],
     readSchema: mailContract.getDraft.responses[200].omit({
@@ -1693,11 +1724,13 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "mail",
     name: "SendMailDraftsRequest",
     schema: mailContract.sendDrafts.body,
     direction: "input",
   },
   {
+    domain: "mail",
     name: "SendMailDraftsResponse",
     schema: mailContract.sendDrafts.responses[200],
     readSchema: mailContract.sendDrafts.responses[200].extend({

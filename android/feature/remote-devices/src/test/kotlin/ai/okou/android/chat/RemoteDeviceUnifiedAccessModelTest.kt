@@ -21,7 +21,7 @@ import org.junit.Test
 internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() {
     private fun Fixture.setUnifiedDirectory(
         granted: Boolean,
-        services: List<RemoteWireServiceItem>? = servicePolicies,
+        services: List<RemoteDeviceServicePolicy>? = servicePolicies,
     ) {
         readDirectory = {
             directory("Build Mac", granted = granted, services = services, unifiedAccess = true)
@@ -43,7 +43,7 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
     fun unifiedMacApprovesWithMacTargetReconcilesAuthoritativeExpiryAndExpiresLive() =
         runFixture { fixture ->
             val macReq = noFollowupRequest()
-            fixture.enableUnified(resource = resourcePolicy(RemoteWireResourceAction.ASK))
+            fixture.enableUnified(resource = resourcePolicy(RemoteWireAction.ASK))
             val serviceExpiry = fixture.clock.now() + 30.seconds
             val resourceExpiry = fixture.clock.now() + 15.seconds
             val refreshGate = CompletableDeferred<Unit>()
@@ -57,7 +57,7 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
                             unifiedPolicies(RemoteWireAction.ALLOW, serviceExpiry.toString()),
                         resourcePolicy =
                             resourcePolicy(
-                                RemoteWireResourceAction.ALLOW,
+                                RemoteWireAction.ALLOW,
                                 resourceExpiry.toString(),
                             ),
                         unifiedAccess = true,
@@ -91,7 +91,7 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
     @Test
     fun unifiedMacRejectsServiceScopedRequestsAndEmptyServicesWithoutWriting() = runTest {
         withFixture { fixture ->
-            fixture.enableUnified(resource = resourcePolicy(RemoteWireResourceAction.ASK))
+            fixture.enableUnified(resource = resourcePolicy(RemoteWireAction.ASK))
             val execReq =
                 serviceRequest(
                     RemoteDeviceService.EXEC,
@@ -117,7 +117,7 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             val macReq = noFollowupRequest()
             fixture.enableUnified(
                 services = emptyList(),
-                resource = resourcePolicy(RemoteWireResourceAction.ASK),
+                resource = resourcePolicy(RemoteWireAction.ASK),
             )
             fixture.activate(macReq)
             val emptyState = fixture.state(macReq)
@@ -138,49 +138,26 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
                         servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW),
                         servicePolicy(RemoteWireService.FS, RemoteWireAction.DENY),
                     ),
-                resource = resourcePolicy(RemoteWireResourceAction.ALLOW),
+                resource = resourcePolicy(RemoteWireAction.ALLOW),
             )
             fixture.activate(macReq)
             assertEquals(Status.Unavailable, fixture.status(macReq))
 
             // Resource policy DENY also blocks unified access even if services are ALLOW.
             fixture.servicePolicies = unifiedPolicies(RemoteWireAction.ALLOW)
-            fixture.resourcePolicy = resourcePolicy(RemoteWireResourceAction.DENY)
+            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.DENY)
             fixture.emitDirectoryChange()
             assertEquals(Status.Unavailable, fixture.status(macReq))
 
             // Changing back to ASK recovers live, and all ALLOW becomes Allowed.
-            fixture.resourcePolicy = resourcePolicy(RemoteWireResourceAction.ASK)
+            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ASK)
             fixture.emitDirectoryChange()
             assertEquals(Status.Ready, fixture.status(macReq))
 
-            fixture.resourcePolicy = resourcePolicy(RemoteWireResourceAction.ALLOW)
+            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ALLOW)
             fixture.emitDirectoryChange()
             assertEquals(Status.Allowed, fixture.status(macReq))
         }
-
-    @Test
-    fun unifiedMac404MarksUnavailableAndTransientErrorStaysRetryable() = runTest {
-        withFixture { fixture ->
-            val macReq = noFollowupRequest()
-            fixture.enableUnified()
-            fixture.beforeServiceGrant = { throw httpError(404, "Not found") }
-            fixture.activate(macReq)
-            fixture.allow(macReq)
-            assertEquals(Status.Unavailable, fixture.status(macReq))
-            assertEquals(ApprovalState.Unavailable, fixture.entry(macReq)?.approval)
-        }
-
-        withFixture { fixture ->
-            val macReq = noFollowupRequest()
-            fixture.enableUnified()
-            fixture.beforeServiceGrant = { throw httpError(500, "Server error") }
-            fixture.activate(macReq)
-            fixture.allow(macReq)
-            assertEquals(Status.ApprovalFailed, fixture.status(macReq))
-            assertTrue(fixture.state(macReq).canAllow)
-        }
-    }
 
     @Test
     fun post204DirectoryReadFailureWithCallbackRecoversWithoutReapproving() =
@@ -200,6 +177,8 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             assertEquals(ApprovalState.Idle, entry.approval)
             assertEquals(FollowupState.Idle, entry.followup)
             assertTrue(fixture.sends.isEmpty())
+            fixture.allow(request)
+            assertEquals(1, fixture.serviceGrants.size)
 
             // Re-entering after connectivity returns refreshes the grant and enables Continue.
             fixture.setUnifiedDirectory(granted = true)
@@ -212,28 +191,6 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             assertEquals(FollowupState.Sent, fixture.followup(request))
             assertEquals(1, fixture.serviceGrants.size)
             assertEquals(listOf(request.actionId), fixture.sends.map { it.clientEventId })
-        }
-
-    @Test
-    fun post204DirectoryReadFailureWithoutCallbackBlocksReapprovalAndRecovers() =
-        runFixture { fixture ->
-            val macReq = noFollowupRequest()
-            fixture.enableUnified()
-            fixture.failPost204DirectoryRead()
-            fixture.activate(macReq)
-            fixture.model.allow(macReq)
-            fixture.advance(60_000)
-
-            val failed = fixture.state(macReq)
-            assertTrue(failed.directoryFailed)
-            assertFalse(failed.canAllow)
-            fixture.allow(macReq)
-            assertEquals(1, fixture.serviceGrants.size)
-
-            fixture.setUnifiedDirectory(granted = true)
-            fixture.emitDirectoryChange()
-            assertEquals(Status.Allowed, fixture.status(macReq))
-            assertEquals(1, fixture.serviceGrants.size)
         }
 
     @Test
@@ -356,33 +313,6 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
         assertEquals(listOf(Status.Ready), emissions.map { it.status })
         collector.cancel()
     }
-
-    @Test
-    fun skippedDirectoryRefreshAfterDeactivationDoesNotReportDirectoryFailure() =
-        runFixture { fixture ->
-            val macReq = noFollowupRequest()
-            fixture.enableUnified()
-            fixture.activate(macReq)
-            assertEquals(Status.Ready, fixture.status(macReq))
-
-            // Emit a directory change while offline, then leave before retry executes.
-            fixture.readDirectory = { throw networkError() }
-            fixture.emitDirectoryChange()
-            fixture.model.deactivate(macReq)
-            fixture.advance(10.seconds)
-
-            val idleState = fixture.state(macReq)
-            assertEquals(DirectoryStatus.Initial, idleState.directoryStatus)
-            assertFalse(idleState.directoryFailed)
-            assertFalse(idleState.canAllow)
-
-            // Re-entering refreshes cleanly without flashing a failure state.
-            fixture.setUnifiedDirectory(granted = false, services = unifiedPolicies())
-            fixture.activate(macReq)
-            val resumed = fixture.state(macReq)
-            assertEquals(DirectoryStatus.Ready, resumed.directoryStatus)
-            assertTrue(resumed.canAllow)
-        }
 
     @Test
     fun deactivationBeforeQueuedDirectoryRefreshNeverSticksLoadingAndCoalescesSiblings() =

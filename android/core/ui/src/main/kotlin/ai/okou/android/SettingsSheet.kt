@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -795,7 +796,11 @@ private fun SettingsSheetBackButton(
     focus: FocusRequester?,
 ) {
     val focused = if (focus == null) Modifier else Modifier.focusRequester(focus)
-    IconButton(onBack, focused.size(48.dp), enabled = enabled) {
+    IconButton(
+        onBack,
+        focused.size(48.dp).workspaceSearchFocusOutline(CircleShape),
+        enabled = enabled,
+    ) {
         Icon(painterResource(R.drawable.okou_ic_arrow_back), stringResource(R.string.back))
     }
 }

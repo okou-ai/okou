@@ -23,9 +23,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [32, 35], application = TestOkouApplication::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 class ConversationClipboardFeedbackTest {
     @Test
+    @Config(sdk = [32, 35])
     fun writesTheFullTextAndConfirmsOnlyWithoutSystemFeedback() = runTest {
         val clipboard = ConversationTestClipboard()
         val source = "  first line\r\n\tSecond line\n".repeat(1_024)
@@ -66,7 +67,6 @@ class ConversationClipboardFeedbackTest {
     }
 
     @Test
-    @Config(sdk = [35])
     fun keepsErrorsInOrderReplacesResultsAndRetiresThePreviousThread() {
         val feedback = ConversationCopyFeedback()
         val failedReply =

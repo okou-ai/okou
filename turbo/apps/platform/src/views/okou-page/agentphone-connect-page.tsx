@@ -16,8 +16,7 @@ import {
 } from "../../signals/okou-page/agentphone-connect-params.ts";
 import {
   agentPhoneLinkStatus$,
-  createAgentPhoneLinkCode$,
-  setAgentPhoneConnectDialogOpen$,
+  openAgentPhoneConnection$,
 } from "../../signals/okou-page/agentphone.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Dialog } from "@okouai/ui/components/ui/dialog";
@@ -139,9 +138,10 @@ function AgentPhoneSuccess({
 function AgentPhoneOverview() {
   const { t } = useTranslation();
   const status = useLoadable(agentPhoneLinkStatus$);
-  const [codeLoadable, createCode] = useLoadableSet(createAgentPhoneLinkCode$);
+  const [codeLoadable, openConnection] = useLoadableSet(
+    openAgentPhoneConnection$,
+  );
   const pageSignal = useGet(pageSignal$);
-  const setOpen = useSet(setAgentPhoneConnectDialogOpen$);
   if (status.state === "hasError") {
     return (
       <ConnectErrorState
@@ -177,9 +177,7 @@ function AgentPhoneOverview() {
           connecting={codeLoadable.state === "loading"}
           spinnerClassName="animate-spin mr-2"
           onConnect={() => {
-            detach(createCode(pageSignal), Reason.DomCallback);
-            // eslint-disable-next-line ccstate/no-multi-command-in-handler -- Legacy 20261218: existing multi-command handler; consolidate into a single semantic command and do not add new usages.
-            setOpen(true);
+            detach(openConnection(pageSignal), Reason.DomCallback);
           }}
         />
       ) : (

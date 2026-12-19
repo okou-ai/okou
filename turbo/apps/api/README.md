@@ -96,11 +96,8 @@ an exact-subject grant on the production service account. The existing
 reconciliation, and use of that certificate in `CF_ACCOUNT_ID`. Certificate
 provisioning, private-key backup, and rotation remain operator-owned.
 
-Optional `CF_API_LOGS_DESTINATION_PRODUCTION` and
-`CF_API_TRACES_DESTINATION_PRODUCTION` select preconfigured production OTLP
-destinations. Development destination variables are not used. Native telemetry
-replacement remains disabled, preserving the production application's existing
-telemetry exports.
+Production needs two dedicated native OTLP destinations. See
+[Worker observability](#worker-observability) for their configuration.
 
 The new `workers.dev` origin is publicly reachable and uses normal production
 route authentication, not the preview automation bypass. It accesses production
@@ -119,3 +116,33 @@ before routing clients to this origin.
 The current production rollback workflow only rolls back the canonical API;
 it does not update this auxiliary Worker. Include the Worker in the rollback
 and request-drain plan before a traffic cutover.
+
+## Worker observability
+
+Cloudflare exports structured application, request, lifecycle, operation timing
+and run phase records, plus HTTP and SQL spans. Each request emits distinct
+request and lifecycle records. Count requests using only the request records.
+Vercel retains its SDK log transport and trace exporter.
+
+| Worker         | GitHub Actions variable                | Cloudflare destination slug |
+| -------------- | -------------------------------------- | --------------------------- |
+| PR and staging | `CF_API_LOGS_DESTINATION`              | `okou-api-dev-logs`         |
+| PR and staging | `CF_API_TRACES_DESTINATION`            | `okou-api-dev-traces`       |
+| Production     | `CF_API_LOGS_DESTINATION_PRODUCTION`   | `okou-api-prod-logs`        |
+| Production     | `CF_API_TRACES_DESTINATION_PRODUCTION` | `okou-api-prod-traces`      |
+
+Provision the two [OTLP destinations](https://developers.cloudflare.com/observability/export/opentelemetry/axiom/)
+per environment outside CI. Each destination owns its ingest-only credential
+and physical dataset. Keep production credentials and datasets isolated.
+`axiom_dataset` identifies the logical record type within the logs dataset.
+A mismatched slug or dataset suffix stops the Worker deployment before build
+or Hyperdrive changes. CI cannot verify the destination's underlying headers.
+Verify delivery by correlating a known request in the logs and traces datasets
+by trace ID and release SHA before routing traffic. Include the native datasets
+in dashboards and alerts that read the Vercel datasets.
+
+Private run snapshots may contain prompts. These continue to use the dedicated
+run-context store with request-owned background delivery. The Runner upload
+route retains its separate system, metrics and network data writes, including
+the verified receipt required to acknowledge OOM evidence. Never send these
+payloads to the general log destination or treat a console write as a receipt.

@@ -49,6 +49,7 @@ internal fun ElicitationActionSheet(
         contentKey = request.resourceKey,
         dismissible = !locked,
         pinActions = true,
+        animateSize = true,
         actionStatusHeight = conversationFormFooterAllowance(),
         actions = {
             ConversationFormFooter(

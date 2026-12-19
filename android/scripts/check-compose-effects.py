@@ -44,7 +44,7 @@ COIL_COMPOSABLE_ALLOWED = frozenset(
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt"),
         Path("app/src/main/kotlin/ai/okou/android/auth/WorkspaceLogo.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/MailDraftBody.kt"),
+        Path("feature/mail/src/main/kotlin/ai/okou/android/chat/MailDraftBody.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatMessageAttachments.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatDraftAttachments.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactImageViewer.kt"),
@@ -72,6 +72,13 @@ LINEAR_PROGRESS_ALLOWED = frozenset(
 
 MODAL_BOTTOM_SHEET_ALLOWED = frozenset(
     {
+        Path("core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt"),
+    }
+)
+
+DIALOG_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouConfirmationDialog.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt"),
     }
 )
@@ -172,6 +179,23 @@ RULES = (
         re.compile(r"\bModalBottomSheet\b"),
         MODAL_BOTTOM_SHEET_ALLOWED,
         "use SettingsSheet instead of raw ModalBottomSheet",
+    ),
+    (
+        re.compile(
+            r"\bDialog\s*\("
+            r"|\bimport\s+androidx\s*\.\s*compose\s*\.\s*ui\s*\.\s*window\s*\.\s*(?:Dialog\b|\*)"
+        ),
+        DIALOG_ALLOWED,
+        "use SettingsModal or OkouConfirmationDialog instead of raw Compose Dialog so window animations, system bars, and destination lifecycle gating stay consistent",
+    ),
+    (
+        re.compile(
+            r"\bGlobalScope\b"
+            r"|\bCoroutineScope\s*\(\s*Dispatchers\s*\.\s*(?:IO|Default|Main(?:\s*\.\s*immediate)?|Unconfined)\s*\)"
+            r"|\bCoroutineScope\s*\((?:[^()]|\([^()]*\))*\)\s*\.\s*(?:launch|async)\b"
+        ),
+        frozenset(),
+        "use a structured owner scope (such as OkouApplication.applicationScope, ArtifactMediaHost, viewModelScope, or rememberCoroutineScope) instead of GlobalScope or an ad-hoc CoroutineScope",
     ),
     (
         re.compile(r"\b(?:OutlinedTextField|OutlinedSecureTextField)\b"),

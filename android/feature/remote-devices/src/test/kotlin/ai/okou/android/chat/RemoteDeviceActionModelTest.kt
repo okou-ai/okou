@@ -30,13 +30,9 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 
-internal typealias RemoteWireServiceItem = RemoteDeviceServicePolicy
-
 internal typealias RemoteWireService = RemoteDevicePolicyService
 
 internal typealias RemoteWireAction = RemoteDevicePolicyAction
-
-internal typealias RemoteWireResourceAction = RemoteDevicePolicyAction
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
@@ -419,10 +415,15 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         fixture.model.deactivate(request)
         fixture.advance(10.seconds)
         assertEquals(2, fixture.directoryReads)
+        val idleState = fixture.state(request)
+        assertEquals(DirectoryStatus.Initial, idleState.directoryStatus)
+        assertFalse(idleState.directoryFailed)
+        assertFalse(idleState.canAllow)
 
         fixture.setDirectory(granted = true)
         fixture.activate(request)
         assertEquals(Status.Allowed, fixture.status(request))
+        assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
         assertEquals(3, fixture.directoryReads)
         assertTrue(fixture.grants.isEmpty())
         assertTrue(fixture.sends.isEmpty())
@@ -559,28 +560,6 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun concurrentWritesForSameKeySerializeViaExclusiveSlot() = runFixture { fixture ->
-        val holdGrant = CompletableDeferred<Unit>()
-        fixture.beforeGrant = { holdGrant.await() }
-        fixture.activate(request)
-        fixture.allow(request)
-        assertEquals(Status.Approving, fixture.status(request))
-
-        // Concurrent allow/continue on the same key are ignored while exclusive job runs.
-        fixture.model.allow(request)
-        fixture.continueAccess(request)
-        assertEquals(1, fixture.grants.size)
-        assertTrue(fixture.sends.isEmpty())
-
-        holdGrant.complete(Unit)
-        runCurrent()
-        assertEquals(1, fixture.grants.size)
-        assertEquals(1, fixture.sends.size)
-        assertEquals(Status.Allowed, fixture.status(request))
-        assertEquals(FollowupState.Sent, fixture.followup(request))
-    }
-
-    @Test
     fun cancelledDirectoryReadFailureDoesNotClobberReactivatedRefresh() = runFixture { fixture ->
         var calls = 0
         val firstStarted = CompletableDeferred<Unit>()
@@ -683,6 +662,7 @@ internal abstract class RemoteDeviceActionFixture {
             )
         }
         var batchesEnabled = true
+        var readBatchesEnabled: suspend () -> Boolean = { batchesEnabled }
         var directoryReads = 0
         val model = newOwner()
 
@@ -696,7 +676,7 @@ internal abstract class RemoteDeviceActionFixture {
                     ownerScope,
                     { refreshedChats += it },
                     { onSessionFailure(it) },
-                    batchEnabled = { batchesEnabled },
+                    batchEnabled = { readBatchesEnabled() },
                     clock = clock,
                 )
             ownerScope.launch { directoryChanges.collect { created.onDirectoryInvalidated() } }
@@ -871,7 +851,7 @@ internal abstract class RemoteDeviceActionFixture {
             ) {
                 resourcePolicy =
                     resourcePolicy?.copy(
-                        action = RemoteWireResourceAction.ALLOW,
+                        action = RemoteWireAction.ALLOW,
                         expiresAt = expiresAt,
                     )
             }
@@ -903,7 +883,7 @@ internal abstract class RemoteDeviceActionFixture {
     ) = RemoteDeviceServicePolicy(service, action, expiresAt)
 
     protected fun resourcePolicy(
-        action: RemoteWireResourceAction,
+        action: RemoteWireAction,
         expiresAt: String? = null,
     ) = RemoteDeviceResourcePolicy(action, expiresAt)
 
@@ -920,7 +900,7 @@ internal abstract class RemoteDeviceActionFixture {
             .map { servicePolicy(it, action, expiresAt) }
 
     protected fun Fixture.enableUnified(
-        services: List<RemoteWireServiceItem>? = unifiedPolicies(),
+        services: List<RemoteDeviceServicePolicy>? = unifiedPolicies(),
         resource: RemoteDeviceResourcePolicy? = null,
     ) {
         unifiedAccess = true

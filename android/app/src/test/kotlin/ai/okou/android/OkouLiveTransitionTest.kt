@@ -57,7 +57,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -67,6 +66,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -75,21 +75,14 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class OkouLiveTransitionTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-    private val input = DirectNavigationEventInput()
-    private val owners = mutableMapOf<Boolean, LifecycleOwner>()
+internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     private val homeFocus = FocusRequester()
-    private val testIdentity =
-        WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
     private val keyboardMode =
         object : InputModeManager {
             override val inputMode = InputMode.Keyboard
 
             override fun requestInputMode(inputMode: InputMode) = true
         }
-    private var showingDetail by mutableStateOf(true)
     private var clicks = 0
     private var homeBacks = 0
 
@@ -130,7 +123,7 @@ internal class OkouLiveTransitionTest {
             assertEquals(setOf(false), owners.keys)
             assertEquals(Lifecycle.State.RESUMED, ownerState(false))
         }
-        withManualClock {
+        compose.runWithManualClock {
             setDetailAndAdvance(true, 80)
             compose.onNodeWithTag("home").assertDoesNotExist()
             compose.runOnIdle {
@@ -446,13 +439,17 @@ internal class OkouLiveTransitionTest {
             )
         withViewModels { viewModels ->
             val (cards, mailModel) = viewModels.mailCards(service)
-            val block =
-                ConversationActionBlock.Mail(
-                    "https://okou.ai/mail/drafts/$draftId",
-                    MailReviewLink.Single(draftId),
-                )
             renderNav(LocalConversationActionCards provides cards) {
-                MailReviewCard(block, "mail-$draftId", links = null, unavailable = {})
+                MailReviewCard(
+                    review = MailReviewLink.Single(draftId),
+                    model = mailModel,
+                    canOpen = false,
+                    onOpen = {},
+                    focusKey = "mail-$draftId",
+                    restoreFocusKey = null,
+                    onFocusRestored = {},
+                    unavailable = {},
+                )
             }
             dragCancelThenCommit(
                 onInactive = { assertTrue("Underlay must not fetch mail draft", reads.isEmpty()) },
@@ -490,20 +487,9 @@ internal class OkouLiveTransitionTest {
                 },
             )
         val historyService =
-            object : ConversationHistoryService {
-                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-                override suspend fun historyArchive(url: String): List<HistoryEvent> =
-                    error("No archive")
-
-                override suspend fun historyRows(
-                    threadId: String,
-                    cursor: HistoryCursor,
-                ): HistoryPage {
-                    if (cursor.seqId >= 3L) return HistoryPage(emptyList(), cursor, false)
-                    val events =
-                        listOf(
+            historyService(
+                events = { threadId ->
+                    listOf(
                             historyEventWire(
                                 promptId,
                                 1,
@@ -526,120 +512,78 @@ internal class OkouLiveTransitionTest {
                                 payload = "null",
                             ),
                         )
-                    return HistoryPage(
-                        events.map(HistoryEvent::decode),
-                        HistoryCursor(completedId, 3),
-                        false,
-                    )
-                }
-
-                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
-
-                override suspend fun markRead(
-                    threadId: String,
-                    throughEventId: String?,
-                ): ReadState {
-                    markReads.incrementAndGet()
-                    return ReadState(CHAT_DATE)
-                }
-
-                override suspend fun suggestFollowup(
-                    threadId: String,
-                    userEventId: String,
-                ): ConversationFollowup {
-                    followups.incrementAndGet()
-                    return ConversationFollowup("Follow up", ConversationFollowupKind.Talk)
-                }
-            }
-        val storage =
-            ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
-        val lease = storage.open(testIdentity) { true }
-        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
-        val viewModels = ViewModelStore()
-        val history =
-            ConversationHistoryModel(
-                historyService,
-                lease,
-                scope,
-                { true },
-                { throw AssertionError(it) },
-                {},
-                Dispatchers.IO,
-            )
-        val chat = confirmedChat(CHAT_PERSONAL, "Personal chat", CHAT_DATE)
-        val list =
-            mutableStateOf(
-                ChatListUiState(
-                    confirmedAt = 1L,
-                    threads = listOf(chat),
-                    threadsByRecency = listOf(chat),
-                ),
+                        .map(HistoryEvent::decode)
+                },
+                onMarkRead = {
+                    val _ = markReads.incrementAndGet()
+                },
+                onFollowup = {
+                    val _ = followups.incrementAndGet()
+                    ConversationFollowup("Follow up", ConversationFollowupKind.Talk)
+                },
             )
         val findTarget = ConversationFindTarget(replyId, null)
         val readVisit = mutableStateOf<ConversationReadSession?>(null)
-        try {
-            val (cards, mailModel) = viewModels.mailCards(mailService)
-            compose.runOnUiThread { history.open(chat) }
-            try {
-                renderNav(LocalConversationActionCards provides cards) {
-                    ConversationRoute(
-                        history,
-                        CHAT_PERSONAL,
-                        list,
-                        visible = LocalDestinationInteractive.current,
-                        readVisit = readVisit,
-                        findTarget = findTarget,
-                        onFollowup = {},
-                    )
-                }
-                compose.waitUntil(5_000) {
-                    compose.runOnIdle { history.uiState.value.phase == HistoryPhase.Ready }
-                }
-                compose.runOnIdle {
-                    readVisit.value =
-                        history.beginVisit(CHAT_PERSONAL, history.uiState.value.generation)
-                }
-                dragCancelThenCommit(
-                    onInactive = {
-                        assertTrue("Underlay must not fetch mail draft", mailReads.isEmpty())
-                        assertEquals("Underlay must not confirm read", 0, markReads.get())
-                        assertEquals("Underlay must not request follow-up", 0, followups.get())
-                        assertFalse("Underlay must not consume find reveal", findTarget.positioned)
-                        assertTrue("Underlay must keep find highlight", findTarget.highlighted)
-                    },
-                    afterCommit = {
-                        waitForText("Quarterly update")
-                        compose.waitUntil(5_000) {
-                            compose.runOnIdle {
-                                markReads.get() >= 1 &&
-                                    followups.get() >= 1 &&
-                                    findTarget.positioned
-                            }
-                        }
-                        compose.runOnIdle { assertEquals(listOf(draftId), mailReads) }
-                    },
-                )
-                pushDetailAndVerifyDispose(
-                    midTransition = {
-                        assertNotNull(
-                            "Exiting conversation should keep MailReviewCard mounted until dispose",
-                            mailModel.state.value[draftId]?.draft,
+        withViewModels { viewModels ->
+            withConversationHistory(historyService) { history, list ->
+                val (cards, mailModel) = viewModels.mailCards(mailService)
+                try {
+                    renderNav(LocalConversationActionCards provides cards) {
+                        ConversationRoute(
+                            history,
+                            CHAT_PERSONAL,
+                            list,
+                            visible = LocalDestinationInteractive.current,
+                            readVisit = readVisit,
+                            findTarget = findTarget,
+                            onFollowup = {},
                         )
-                    },
-                    afterDispose = { assertNull(mailModel.state.value[draftId]) },
-                )
-            } finally {
-                compose.runOnIdle {
-                    val activeVisit = readVisit.value
-                    if (activeVisit != null) history.endVisit(activeVisit)
+                    }
+                    compose.waitUntil(5_000) {
+                        compose.runOnIdle { history.uiState.value.phase == HistoryPhase.Ready }
+                    }
+                    compose.runOnIdle {
+                        readVisit.value =
+                            history.beginVisit(CHAT_PERSONAL, history.uiState.value.generation)
+                    }
+                    dragCancelThenCommit(
+                        onInactive = {
+                            assertTrue("Underlay must not fetch mail draft", mailReads.isEmpty())
+                            assertEquals("Underlay must not confirm read", 0, markReads.get())
+                            assertEquals("Underlay must not request follow-up", 0, followups.get())
+                            assertFalse(
+                                "Underlay must not consume find reveal",
+                                findTarget.positioned,
+                            )
+                            assertTrue("Underlay must keep find highlight", findTarget.highlighted)
+                        },
+                        afterCommit = {
+                            waitForText("Quarterly update")
+                            compose.waitUntil(5_000) {
+                                compose.runOnIdle {
+                                    markReads.get() >= 1 &&
+                                        followups.get() >= 1 &&
+                                        findTarget.positioned
+                                }
+                            }
+                            compose.runOnIdle { assertEquals(listOf(draftId), mailReads) }
+                        },
+                    )
+                    pushDetailAndVerifyDispose(
+                        midTransition = {
+                            assertNotNull(
+                                "Exiting conversation should keep MailReviewCard mounted until dispose",
+                                mailModel.state.value[draftId]?.draft,
+                            )
+                        },
+                        afterDispose = { assertNull(mailModel.state.value[draftId]) },
+                    )
+                } finally {
+                    compose.runOnUiThread {
+                        val activeVisit = readVisit.value
+                        if (activeVisit != null) history.endVisit(activeVisit)
+                    }
                 }
-            }
-        } finally {
-            compose.runOnIdle {
-                history.close()
-                scope.cancel()
-                lease.close()
-                viewModels.clear()
             }
         }
     }
@@ -737,7 +681,7 @@ internal class OkouLiveTransitionTest {
 
     @Test
     fun inactiveLayerDefersTriggerFindHighlightAndDraftAttachmentSideEffects() {
-        withKeyboardMode {
+        compose.withKeyboardInput {
             withViewModels { viewModels ->
                 var triggerRestored by mutableStateOf(0)
                 var highlightReveals = 0
@@ -805,7 +749,7 @@ internal class OkouLiveTransitionTest {
 
     @Test
     fun imageViewerPageRestoresFailureAndUnavailableFocusAfterEntryFocus() {
-        withKeyboardMode {
+        compose.withKeyboardInput {
             var interactive by mutableStateOf(true)
             var restorePending by mutableStateOf(false)
             var localFile by mutableStateOf<LocalFileState?>(null)
@@ -881,13 +825,13 @@ internal class OkouLiveTransitionTest {
 
             focusSibling()
             cycleInactive { interactive = it }
-            unavailable.assertIsNotFocused()
+            val _ = unavailable.assertIsNotFocused()
         }
     }
 
     @Test
     fun documentSequenceStillRestoresMissingSourceFocusAfterEntryFocus() {
-        withKeyboardMode {
+        compose.withKeyboardInput {
             withViewModels { viewModels ->
                 ChatListApiFixture().use { api ->
                     val fixture = ArtifactApiFixture(api)
@@ -989,10 +933,10 @@ internal class OkouLiveTransitionTest {
                         title = "Launch batch",
                         drafts =
                             listOf(
-                                MailDraftBatchDraftsItem(
+                                MailDraftBatchMember(
                                     mailDraftId = "44444444-4444-4444-8444-444444444444",
-                                    provider = MailDraftBatchDraftsItemProvider.GMAIL,
-                                    status = MailDraftBatchDraftsItemStatus.DRAFT,
+                                    provider = MailDraftProvider.GMAIL,
+                                    status = MailDraftStatus.DRAFT,
                                 ),
                             ),
                     )
@@ -1004,14 +948,18 @@ internal class OkouLiveTransitionTest {
             // A previous visit confirmed batches. Bounce visibility requires a fresh check.
             mailModel.mountSwitches()
             mailModel.observeSwitches()
-            val block =
-                ConversationActionBlock.Mail(
-                    "https://okou.ai/mail/batches/$batchId",
-                    MailReviewLink.Batch(batchId),
-                )
             renderNav(LocalConversationActionCards provides cards) {
                 ObserveMailSwitches(mailModel)
-                MailReviewCard(block, "mail-batch-$batchId", links = null, unavailable = {})
+                MailReviewCard(
+                    review = MailReviewLink.Batch(batchId),
+                    model = mailModel,
+                    canOpen = false,
+                    onOpen = {},
+                    focusKey = "mail-batch-$batchId",
+                    restoreFocusKey = null,
+                    onFocusRestored = {},
+                    unavailable = {},
+                )
             }
             compose.waitUntil(5_000) { mailModel.switches.value.batchEnabled == true }
             compose.runOnIdle {
@@ -1049,7 +997,7 @@ internal class OkouLiveTransitionTest {
 
     @Test
     fun inactiveUnderlayDefersWorkflowCreateFallbackFocus() {
-        withKeyboardMode {
+        compose.withKeyboardInput {
             val fallbackFocus = FocusRequester()
             val filterFocus = FocusRequester()
             var restoreCreateFocus by mutableStateOf(true)
@@ -1101,27 +1049,6 @@ internal class OkouLiveTransitionTest {
     }
 
     private fun ownerState(detail: Boolean) = owners.getValue(detail).lifecycle.currentState
-
-    private fun confirmedChat(id: String, title: String, date: String) =
-        ConfirmedChat(
-            id = id,
-            title = title,
-            sortAt = date,
-            createdAt = date,
-            updatedAt = date,
-            pinnedAt = null,
-            archived = false,
-            renamedAt = null,
-        )
-
-    private fun withViewModels(block: (ViewModelStore) -> Unit) {
-        val viewModels = ViewModelStore()
-        try {
-            block(viewModels)
-        } finally {
-            viewModels.clear()
-        }
-    }
 
     private fun <T : ViewModel> ViewModelStore.own(key: String, model: T): T = model.also {
         put(key, it)
@@ -1179,48 +1106,19 @@ internal class OkouLiveTransitionTest {
             ) = error("Unexpected download")
         }
 
-    private fun withKeyboardMode(block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
-    }
-
-    private fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    private fun advanceFrameAndIdle(extraMillis: Long = 0L) {
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
-        if (extraMillis > 0L) {
-            compose.mainClock.advanceTimeBy(extraMillis)
-            compose.waitForIdle()
-        }
-    }
-
     private fun setDetailAndAdvance(detail: Boolean, extraMillis: Long) {
         compose.runOnIdle { showingDetail = detail }
         advanceFrameAndIdle(extraMillis)
     }
 
-    private fun pushAndPopDetail(whileDetail: () -> Unit = {}) = withManualClock {
+    private fun pushAndPopDetail(whileDetail: () -> Unit = {}) = compose.runWithManualClock {
         setDetailAndAdvance(true, 80)
         whileDetail()
         setDetailAndAdvance(false, 300)
     }
 
     private fun pushDetailAndVerifyDispose(midTransition: () -> Unit, afterDispose: () -> Unit) =
-        withManualClock {
+        compose.runWithManualClock {
             setDetailAndAdvance(true, 80)
             compose.runOnIdle(midTransition)
             compose.mainClock.advanceTimeBy(300)
@@ -1229,10 +1127,8 @@ internal class OkouLiveTransitionTest {
         }
 
     private fun cycleInactive(setInteractive: (Boolean) -> Unit) {
-        compose.runOnIdle { setInteractive(false) }
-        compose.waitForIdle()
-        compose.runOnIdle { setInteractive(true) }
-        compose.waitForIdle()
+        setAndWait { setInteractive(false) }
+        setAndWait { setInteractive(true) }
     }
 
     private fun assertWindows(present: Boolean) {
@@ -1246,7 +1142,79 @@ internal class OkouLiveTransitionTest {
         }
     }
 
-    private fun renderStaticLayer(
+    private fun render() =
+        renderNav(
+            size = DpSize(240.dp, 240.dp),
+            pauseOnDrag = true,
+            trackOwners = true,
+            withTheme = false,
+        ) {
+            LiveDestinationBackHandler { homeBacks++ }
+            Box(Modifier.fillMaxSize().background(Color.Red), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(96.dp)
+                        .testTag("home")
+                        .focusRequester(homeFocus)
+                        .clickable { clicks++ }
+                        .focusable(),
+                )
+            }
+        }
+
+    private fun dragCancelThenCommit(onInactive: () -> Unit, afterCommit: () -> Unit) {
+        drag()
+        compose.runOnIdle(onInactive)
+        cancelBack()
+        compose.runOnIdle(onInactive)
+        drag()
+        compose.runOnIdle(onInactive)
+        commitBack()
+        afterCommit()
+    }
+}
+
+internal abstract class OkouLiveTransitionFixture {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
+    protected val input = DirectNavigationEventInput()
+    protected val owners = mutableMapOf<Boolean, LifecycleOwner>()
+    protected val testIdentity =
+        WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+    protected var showingDetail by mutableStateOf(true)
+
+    protected fun attachBackInput() {
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+    }
+
+    protected fun setAndWait(update: () -> Unit) {
+        compose.runOnIdle(update)
+        compose.waitForIdle()
+    }
+
+    protected fun advanceFrameAndIdle(extraMillis: Long = 0L) {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        if (extraMillis > 0L) {
+            compose.mainClock.advanceTimeBy(extraMillis)
+            compose.waitForIdle()
+        }
+    }
+
+    protected fun drag(progress: Float = 0.72f) {
+        compose.runOnIdle {
+            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            input.backProgressed(
+                NavigationEvent(progress = progress, swipeEdge = NavigationEvent.EDGE_LEFT),
+            )
+        }
+        compose.waitForIdle()
+    }
+
+    protected fun commitBack() = setAndWait { input.backCompleted() }
+
+    protected fun cancelBack() = setAndWait { input.backCancelled() }
+
+    protected fun renderStaticLayer(
         label: String,
         interactive: () -> Boolean,
         useOkouTheme: Boolean = false,
@@ -1270,15 +1238,16 @@ internal class OkouLiveTransitionTest {
         }
     }
 
-    private fun renderNav(
+    protected fun renderNav(
         vararg locals: ProvidedValue<*>,
         size: DpSize = DpSize(360.dp, 640.dp),
         pauseOnDrag: Boolean = false,
         trackOwners: Boolean = false,
         withTheme: Boolean = true,
+        detailModifier: Modifier = Modifier,
         home: @Composable () -> Unit,
     ) {
-        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+        attachBackInput()
         compose.setContent {
             val display: @Composable () -> Unit = {
                 OkouNavDisplay(
@@ -1299,8 +1268,11 @@ internal class OkouLiveTransitionTest {
                             onDispose { owners.remove(detail) }
                         }
                     }
-                    if (detail) Box(Modifier.fillMaxSize().background(Color.Blue).testTag("detail"))
-                    else home()
+                    if (detail) {
+                        Box(detailModifier.fillMaxSize().background(Color.Blue).testTag("detail"))
+                    } else {
+                        home()
+                    }
                 }
             }
             val provided: @Composable () -> Unit =
@@ -1310,49 +1282,119 @@ internal class OkouLiveTransitionTest {
         }
     }
 
-    private fun render() =
-        renderNav(
-            size = DpSize(240.dp, 240.dp),
-            pauseOnDrag = true,
-            trackOwners = true,
-            withTheme = false,
-        ) {
-            LiveDestinationBackHandler { homeBacks++ }
-            Box(Modifier.fillMaxSize().background(Color.Red), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size(96.dp)
-                        .testTag("home")
-                        .focusRequester(homeFocus)
-                        .clickable { clicks++ }
-                        .focusable(),
+    protected fun renderUnderlay(
+        detailModifier: Modifier = Modifier,
+        underlay: @Composable () -> Unit,
+    ) = renderNav(detailModifier = detailModifier, home = underlay)
+
+    protected fun confirmedChat(id: String, title: String, date: String) =
+        ConfirmedChat(
+            id = id,
+            title = title,
+            sortAt = date,
+            createdAt = date,
+            updatedAt = date,
+            pinnedAt = null,
+            archived = false,
+            renamedAt = null,
+        )
+
+    protected fun withViewModels(block: (ViewModelStore) -> Unit) {
+        val viewModels = ViewModelStore()
+        try {
+            block(viewModels)
+        } finally {
+            compose.runOnUiThread { viewModels.clear() }
+        }
+    }
+
+    protected fun historyService(
+        events: (threadId: String) -> List<HistoryEvent>,
+        onMarkRead: () -> Unit = {},
+        onFollowup: (() -> ConversationFollowup)? = null,
+    ): ConversationHistoryService =
+        object : ConversationHistoryService {
+            override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+            override suspend fun historyArchive(url: String): List<HistoryEvent> =
+                error("No archive")
+
+            override suspend fun historyRows(
+                threadId: String,
+                cursor: HistoryCursor,
+            ): HistoryPage {
+                val decoded = events(threadId)
+                val last = decoded.last()
+                if (cursor.seqId >= last.seqId) return HistoryPage(emptyList(), cursor, false)
+                return HistoryPage(decoded, HistoryCursor(last.id, last.seqId), false)
+            }
+
+            override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+            override suspend fun markRead(
+                threadId: String,
+                throughEventId: String?,
+            ): ReadState {
+                onMarkRead()
+                return ReadState(CHAT_DATE)
+            }
+
+            override suspend fun suggestFollowup(
+                threadId: String,
+                userEventId: String,
+            ): ConversationFollowup? = onFollowup?.invoke()
+        }
+
+    protected fun withConversationHistory(
+        service: ConversationHistoryService,
+        block: (ConversationHistoryModel, MutableState<ChatListUiState>) -> Unit,
+    ) {
+        val storage =
+            ChatCacheStore(compose.activity.application, temporary.newFolder(), Dispatchers.IO)
+        val lease = storage.open(testIdentity) { true }
+        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+        val history =
+            ConversationHistoryModel(
+                service,
+                lease,
+                scope,
+                { true },
+                { throw AssertionError(it) },
+                {},
+                Dispatchers.IO,
+            )
+        val chat = confirmedChat(CHAT_PERSONAL, "Personal chat", CHAT_DATE)
+        val list =
+            mutableStateOf(
+                ChatListUiState(
+                    confirmedAt = 1L,
+                    threads = listOf(chat),
+                    threadsByRecency = listOf(chat),
+                ),
+            )
+        val failures = mutableListOf<Throwable>()
+        try {
+            compose.runOnUiThread { history.open(chat) }
+            block(history, list)
+        } catch (error: Throwable) {
+            failures += error
+        } finally {
+            val steps =
+                listOf(
+                    { compose.runOnUiThread { history.close() } },
+                    { scope.cancel() },
+                    { lease.close() },
+                    { runBlocking { storage.close() } },
                 )
+            for (step in steps) {
+                try {
+                    step()
+                } catch (error: Throwable) {
+                    failures += error
+                }
             }
         }
-
-    private fun drag() {
-        compose.runOnIdle {
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backProgressed(
-                NavigationEvent(progress = 0.72f, swipeEdge = NavigationEvent.EDGE_LEFT),
-            )
-        }
-        compose.waitForIdle()
-    }
-
-    private fun commitBack() {
-        compose.runOnIdle { input.backCompleted() }
-        compose.waitForIdle()
-    }
-
-    private fun dragCancelThenCommit(onInactive: () -> Unit, afterCommit: () -> Unit) {
-        drag()
-        compose.runOnIdle(onInactive)
-        compose.runOnIdle { input.backCancelled() }
-        compose.waitForIdle()
-        compose.runOnIdle(onInactive)
-        drag()
-        compose.runOnIdle(onInactive)
-        commitBack()
-        afterCommit()
+        MultipleFailureException.assertEmpty(failures)
     }
 }

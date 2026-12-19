@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.172.1](https://github.com/okou-ai/okou/compare/android-v0.172.0...android-v0.172.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **android:** align remote device, duration, mail review, and elicitation chat cards with design ([#57747](https://github.com/okou-ai/okou/issues/57747)) ([9bb96b4](https://github.com/okou-ai/okou/commit/9bb96b4fc6c8e942c4bdf187b481a168964bfc63))
+* **android:** polish custom connector oauth errors, editor security, and validation ([#57741](https://github.com/okou-ai/okou/issues/57741)) ([5450778](https://github.com/okou-ai/okou/commit/5450778e9a02f06461d352a11c1e49e6c0a688e2))
+* **android:** unify action button focus/ripples, contrast, and icon tints ([#57748](https://github.com/okou-ai/okou/issues/57748)) ([7b45051](https://github.com/okou-ai/okou/commit/7b45051a41b8c8d442da9368277e9b4d001451c1))
+
+## [0.172.0](https://github.com/okou-ai/okou/compare/android-v0.171.0...android-v0.172.0) (2026-12-19)
+
+
+### Features
+
+* **android:** support creating and editing http and mcp custom connectors ([#57699](https://github.com/okou-ai/okou/issues/57699)) ([de68b9d](https://github.com/okou-ai/okou/commit/de68b9d16574a080986b6868f1637e6988c003ca))
+* review remote permissions in batches and choose grant durations ([#57698](https://github.com/okou-ai/okou/issues/57698)) ([f8a4517](https://github.com/okou-ai/okou/commit/f8a4517addf30e0762f371198e6d663f7985648f))
+
+
+### Bug Fixes
+
+* **android:** evict model usage cache on 403 and align connector retry and clocks ([#57594](https://github.com/okou-ai/okou/issues/57594)) ([1ddab80](https://github.com/okou-ai/okou/commit/1ddab803153326a60f0fe4fd4a661b254637a994))
+* **android:** match chat list filter heading height to for you and list rows ([#57732](https://github.com/okou-ai/okou/issues/57732)) ([63a3983](https://github.com/okou-ai/okou/commit/63a3983fac44280a43806fc274de1a76d60b5dec))
+* **android:** preserve image viewer zoom across transform setup and transitions ([#57731](https://github.com/okou-ai/okou/issues/57731)) ([5b19b0a](https://github.com/okou-ai/okou/commit/5b19b0a86f25ae126d1ab62be5f2bdd442ea8ccf))
+
+
+### Refactoring
+
+* **android:** extract :core:realtime and isolate ably sdk ([#57728](https://github.com/okou-ai/okou/issues/57728)) ([29d4b3b](https://github.com/okou-ai/okou/commit/29d4b3b9a518dbf1278bbb7ad9f8dcaec9e8f024))
+
 ## [0.171.0](https://github.com/okou-ai/okou/compare/android-v0.170.1...android-v0.171.0) (2026-12-19)
 
 

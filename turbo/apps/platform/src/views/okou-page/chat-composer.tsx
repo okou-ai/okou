@@ -3992,8 +3992,6 @@ function ComposerConnectorDialogsSlot({
             openConnectorPermissions({
               slug: connector.slug,
               label: connector.label,
-              icon: connector.icon,
-              hasPermissions: connector.permissionSummary.hasPermissions,
             });
           }}
           onClose={() => {

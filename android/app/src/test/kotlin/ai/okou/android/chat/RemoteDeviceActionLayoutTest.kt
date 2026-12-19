@@ -429,6 +429,7 @@ class RemoteDeviceActionLayoutTest {
             dark = true,
             density = Density(1f, 2f),
             width = 272.dp,
+            scrollable = true,
         )
         // Service scope is visible immediately while the directory is still loading.
         compose.onNodeWithText("Run commands").assertIsDisplayed()
@@ -439,17 +440,18 @@ class RemoteDeviceActionLayoutTest {
         }
         compose.onNodeWithText("Build Mac in the North Room").assertIsDisplayed()
         compose.onNodeWithText("Run commands").assertIsDisplayed()
-        compose.onNodeWithText("1 hour").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Access duration").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("1 hour").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("24 hours").performClick()
-        compose.onNodeWithText("24 hours").assertIsDisplayed()
-        val allow = compose.onNodeWithText("Allow").assertIsDisplayed()
-        val cancel = compose.onNodeWithText("Cancel").assertIsDisplayed()
+        compose.onNodeWithText("24 hours").performScrollTo().assertIsDisplayed()
+        val allow = compose.onNodeWithText("Allow").performScrollTo().assertIsDisplayed()
+        val cancel = compose.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
         assertTrue(allow.getUnclippedBoundsInRoot().right <= 272.dp)
         assertTrue(cancel.getUnclippedBoundsInRoot().right <= 272.dp)
 
         allow.performClick()
-        compose.onNodeWithText("Access allowed").assertIsDisplayed()
-        compose.onNodeWithText("Run commands").assertIsDisplayed()
+        compose.onNodeWithText("Access allowed").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Run commands").performScrollTo().assertIsDisplayed()
         cancel.assertDoesNotExist()
         assertEquals(listOf("24h"), durations)
         assertEquals(

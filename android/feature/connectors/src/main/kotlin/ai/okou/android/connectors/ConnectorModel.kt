@@ -319,6 +319,8 @@ class ConnectorModel(
     override fun onCleared() {
         renameEditor = null
         customAuthorization.clear()
+        pendingOAuthWrite = null
+        mutableState.value.customEditor?.session?.clearSensitiveInput()
     }
 
     fun setOpen(open: Boolean, loadBrowse: Boolean = true, loadCustom: Boolean = loadBrowse) {
@@ -1037,6 +1039,7 @@ class ConnectorModel(
 
     fun openCustomCreate(): Boolean {
         if (!canOpenCustomCreate()) return false
+        mutableState.value.customEditor?.session?.clearSensitiveInput()
         renameEditor = null
         customAuthorization.clear()
         customEditorIconJob?.cancel()
@@ -1057,6 +1060,7 @@ class ConnectorModel(
         if (current.customEditor?.saving == true) return false
         val definition = selectedCustomDefinition(id) ?: return false
         if (!definition.canEdit || definition.integrationManaged) return false
+        current.customEditor?.session?.clearSensitiveInput()
         renameEditor = null
         customAuthorization.clear()
         customEditorIconJob?.cancel()
@@ -1074,6 +1078,7 @@ class ConnectorModel(
     fun closeCustomEditor(force: Boolean = false) {
         val current = mutableState.value.customEditor ?: return
         if (!force && current.saving) return
+        current.session.clearSensitiveInput()
         customEditorIconJob?.cancel()
         customEditorIconJob = null
         if (force) {
@@ -1238,6 +1243,7 @@ class ConnectorModel(
                     }
                 if (!authorized()) return@launch
                 pendingOAuthWrite = null
+                session.clearSensitiveInput()
                 invalidateConnectionReads()
                 if (session.isCreate) {
                     applyCreatedCustomConnector(saved)
@@ -1493,9 +1499,14 @@ class ConnectorModel(
         customAuthorization.clear()
     }
 
-    fun startAuthorization(id: String?, methodId: String, values: Map<String, String>) {
+    fun startAuthorization(
+        id: String?,
+        methodId: String,
+        values: Map<String, String>,
+        allowGoogleNative: Boolean = true,
+    ) {
         if (!customAuthorization.canDismiss) return
-        authorization.startAuthorization(id, methodId, values)
+        authorization.startAuthorization(id, methodId, values, allowGoogleNative)
     }
 
     private fun canStartAction(): Boolean =
@@ -1635,6 +1646,21 @@ class ConnectorModel(
     }
 
     fun openBrowser(launch: (HttpUrl) -> Boolean) = authorization.openBrowser(launch)
+
+    fun beginGoogleNativeAuthorization(attemptId: String): Boolean =
+        authorization.beginGoogleNativeAuthorization(attemptId)
+
+    fun resetGoogleNativeLaunch(attemptId: String) =
+        authorization.resetGoogleNativeLaunch(attemptId)
+
+    fun fallbackGoogleNativeToBrowser(attemptId: String) =
+        authorization.fallbackGoogleNativeToBrowser(attemptId)
+
+    fun cancelGoogleNativeAuthorization(attemptId: String) =
+        authorization.cancelGoogleNativeAuthorization(attemptId)
+
+    fun completeGoogleNativeAuthorization(attemptId: String, serverAuthCode: String) =
+        authorization.completeGoogleNativeAuthorization(attemptId, serverAuthCode)
 
     fun completeExternal(code: String) = authorization.completeExternal(code)
 
@@ -2058,6 +2084,7 @@ class ConnectorModel(
         renameEditor = null
         customAuthorization.clear()
         pendingOAuthWrite = null
+        mutableState.value.customEditor?.session?.clearSensitiveInput()
         permissions.resetOnEviction()
         cancelReadsExcept(callerJob)
         val keepCallerAction = authorization.isCallerAction(callerJob)

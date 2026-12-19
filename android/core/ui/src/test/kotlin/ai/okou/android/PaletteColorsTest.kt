@@ -71,6 +71,14 @@ class PaletteColorsTest {
                                 3f,
                             )
                             check("row status", layer.compositeOver(colors.primary), displayed, 3f)
+                            check(
+                                "row breathing status",
+                                layer.compositeOver(
+                                    colors.primary.copy(alpha = 0.88f).compositeOver(background),
+                                ),
+                                displayed,
+                                3f,
+                            )
                         }
                     }
                     // A pressed primary action row composites a primary ripple over surface.
@@ -89,16 +97,57 @@ class PaletteColorsTest {
     }
 
     @Test
-    fun defaultPaletteUsesThePublishedTonalSpotColorsInBothModes() {
-        val light = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val dark = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-        assertEquals(Color(0xFF815512), light.primary)
-        assertEquals(Color(0xFFF7BB70), dark.primary)
-        assertEquals(Color(0xFF827568), light.outline)
-        assertEquals(Color(0xFF9C8E80), dark.outline)
-        assertEquals(Color(0xFFFCDEBC), light.secondaryContainer)
-        assertEquals(Color(0xFF57432B), dark.secondaryContainer)
-        assertEquals(Color(0xFFBA1A1A), light.error)
-        assertEquals(Color(0xFFFFB4AB), dark.error)
+    fun categoricalPaletteAndDisabledFocusContainersMeetWcagContrastFloorsAcrossAllPalettes() {
+        fun contrast(foreground: Color, background: Color): Float {
+            val brighter = maxOf(foreground.luminance(), background.luminance())
+            val darker = minOf(foreground.luminance(), background.luminance())
+            return (brighter + 0.05f) / (darker + 0.05f)
+        }
+
+        for (dark in listOf(false, true)) {
+            for (palette in OkouColorPalette.entries) {
+                val colors = resolvePalette(palette, dark)
+                assertTrue(
+                    "$palette/$dark onPrimary vs primary",
+                    contrast(colors.onPrimary, colors.primary) >= 4.5f,
+                )
+                for (surface in
+                    listOf(
+                        colors.surface,
+                        colors.surfaceContainerLow,
+                        colors.surfaceContainerHigh,
+                    )) {
+                    val disabledContainer =
+                        colors.onSurface.copy(alpha = 0.12f).compositeOver(surface)
+                    assertTrue(
+                        "$palette/$dark onSurface vs disabled container",
+                        contrast(colors.onSurface, disabledContainer) >= 4.5f,
+                    )
+                }
+                val foreground = OkouCategoricalPalette.foregroundColor(dark, colors)
+                for (index in 0 until OkouCategoricalPalette.size) {
+                    val container = OkouCategoricalPalette.colorForIndex(index, dark)
+                    val textRatio = contrast(foreground, container)
+                    assertTrue(
+                        "$palette/$dark categorical[$index] text contrast $textRatio",
+                        textRatio >= 4.5f,
+                    )
+                    for (surface in
+                        listOf(
+                            colors.surface,
+                            colors.surfaceContainerLow,
+                            colors.surfaceContainer,
+                            colors.surfaceVariant,
+                            colors.secondaryContainer,
+                        )) {
+                        val containerRatio = contrast(container, surface)
+                        assertTrue(
+                            "$palette/$dark categorical[$index] container contrast $containerRatio",
+                            containerRatio >= 3.0f,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

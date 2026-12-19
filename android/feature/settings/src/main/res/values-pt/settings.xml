@@ -40,7 +40,6 @@
     <string name="settings_accounts_web_manage">Gerenciar contas de modelos na Web</string>
     <string name="settings_accounts_web_reconnect">Reconectar na Web</string>
     <string name="settings_model_account_fallback">Conta %1$d</string>
-    <string name="settings_account_reconnect">Reconexão necessária</string>
     <string name="settings_account_switching">Trocando…</string>
     <string name="settings_account_switch_failed">Não foi possível trocar de conta do modelo.</string>
     <string name="settings_account_reset_title">Redefinir o uso?</string>

@@ -183,6 +183,82 @@ describe("selected Kotlin chat readers", () => {
     );
   });
 
+  it("binds a validated querySchema projection and rejects undeclared or mismatched fields", () => {
+    const response = object({ value: string() });
+    const canonicalQuery = object({
+      code: string().optional(),
+      state: string().optional(),
+      responseMode: literal("json").optional(),
+      "openid.mode": string().optional(),
+    }).catchall(string());
+    const files = renderKotlinFiles({
+      types: [{ name: "Fixture", schema: response, direction: "output" }],
+      routes: [
+        {
+          name: "callback",
+          response: "Fixture",
+          querySchema: object({
+            code: string(),
+            state: string(),
+            responseMode: literal("json"),
+          }),
+          route: {
+            method: "GET",
+            path: "/api/fixture/callback",
+            query: canonicalQuery,
+            responses: { 200: response },
+          },
+        },
+      ],
+    });
+    expect(files.get("CanonicalApi.kt")).toContain(
+      "suspend fun CanonicalApi.`callback`(token: String, query: CallbackQuery): Response<Fixture>",
+    );
+    expect(files.get("ApiModels.kt")).toContain("data class CallbackQuery(");
+    for (const invalidQuerySchema of [
+      object({ invented: string() }),
+      object({ code: number() }),
+      object({ responseMode: literal("html") }),
+    ]) {
+      expect(() => {
+        return renderKotlinFiles({
+          types: [{ name: "Fixture", schema: response, direction: "output" }],
+          routes: [
+            {
+              name: "callback",
+              response: "Fixture",
+              querySchema: invalidQuerySchema,
+              route: {
+                method: "GET",
+                path: "/api/fixture/callback",
+                query: canonicalQuery,
+                responses: { 200: response },
+              },
+            },
+          ],
+        });
+      }).toThrow(/querySchema/u);
+    }
+    expect(() => {
+      return renderKotlinFiles({
+        types: [{ name: "Fixture", schema: response, direction: "output" }],
+        routes: [
+          {
+            name: "callback",
+            response: "Fixture",
+            querySchema: object({ code: string() }),
+            route: {
+              method: "GET",
+              path: "/api/fixture/callback",
+              query: object({ code: string(), state: string() }),
+              responses: { 200: response },
+            },
+          },
+        ],
+      });
+    }).toThrow(/querySchema omits required/u);
+  });
+
   it("rejects unsupported queries, route/DTO mismatches and unsafe packages before output", () => {
     for (const query of [
       object({ values: array(string()) }),

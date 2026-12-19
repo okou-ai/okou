@@ -76,8 +76,8 @@ private struct MessageAttachmentPreviewValue: View {
     let failure = download.error
     let navigation = imageNavigation
     MessagePreviewSheet(
-      title: artifact.filename, dismiss: viewer.dismiss, isImage: artifact.kind == .image,
-      imageNavigation: navigation, showsImageCount: true
+      title: artifact.filename, dismiss: viewer.dismiss, imageNavigation: navigation,
+      showsImageCount: true
     ) {
       MessageFilePreview(
         kind: artifact.kind, symbol: artifact.symbol, file: file,

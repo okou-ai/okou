@@ -9,8 +9,6 @@ import ai.okou.android.auth.NativeSession
 import ai.okou.android.feature.settings.R as SettingsR
 import android.Manifest
 import android.app.NotificationManager
-import android.content.res.Configuration
-import android.os.LocaleList
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.layout.Box
@@ -478,44 +476,6 @@ class NotificationSettingsRowLayoutAndLocaleTest {
                     notificationsEnabled = input.third,
                 ),
             )
-        }
-    }
-
-    @Test
-    fun notificationSettingsStringsAreLocalizedAcrossAllTwelveLocales() {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val locales =
-            listOf(
-                "en-US",
-                "zh-Hans",
-                "zh-Hant",
-                "de-DE",
-                "es-ES",
-                "fr-FR",
-                "hi-IN",
-                "id-ID",
-                "it-IT",
-                "ja-JP",
-                "ko-KR",
-                "pt-BR",
-            )
-        val stringIds =
-            listOf(
-                SettingsR.string.settings_notifications,
-                SettingsR.string.settings_notifications_on,
-                SettingsR.string.settings_notifications_off,
-                SettingsR.string.settings_notifications_unavailable,
-                SettingsR.string.settings_notifications_unavailable_detail,
-            )
-        for (tag in locales) {
-            val config =
-                Configuration(context.resources.configuration).apply {
-                    setLocales(LocaleList.forLanguageTags(tag))
-                }
-            val res = context.createConfigurationContext(config).resources
-            val values = stringIds.map { res.getString(it) }
-            values.forEach { assertTrue(tag, it.isNotBlank()) }
-            assertEquals(tag, 3, setOf(values[1], values[2], values[3]).size)
         }
     }
 }

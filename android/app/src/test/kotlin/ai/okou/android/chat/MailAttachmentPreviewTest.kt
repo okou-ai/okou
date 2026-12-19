@@ -58,7 +58,7 @@ import org.robolectric.shadows.ShadowDialog
     application = TestOkouApplication::class,
     qualifiers = "en-rUS-w412dp-h892dp-mdpi",
 )
-class MailAttachmentPreviewTest : MailReviewPanelFixture() {
+class MailAttachmentPreviewTest : MailAppPanelFixture() {
     private val viewerToolbarBack =
         hasContentDescription("Back") and hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
     private val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
@@ -535,6 +535,41 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             assertTrue(downloadedFiles[1].exists())
 
             closeViewerAndAssertPanel { !downloadedFiles[1].exists() }
+        }
+    }
+
+    @Test
+    fun parameterizedJsonAttachmentContentTypePreviewsTextAndCleansStaleTempFiles() {
+        val mailDir = compose.activity.cacheDir.resolve("chat-attachments/mail").apply { mkdirs() }
+        val orphaned = File(mailDir, "mail-orphaned.part").apply { writeText("stale") }
+        withAttachmentPanel(
+            att("payload.json", "application/json; charset=utf-8", 12L, "1"),
+            configure = { it.partText = """{"ok":true}""" },
+        ) {
+            openAttachment("payload.json")
+            waitExists(hasTestTag("artifact_json_preview"))
+            compose.onNodeWithText("\"ok\": true", substring = true).assertIsDisplayed()
+            tag("artifact_preview_title").assertIsDisplayed()
+            text("Open with").assertDoesNotExist()
+            assertFalse(orphaned.exists())
+            closeViewerAndAssertPanel { mailDir.listFiles().orEmpty().isEmpty() }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun genericPngMailAttachmentOpensTheInlineImagePreview() {
+        withAttachmentPanel(
+            att("Chart.PNG", "application/octet-stream", 16L, "1"),
+            configure = { it.partBytes = mailDiagramPng() },
+        ) {
+            openAttachment("Chart.PNG")
+            val image = hasContentDescription("Chart.PNG")
+            waitExists(image)
+            compose.onNode(image).assertIsDisplayed()
+            desc(str(MediaR.string.artifact_image_actions)).assertIsDisplayed()
+            text("Open").assertDoesNotExist()
+            text("Open with").assertDoesNotExist()
         }
     }
 }

@@ -2,7 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.contentFade
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
@@ -199,7 +201,7 @@ internal fun ComposerActionButton(
             )
     var hold by remember { mutableStateOf<VoiceHold?>(null) }
     VoiceOverlay(hold?.takeIf { showMic && it.capture === capture() }, composerSize)
-    val label = stringResource(if (showMic) R.string.voice_record else R.string.composer_send)
+    val label = stringResource(if (showMic) R.string.voice_record else UiR.string.composer_send)
     // Keep tracking the button across the role switch. A draft can arrive before the
     // keyboard moves Send during the popup's exit fade.
     val actionModifier =
@@ -207,30 +209,33 @@ internal fun ComposerActionButton(
             .semantics { contentDescription = label }
             .voiceGesture(capture, request, enabled) { hold = it }
     // Retire the old press and semantics immediately. Only the glyphs share the transition.
+    val colors = MaterialTheme.colorScheme
     key(showMic) {
-        FilledIconButton(
-            onClick = { if (request == null) onSend() else request(false) },
-            enabled = enabled,
-            shape = CircleShape,
-            modifier = actionModifier,
-        ) {
-            // A graphics layer on each icon would expose child semantics and separate the
-            // Android accessibility label from the clickable button.
-            val mic = painterResource(R.drawable.ic_mic)
-            val send = painterResource(R.drawable.ic_arrow_upward)
-            val tint = ColorFilter.tint(LocalContentColor.current)
-            Canvas(Modifier.size(24.dp)) {
-                val fraction = progress?.value ?: target
-                fun glyph(painter: Painter, diameter: Float, alpha: Float) {
-                    if (alpha == 0f) return
-                    val side = diameter * (.75f + .25f * alpha)
-                    val inset = (size.width - side) / 2f
-                    translate(inset, inset) {
-                        with(painter) { draw(Size(side, side), alpha, tint) }
+        WithButtonFocusOutline(if (enabled) colors.onPrimary else colors.onSurface) {
+            FilledIconButton(
+                onClick = { if (request == null) onSend() else request(false) },
+                enabled = enabled,
+                shape = CircleShape,
+                modifier = actionModifier,
+            ) {
+                // A graphics layer on each icon would expose child semantics and separate the
+                // Android accessibility label from the clickable button.
+                val mic = painterResource(R.drawable.ic_mic)
+                val send = painterResource(R.drawable.ic_arrow_upward)
+                val tint = ColorFilter.tint(LocalContentColor.current)
+                Canvas(Modifier.size(24.dp)) {
+                    val fraction = progress?.value ?: target
+                    fun glyph(painter: Painter, diameter: Float, alpha: Float) {
+                        if (alpha == 0f) return
+                        val side = diameter * (.75f + .25f * alpha)
+                        val inset = (size.width - side) / 2f
+                        translate(inset, inset) {
+                            with(painter) { draw(Size(side, side), alpha, tint) }
+                        }
                     }
+                    glyph(mic, size.width, fraction)
+                    glyph(send, 20.dp.toPx(), 1f - fraction)
                 }
-                glyph(mic, size.width, fraction)
-                glyph(send, 20.dp.toPx(), 1f - fraction)
             }
         }
     }
@@ -532,7 +537,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     targets.send,
                     targets.radius,
                     R.drawable.ic_arrow_upward,
-                    R.string.composer_send,
+                    UiR.string.composer_send,
                     capture.action == VoiceAction.Send,
                 )
             // A moved composer can show through the fading popup after release.

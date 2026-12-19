@@ -13,6 +13,7 @@ import ai.okou.android.chatEventWire
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -28,8 +29,29 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
+    private fun <S : Service> scopeModelTest(
+        service: S,
+        refresh: Boolean = true,
+        block: suspend TestScope.(S, ChatListModel) -> Unit,
+    ) = runTest {
+        withCatchUpModel(service) { model ->
+            if (refresh) {
+                model.refresh()
+                runCurrent()
+            }
+            block(service, model)
+        }
+    }
+
+    private fun projectChatEvent() =
+        chatEventWire(
+            id = "77777777-7777-4777-8777-777777777777",
+            seq = 18,
+            thread = CHAT_IN_PROJECT,
+        )
+
     @Test
-    fun theFirstProjectReadStartsInTheForegroundListScope() = runTest {
+    fun theFirstProjectReadStartsInTheForegroundListScope() {
         var projectReads = 0
         val service =
             object : Service() {
@@ -38,7 +60,7 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
                     throw ApiFailure.Http(400, null, null, null)
                 }
             }
-        withCatchUpModel(service) { model ->
+        scopeModelTest(service, refresh = false) { _, model ->
             model.activityForegroundChanged(false)
             model.refresh()
             runCurrent()
@@ -54,11 +76,8 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun backgroundingCancelsBothInFlightRequestsAndResumesWithConfirmedContent() = runTest {
-        val service = Service()
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
+    fun backgroundingCancelsBothInFlightRequestsAndResumesWithConfirmedContent() =
+        scopeModelTest(Service()) { service, model ->
             val cached = model.uiState.value
             assertFalse(cached.threads.isEmpty())
             val cancelled = mutableSetOf<String>()
@@ -106,14 +125,10 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
             assertEquals(cached.threads, model.uiState.value.threads)
             assertEquals(returnedUnread, model.uiState.value.displayUnreadAt)
         }
-    }
 
     @Test
-    fun aCancelledListReadCannotRestoreItsRetryDeadlineAfterReopening() = runTest {
-        val service = Service()
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
+    fun aCancelledListReadCannotRestoreItsRetryDeadlineAfterReopening() =
+        scopeModelTest(Service()) { service, model ->
             val obsolete = CompletableDeferred<ChatEvents>()
             service.listRead = { obsolete.await() }
             model.refreshList()
@@ -122,32 +137,17 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
 
             obsolete.completeExceptionally(ApiFailure.Http(503, null, null, 60))
             model.listVisibilityChanged(false)
-            service.listRead = {
-                page(
-                    listOf(
-                        chatEventWire(
-                            id = "77777777-7777-4777-8777-777777777777",
-                            seq = 18,
-                            thread = CHAT_IN_PROJECT,
-                        ),
-                    ),
-                )
-            }
+            service.listRead = { page(listOf(projectChatEvent())) }
             model.listVisibilityChanged(true)
             runCurrent()
 
             assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
             assertTrue(model.uiState.value.threads.any { it.id == CHAT_IN_PROJECT })
         }
-    }
 
     @Test
-    fun aWriteReadbackFromBeforeBackgroundingCannotDelayTheResumedListRead() = runTest {
-        val service = ArchiveService()
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
-
+    fun aWriteReadbackFromBeforeBackgroundingCannotDelayTheResumedListRead() =
+        scopeModelTest(ArchiveService()) { service, model ->
             val readbackStarted = CompletableDeferred<Unit>()
             val readback = CompletableDeferred<Unit>()
             service.beforeEvents = {
@@ -175,10 +175,9 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
                 model.uiState.value.confirmedThreads.first { it.id == CHAT_PERSONAL }.archived,
             )
         }
-    }
 
     @Test
-    fun resumingQueuesFreshIndicatorsBehindAnExplicitWriteReadback() = runTest {
+    fun resumingQueuesFreshIndicatorsBehindAnExplicitWriteReadback() {
         val initialUnread = mapOf(CHAT_PERSONAL to CHAT_DATE)
         val updatedUnread = mapOf(CHAT_PERSONAL to "2026-11-14T00:00:00.000Z")
         val service =
@@ -187,9 +186,7 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
                     ReadState(CHAT_DATE)
             }
         service.statusRead = { Indicators(emptyMap(), initialUnread) }
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
+        scopeModelTest(service) { _, model ->
             assertEquals(initialUnread, model.uiState.value.displayUnreadAt)
 
             val writeReadback = CompletableDeferred<Indicators>()
@@ -213,11 +210,8 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun notificationResolutionUsesTheCatchUpResultWhenTheListIsHidden() = runTest {
-        val service = Service()
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
+    fun notificationResolutionUsesTheCatchUpResultWhenTheListIsHidden() =
+        scopeModelTest(Service()) { service, model ->
             model.listVisibilityChanged(false)
             service.listRead = { throw ApiFailure.Http(503, null, null, 60) }
             assertEquals(ThreadResolution.ReadFailed, model.resolveThread(CHAT_IN_PROJECT))
@@ -226,27 +220,15 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
             service.listRead = { page(emptyList()) }
             assertEquals(ThreadResolution.Missing, model.resolveThread(CHAT_IN_PROJECT))
         }
-    }
 
     @Test
-    fun explicitCatchUpCanReadWhileTheAutomaticListScopeIsClosed() = runTest {
-        val service = Service()
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
+    fun explicitCatchUpCanReadWhileTheAutomaticListScopeIsClosed() =
+        scopeModelTest(Service()) { service, model ->
             model.listVisibilityChanged(false)
             var reads = 0
             service.listRead = {
                 reads++
-                page(
-                    listOf(
-                        chatEventWire(
-                            id = "77777777-7777-4777-8777-777777777777",
-                            seq = 18,
-                            thread = CHAT_IN_PROJECT,
-                        ),
-                    ),
-                )
+                page(listOf(projectChatEvent()))
             }
             model.refreshList()
             runCurrent()
@@ -254,5 +236,4 @@ internal class ChatListReadScopeModelTest : ChatListModelTestFixture() {
             assertTrue(model.resolveSearchChats(setOf(CHAT_IN_PROJECT)).isEmpty())
             assertEquals(1, reads)
         }
-    }
 }

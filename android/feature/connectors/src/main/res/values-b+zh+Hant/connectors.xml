@@ -229,7 +229,21 @@
     <string name="connector_custom_oauth_disconnect_title">中斷現有的 OAuth 連線？</string>
     <string name="connector_custom_oauth_disconnect_copy">儲存這些變更將中斷工作區所有成員此連接器下現有的 OAuth 帳號連線，成員需要重新連線。</string>
     <string name="connector_custom_oauth_disconnect_confirm">儲存並中斷</string>
-    <string name="connector_custom_create_failed">無法建立此自訂連接器。請檢查設定後再試一次。</string>
-    <string name="connector_custom_edit_failed">無法儲存變更。請檢查設定後再試一次。</string>
+    <string name="connector_custom_create_failed">未能建立此自訂連接器，草稿已保留。</string>
     <string name="connector_custom_edit_forbidden">您沒有權限編輯此自訂連接器。</string>
+    <string name="connector_custom_field_required">此欄位為必填。</string>
+    <string name="connector_custom_field_too_long">最多 %1$d 個字元。</string>
+    <string name="connector_custom_oauth_scopes_too_many">最多輸入 %1$d 個權限範圍。</string>
+    <string name="connector_custom_injection_secret_missing">至少在一個標頭或查詢參數中包含 {{secret}}。</string>
+    <string name="connector_custom_oauth_secret_reenter_help">請重新輸入用戶端密鑰以儲存這些 OAuth 變更。</string>
+    <string name="connector_custom_automatic_oauth_auth_response_invalid">MCP 伺服器傳回了不受支援的驗證回應。請檢查伺服器 URL 或驗證設定。</string>
+    <string name="connector_custom_automatic_oauth_discovery_invalid">MCP 伺服器的 OAuth 探索中繼資料不完整或無效。請檢查伺服器的 OAuth 設定。</string>
+    <string name="connector_custom_automatic_oauth_authorization_unsupported">此 OAuth 服務商不支援自動驗證。如有用戶端憑據，請改用自訂 OAuth 應用程式。</string>
+    <string name="connector_custom_automatic_oauth_registration_unavailable">此 OAuth 服務商不支援自動用戶端註冊。如有用戶端憑據，請改用自訂 OAuth 應用程式。</string>
+    <string name="connector_custom_automatic_oauth_registration_rejected">OAuth 服務商拒絕了自動用戶端註冊。如有用戶端憑據，請改用自訂 OAuth 應用程式。</string>
+    <string name="connector_custom_automatic_oauth_registration_invalid">OAuth 服務商傳回了無效的用戶端註冊資訊。如有用戶端憑據，請改用自訂 OAuth 應用程式。</string>
+    <string name="connector_custom_automatic_oauth_registration_conflict">請先中斷使用自動 OAuth 的現有帳號再重新連線，或改用自訂 OAuth 應用程式。</string>
+    <string name="connector_custom_automatic_oauth_unsafe_url">MCP 伺服器提供的 OAuth URL 不是公開的 HTTPS 端點。</string>
+    <string name="connector_custom_automatic_oauth_provider_unavailable">MCP OAuth 服務商暫時無法使用或受到速率限制，請稍後再試。</string>
+    <string name="connector_custom_automatic_oauth_binding_changed">MCP OAuth 授權方或用戶端註冊資訊已變更，請重新連線帳號後再試。</string>
 </resources>

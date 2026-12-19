@@ -16,6 +16,7 @@ import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -742,7 +743,7 @@ internal class ChatPendingMediaPlaybackRootTest : ArtifactCatalogRootTestFixture
             app.responseGate.countDown()
             clickAfter("Personal chat")
             awaitText("Attached local media")
-            desc(app.getString(R.string.composer_send)).performClick()
+            desc(app.getString(UiR.string.composer_send)).performClick()
             waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
             val videoTile =
                 hasContentDescription("Demo clip.mp4") and

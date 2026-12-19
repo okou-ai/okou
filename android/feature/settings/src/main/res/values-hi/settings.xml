@@ -40,7 +40,6 @@
     <string name="settings_accounts_web_manage">वेब पर मॉडल खाते प्रबंधित करें</string>
     <string name="settings_accounts_web_reconnect">वेब पर फिर से कनेक्ट करें</string>
     <string name="settings_model_account_fallback">खाता %1$d</string>
-    <string name="settings_account_reconnect">दोबारा कनेक्ट करना होगा</string>
     <string name="settings_account_switching">बदला जा रहा है…</string>
     <string name="settings_account_switch_failed">मॉडल खाता बदला नहीं जा सका।</string>
     <string name="settings_account_reset_title">उपयोग रीसेट करें?</string>

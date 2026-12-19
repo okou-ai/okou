@@ -575,7 +575,7 @@ function scheduleAxiomRequestLog(context: Context, startedAt: number): void {
       axiomRequestLogEvent(context, startedAt),
     ]);
   });
-  if (!("ok" in ingested) || !ingested.ok) {
+  if (currentRequestRuntime() || !("ok" in ingested) || !ingested.ok) {
     return;
   }
 
@@ -624,7 +624,7 @@ async function recordAxiomRequestLifecycle(
       },
     ]);
   });
-  if (!("ok" in ingested) || !ingested.ok) {
+  if (currentRequestRuntime() || !("ok" in ingested) || !ingested.ok) {
     return;
   }
   const flushed = safeSync(() => {
@@ -771,11 +771,10 @@ export function createAppWithRoutes({
   app.use("*", previewAutomationBypassMiddleware);
   app.use("/mcp", bodyLimit({ maxSize: 64 * 1024 }));
 
-  // Native Worker logs are exported by the platform. Node and Workers without
-  // an export destination retain the buffered SDK transport.
+  // Only Node owns a buffered application logger. Workers emit structured logs.
   app.use("*", async (c, next) => {
     await next();
-    if (!currentRequestRuntime()?.nativeTelemetry) {
+    if (!currentRequestRuntime()) {
       waitUntil(flushLogs());
     }
   });

@@ -179,6 +179,7 @@ impl AsyncWrite for TunnelStream {
 // another ticket or reach a clipboard without the paired capture running.
 #[derive(Default, Clone)]
 struct Interactive {
+    connection: Option<iroh::endpoint::Connection>,
     session_id: uuid::Uuid,
     clipboard: Arc<Mutex<Option<mpsc::Sender<TunnelStream>>>>,
 }
@@ -237,7 +238,7 @@ pub async fn run(io: DuplexStream, ctx: Arc<NodeContext>, kind: LinkKind) -> Str
     config.set_max_num_streams(MAX_STREAMS + 1);
     let mut connection = Connection::new(io.compat(), config, Mode::Server);
     let (sender, incoming) = mpsc::channel(MAX_STREAMS);
-    let session = serve_session(incoming, ctx, kind, None);
+    let session = serve_session(incoming, ctx, kind, None, None);
     tokio::pin!(session);
     loop {
         tokio::select! {
@@ -318,7 +319,7 @@ async fn run_iroh_connection(
     } else {
         session_token.clone()
     };
-    let session = serve_session(incoming, ctx.clone(), kind, endpoint);
+    let session = serve_session(incoming, ctx.clone(), kind, endpoint, Some(conn.clone()));
     tokio::pin!(session);
     loop {
         tokio::select! {
@@ -385,6 +386,7 @@ async fn serve_session(
     ctx: Arc<NodeContext>,
     kind: LinkKind,
     endpoint: Option<iroh::Endpoint>,
+    connection: Option<iroh::endpoint::Connection>,
 ) -> String {
     let started = Instant::now();
     let deadline = started + HANDSHAKE_TIMEOUT;
@@ -445,6 +447,7 @@ async fn serve_session(
     };
     let services = policy.advertised_services(&ctx.services());
     let interactive = Interactive {
+        connection,
         session_id: uuid::Uuid::new_v4(),
         ..Default::default()
     };
@@ -775,7 +778,8 @@ async fn serve_stream(
                 if !*enabled.borrow_and_update() {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                let capture = super::desktop::serve(stream, secret, |sender| {
+                let connection = interactive.connection;
+                let capture = super::desktop::serve(stream, secret, connection, |sender| {
                     *interactive
                         .clipboard
                         .lock()

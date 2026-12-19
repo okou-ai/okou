@@ -59,31 +59,21 @@ class ArtifactTruncatedTextPreviewTest {
             val binaryBytes =
                 ByteArray((MAX_TEXT_BYTES + 1).toInt()) { if (it == 42) 0 else 'a'.code.toByte() }
 
+            fun range206(bytes: ByteArray, total: Long): MockResponse =
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 0-$MAX_TEXT_BYTES/$total")
+                    .setBody(Buffer().write(bytes))
+
             val previous = api.commandResponse
             api.commandResponse = { request ->
                 when (request.requestUrl?.encodedPath) {
-                    "/artifact-bytes/app.log" ->
-                        MockResponse()
-                            .setResponseCode(206)
-                            .setHeader("Content-Range", "bytes 0-$MAX_TEXT_BYTES/$logTotal")
-                            .setBody(Buffer().write(logRangeBytes))
-                    "/artifact-bytes/minified.json" ->
-                        MockResponse()
-                            .setResponseCode(206)
-                            .setHeader("Content-Range", "bytes 0-$MAX_TEXT_BYTES/2000000")
-                            .setBody(Buffer().write(jsonRangeBytes))
-                    "/artifact-bytes/metrics.csv" ->
-                        MockResponse()
-                            .setResponseCode(206)
-                            .setHeader("Content-Range", "bytes 0-$MAX_TEXT_BYTES/3000000")
-                            .setBody(Buffer().write(csvRangeBytes))
+                    "/artifact-bytes/app.log" -> range206(logRangeBytes, logTotal)
+                    "/artifact-bytes/minified.json" -> range206(jsonRangeBytes, 2_000_000L)
+                    "/artifact-bytes/metrics.csv" -> range206(csvRangeBytes, 3_000_000L)
                     "/artifact-bytes/empty.txt" ->
                         MockResponse().setResponseCode(416).setHeader("Content-Range", "bytes */0")
-                    "/artifact-bytes/fake.log" ->
-                        MockResponse()
-                            .setResponseCode(206)
-                            .setHeader("Content-Range", "bytes 0-$MAX_TEXT_BYTES/500000")
-                            .setBody(Buffer().write(binaryBytes))
+                    "/artifact-bytes/fake.log" -> range206(binaryBytes, 500_000L)
                     else -> previous(request)
                 }
             }
@@ -134,13 +124,10 @@ class ArtifactTruncatedTextPreviewTest {
         val totalLabel = Formatter.formatShortFileSize(compose.activity, 4_200_000L)
         val previewState =
             mutableStateOf(
-                buildPreviewState(
+                truncatedTextState(
                     title = "server.log",
-                    content =
-                        ArtifactContent.Text(
-                            text = "INFO started",
-                            truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, 4_200_000L),
-                        ),
+                    text = "INFO started",
+                    truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, 4_200_000L),
                     previewOnly = false,
                     exportable = true,
                 ),
@@ -161,128 +148,96 @@ class ArtifactTruncatedTextPreviewTest {
             }
         }
 
+        fun assertNotice(resId: Int, vararg args: Any) {
+            compose.onNodeWithText(compose.activity.getString(resId, *args)).assertIsDisplayed()
+        }
+
+        fun updateNotice(
+            state: ArtifactPreviewState,
+            expectedResId: Int,
+            vararg expectedArgs: Any,
+        ) {
+            compose.runOnIdle { previewState.value = state }
+            assertNotice(expectedResId, *expectedArgs)
+        }
+
         // 1. Byte-truncated with known distinct total + exportable access.
-        compose
-            .onNodeWithText(
-                compose.activity.getString(
-                    R.string.artifact_text_truncated_of_total_exportable,
-                    previewLabel,
-                    totalLabel,
-                ),
-            )
-            .assertIsDisplayed()
+        assertNotice(R.string.artifact_text_truncated_of_total_exportable, previewLabel, totalLabel)
 
         // 2. Preview-only artifact omits Save/Open guidance while keeping scope notice.
-        compose.runOnIdle {
-            previewState.value =
-                buildPreviewState(
-                    title = "restricted.log",
-                    content =
-                        ArtifactContent.Text(
-                            text = "INFO restricted",
-                            truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, 4_200_000L),
-                        ),
-                    previewOnly = true,
-                    exportable = false,
-                )
-        }
-        compose
-            .onNodeWithText(
-                compose.activity.getString(
-                    R.string.artifact_text_truncated_of_total,
-                    previewLabel,
-                    totalLabel,
-                ),
-            )
-            .assertIsDisplayed()
+        updateNotice(
+            truncatedTextState(
+                title = "restricted.log",
+                text = "INFO restricted",
+                truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, 4_200_000L),
+                previewOnly = true,
+                exportable = false,
+            ),
+            R.string.artifact_text_truncated_of_total,
+            previewLabel,
+            totalLabel,
+        )
 
         // 3. Total rounding to same label as previewBytes omits redundant "of 262 kB".
-        compose.runOnIdle {
-            previewState.value =
-                buildPreviewState(
-                    title = "near-limit.log",
-                    content =
-                        ArtifactContent.Text(
-                            text = "INFO near limit",
-                            truncation =
-                                ArtifactTextTruncation(MAX_TEXT_BYTES, MAX_TEXT_BYTES + 1L),
-                        ),
-                    previewOnly = false,
-                    exportable = true,
-                )
-        }
-        compose
-            .onNodeWithText(
-                compose.activity.getString(
-                    R.string.artifact_text_truncated_exportable,
-                    previewLabel,
-                ),
-            )
-            .assertIsDisplayed()
+        updateNotice(
+            truncatedTextState(
+                title = "near-limit.log",
+                text = "INFO near limit",
+                truncation = ArtifactTextTruncation(MAX_TEXT_BYTES, MAX_TEXT_BYTES + 1L),
+                previewOnly = false,
+                exportable = true,
+            ),
+            R.string.artifact_text_truncated_exportable,
+            previewLabel,
+        )
 
         // 4. Row-truncated CSV without byte truncation displays row count notice above table.
         val csvRows = listOf(listOf("id", "value")) + (1..499).map { listOf("$it", "v$it") }
-        compose.runOnIdle {
-            previewState.value =
-                buildPreviewState(
-                    title = "rows.csv",
-                    content =
-                        ArtifactContent.Text(
-                            text = "id,value",
-                            structured =
-                                ArtifactStructuredText.Table("CSV", csvRows, truncated = true),
-                            truncation = ArtifactTextTruncation(displayedRows = 500),
-                        ),
-                    previewOnly = false,
-                    exportable = true,
-                )
-        }
+        val csvTable = ArtifactStructuredText.Table("CSV", csvRows, truncated = true)
+        updateNotice(
+            truncatedTextState(
+                title = "rows.csv",
+                text = "id,value",
+                truncation = ArtifactTextTruncation(displayedRows = 500),
+                previewOnly = false,
+                exportable = true,
+                structured = csvTable,
+            ),
+            R.string.artifact_table_truncated_exportable,
+            "500",
+        )
         compose.onNodeWithTag("artifact_text_truncation_notice").assertIsDisplayed()
-        compose
-            .onNodeWithText(
-                compose.activity.getString(R.string.artifact_table_truncated_exportable, "500"),
-            )
-            .assertIsDisplayed()
         compose.onNodeWithTag("artifact_csv_table").assertIsDisplayed()
 
         // 5. Byte + row truncated CSV on preview-only shows row count + total without export hint.
-        compose.runOnIdle {
-            previewState.value =
-                buildPreviewState(
-                    title = "huge.csv",
-                    content =
-                        ArtifactContent.Text(
-                            text = "id,value",
-                            structured =
-                                ArtifactStructuredText.Table("CSV", csvRows, truncated = true),
-                            truncation =
-                                ArtifactTextTruncation(
-                                    previewBytes = MAX_TEXT_BYTES,
-                                    totalBytes = 4_200_000L,
-                                    displayedRows = 500,
-                                ),
-                        ),
-                    previewOnly = true,
-                    exportable = false,
-                )
-        }
-        compose
-            .onNodeWithText(
-                compose.activity.getString(
-                    R.string.artifact_table_truncated_of_total,
-                    "500",
-                    totalLabel,
-                ),
-            )
-            .assertIsDisplayed()
+        updateNotice(
+            truncatedTextState(
+                title = "huge.csv",
+                text = "id,value",
+                truncation =
+                    ArtifactTextTruncation(
+                        previewBytes = MAX_TEXT_BYTES,
+                        totalBytes = 4_200_000L,
+                        displayedRows = 500,
+                    ),
+                previewOnly = true,
+                exportable = false,
+                structured = csvTable,
+            ),
+            R.string.artifact_table_truncated_of_total,
+            "500",
+            totalLabel,
+        )
         assertNotNull(compose.onNodeWithTag("artifact_csv_table").fetchSemanticsNode())
     }
 
-    private fun buildPreviewState(
+    private fun truncatedTextState(
         title: String,
-        content: ArtifactContent.Text,
+        text: String,
+        truncation: ArtifactTextTruncation,
         previewOnly: Boolean,
         exportable: Boolean,
+        structured: ArtifactStructuredText? = null,
     ): ArtifactPreviewState {
         val item = ArtifactItem("art-$title", title, ArtifactKind.File, null)
         val url = "https://cdn.okou.io/$title".toHttpUrl()
@@ -294,6 +249,16 @@ class ArtifactTruncatedTextPreviewTest {
                 save = if (exportable) ArtifactSave(item.id, title, "text/plain") else null,
                 previewOnly = previewOnly,
             )
-        return ArtifactPreviewState(item.id, item, access = access, content = content)
+        return ArtifactPreviewState(
+            item.id,
+            item,
+            access = access,
+            content =
+                ArtifactContent.Text(
+                    text = text,
+                    structured = structured,
+                    truncation = truncation,
+                ),
+        )
     }
 }

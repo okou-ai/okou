@@ -97,6 +97,13 @@ class ContentReadTimingTest {
         skeleton.assertExists()
         updateRead { start.value = null }
         skeleton.assertDoesNotExist()
+        val partial = clock.markNow()
+        clock += 160.milliseconds
+        updateRead { start.value = partial }
+        compose.mainClock.advanceTimeBy(48)
+        skeleton.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(100)
+        skeleton.assertExists()
     }
 
     @Test
@@ -190,25 +197,6 @@ class ContentReadTimingTest {
     }
 
     @Test
-    fun cachedContentBecomesStaleAfterTenMinutes() {
-        val confirmedAt = 1_000_000L
-        assertEquals(600_000L, ContentReadFreshnessMillis)
-        assertEquals(ContentReadFreshnessMillis, ContentReadFreshnessDuration.inWholeMilliseconds)
-        assertFalse(contentReadCacheIsStale(confirmedAt, confirmedAt))
-        assertFalse(contentReadCacheIsStale(confirmedAt, confirmedAt + ContentReadFreshnessMillis))
-        assertTrue(
-            contentReadCacheIsStale(confirmedAt, confirmedAt + ContentReadFreshnessMillis + 1L),
-        )
-    }
-
-    @Test
-    fun cachedContentTreatsBackwardWallClockJumpsAsStale() {
-        val confirmedAt = 1_000_000L
-        assertTrue(contentReadCacheIsStale(confirmedAt, confirmedAt - 1L))
-        assertTrue(contentReadCacheIsStale(confirmedAt, 0L))
-    }
-
-    @Test
     fun markContentReadStartKeepsImmediateReplacementReadsDistinct() {
         val clock = TestTimeSource()
         val clockedFirst = markContentReadStart(clock)
@@ -243,5 +231,22 @@ class ContentReadTimingTest {
         // Publish the snapshot before advancing the clock with auto-advance disabled.
         compose.runOnIdle { Snapshot.withMutableSnapshot(change) }
         compose.mainClock.advanceTimeByFrame()
+    }
+}
+
+class ContentReadFreshnessTest {
+    @Test
+    fun cachedContentBecomesStaleAfterTenMinutes() {
+        val confirmedAt = 1_000_000L
+        assertFalse(contentReadCacheIsStale(confirmedAt, confirmedAt))
+        assertFalse(contentReadCacheIsStale(confirmedAt, confirmedAt + 600_000L))
+        assertTrue(contentReadCacheIsStale(confirmedAt, confirmedAt + 600_001L))
+    }
+
+    @Test
+    fun cachedContentTreatsBackwardWallClockJumpsAsStale() {
+        val confirmedAt = 1_000_000L
+        assertTrue(contentReadCacheIsStale(confirmedAt, confirmedAt - 1L))
+        assertTrue(contentReadCacheIsStale(confirmedAt, 0L))
     }
 }

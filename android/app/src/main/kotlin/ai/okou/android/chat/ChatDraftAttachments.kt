@@ -367,7 +367,7 @@ private fun ChatDraftAttachmentCard(
             .border(1.dp, colors.outlineVariant, shape)
             .testTag("chat-draft-attachment")
     val failed = stringResource(R.string.chat_attachment_failed)
-    val retry = stringResource(R.string.retry)
+    val retry = stringResource(UiR.string.retry)
     val retryStatus = attachmentRetryStatus(failed, retry)
     val reselect = stringResource(R.string.chat_attachment_reselect)
     val oversized = stringResource(R.string.chat_attachment_too_large)

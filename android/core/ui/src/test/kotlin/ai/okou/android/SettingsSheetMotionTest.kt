@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import org.junit.Assert.assertTrue
@@ -42,141 +44,47 @@ class SettingsSheetMotionTest {
 
     @Test
     fun phoneBottomSheetShrinkAndGrowKeepHeadingAnchoredToSheetTop() {
-        val detail = mutableStateOf(false)
-        setTwoPageSheet(detail = detail, tag = "animated-sheet") { entryDetail ->
-            Box(Modifier.fillMaxWidth().height(if (entryDetail) 80.dp else 260.dp))
-        }
-
-        val sheet = compose.onNodeWithTag("animated-sheet")
-        val optionsHeading = compose.onNodeWithText("Options")
-        val workflowHeading = compose.onNodeWithText("Workflow")
-        val tallBounds = sheet.getUnclippedBoundsInRoot()
-        val tallHeight = tallBounds.bottom - tallBounds.top
-        val restingBottom = tallBounds.bottom
-        val headingOffset = optionsHeading.getUnclippedBoundsInRoot().top - tallBounds.top
-
-        withManualClock {
-            // Frame 1 recomposes SettingsSheet and launches SeekableTransitionState.animateTo;
-            // Frame 2 is the first rendered frame where Workflow enters and size animation starts.
-            val (shrinkHeights, shortBounds) =
-                sampleSheetTransition(
-                    sheet = sheet,
-                    entering = workflowHeading,
-                    departing = optionsHeading,
-                    headingOffset = headingOffset,
-                    anchorLabel = "Phone sheet bottom must remain anchored while shrinking",
-                    headingLabel = "Heading must stay anchored to sheet top while shrinking",
-                    expectedAnchor = restingBottom,
-                    actualAnchor = { it.bottom },
-                ) {
-                    detail.value = true
-                }
-            val shortHeight = shortBounds.bottom - shortBounds.top
-            assertTrue(
-                "Expected sheet to shrink: $tallHeight -> $shortHeight",
-                shortHeight < tallHeight,
-            )
-            assertTrue(
-                "Expected intermediate shrinking height between $shortHeight and $tallHeight, saw $shrinkHeights",
-                shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
-            )
-            assertDpClose(
-                "Settled sheet bottom must stay anchored",
-                restingBottom,
-                shortBounds.bottom,
-                1.dp,
-            )
-
-            val (growHeights, regrownBounds) =
-                sampleSheetTransition(
-                    sheet = sheet,
-                    entering = optionsHeading,
-                    departing = workflowHeading,
-                    headingOffset = headingOffset,
-                    anchorLabel = "Phone sheet bottom must remain anchored while growing",
-                    headingLabel = "Heading must stay anchored to sheet top while growing",
-                    expectedAnchor = restingBottom,
-                    actualAnchor = { it.bottom },
-                ) {
-                    detail.value = false
-                }
-            assertTrue(
-                "Expected intermediate growing height between $shortHeight and $tallHeight, saw $growHeights",
-                growHeights.any { it > shortHeight + 2.dp && it < tallHeight - 2.dp },
-            )
-            assertDpClose(
-                "Regrown height must match original",
-                tallHeight,
-                regrownBounds.bottom - regrownBounds.top,
-                1.dp,
-            )
-        }
+        assertShrinkAndGrow(
+            tag = "animated-sheet",
+            anchorFor = { _, bounds -> bounds.bottom },
+            shrinkAnchorLabel = "Phone sheet bottom must remain anchored while shrinking",
+            shrinkHeadingLabel = "Heading must stay anchored to sheet top while shrinking",
+            growAnchorLabel = "Phone sheet bottom must remain anchored while growing",
+            growHeadingLabel = "Heading must stay anchored to sheet top while growing",
+            verifySettled = { tallHeight, restingAnchor, shortBounds, regrownBounds ->
+                assertDpClose(
+                    "Settled sheet bottom must stay anchored",
+                    restingAnchor,
+                    shortBounds.bottom,
+                    1.dp,
+                )
+                assertDpClose(
+                    "Regrown height must match original",
+                    tallHeight,
+                    regrownBounds.bottom - regrownBounds.top,
+                    1.dp,
+                )
+            },
+        )
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideCenteredDialogShrinkAndGrowKeepHeadingTopAlignedWhileCardStaysCentered() {
-        val detail = mutableStateOf(false)
-        setTwoPageSheet(detail = detail, tag = "centered-sheet") { entryDetail ->
-            Box(Modifier.fillMaxWidth().height(if (entryDetail) 80.dp else 260.dp))
-        }
-
-        val sheet = compose.onNodeWithTag("centered-sheet")
-        val optionsHeading = compose.onNodeWithText("Options")
-        val workflowHeading = compose.onNodeWithText("Workflow")
         val density = compose.density
-        fun windowCenterY(): Dp =
-            with(density) {
-                val rect = sheet.fetchSemanticsNode().boundsInWindow
-                ((rect.top + rect.bottom) / 2f).toDp()
-            }
-        val tallBounds = sheet.getUnclippedBoundsInRoot()
-        val tallHeight = tallBounds.bottom - tallBounds.top
-        val restingCenterY = windowCenterY()
-        val headingOffset = optionsHeading.getUnclippedBoundsInRoot().top - tallBounds.top
-
-        withManualClock {
-            val (shrinkHeights, shortBounds) =
-                sampleSheetTransition(
-                    sheet = sheet,
-                    entering = workflowHeading,
-                    departing = optionsHeading,
-                    headingOffset = headingOffset,
-                    anchorLabel = "Dialog card must stay vertically centered while shrinking",
-                    headingLabel = "Dialog heading must stay top-aligned while shrinking",
-                    expectedAnchor = restingCenterY,
-                    actualAnchor = { windowCenterY() },
-                ) {
-                    detail.value = true
+        assertShrinkAndGrow(
+            tag = "centered-sheet",
+            anchorFor = { sheet, _ ->
+                with(density) {
+                    val rect = sheet.fetchSemanticsNode().boundsInWindow
+                    ((rect.top + rect.bottom) / 2f).toDp()
                 }
-            val shortHeight = shortBounds.bottom - shortBounds.top
-            assertTrue(
-                "Expected dialog to shrink: $tallHeight -> $shortHeight",
-                shortHeight < tallHeight,
-            )
-            assertTrue(
-                "Expected intermediate shrinking height, saw $shrinkHeights",
-                shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
-            )
-
-            val (growHeights, _) =
-                sampleSheetTransition(
-                    sheet = sheet,
-                    entering = optionsHeading,
-                    departing = workflowHeading,
-                    headingOffset = headingOffset,
-                    anchorLabel = "Dialog card must stay vertically centered while growing",
-                    headingLabel = "Dialog heading must stay top-aligned while growing",
-                    expectedAnchor = restingCenterY,
-                    actualAnchor = { windowCenterY() },
-                ) {
-                    detail.value = false
-                }
-            assertTrue(
-                "Expected intermediate growing height, saw $growHeights",
-                growHeights.any { it > shortHeight + 2.dp && it < tallHeight - 2.dp },
-            )
-        }
+            },
+            shrinkAnchorLabel = "Dialog card must stay vertically centered while shrinking",
+            shrinkHeadingLabel = "Dialog heading must stay top-aligned while shrinking",
+            growAnchorLabel = "Dialog card must stay vertically centered while growing",
+            growHeadingLabel = "Dialog heading must stay top-aligned while growing",
+        )
     }
 
     @Test
@@ -344,8 +252,77 @@ class SettingsSheetMotionTest {
         }
     }
 
+    private fun assertShrinkAndGrow(
+        tag: String,
+        anchorFor: (SemanticsNodeInteraction, DpRect) -> Dp,
+        shrinkAnchorLabel: String,
+        shrinkHeadingLabel: String,
+        growAnchorLabel: String,
+        growHeadingLabel: String,
+        verifySettled: (Dp, Dp, DpRect, DpRect) -> Unit = { _, _, _, _ -> },
+    ) {
+        val detail = mutableStateOf(false)
+        setTwoPageSheet(detail = detail, tag = tag) { entryDetail ->
+            Box(Modifier.fillMaxWidth().height(if (entryDetail) 80.dp else 260.dp))
+        }
+
+        val sheet = compose.onNodeWithTag(tag)
+        val optionsHeading = compose.onNodeWithText("Options")
+        val workflowHeading = compose.onNodeWithText("Workflow")
+        val tallBounds = sheet.getUnclippedBoundsInRoot()
+        val tallHeight = tallBounds.bottom - tallBounds.top
+        val restingAnchor = anchorFor(sheet, tallBounds)
+        val headingOffset = optionsHeading.getUnclippedBoundsInRoot().top - tallBounds.top
+
+        withManualClock {
+            // Frame 1 recomposes SettingsSheet and launches SeekableTransitionState.animateTo;
+            // Frame 2 is the first rendered frame where Workflow enters and size animation starts.
+            val (shrinkHeights, shortBounds) =
+                sampleSheetTransition(
+                    sheet = sheet,
+                    entering = workflowHeading,
+                    departing = optionsHeading,
+                    headingOffset = headingOffset,
+                    anchorLabel = shrinkAnchorLabel,
+                    headingLabel = shrinkHeadingLabel,
+                    expectedAnchor = restingAnchor,
+                    actualAnchor = { anchorFor(sheet, it) },
+                ) {
+                    detail.value = true
+                }
+            val shortHeight = shortBounds.bottom - shortBounds.top
+            assertTrue(
+                "Expected sheet to shrink: $tallHeight -> $shortHeight",
+                shortHeight < tallHeight,
+            )
+            assertTrue(
+                "Expected intermediate shrinking height between $shortHeight and $tallHeight, saw $shrinkHeights",
+                shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
+            )
+
+            val (growHeights, regrownBounds) =
+                sampleSheetTransition(
+                    sheet = sheet,
+                    entering = optionsHeading,
+                    departing = workflowHeading,
+                    headingOffset = headingOffset,
+                    anchorLabel = growAnchorLabel,
+                    headingLabel = growHeadingLabel,
+                    expectedAnchor = restingAnchor,
+                    actualAnchor = { anchorFor(sheet, it) },
+                ) {
+                    detail.value = false
+                }
+            assertTrue(
+                "Expected intermediate growing height between $shortHeight and $tallHeight, saw $growHeights",
+                growHeights.any { it > shortHeight + 2.dp && it < tallHeight - 2.dp },
+            )
+            verifySettled(tallHeight, restingAnchor, shortBounds, regrownBounds)
+        }
+    }
+
     private fun setTwoPageSheet(
-        detail: androidx.compose.runtime.MutableState<Boolean>,
+        detail: MutableState<Boolean>,
         tag: String,
         detailTitle: String = "Workflow",
         actions: (@Composable () -> Unit)? = null,
@@ -403,9 +380,9 @@ class SettingsSheetMotionTest {
         anchorLabel: String,
         headingLabel: String,
         expectedAnchor: Dp,
-        actualAnchor: (androidx.compose.ui.unit.DpRect) -> Dp,
+        actualAnchor: (DpRect) -> Dp,
         update: () -> Unit,
-    ): Pair<List<Dp>, androidx.compose.ui.unit.DpRect> {
+    ): Pair<List<Dp>, DpRect> {
         trigger(update)
         drawFrame()
         val heights = mutableListOf<Dp>()

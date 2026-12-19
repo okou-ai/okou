@@ -19,6 +19,11 @@ import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberContentReadSkeleton
+import android.content.ActivityNotFoundException
+import android.content.IntentSender
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +44,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlin.time.TimeMark
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun ConnectorRenameSheet(
@@ -232,9 +239,77 @@ fun ConnectorAuthorizationSheet(
     val continueInBrowser = { model.openBrowser { openWebLink(context, it) } }
     val browserOpened = action?.browserOpened == true
     val canContinue = idle && action?.reconciling != true
+    val googleNativeAuthorizer = LocalGoogleNativeAuthorizer.current
+    val currentGoogleStep by
+        rememberUpdatedState(action?.authorization as? ConnectorAuthorization.GoogleNative)
+    val googleNativeLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+            result ->
+            val activeStep = currentGoogleStep ?: return@rememberLauncherForActivityResult
+            when (
+                val outcome =
+                    googleNativeAuthorizer.parseResolutionResult(
+                        context,
+                        result.resultCode,
+                        result.data,
+                    )
+            ) {
+                is GoogleNativeAuthOutcome.Authorized ->
+                    model.completeGoogleNativeAuthorization(
+                        activeStep.attemptId,
+                        outcome.serverAuthCode,
+                    )
+                GoogleNativeAuthOutcome.Cancelled ->
+                    model.cancelGoogleNativeAuthorization(activeStep.attemptId)
+                GoogleNativeAuthOutcome.FallbackToBrowser,
+                is GoogleNativeAuthOutcome.NeedsResolution ->
+                    model.fallbackGoogleNativeToBrowser(activeStep.attemptId)
+            }
+        }
     if (step is ConnectorAuthorization.Browser) {
         LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
             if (canContinue && !browserOpened && action?.problem == null) continueInBrowser()
+        }
+    }
+    if (step is ConnectorAuthorization.GoogleNative) {
+        LaunchedWhenInteractive(step.attemptId, canContinue) {
+            if (
+                canContinue &&
+                    action?.problem == null &&
+                    model.beginGoogleNativeAuthorization(step.attemptId)
+            ) {
+                val outcome =
+                    try {
+                        googleNativeAuthorizer.authorize(context, step)
+                    } catch (error: CancellationException) {
+                        model.resetGoogleNativeLaunch(step.attemptId)
+                        throw error
+                    }
+                when (outcome) {
+                    is GoogleNativeAuthOutcome.Authorized ->
+                        model.completeGoogleNativeAuthorization(
+                            step.attemptId,
+                            outcome.serverAuthCode,
+                        )
+                    is GoogleNativeAuthOutcome.NeedsResolution -> {
+                        try {
+                            googleNativeLauncher.launch(
+                                IntentSenderRequest.Builder(outcome.intentSender).build(),
+                            )
+                        } catch (_: IntentSender.SendIntentException) {
+                            model.fallbackGoogleNativeToBrowser(step.attemptId)
+                        } catch (_: ActivityNotFoundException) {
+                            model.fallbackGoogleNativeToBrowser(step.attemptId)
+                        } catch (_: SecurityException) {
+                            model.fallbackGoogleNativeToBrowser(step.attemptId)
+                        }
+                    }
+                    GoogleNativeAuthOutcome.Cancelled ->
+                        model.cancelGoogleNativeAuthorization(step.attemptId)
+                    GoogleNativeAuthOutcome.FallbackToBrowser ->
+                        model.fallbackGoogleNativeToBrowser(step.attemptId)
+                }
+            }
         }
     }
     val externalCodeSessionId =
@@ -267,6 +342,8 @@ fun ConnectorAuthorizationSheet(
             (browserVerification ||
                 externalCodeSessionId != null ||
                 waitingForDevice ||
+                step is ConnectorAuthorization.GoogleNative ||
+                step is ConnectorAuthorization.GoogleNativeVerification ||
                 step is ConnectorAuthorization.DeviceVerification ||
                 step == null && directSubmission ||
                 step is ConnectorAuthorization.Receipt)
@@ -281,6 +358,9 @@ fun ConnectorAuthorizationSheet(
                     browserOpened -> R.string.connector_verify_authorization
                     else -> R.string.connector_open_provider
                 }
+            is ConnectorAuthorization.GoogleNative ->
+                if (checkingAuthorization) R.string.connector_checking_code
+                else R.string.connector_waiting_authorization
             is ConnectorAuthorization.Device ->
                 when {
                     checkingAuthorization -> R.string.connector_checking_code
@@ -295,6 +375,7 @@ fun ConnectorAuthorizationSheet(
                     else -> R.string.connector_submit_code
                 }
             is ConnectorAuthorization.Receipt,
+            is ConnectorAuthorization.GoogleNativeVerification,
             is ConnectorAuthorization.DeviceVerification ->
                 if (checkingAuthorization) R.string.connector_checking_code
                 else R.string.connector_verify_authorization
@@ -308,7 +389,9 @@ fun ConnectorAuthorizationSheet(
     val canSubmit =
         when (step) {
             is ConnectorAuthorization.Receipt,
+            is ConnectorAuthorization.GoogleNativeVerification,
             is ConnectorAuthorization.DeviceVerification -> idle
+            is ConnectorAuthorization.GoogleNative -> false
             is ConnectorAuthorization.Device -> canContinue && !browserOpened
             is ConnectorAuthorization.External ->
                 canContinue &&
@@ -365,20 +448,29 @@ fun ConnectorAuthorizationSheet(
                             is ConnectorAuthorization.Browser ->
                                 if (browserOpened) model.checkAuthorization()
                                 else continueInBrowser()
+                            is ConnectorAuthorization.GoogleNative -> Unit
                             is ConnectorAuthorization.Device -> continueInBrowser()
                             is ConnectorAuthorization.External ->
                                 if (awaitingExternalReceipt) model.checkExternalAuthorization()
                                 else model.completeExternal(code.text.toString())
+                            is ConnectorAuthorization.GoogleNativeVerification,
                             is ConnectorAuthorization.DeviceVerification,
                             is ConnectorAuthorization.Receipt -> model.checkAuthorization()
                             null ->
                                 if (method != null) {
                                     val values =
                                         options + fields.mapValues { it.value.text.toString() }
+                                    val builtinSlug =
+                                        (detail.data?.entry?.target as? ConnectorTarget.Builtin)
+                                            ?.slug
                                     model.startAuthorization(
                                         account?.id,
                                         method.id,
                                         values.filterValues { it.isNotBlank() },
+                                        allowGoogleNative =
+                                            builtinSlug != null &&
+                                                isGoogleNativeConnector(builtinSlug) &&
+                                                googleNativeAuthorizer.isAvailable(context),
                                     )
                                 }
                         }
@@ -417,8 +509,15 @@ fun ConnectorAuthorizationSheet(
                                     stringResource(R.string.connector_open_provider),
                                     stringResource(R.string.connector_submitting),
                                 )
+                            step is ConnectorAuthorization.GoogleNative ->
+                                listOf(
+                                    stringResource(R.string.connector_waiting_authorization),
+                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(R.string.connector_verify_authorization),
+                                )
                             browserVerification ||
                                 step is ConnectorAuthorization.Receipt ||
+                                step is ConnectorAuthorization.GoogleNativeVerification ||
                                 step is ConnectorAuthorization.DeviceVerification ->
                                 listOf(
                                     stringResource(R.string.connector_checking_code),
@@ -426,7 +525,8 @@ fun ConnectorAuthorizationSheet(
                                 )
                             else -> emptyList()
                         },
-                    keepConfirmFocusWhilePending = !idle || waitingForDevice,
+                    keepConfirmFocusWhilePending =
+                        !idle || waitingForDevice || step is ConnectorAuthorization.GoogleNative,
                     secondaryAction = {
                         if (browserVerification || browserReceipt)
                             ConnectorButton(
@@ -509,6 +609,8 @@ fun ConnectorAuthorizationSheet(
                     )
                 }
             is ConnectorAuthorization.Browser,
+            is ConnectorAuthorization.GoogleNative,
+            is ConnectorAuthorization.GoogleNativeVerification,
             is ConnectorAuthorization.Device,
             is ConnectorAuthorization.DeviceVerification -> Unit
         }
@@ -516,7 +618,20 @@ fun ConnectorAuthorizationSheet(
 }
 
 private val connectorAuthorizationStatusLabels =
-    ConnectorProblem.entries.map(::connectorActionProblemMessage)
+    listOf(
+            ConnectorProblem.Failed,
+            ConnectorProblem.Network,
+            ConnectorProblem.ConnectorUnavailable,
+            ConnectorProblem.BrowserUnavailable,
+            ConnectorProblem.AuthorizationIncomplete,
+            ConnectorProblem.DeviceAuthorizationDenied,
+            ConnectorProblem.DeviceCodeExpired,
+            ConnectorProblem.DeviceAuthorizationFailed,
+            ConnectorProblem.AuthorizationUnconfirmed,
+            ConnectorProblem.VerificationPending,
+            ConnectorProblem.VerificationNetwork,
+        )
+        .map(::connectorActionProblemMessage)
 
 @Composable
 internal fun ConnectorAuthorizationFeedback(
@@ -524,20 +639,7 @@ internal fun ConnectorAuthorizationFeedback(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val color =
-        when (problem) {
-            ConnectorProblem.Failed,
-            ConnectorProblem.Network,
-            ConnectorProblem.ConnectorUnavailable,
-            ConnectorProblem.BrowserUnavailable,
-            ConnectorProblem.DeviceAuthorizationDenied,
-            ConnectorProblem.DeviceCodeExpired,
-            ConnectorProblem.DeviceAuthorizationFailed -> colors.error
-            ConnectorProblem.AuthorizationIncomplete,
-            ConnectorProblem.AuthorizationUnconfirmed,
-            ConnectorProblem.VerificationPending,
-            ConnectorProblem.VerificationNetwork -> colors.onSurfaceVariant
-        }
+    val color = if (problem.isError) colors.error else colors.onSurfaceVariant
     Text(
         stringResource(connectorActionProblemMessage(problem)),
         modifier.semantics { liveRegion = LiveRegionMode.Polite },

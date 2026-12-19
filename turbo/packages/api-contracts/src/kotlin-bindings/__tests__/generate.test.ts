@@ -11,6 +11,7 @@ import {
   generatedKotlinArtifactsRelativeDirectory,
   generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
+  generatedKotlinMailRelativeDirectory,
   generatedKotlinPushRelativeDirectory,
   generatedKotlinRelativeDirectory,
   generatedKotlinRemoteDevicesRelativeDirectory,
@@ -253,7 +254,7 @@ describe("selected Kotlin wire generation", () => {
     );
   });
 
-  it("splits production Kotlin bindings into common, artifacts, connectors, push, remote-devices, settings, workflows, and core domains without duplication", () => {
+  it("splits production Kotlin bindings into common, artifacts, connectors, mail, push, remote-devices, settings, workflows, and core domains without duplication", () => {
     const files = renderKotlinProductionFiles();
     const commonModels = files.get(
       `${generatedKotlinCommonRelativeDirectory}/CommonModels.kt`,
@@ -272,6 +273,12 @@ describe("selected Kotlin wire generation", () => {
     )!;
     const connectorsModels = files.get(
       `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsModels.kt`,
+    )!;
+    const mailApi = files.get(
+      `${generatedKotlinMailRelativeDirectory}/MailApi.kt`,
+    )!;
+    const mailModels = files.get(
+      `${generatedKotlinMailRelativeDirectory}/MailModels.kt`,
     )!;
     const pushApi = files.get(
       `${generatedKotlinPushRelativeDirectory}/PushApi.kt`,
@@ -364,6 +371,31 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(connectorsModels).toContain("data class ConnectorDiscovery(");
     expect(connectorsModels).not.toContain("data object CanonicalTrue");
+
+    expect(mailApi).toContain("package ai.okou.android.api.generated.mail");
+    expect(mailApi).toContain("interface MailApi {");
+    expect(mailApi).toContain('@GET("/api/mail/drafts/{mailDraftId}")');
+    expect(mailApi).toContain('@GET("/api/mail/batches/{batchId}")');
+    expect(mailApi).toContain(
+      '@Streaming\n    @Headers("Accept: application/x-ndjson")\n    @GET("/api/mail/batches/{batchId}/review")',
+    );
+    expect(mailApi).toContain('@POST("/api/mail/drafts/{mailDraftId}/send")');
+    expect(mailApi).toContain('@POST("/api/mail/drafts/send")');
+    expect(mailApi).toContain('@DELETE("/api/mail/drafts/{mailDraftId}")');
+    expect(mailApi).toContain(
+      '@Streaming\n    @GET("/api/mail/drafts/{mailDraftId}/attachments/{partId}")',
+    );
+    expect(mailModels).toContain("package ai.okou.android.api.generated.mail");
+    expect(mailModels).toContain(
+      "import ai.okou.android.api.generated.CanonicalTrue",
+    );
+    expect(mailModels).toContain("data class MailDraftResponse(");
+    expect(mailModels).toContain("data class MailDraftBatch(");
+    expect(mailModels).toContain("data class MailReviewDraft(");
+    expect(mailModels).toContain("data class MailReviewItem(");
+    expect(mailModels).toContain("data class SendMailDraftsRequest(");
+    expect(mailModels).toContain("data class SendMailDraftsResponse(");
+    expect(mailModels).not.toContain("data object CanonicalTrue");
 
     expect(pushApi).toContain("package ai.okou.android.api.generated.push");
     expect(pushApi).toContain("interface PushApi {");
@@ -512,6 +544,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/connector-account-access");
     expect(coreApi).not.toContain("/api/connector-permissions");
     expect(coreApi).not.toContain("/api/custom-connectors");
+    expect(coreApi).not.toContain("/api/mail/");
     expect(coreApi).not.toContain("/api/android-push-registrations");
     expect(coreApi).not.toContain("/api/android-notifications/reconcile");
     expect(coreApi).not.toContain("/api/remote-devices");
@@ -532,6 +565,12 @@ describe("selected Kotlin wire generation", () => {
     expect(coreModels).not.toContain(
       "sealed interface CustomConnectorOauthStart",
     );
+    expect(coreModels).not.toContain("data class MailDraftResponse(");
+    expect(coreModels).not.toContain("data class MailDraftBatch(");
+    expect(coreModels).not.toContain("data class MailReviewDraft(");
+    expect(coreModels).not.toContain("data class MailReviewItem(");
+    expect(coreModels).not.toContain("data class SendMailDraftsRequest(");
+    expect(coreModels).not.toContain("data class SendMailDraftsResponse(");
     expect(coreModels).not.toContain("data class RegisterAndroidPushRequest(");
     expect(coreModels).not.toContain("data class RemoteDeviceDirectory(");
     expect(coreModels).not.toContain("data class UserPreferences(");

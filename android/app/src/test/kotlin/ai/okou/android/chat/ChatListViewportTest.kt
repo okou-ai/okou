@@ -4,6 +4,7 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.resolvePalette
+import ai.okou.android.runWithManualClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -12,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -82,26 +85,12 @@ class ChatListViewportTest {
     fun disabledNewChatUsesMaterialColorsAndIgnoresTouch() {
         val enabled = mutableStateOf(false)
         var opens = 0
-        compose.setContent {
-            OkouTheme(dark = false) {
-                ChatListViewport(
-                    Modifier.fillMaxWidth()
-                        .height(280.dp)
-                        .background(MaterialTheme.colorScheme.background)
-                        .testTag("viewport"),
-                    rememberLazyListState(),
-                    contentInset = 16.dp,
-                    contentChangeKey = null,
-                    syncing = false,
-                    filter = ChatListFilter.Inbox,
-                    newChatEnabled = enabled.value,
-                    newChat = { opens++ },
-                    feedback = {},
-                ) { _, _, _ ->
-                    Box(Modifier.fillMaxWidth())
-                }
-            }
-        }
+        renderViewport(
+            dark = false,
+            background = true,
+            newChatEnabled = { enabled.value },
+            newChat = { opens++ },
+        )
 
         val action = compose.onNode(hasText("New chat") and hasClickAction())
         action
@@ -151,38 +140,24 @@ class ChatListViewportTest {
 
     private fun verifyFeedbackOverlay(height: Dp, floatingAction: Boolean) {
         val feedbackHeight = mutableStateOf(0.dp)
-        compose.setContent {
-            OkouTheme {
-                val listState = rememberLazyListState()
-                ChatListViewport(
-                    Modifier.fillMaxWidth().height(height).testTag("viewport"),
-                    listState,
-                    contentInset = 16.dp,
-                    contentChangeKey = null,
-                    syncing = false,
-                    filter = ChatListFilter.Inbox,
-                    newChatEnabled = true,
-                    newChat = {},
-                    feedback = {
-                        if (feedbackHeight.value > 0.dp) {
-                            Box(
-                                Modifier.fillMaxWidth()
-                                    .height(feedbackHeight.value)
-                                    .testTag("feedback"),
-                            )
-                        }
-                    },
-                ) { _, bottomSpace, inline ->
-                    LazyColumn(
-                        Modifier.fillMaxWidth().testTag("rows"),
-                        state = listState,
-                        contentPadding = PaddingValues(bottom = bottomSpace),
-                    ) {
-                        if (inline != null) item(content = { inline() })
-                        items(20) { index ->
-                            Box(Modifier.fillMaxWidth().height(52.dp)) { Text("Chat $index") }
-                        }
-                    }
+        renderViewport(
+            height = { height },
+            feedback = {
+                if (feedbackHeight.value > 0.dp) {
+                    Box(
+                        Modifier.fillMaxWidth().height(feedbackHeight.value).testTag("feedback"),
+                    )
+                }
+            },
+        ) { listState, bottomSpace, inline ->
+            LazyColumn(
+                Modifier.fillMaxWidth().testTag("rows"),
+                state = listState,
+                contentPadding = PaddingValues(bottom = bottomSpace),
+            ) {
+                if (inline != null) item(content = { inline() })
+                items(20) { index ->
+                    Box(Modifier.fillMaxWidth().height(52.dp)) { Text("Chat $index") }
                 }
             }
         }
@@ -218,32 +193,17 @@ class ChatListViewportTest {
     fun newChatSharesTheRowEndAcrossTheShortHeightBreakpoint() {
         val height = mutableStateOf(320.dp)
         val inset = 24.dp
-        compose.setContent {
-            OkouTheme {
-                val listState = rememberLazyListState()
-                ChatListViewport(
-                    Modifier.fillMaxWidth().height(height.value).testTag("viewport"),
-                    listState,
-                    contentInset = inset,
-                    contentChangeKey = null,
-                    syncing = false,
-                    filter = ChatListFilter.Inbox,
-                    newChatEnabled = true,
-                    newChat = {},
-                    feedback = {},
-                ) { _, bottomSpace, inline ->
-                    LazyColumn(
-                        Modifier.fillMaxWidth(),
-                        state = listState,
-                        contentPadding =
-                            PaddingValues(start = inset, end = inset, bottom = bottomSpace),
-                    ) {
-                        if (inline != null) item(content = { inline() })
-                        item {
-                            Box(Modifier.fillMaxWidth().height(56.dp).testTag("chat_row"))
-                        }
-                    }
-                }
+        renderViewport(height = { height.value }, contentInset = inset) {
+            listState,
+            bottomSpace,
+            inline ->
+            LazyColumn(
+                Modifier.fillMaxWidth(),
+                state = listState,
+                contentPadding = PaddingValues(start = inset, end = inset, bottom = bottomSpace),
+            ) {
+                if (inline != null) item(content = { inline() })
+                item { Box(Modifier.fillMaxWidth().height(56.dp).testTag("chat_row")) }
             }
         }
         val action = compose.onNode(hasText("New chat") and hasClickAction())
@@ -264,23 +224,7 @@ class ChatListViewportTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun reducedMotionPreservesTheActiveSegmentAndProgressSemantics() {
         animationScale.floatValue = 0f
-        compose.setContent {
-            OkouTheme(dark = false) {
-                ChatListViewport(
-                    Modifier.fillMaxWidth().height(280.dp),
-                    rememberLazyListState(),
-                    contentInset = 16.dp,
-                    contentChangeKey = null,
-                    syncing = true,
-                    filter = ChatListFilter.Inbox,
-                    newChatEnabled = false,
-                    newChat = {},
-                    feedback = {},
-                ) { _, _, _ ->
-                    Box(Modifier.fillMaxWidth())
-                }
-            }
-        }
+        renderViewport(dark = false, tag = null, syncing = { true }, newChatEnabled = { false })
         val indicator = compose.onNodeWithContentDescription("Syncing chats…")
         assertEquals(
             ProgressBarRangeInfo.Indeterminate,
@@ -297,22 +241,13 @@ class ChatListViewportTest {
     fun refreshFadesReversesAndRetiresWhenTheFilterChanges() {
         val syncing = mutableStateOf(false)
         val filter = mutableStateOf(ChatListFilter.Inbox)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                ChatListViewport(
-                    Modifier.fillMaxWidth().height(280.dp).testTag("viewport"),
-                    rememberLazyListState(),
-                    contentInset = 16.dp,
-                    contentChangeKey = null,
-                    syncing = syncing.value,
-                    filter = filter.value,
-                    newChatEnabled = false,
-                    newChat = {},
-                    feedback = {},
-                ) { _, _, _ ->
-                    Box(Modifier.fillMaxWidth().height(56.dp).background(Color.White))
-                }
-            }
+        renderViewport(
+            dark = false,
+            syncing = { syncing.value },
+            filter = { filter.value },
+            newChatEnabled = { false },
+        ) { _, _, _ ->
+            Box(Modifier.fillMaxWidth().height(56.dp).background(Color.White))
         }
         val viewport = compose.onNodeWithTag("viewport")
         val progress = compose.onNodeWithContentDescription("Syncing chats…")
@@ -331,8 +266,7 @@ class ChatListViewportTest {
             compose.waitForIdle()
             compose.mainClock.advanceTimeBy(millis)
         }
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             assertEquals(0f, tint())
             compose.runOnIdle { syncing.value = true }
             advance(64)
@@ -383,8 +317,6 @@ class ChatListViewportTest {
             advance(192)
             assertEquals(0f, tint())
             progressRange.assertDoesNotExist()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -395,38 +327,28 @@ class ChatListViewportTest {
         val rowCount = mutableStateOf(30)
         val syncing = mutableStateOf(false)
         var clickedChat: Int? = null
-        compose.setContent {
-            OkouTheme {
-                val listState = rememberLazyListState()
-                ChatListViewport(
-                    Modifier.fillMaxWidth().height(height.value),
-                    listState,
-                    contentInset = 16.dp,
-                    contentChangeKey = projectCount.value to "chat_${rowCount.value - 1}",
-                    syncing = syncing.value,
-                    filter = ChatListFilter.Inbox,
-                    newChatEnabled = true,
-                    newChat = {},
-                    feedback = {},
-                ) { _, bottomSpace, _ ->
-                    LazyColumn(
-                        Modifier.widthIn(max = 280.dp).fillMaxWidth().testTag("rows"),
-                        state = listState,
-                        contentPadding = PaddingValues(bottom = bottomSpace),
+        renderViewport(
+            height = { height.value },
+            tag = null,
+            contentChangeKey = { projectCount.value to "chat_${rowCount.value - 1}" },
+            syncing = { syncing.value },
+        ) { listState, bottomSpace, _ ->
+            LazyColumn(
+                Modifier.widthIn(max = 280.dp).fillMaxWidth().testTag("rows"),
+                state = listState,
+                contentPadding = PaddingValues(bottom = bottomSpace),
+            ) {
+                items(projectCount.value, key = { "project_$it" }) { index ->
+                    Box(Modifier.fillMaxWidth().height(52.dp)) { Text("Project $index") }
+                }
+                items(rowCount.value, key = { it }) { index ->
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .height(52.dp)
+                            .clickable { clickedChat = index }
+                            .testTag("chat_$index"),
                     ) {
-                        items(projectCount.value, key = { "project_$it" }) { index ->
-                            Box(Modifier.fillMaxWidth().height(52.dp)) { Text("Project $index") }
-                        }
-                        items(rowCount.value, key = { it }) { index ->
-                            Box(
-                                Modifier.fillMaxWidth()
-                                    .height(52.dp)
-                                    .clickable { clickedChat = index }
-                                    .testTag("chat_$index"),
-                            ) {
-                                Text("Chat $index")
-                            }
-                        }
+                        Text("Chat $index")
                     }
                 }
             }
@@ -472,5 +394,50 @@ class ChatListViewportTest {
         compose.runOnIdle { rowCount.value = 33 }
 
         assertEquals(position, visibleRow.getUnclippedBoundsInRoot().top)
+    }
+
+    private fun renderViewport(
+        height: () -> Dp = { 280.dp },
+        dark: Boolean? = null,
+        background: Boolean = false,
+        tag: String? = "viewport",
+        contentInset: Dp = 16.dp,
+        contentChangeKey: () -> Any? = { null },
+        syncing: () -> Boolean = { false },
+        filter: () -> ChatListFilter = { ChatListFilter.Inbox },
+        newChatEnabled: () -> Boolean = { true },
+        newChat: () -> Unit = {},
+        feedback: @Composable () -> Unit = {},
+        content: @Composable (LazyListState, Dp, (@Composable () -> Unit)?) -> Unit = { _, _, _ ->
+            Box(Modifier.fillMaxWidth())
+        },
+    ) {
+        compose.setContent {
+            val body: @Composable () -> Unit = {
+                val listState = rememberLazyListState()
+                val modifier =
+                    Modifier.fillMaxWidth()
+                        .height(height())
+                        .let {
+                            if (background) it.background(MaterialTheme.colorScheme.background)
+                            else it
+                        }
+                        .let { if (tag != null) it.testTag(tag) else it }
+                ChatListViewport(
+                    modifier,
+                    listState,
+                    contentInset = contentInset,
+                    contentChangeKey = contentChangeKey(),
+                    syncing = syncing(),
+                    filter = filter(),
+                    newChatEnabled = newChatEnabled(),
+                    newChat = newChat,
+                    feedback = feedback,
+                ) { _, bottomSpace, inline ->
+                    content(listState, bottomSpace, inline)
+                }
+            }
+            if (dark != null) OkouTheme(dark = dark) { body() } else OkouTheme { body() }
+        }
     }
 }

@@ -8,7 +8,10 @@ import {
 } from "../attachment-resource-url.ts";
 import { command, computed, state, type Command } from "ccstate";
 import type { ChatAttachment } from "./chat-draft.ts";
-import { openArtifactSidebar$ } from "../chat-page/thread-sidebar-coordinator.ts";
+import {
+  openArtifactSidebar$,
+  openThreadArtifactSplitView$,
+} from "../chat-page/thread-sidebar-coordinator.ts";
 import {
   createMarkdownPreviewTree,
   type MarkdownPreviewTreeComputed,
@@ -287,6 +290,20 @@ export const closeLightboxWithDialogExit$ = command(
   },
 );
 
+export const openLightboxInSplitView$ = command(
+  ({ set }, preview: AttachmentLightboxState, signal: AbortSignal) => {
+    if (
+      set(
+        openThreadArtifactSplitView$,
+        attachmentSidebarRef(preview),
+        preview.threadId,
+      )
+    ) {
+      set(closeLightboxWithDialogExit$, signal);
+    }
+  },
+);
+
 /**
  * File-backed previews let each destination own its object URL lifetime.
  * Pending uploads and standalone previews can opt out of the thread sidebar.
@@ -302,7 +319,7 @@ type AttachmentSidebarPreviewInput = AttachmentPreviewSource & {
   readonly preview?: AttachmentPreviewSignals;
 };
 
-export function attachmentSidebarRef(
+function attachmentSidebarRef(
   value: AttachmentSidebarPreviewInput,
 ): ArtifactRefInput {
   const share =

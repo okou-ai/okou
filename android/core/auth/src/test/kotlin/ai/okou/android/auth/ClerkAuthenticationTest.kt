@@ -134,18 +134,8 @@ class ClerkAuthenticationTest {
         val validationError = failureOf(otherValidation, allowSlugConflict = true)
         assertTrue(validationError is IllegalStateException)
 
-        val request = Request.Builder().url("https://clerk.example.test/v1/organizations").build()
-        val response =
-            Response.Builder()
-                .request(request)
-                .protocol(Protocol.HTTP_1_1)
-                .code(429)
-                .message("Too Many Requests")
-                .header("Retry-After", "5")
-                .build()
         val throttled: ClerkResult<String, ClerkErrorResponse> =
-            ClerkResult.httpFailure<ClerkErrorResponse>(429)
-                .withTags(mapOf(Response::class to response))
+            httpFailure(429, "5", "https://clerk.example.test/v1/organizations")
         val httpError = failureOf(throttled) as ApiFailure.Http
         assertEquals(429, httpError.status)
         assertEquals(5L, httpError.retryAfterSeconds)
@@ -182,22 +172,6 @@ class ClerkAuthenticationTest {
         val forbidden: ClerkResult<String, Unit> = ClerkResult.httpFailure(403)
         assertTrue(failureOf(forbidden) is ApiFailure.Unauthenticated)
 
-        val request =
-            Request.Builder()
-                .url("https://clerk.example.test/v1/me/organization_memberships")
-                .build()
-        fun httpFailure(status: Int, retryAfterHeader: String?): ClerkResult<String, Unit> {
-            val builder =
-                Response.Builder()
-                    .request(request)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(status)
-                    .message("Fixture rejection")
-            if (retryAfterHeader != null) builder.header("Retry-After", retryAfterHeader)
-            return ClerkResult.httpFailure<Unit>(status)
-                .withTags(mapOf(Response::class to builder.build()))
-        }
-
         val throttled = failureOf(httpFailure(429, "1")) as ApiFailure.Http
         assertEquals(429, throttled.status)
         assertEquals(1L, throttled.retryAfterSeconds)
@@ -222,17 +196,14 @@ class ClerkAuthenticationTest {
     fun completeClerkReverificationFailsBeforePresentingWhenSessionIsInactive() = runTest {
         var presented = false
         var renewed = false
-        val failure = runCatching {
-            completeClerkReverification(
+        val failure =
+            reverifyFailure(
                 requireActiveSession = { throw ApiFailure.Unauthenticated() },
-                present = {
-                    presented = true
-                    ReverificationOutcome.Verified
-                },
                 renewSessionToken = { renewed = true },
-            )
-        }
-            .exceptionOrNull()
+            ) {
+                presented = true
+                ReverificationOutcome.Verified
+            }
         assertTrue(failure is ApiFailure.Unauthenticated)
         assertFalse(presented)
         assertFalse(renewed)
@@ -252,57 +223,31 @@ class ClerkAuthenticationTest {
 
         var lostRenewed = false
         var active = true
-        val lostSession = runCatching {
-            completeClerkReverification(
+        val lostSession =
+            reverifyFailure(
                 requireActiveSession = { if (!active) throw ApiFailure.Unauthenticated() },
-                present = {
-                    active = false
-                    ReverificationOutcome.Verified
-                },
                 renewSessionToken = { lostRenewed = true },
-            )
-        }
-            .exceptionOrNull()
+            ) {
+                active = false
+                ReverificationOutcome.Verified
+            }
         assertTrue(lostSession is ApiFailure.Unauthenticated)
         assertFalse(lostRenewed)
     }
 
     @Test
     fun completeClerkReverificationMapsCancellationAndUnavailableBySessionState() = runTest {
-        val cancelled = runCatching {
-            completeClerkReverification(
-                requireActiveSession = {},
-                present = { ReverificationOutcome.Cancelled },
-                renewSessionToken = { throw AssertionError("Should not renew") },
-            )
-        }
-            .exceptionOrNull()
-        assertTrue(cancelled is CancellationException)
-
-        val backgrounded = runCatching {
-            completeClerkReverification(
-                requireActiveSession = {},
-                present = { ReverificationOutcome.Unavailable },
-                renewSessionToken = { throw AssertionError("Should not renew") },
-            )
-        }
-            .exceptionOrNull()
-        assertTrue(backgrounded is CancellationException)
+        assertTrue(reverifyFailure { ReverificationOutcome.Cancelled } is CancellationException)
+        assertTrue(reverifyFailure { ReverificationOutcome.Unavailable } is CancellationException)
 
         var signedIn = true
-        val signedOut = runCatching {
-            completeClerkReverification(
-                requireActiveSession = {
-                    if (!signedIn) throw ApiFailure.Unauthenticated()
-                },
-                present = {
-                    signedIn = false
-                    ReverificationOutcome.Unavailable
-                },
-                renewSessionToken = { throw AssertionError("Should not renew") },
-            )
-        }
-            .exceptionOrNull()
+        val signedOut =
+            reverifyFailure(
+                requireActiveSession = { if (!signedIn) throw ApiFailure.Unauthenticated() },
+            ) {
+                signedIn = false
+                ReverificationOutcome.Unavailable
+            }
         assertTrue(signedOut is ApiFailure.Unauthenticated)
     }
 
@@ -310,44 +255,55 @@ class ClerkAuthenticationTest {
     fun completeClerkReverificationMapsNetworkAndOtherFailures() = runTest {
         val io = IOException("offline")
         val network =
-            runCatching {
-                completeClerkReverification(
-                    requireActiveSession = {},
-                    present = { ReverificationOutcome.NetworkFailure(io) },
-                    renewSessionToken = { throw AssertionError("Should not renew") },
-                )
-            }
-                .exceptionOrNull() as ApiFailure.Network
+            reverifyFailure { ReverificationOutcome.NetworkFailure(io) } as ApiFailure.Network
         assertSame(io, network.cause)
 
         val cause = IllegalArgumentException("unsupported")
         val incompatible =
-            runCatching {
-                completeClerkReverification(
-                    requireActiveSession = {},
-                    present = { ReverificationOutcome.Failed(cause) },
-                    renewSessionToken = { throw AssertionError("Should not renew") },
-                )
-            }
-                .exceptionOrNull() as ApiFailure.IncompatibleResponse
+            reverifyFailure { ReverificationOutcome.Failed(cause) }
+                as ApiFailure.IncompatibleResponse
         assertSame(cause, incompatible.cause)
 
         var signedIn = true
-        val failedAfterSignOut = runCatching {
-            completeClerkReverification(
-                requireActiveSession = {
-                    if (!signedIn) throw ApiFailure.Unauthenticated()
-                },
-                present = {
-                    signedIn = false
-                    ReverificationOutcome.Failed(cause)
-                },
-                renewSessionToken = { throw AssertionError("Should not renew") },
-            )
-        }
-            .exceptionOrNull()
+        val failedAfterSignOut =
+            reverifyFailure(
+                requireActiveSession = { if (!signedIn) throw ApiFailure.Unauthenticated() },
+            ) {
+                signedIn = false
+                ReverificationOutcome.Failed(cause)
+            }
         assertTrue(failedAfterSignOut is ApiFailure.Unauthenticated)
     }
+
+    private fun <E : Any> httpFailure(
+        status: Int,
+        retryAfterHeader: String? = null,
+        url: String = "https://clerk.example.test/v1/me/organization_memberships",
+    ): ClerkResult<String, E> {
+        val request = Request.Builder().url(url).build()
+        val builder =
+            Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(status)
+                .message("Fixture rejection")
+        if (retryAfterHeader != null) builder.header("Retry-After", retryAfterHeader)
+        return ClerkResult.httpFailure<E>(status)
+            .withTags(mapOf(Response::class to builder.build()))
+    }
+
+    private suspend fun reverifyFailure(
+        requireActiveSession: () -> Unit = {},
+        renewSessionToken: suspend () -> Unit = { throw AssertionError("Should not renew") },
+        present: suspend () -> ReverificationOutcome,
+    ): Throwable? = runCatching {
+        completeClerkReverification(
+            requireActiveSession = requireActiveSession,
+            present = present,
+            renewSessionToken = renewSessionToken,
+        )
+    }
+        .exceptionOrNull()
 
     @OptIn(ExperimentalSerializationApi::class)
     private fun membership(url: String, hasImage: Boolean): WorkspaceMembership {

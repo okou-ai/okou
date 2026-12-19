@@ -5,6 +5,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ConnectorCardPhase as Phase
+import ai.okou.android.connectors.ConnectorAccountPolicyChoice
 import ai.okou.android.connectors.PermissionDuration as Dur
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -450,5 +451,40 @@ class ConnectorPolicyApprovalStoreTest {
             policy.confirmPolicy(id, restored)
             assertEquals(Phase.Applied, policy.awaitPhase(id, Phase.Applied).phase)
             assertEquals(1, fixture.firewallWrites.size)
+        }
+
+    @Test
+    fun memberApprovalDurationPersistsAcrossOffscreenAndAppliesOnConfirm() =
+        withPolicy { fixture, _, policy ->
+            val id = cardId(40)
+            val account = CONNECTOR_CALENDAR_PRIMARY
+            fixture.service.setAccountPolicy(
+                CONNECTOR_CALENDAR,
+                account,
+                ConnectorAccountPolicyChoice.Deny,
+            )
+            val request =
+                ConnectorConversationRequest(
+                    CHAT_PERSONAL,
+                    null,
+                    ConnectorConversationAction.MemberApproval(
+                        CONNECTOR_CALENDAR,
+                        custom = false,
+                        connectionId = account,
+                        requestId = id,
+                    ),
+                )
+            val ready = policy.activateReady(id, request)
+            assertTrue(ready.needsPolicyChange)
+
+            policy.chooseAndAssert(id, Dur.Week)
+            policy.deactivate(id)
+            val restored = policy.activateReady(id, request)
+            assertEquals(Dur.Week, restored.chosenDuration)
+
+            policy.confirmPolicy(id, restored)
+            val applied = policy.awaitPhase(id, Phase.Applied)
+            assertNull(applied.chosenDuration)
+            assertEquals(listOf(account to "7d"), fixture.memberApprovalDurations.toList())
         }
 }

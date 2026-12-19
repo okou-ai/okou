@@ -115,15 +115,29 @@ port`, `Remote desktop`, `Resources`) or unified Mac access summary, and
 wrapping request reason. Display URL-declared service scopes immediately while
 the directory loads to keep card layout stable.
 
-- Actions: `Allow for 1 hour` and `Cancel` (in-session dismiss). Keep
-  submitting state active across post-approval refresh until confirmed, then
-  show `Access allowed` or send the optional follow-up. If an active grant
-  already exists with no recorded follow-up, offer `Continue`.
-- Show `Action unavailable` for missing devices, denied/unsupported scopes,
-  mismatched connection vs. per-service vs. unified Mac policies, invalid
-  parameters, or retired legacy Desktop Shell / Computer Use links (explaining
-  that retired links are no longer valid and keeping them inert everywhere
-  without opening a browser).
+- **Single requests:** When multiple policy-allowed durations are available (or
+  a previously chosen duration is no longer allowed after policy tightening),
+  show the shared `Access duration` selector row (`1 hour`, `24 hours`,
+  `7 days`, `14 days`, `30 days`, `Always`, constrained by device limits;
+  persisted in the card model across scroll-off) inline with `Allow` and
+  `Cancel` (in-session dismiss); when only `1 hour` is allowed and selected,
+  omit the selector and show `Allow for 1 hour` and `Cancel`. Keep submitting
+  state (`Allowing access…`) active across post-approval refresh until
+  confirmed, then show `Access allowed` or send the optional follow-up. If an
+  active grant already exists with no recorded follow-up, offer `Continue`.
+- **Batch requests:** When `remoteBatchApproval` is enabled, show the device and
+  permission counts with the `250ms` skeleton while loading, then a filled
+  `Review` button opening the
+  [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  through the single-overlay host (grouping entries by device with `titleMedium`
+  device headings, `titleSmall` operation scopes, reasons, granted badges,
+  in-body `Access duration`, and a pinned `Cancel` / `Allow` or `Continue`
+  footer with reserved status height and focus restoration on close).
+- Show `Action unavailable` for missing devices, disabled batch capability,
+  denied/unsupported scopes, mismatched connection vs. per-service vs. unified
+  Mac policies, invalid parameters, or retired legacy Desktop Shell / Computer
+  Use links (explaining that retired links are no longer valid and keeping them
+  inert everywhere without opening a browser).
 - Refresh on foreground return and device policy updates; restore approval
   controls automatically if a timed grant expires or a denied policy is
   re-opened.
@@ -141,20 +155,23 @@ the directory loads to keep card layout stable.
   modes; integration-managed connectors whose reconnect is unsupported render
   targeted reconnect cards as `Action unavailable`).
 - **Member-wide access:** Explain workspace scope before approval (removing the
-  scope note once confirmed or recorded) and offer `Continue` if the current
-  policy already allows the account.
+  scope note once confirmed or recorded), offer the shared `Access duration`
+  selector (`1 hour`, `24 hours`, `7 days`, `Always`, persisted in the approval
+  store across scroll-off and aligned flush with inline card content), and offer
+  `Continue` if the current policy already allows the account.
 - **Single & batch firewall permissions:** Show connector, permission, optional
   method/path/reason, and current explicit decisions. Batch reviews group
   unique valid entries by connector in the shared adaptive panel (any malformed
-  entry renders the batch `Action unavailable`). Allow requests offer the
-  `Access duration` transparent two-line `ListItem` row opening the `244dp`
-  anchored duration menu (`1 hour`, `24 hours`, `7 days`, `Always`; omitted on
-  deny requests). Retain confirmed groups across partial-save retries, keep
-  duration editable until the first group saves, show local expiry for active
-  grants, disable confirm during policy refreshes, close to `Action unavailable`
-  if a target connector disappears, and show `Request saved` for follow-up-free
-  requests while all decisions still match (restoring `Review` if any timed
-  grant expires).
+  entry renders the batch `Action unavailable`). Allow requests offer the shared
+  `Access duration` selector row (`ListItem` padding in panels, stacking the
+  selected value below `Access duration` in narrow or large-text layouts without
+  hiding the label) opening the `244dp` anchored duration menu (`1 hour`,
+  `24 hours`, `7 days`, `Always`; omitted on deny requests). Retain confirmed
+  groups across partial-save retries, keep duration editable until the first
+  group saves, show local expiry for active grants, disable confirm during
+  policy refreshes, close to `Action unavailable` if a target connector
+  disappears, and show `Request saved` for follow-up-free requests while all
+  decisions still match (restoring `Review` if any timed grant expires).
 
 ## Personal banking access
 

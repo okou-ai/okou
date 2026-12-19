@@ -6,8 +6,6 @@ import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
-import ai.okou.android.api.generated.MailDraftBatch
-import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
@@ -70,7 +68,7 @@ class ConversationConnectorAuthorizationTest {
     private fun reconnectDraft(): MailDraft =
         mailDraft()
             .copy(
-                accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                accessStatus = MailDraftAccessStatus.RECONNECT,
                 reconnectConnectionId = CONNECTOR_GMAIL_ACCOUNT,
             )
 
@@ -517,7 +515,7 @@ class ConversationConnectorAuthorizationTest {
                                     featureSwitches = switches,
                                     onSessionFailure = { throw AssertionError(it) },
                                     scope = scope,
-                                    overlayAuthorization = overlay,
+                                    reconnectHost = ConversationMailReconnectHost(overlay),
                                 ),
                         )
                     }

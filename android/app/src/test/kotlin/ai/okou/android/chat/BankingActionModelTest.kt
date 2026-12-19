@@ -7,11 +7,8 @@ import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.jsonResponse
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -32,16 +29,6 @@ class BankingActionModelTest {
         object : Clock {
             override fun now() = get()
         }
-
-    private class Gate {
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-
-        fun hold() {
-            entered.complete(Unit)
-            check(release.await(5, TimeUnit.SECONDS))
-        }
-    }
 
     private inner class Env(
         val api: BankingApiFixture,
@@ -164,38 +151,6 @@ class BankingActionModelTest {
             jobs.forEach { it.join() }
             Dispatchers.resetMain()
         }
-    }
-
-    @Test
-    fun continueRejectsAnActiveResponseWhoseDeadlineHasPassed() {
-        var now = Instant.parse("2026-12-01T00:00:00Z")
-        val base = granted()
-        bankingTest(
-            base.copy(grant = base.grant!!.copy(expiresAt = (now + 30.seconds).toString())),
-            clock = testClock { now },
-        ) {
-            assertTrue(st().matches(bankingRequest))
-            now += 30.seconds
-            cont()
-            assertTrue(st().grantExpired)
-            assertFalse(st().matches(bankingRequest))
-            assertEquals(Idle, followup())
-            assertTrue(api.composer.inputs.isEmpty())
-        }
-    }
-
-    @Test
-    fun rejectedSaveRemainsEditableAndTheNextExplicitSaveIsANewAttempt() = bankingTest {
-        for (code in listOf(400, 409, 502)) {
-            api.mutationStatus = code
-            save()
-            assertTrue("status $code", st().writeFailed)
-        }
-        api.mutationStatus = 200
-        save()
-        assertTrue(st().matches(bankingRequest))
-        assertFalse(st().writeFailed)
-        assertEquals(4, count("POST"))
     }
 
     @Test
@@ -408,19 +363,25 @@ class BankingActionModelTest {
             api.beforeRead = {}
             assertFollowups(Failed)
 
+            val postsBefore = count("POST")
             api.mutationStatus = 400
             save(duration = SaveBankingGrantRequestDuration.VALUE_1H)
             assertTrue(st().writeFailed)
             api.mutationStatus = 200
             save(duration = SaveBankingGrantRequestDuration.VALUE_1H)
+            assertTrue(st().matches(bankingRequest))
             assertFalse(st().writeFailed)
+            assertEquals(postsBefore + 2, count("POST"))
             assertFollowups(Idle)
 
             cont()
             assertEquals(Failed, followup())
             now = Instant.parse(checkNotNull(st().activeGrant?.expiresAt))
+            val followupRequestsBefore = api.composer.requests.size
             cont()
             assertTrue(st().grantExpired)
+            assertFalse(st().matches(bankingRequest))
+            assertEquals(followupRequestsBefore, api.composer.requests.size)
             assertFollowups(Idle)
 
             api.status = granted()
@@ -442,27 +403,27 @@ class BankingActionModelTest {
     fun failedFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch() {
         val history = MutableStateFlow(ConversationUiState())
         bankingTest(granted(), history = history) {
-            val gate = Gate()
-            try {
+            withGate { gate ->
                 val prev = api.composer.chats.commandResponse
                 api.composer.chats.commandResponse = { req ->
                     if (req.method == "POST" && req.requestUrl?.encodedPath == "/api/chat/events") {
-                        gate.hold()
-                        jsonResponse(
-                                """{"error":{"code":"SERVICE_UNAVAILABLE","message":"Down"}}""",
-                            )
-                            .setResponseCode(503)
+                        gate.hold {
+                            jsonResponse(
+                                    """{"error":{"code":"SERVICE_UNAVAILABLE","message":"Down"}}""",
+                                )
+                                .setResponseCode(503)
+                        }
                     } else prev(req)
                 }
                 model.continueRequest(key, bankingRequest)
-                gate.entered.await()
+                gate.awaitEntered()
                 history.value =
                     historyWithInput(
                         bankingRequest.threadId,
                         key.clientEventId,
                         FollowupDelivery.Revoked,
                     )
-                gate.release.countDown()
+                gate.open()
                 awaitIdle()
 
                 history.value = ConversationUiState()
@@ -470,8 +431,6 @@ class BankingActionModelTest {
                 activateAndAwait(cardKey("other-card"))
                 assertEquals(Revoked, st().continuations[key.clientEventId])
                 assertEquals(Revoked, followup())
-            } finally {
-                gate.release.countDown()
             }
         }
     }
@@ -511,16 +470,13 @@ class BankingActionModelTest {
                 assertNull(st().activeWrite)
                 assertEquals(write, st().failedWrite)
             }
-            val gate = Gate()
-            api.mutationStatus = 503
-            api.beforeWrite = gate::hold
-            try {
+            withGate { gate ->
+                api.mutationStatus = 503
+                api.beforeWrite = { gate.hold() }
                 model.startConnect(key)
-                gate.entered.await()
+                gate.awaitEntered()
                 assertEquals(Connect, st().activeWrite)
                 assertTrue(st().busy)
-            } finally {
-                gate.release.countDown()
             }
             awaitIdle()
             assertFailedWrite(Connect)

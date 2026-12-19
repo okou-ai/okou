@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -654,6 +655,24 @@ private fun FullCodeLoadingSkeleton() {
 
 private val FullCodeSkeletonLineWidths = listOf(0.42f, 0.86f, 0.72f, 0.92f, 0.58f, 0.78f)
 
+internal data class HighlightedCode(
+    val language: String?,
+    val colors: ColorScheme,
+    val background: Color,
+    val text: AnnotatedString,
+) {
+    fun matches(
+        language: String?,
+        colors: ColorScheme,
+        background: Color,
+        content: CharSequence,
+    ): Boolean =
+        this.language == language &&
+            this.colors == colors &&
+            this.background == background &&
+            text.text.contentEquals(content)
+}
+
 @Composable
 private fun CodeText(
     source: String,
@@ -669,18 +688,26 @@ private fun CodeText(
     val display = remember(source) { codeDisplayText(source) }
     val field = retainedField ?: remember { TextFieldState(display, TextRange.Zero) }
     val highlighted =
-        produceState<AnnotatedString?>(null, display, language, colors, background) {
+        produceState<HighlightedCode?>(null, display, language, colors, background) {
             value =
-                withContext(Dispatchers.Default) {
-                    codeHighlight(display, language, colors, background)
-                }
+                HighlightedCode(
+                    language = language,
+                    colors = colors,
+                    background = background,
+                    text =
+                        withContext(Dispatchers.Default) {
+                            codeHighlight(display, language, colors, background)
+                        },
+                )
         }
     val syntax =
-        remember(highlighted) {
+        remember(highlighted, language, colors, background) {
             OutputTransformation {
                 val styled = highlighted.value
-                if (styled != null && styled.text.contentEquals(asCharSequence())) {
-                    styled.spanStyles.forEach { addStyle(it.item, it.start, it.end) }
+                if (
+                    styled != null && styled.matches(language, colors, background, asCharSequence())
+                ) {
+                    styled.text.spanStyles.forEach { addStyle(it.item, it.start, it.end) }
                 }
             }
         }

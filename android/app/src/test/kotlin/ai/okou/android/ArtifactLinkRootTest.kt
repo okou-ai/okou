@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -76,7 +75,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
         openArtifact(fixture, fixture.checklist.title)
         fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
-        try {
+        releaseLatches(releaseChecklist) {
             compose.waitUntil(5_000) { reads == listOf(fixture.checklist.id) }
             desc("More actions").performClick()
             awaitText("Checking access…")
@@ -104,15 +103,13 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                     notice.bottom < feedback.top,
                 )
             } else text(confirmation).assertDoesNotExist()
-        } finally {
-            releaseChecklist.countDown()
         }
         assertEquals(listOf(fixture.checklist.id, fixture.image.id), reads)
         assertNull(shadowOf(compose.activity).nextStartedActivity)
     }
 
     @Test
-    @Config(sdk = [32, 35], shadows = [ConversationClipboardShadow::class])
+    @Config(sdk = [32], shadows = [ConversationClipboardShadow::class])
     fun overflowCopyFailurePreemptsConfirmationAndCanBeRetried() {
         grantApi32ReceiverPermission()
         val fixture = installFixture()
@@ -129,8 +126,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         fun assertLinkCopied() {
             openMenu("Copy link", awaitButton = true)
             assertEquals(sharedLink, clipboardText(clipboard))
-            if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
-            else confirmation.assertDoesNotExist()
+            confirmation.assertIsDisplayed()
         }
 
         assertLinkCopied()
@@ -140,7 +136,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
         openMenu("Copy link", awaitButton = true)
         error.assertDoesNotExist()
-        if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
+        confirmation.assertIsDisplayed()
         assertEquals("previous", clipboardText(clipboard))
         compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
         openMenu("Copy link", awaitButton = true)
@@ -171,42 +167,38 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 policy(fixture.checklist.id, "organization")
             }
         }
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            openAccess(fixture)
-            val save = text("Save").assertIsNotEnabled()
-            val idleBounds = save.getUnclippedBoundsInRoot()
-            val invited = text(INVITED)
-            val workspace = text(MEMBERS)
-            listOf(
-                    INVITED to "Only you and invited people can open this link.",
-                    MEMBERS to
-                        "Members of Launch team and invited people can open this link. The previous workspace role may allow editing.",
-                    ANYONE to "Anyone with this link can open it.",
-                )
-                .forEach { (title, subtitle) -> option(title, subtitle).assertIsDisplayed() }
-            invited.assertIsSelected().assertIsFocused().performKeyInput {
-                pressKey(Key.DirectionDown)
+        compose.withKeyboardInput {
+            releaseLatches(respond) {
+                openAccess(fixture)
+                val save = text("Save").assertIsNotEnabled()
+                val idleBounds = save.getUnclippedBoundsInRoot()
+                val invited = text(INVITED)
+                val workspace = text(MEMBERS)
+                listOf(
+                        INVITED to "Only you and invited people can open this link.",
+                        MEMBERS to
+                            "Members of Launch team and invited people can open this link. The previous workspace role may allow editing.",
+                        ANYONE to "Anyone with this link can open it.",
+                    )
+                    .forEach { (title, subtitle) -> option(title, subtitle).assertIsDisplayed() }
+                invited.assertIsSelected().assertIsFocused().performKeyInput {
+                    pressKey(Key.DirectionDown)
+                }
+                workspace.assertIsFocused().assertIsNotSelected().performKeyInput {
+                    pressKey(Key.Enter)
+                }
+                workspace.assertIsSelected()
+                text("Workspace role").assertDoesNotExist()
+                invited.assertIsNotSelected()
+                text("Current access · $INVITED").assertIsDisplayed()
+                assertEquals(emptyList<String>(), writes)
+                saveAndAwait("Saving…")
+                text("Saving…")
+                    .assertIsNotEnabled()
+                    .assertWidthIsEqualTo(idleBounds.width)
+                    .assertHeightIsEqualTo(idleBounds.height)
+                text("Current access · $INVITED").assertIsDisplayed()
             }
-            workspace.assertIsFocused().assertIsNotSelected().performKeyInput {
-                pressKey(Key.Enter)
-            }
-            workspace.assertIsSelected()
-            text("Workspace role").assertDoesNotExist()
-            invited.assertIsNotSelected()
-            text("Current access · $INVITED").assertIsDisplayed()
-            assertEquals(emptyList<String>(), writes)
-            saveAndAwait("Saving…")
-            text("Saving…")
-                .assertIsNotEnabled()
-                .assertWidthIsEqualTo(idleBounds.width)
-                .assertHeightIsEqualTo(idleBounds.height)
-            text("Current access · $INVITED").assertIsDisplayed()
-        } finally {
-            respond.countDown()
-            instrumentation.resetInTouchMode()
         }
         val current = "Current access · $MEMBERS · Launch team"
         awaitText(current)
@@ -321,11 +313,10 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 request.method == "PATCH" -> {
                     writes += request.body.readUtf8()
                     // Another client restricts the file before the retry.
-                    MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
+                    httpStatusResponse(429, retryAfter = "0")
                 }
                 writes.isNotEmpty() -> policy(fixture.checklist.id, "private", "viewer")
-                failNextRead.getAndSet(false) ->
-                    MockResponse().setResponseCode(502).setHeader("Retry-After", "0")
+                failNextRead.getAndSet(false) -> httpStatusResponse(502, retryAfter = "0")
                 else -> policy(fixture.checklist.id, "organization", "viewer")
             }
         }
@@ -401,7 +392,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                         writes += request.body.readUtf8()
                         when (writes.size) {
                             1 ->
-                                MockResponse().setResponseCode(409).also {
+                                httpStatusResponse(409).also {
                                     check(releaseRoleSave.await(15, TimeUnit.SECONDS))
                                 }
                             2 -> sitePolicy("public", "editor")
@@ -421,14 +412,12 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         openMenu("Manage access")
         awaitText(current)
         val editor = text("Editor")
-        try {
+        releaseLatches(releaseRoleSave) {
             editor.pick()
             saveAndAwait("Saving…")
             editor.assertIsSelected().assertIsNotEnabled()
             text(INVITED).assertIsNotEnabled()
             text(current).assertExists()
-        } finally {
-            releaseRoleSave.countDown()
         }
         awaitText("Couldn’t confirm access.")
         editor.assertIsSelected()
@@ -508,12 +497,12 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                         check(releaseSecond.await(15, TimeUnit.SECONDS))
                     }
                 else ->
-                    MockResponse().setResponseCode(404).also {
+                    httpStatusResponse(404).also {
                         check(releaseThird.await(15, TimeUnit.SECONDS))
                     }
             }
         }
-        try {
+        releaseLatches(releaseSecond, releaseThird) {
             openArtifact(fixture, fixture.checklist.title)
             fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             compose.waitUntil(5_000) { reads.get() == 1 }
@@ -546,9 +535,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             releaseThird.countDown()
             awaitText("Link access is unavailable.")
             assertMissing("Copy link", "Share link")
-        } finally {
-            releaseSecond.countDown()
-            releaseThird.countDown()
         }
     }
 

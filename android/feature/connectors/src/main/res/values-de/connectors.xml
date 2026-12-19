@@ -233,7 +233,21 @@
     <string name="connector_custom_oauth_disconnect_title">Bestehende OAuth-Verbindungen trennen?</string>
     <string name="connector_custom_oauth_disconnect_copy">Beim Speichern dieser Änderungen werden bestehende OAuth-Konten aller Workspace-Mitglieder für diesen Connector getrennt. Sie müssen sich erneut verbinden.</string>
     <string name="connector_custom_oauth_disconnect_confirm">Speichern und trennen</string>
-    <string name="connector_custom_create_failed">Dieser benutzerdefinierte Connector konnte nicht erstellt werden. Prüfe deine Einstellungen und versuche es erneut.</string>
-    <string name="connector_custom_edit_failed">Änderungen konnten nicht gespeichert werden. Prüfe deine Einstellungen und versuche es erneut.</string>
+    <string name="connector_custom_create_failed">Dieser benutzerdefinierte Connector konnte nicht erstellt werden. Dein Entwurf bleibt erhalten.</string>
     <string name="connector_custom_edit_forbidden">Du hast keine Berechtigung, diesen benutzerdefinierten Connector zu bearbeiten.</string>
+    <string name="connector_custom_field_required">Dieses Feld ist erforderlich.</string>
+    <string name="connector_custom_field_too_long">Darf höchstens %1$d Zeichen lang sein.</string>
+    <string name="connector_custom_oauth_scopes_too_many">Gib höchstens %1$d Scopes ein.</string>
+    <string name="connector_custom_injection_secret_missing">Füge {{secret}} in mindestens einem Header oder Query-Parameter ein.</string>
+    <string name="connector_custom_oauth_secret_reenter_help">Gib das Client-Secret ein, um diese OAuth-Änderungen zu speichern.</string>
+    <string name="connector_custom_automatic_oauth_auth_response_invalid">Der MCP-Server hat eine nicht unterstützte Authentifizierungsantwort zurückgegeben. Prüfe die Server-URL oder die Authentifizierungseinstellungen.</string>
+    <string name="connector_custom_automatic_oauth_discovery_invalid">Die OAuth-Discovery-Metadaten des MCP-Servers sind unvollständig oder ungültig. Prüfe die OAuth-Konfiguration des Servers.</string>
+    <string name="connector_custom_automatic_oauth_authorization_unsupported">Dieser OAuth-Anbieter unterstützt keine automatische Authentifizierung. Verwende Eigene OAuth-App, wenn du Client-Anmeldedaten hast.</string>
+    <string name="connector_custom_automatic_oauth_registration_unavailable">Dieser OAuth-Anbieter unterstützt keine automatische Client-Registrierung. Verwende Eigene OAuth-App, wenn du Client-Anmeldedaten hast.</string>
+    <string name="connector_custom_automatic_oauth_registration_rejected">Der OAuth-Anbieter hat die automatische Client-Registrierung abgelehnt. Verwende Eigene OAuth-App, wenn du Client-Anmeldedaten hast.</string>
+    <string name="connector_custom_automatic_oauth_registration_invalid">Der OAuth-Anbieter hat ungültige Client-Registrierungsdaten zurückgegeben. Verwende Eigene OAuth-App, wenn du Client-Anmeldedaten hast.</string>
+    <string name="connector_custom_automatic_oauth_registration_conflict">Trenne bestehende Konten mit automatischem OAuth und verbinde dich neu, oder wechsle zu Eigene OAuth-App.</string>
+    <string name="connector_custom_automatic_oauth_unsafe_url">Der MCP-Server hat eine OAuth-URL angegeben, die kein öffentlicher HTTPS-Endpunkt ist.</string>
+    <string name="connector_custom_automatic_oauth_provider_unavailable">Der MCP-OAuth-Anbieter ist vorübergehend nicht erreichbar oder begrenzt Anfragen. Versuche es später erneut.</string>
+    <string name="connector_custom_automatic_oauth_binding_changed">Die MCP-OAuth-Autorität oder Client-Registrierung hat sich geändert. Verbinde das Konto erneut und versuche es wieder.</string>
 </resources>

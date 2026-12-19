@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -90,7 +91,7 @@ class ForYouCreditExpiryRootTest {
         compose
             .onNodeWithText(label(R.string.for_you_credit_expiry_acknowledge_failed))
             .assertIsDisplayed()
-        compose.onNodeWithText(label(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
         compose.onNodeWithText(title).assertIsDisplayed()
         acknowledge.assertIsDisplayed().assertIsEnabled()
         assertEquals(bounds, acknowledge.getUnclippedBoundsInRoot())

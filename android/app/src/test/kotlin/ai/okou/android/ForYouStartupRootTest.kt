@@ -128,7 +128,7 @@ class ForYouStartupRootTest {
             "Viewport layout places failure artwork with a 2:3 vertical split",
             artBounds.top - topBarBounds.bottom < rootBounds.bottom - headingBounds.bottom,
         )
-        compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(UiR.string.retry)).assertDoesNotExist()
 
         compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
         entry.assertIsDisplayed().assertIsEnabled()

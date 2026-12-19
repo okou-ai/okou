@@ -21,14 +21,12 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,8 +39,7 @@ import org.robolectric.annotation.Config
 internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
     @Test
     fun newProjectCanReceiveAnExistingChatWhenThereAreNoProjects() {
-        val app = compose.activity.application as ChatListApplication
-        val fixture = app.fixture
+        val fixture = chatApp.fixture
         val events = fixture.rowEventTail()
         val projectId = AtomicReference<String>()
         fixture.projects = {
@@ -67,8 +64,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
                 projectReceipt(id).setResponseCode(201)
             } else null
         }
-        app.responseGate.countDown()
-        awaitListAndNames()
+        val _ = startList()
         val chat = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
         fun openMoveCreation() {
             chat.performTouchInput { longClick() }
@@ -96,154 +92,126 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
     }
 
     @Test
-    fun confirmedCreationRevealsTheExpandedProjectBeforeRefreshWithoutChangingWideDetail() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        compose.activityRule.scenario.recreate()
-        val app = compose.activity.application as ChatListApplication
-        val releaseWrite = CountDownLatch(1)
-        val releaseRefresh = CountDownLatch(1)
-        val projectId = AtomicReference<String>()
-        app.fixture.commandResponse = { request ->
-            if (request.method == "POST" && request.path == "/api/projects") {
-                val body = request.jsonCommandBody()
-                val id = body.getValue("id").jsonPrimitive.content
-                check(id == body.getValue("eventId").jsonPrimitive.content)
-                check(body.getValue("name").jsonPrimitive.content == "Field notes")
-                projectId.set(id)
-                releaseWrite.await()
-                projectReceipt(id).setResponseCode(201)
-            } else null
-        }
-        app.fixture.projectEvents = {
-            if (projectId.get() != null) releaseRefresh.await()
-            jsonResponse("""{"events":[],"hasMore":false}""")
-        }
-        try {
-            app.responseGate.countDown()
-            awaitListAndNames()
-            compose.onNodeWithTag("chat_$CHAT_PERSONAL").performClick()
-            compose.waitUntilExactlyOneExists(hasText("Native history reply"), 10_000)
-            val filter = compose.onNodeWithContentDescription("Filter")
-            filter.performClick()
-            compose.onNodeWithText("Archived").performClick()
-            compose.onNodeWithTag("chat_filter_heading").assertTextContains("Archived")
-            val name = openCreate()
-            name.assertIsFocused().performTextReplacement("  Field notes  ")
-            val action = confirm()
-            val actionBounds = action.getUnclippedBoundsInRoot()
-            val fieldBounds = name.getUnclippedBoundsInRoot()
-            action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            action.performClick()
-            compose.waitUntil(10_000) { projectId.get() != null }
-            val pending = compose.onNodeWithText("Creating…")
-            pending.assertIsDisplayed().assertIsNotEnabled().assertIsFocused()
-            assertEquals(actionBounds, pending.getUnclippedBoundsInRoot())
-            assertEquals(fieldBounds, name.getUnclippedBoundsInRoot())
-            compose.onNodeWithText("Cancel").assertIsNotEnabled()
-            compose.onNode(createdProject()).assertDoesNotExist()
+    fun confirmedCreationRevealsTheExpandedProjectBeforeRefreshWithoutChangingWideDetail() =
+        withKeyboard {
+            val releaseWrite = CountDownLatch(1)
+            val releaseRefresh = CountDownLatch(1)
+            val projectId = AtomicReference<String>()
+            chatApp.fixture.commandResponse = { request ->
+                if (request.method == "POST" && request.path == "/api/projects") {
+                    val body = request.jsonCommandBody()
+                    val id = body.getValue("id").jsonPrimitive.content
+                    check(id == body.getValue("eventId").jsonPrimitive.content)
+                    check(body.getValue("name").jsonPrimitive.content == "Field notes")
+                    projectId.set(id)
+                    releaseWrite.await()
+                    projectReceipt(id).setResponseCode(201)
+                } else null
+            }
+            chatApp.fixture.projectEvents = {
+                if (projectId.get() != null) releaseRefresh.await()
+                jsonResponse("""{"events":[],"hasMore":false}""")
+            }
+            releaseLatches(releaseWrite, releaseRefresh) {
+                val _ = startList()
+                compose.onNodeWithTag("chat_$CHAT_PERSONAL").performClick()
+                compose.waitUntilExactlyOneExists(hasText("Native history reply"), 10_000)
+                openFilter("Archived")
+                compose.onNodeWithTag("chat_filter_heading").assertTextContains("Archived")
+                val name = openCreate()
+                name.assertIsFocused().performTextReplacement("  Field notes  ")
+                val action = confirm()
+                val actionBounds = action.getUnclippedBoundsInRoot()
+                val fieldBounds = name.getUnclippedBoundsInRoot()
+                action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                action.performClick()
+                compose.waitUntil(10_000) { projectId.get() != null }
+                val pending = compose.onNodeWithText("Creating…")
+                pending.assertIsDisplayed().assertIsNotEnabled().assertIsFocused()
+                assertEquals(actionBounds, pending.getUnclippedBoundsInRoot())
+                assertEquals(fieldBounds, name.getUnclippedBoundsInRoot())
+                compose.onNodeWithText("Cancel").assertIsNotEnabled()
+                compose.onNode(createdProject()).assertDoesNotExist()
 
-            releaseWrite.countDown()
-            compose.waitUntilExactlyOneExists(createdProject(), 10_000)
-            compose.onNode(createdProject()).assertIsDisplayed().assertIsFocused()
-            compose.onNodeWithText("New chat in this Project").assertIsDisplayed()
-            compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
-            compose.onNodeWithText("Native history reply").assertIsDisplayed()
+                releaseWrite.countDown()
+                compose.waitUntilExactlyOneExists(createdProject(), 10_000)
+                compose.onNode(createdProject()).assertIsDisplayed().assertIsFocused()
+                compose.onNodeWithText("New chat in this Project").assertIsDisplayed()
+                compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
+                compose.onNodeWithText("Native history reply").assertIsDisplayed()
 
-            filter.performClick()
-            compose.onNodeWithText("Archived").performClick()
-            compose.onNodeWithTag("chat_filter_heading").assertTextContains("Archived")
-            compose.onNodeWithText("Native history reply").assertIsDisplayed()
-        } finally {
-            releaseWrite.countDown()
-            releaseRefresh.countDown()
-            instrumentation.setInTouchMode(true)
+                openFilter("Archived")
+                compose.onNodeWithTag("chat_filter_heading").assertTextContains("Archived")
+                compose.onNodeWithText("Native history reply").assertIsDisplayed()
+            }
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun nameLengthIsValidatedOnlyOnSubmitAndRejectionKeepsTheNameEditable() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        compose.activityRule.scenario.recreate()
-        val app = compose.activity.application as ChatListApplication
+    fun nameLengthIsValidatedOnlyOnSubmitAndRejectionKeepsTheNameEditable() = withKeyboard {
         val writes = AtomicInteger()
-        app.fixture.commandResponse = { request ->
+        chatApp.fixture.commandResponse = { request ->
             if (request.method == "POST" && request.path == "/api/projects") {
                 writes.incrementAndGet()
-                MockResponse().setResponseCode(400)
+                httpStatusResponse(400)
             } else null
         }
-        try {
-            app.responseGate.countDown()
-            awaitListAndNames()
-            val filter = compose.onNodeWithContentDescription("Filter")
-            filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            val field = openCreate()
-            val warning = "Project name must be 120 characters or fewer."
-            val overlong = "a".repeat(121)
-            confirm().assertIsNotEnabled()
-            field.performTextReplacement(overlong)
-            compose.onNodeWithText(warning).assertDoesNotExist()
-            confirm().performClick()
-            compose.onNodeWithText(warning).assertIsDisplayed()
-            assertEquals(0, writes.get())
-            field.performTextReplacement("Field notes")
-            compose.onNodeWithText(warning).assertDoesNotExist()
-            field.performTextReplacement(overlong)
-            compose.onNodeWithText(warning).assertDoesNotExist()
-            field.performTextReplacement("Field notes")
-            confirm().performClick()
-            val failure = "Couldn’t create the Project. Your name is kept."
-            compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
-            field.assertTextContains("Field notes").performTextReplacement("Revised")
-            compose.onNodeWithText("Cancel").performClick()
-            filter.assertIsFocused()
+        val _ = startList()
+        val filter = compose.onNodeWithContentDescription("Filter")
+        filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val field = openCreate()
+        val warning = "Project name must be 120 characters or fewer."
+        val overlong = "a".repeat(121)
+        confirm().assertIsNotEnabled()
+        field.performTextReplacement(overlong)
+        compose.onNodeWithText(warning).assertDoesNotExist()
+        confirm().performClick()
+        compose.onNodeWithText(warning).assertIsDisplayed()
+        assertEquals(0, writes.get())
+        field.performTextReplacement("Field notes")
+        compose.onNodeWithText(warning).assertDoesNotExist()
+        field.performTextReplacement(overlong)
+        compose.onNodeWithText(warning).assertDoesNotExist()
+        field.performTextReplacement("Field notes")
+        confirm().performClick()
+        val failure = "Couldn’t create the Project. Your name is kept."
+        compose.waitUntilExactlyOneExists(hasText(failure), 10_000)
+        field.assertTextContains("Field notes").performTextReplacement("Revised")
+        compose.onNodeWithText("Cancel").performClick()
+        filter.assertIsFocused()
 
-            compose.onNodeWithText("Research").performSemanticsAction(SemanticsActions.OnLongClick)
-            compose.onNodeWithText("Rename").performClick()
-            compose.onNodeWithContentDescription("Project name").performTextReplacement(overlong)
-            compose.onNodeWithText(warning).assertDoesNotExist()
-            compose.onNodeWithText("Save").performClick()
-            compose.onNodeWithText(warning).assertIsDisplayed()
-        } finally {
-            instrumentation.setInTouchMode(true)
-        }
+        compose.onNodeWithText("Research").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithText("Rename").performClick()
+        compose.onNodeWithContentDescription("Project name").performTextReplacement(overlong)
+        compose.onNodeWithText(warning).assertDoesNotExist()
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText(warning).assertIsDisplayed()
     }
 
     @Test
-    fun aCreationDeletedBeforeItsReplySettlesWithoutChangingTheFilter() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        compose.activityRule.scenario.recreate()
-        val app = compose.activity.application as ChatListApplication
+    fun aCreationDeletedBeforeItsReplySettlesWithoutChangingTheFilter() = withKeyboard {
         val releaseWrite = CountDownLatch(1)
         val projectId = AtomicReference<String>()
         val publishedEvents = AtomicReference("")
-        app.fixture.commandResponse = { request ->
+        chatApp.fixture.commandResponse = { request ->
             if (request.method == "POST" && request.path == "/api/projects") {
                 projectId.set(request.jsonCommandBody().getValue("id").jsonPrimitive.content)
                 releaseWrite.await()
-                MockResponse().setResponseCode(404)
+                httpStatusResponse(404)
             } else null
         }
-        app.fixture.projectEvents = { request ->
+        chatApp.fixture.projectEvents = { request ->
             val events =
                 publishedEvents
                     .get()
-                    .takeIf {
-                        request.requestUrl?.queryParameter("sinceSeqId") == "0"
-                    }
+                    .takeIf { request.requestUrl?.queryParameter("sinceSeqId") == "0" }
                     .orEmpty()
             jsonResponse("""{"events":[$events],"hasMore":false}""")
         }
-        try {
-            app.responseGate.countDown()
-            awaitListAndNames()
+        releaseLatches(releaseWrite) {
+            val _ = startList()
             val filter = compose.onNodeWithContentDescription("Filter")
-            filter.performClick()
-            compose.onNodeWithText("Archived").performClick()
+            openFilter("Archived")
             filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val name = openCreate()
             name.performTextReplacement("Field notes")
@@ -263,24 +231,19 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
             compose.waitUntilDoesNotExist(hasTestTag("create_project_sheet"), 10_000)
             compose.onNodeWithTag("chat_filter_heading").assertTextContains("Archived")
             filter.assertIsFocused()
-            filter.performClick()
-            compose.onNodeWithText("Inbox").performClick()
+            openFilter("Inbox")
             compose.onNodeWithText("Field notes").assertDoesNotExist()
-        } finally {
-            releaseWrite.countDown()
-            instrumentation.setInTouchMode(true)
         }
     }
 
     @Test
     fun anUnconfirmedResponseRestoresEditingAndCreateChecksTheOriginalId() {
-        val app = compose.activity.application as ChatListApplication
         val id = AtomicReference<String>()
         val writes = AtomicInteger()
         val committed = AtomicBoolean(false)
         val lookups = AtomicInteger()
         val releaseReceipt = CountDownLatch(1)
-        app.fixture.commandResponse = { request ->
+        chatApp.fixture.commandResponse = { request ->
             when {
                 request.method == "POST" && request.path == "/api/projects" -> {
                     writes.incrementAndGet()
@@ -296,13 +259,12 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
                     if (committed.get()) {
                         check(releaseReceipt.await(10, TimeUnit.SECONDS))
                         projectReceipt(id.get())
-                    } else MockResponse().setResponseCode(404)
+                    } else httpStatusResponse(404)
                 }
                 else -> null
             }
         }
-        app.responseGate.countDown()
-        awaitListAndNames()
+        val _ = startList()
         compose.onNodeWithText("Research").assertIsDisplayed()
         val field = openCreate()
         field.performTextReplacement("Field notes")
@@ -320,14 +282,12 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
         openCreate().assertTextContains("Another draft")
         field.performTextReplacement("  Field notes  ")
         committed.set(true)
-        try {
+        releaseLatches(releaseReceipt) {
             confirm().performClick()
             compose.onNodeWithText("Checking whether the Project was created.").assertIsDisplayed()
             compose.onNodeWithText("Checking…").assertIsNotEnabled()
             compose.onNodeWithText("Cancel").assertIsNotEnabled()
             compose.onNode(failed).assertDoesNotExist()
-        } finally {
-            releaseReceipt.countDown()
         }
         compose.waitUntilExactlyOneExists(createdProject(), 10_000)
         field.assertDoesNotExist()
@@ -338,21 +298,20 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
 
     @Test
     fun aLateCreationReceiptKeepsTheNewerDraftOpen() {
-        val app = compose.activity.application as ChatListApplication
         val id = AtomicReference<String>()
         val publishCreation = AtomicBoolean(false)
-        app.fixture.commandResponse = { request ->
+        chatApp.fixture.commandResponse = { request ->
             when {
                 request.method == "POST" && request.path == "/api/projects" -> {
                     id.set(request.jsonCommandBody().getValue("id").jsonPrimitive.content)
                     jsonResponse("{}").setResponseCode(201)
                 }
                 request.method == "GET" && request.path == "/api/projects/${id.get()}" ->
-                    MockResponse().setResponseCode(404)
+                    httpStatusResponse(404)
                 else -> null
             }
         }
-        app.fixture.projectEvents = { request ->
+        chatApp.fixture.projectEvents = { request ->
             val events =
                 if (
                     publishCreation.get() && request.requestUrl?.queryParameter("sinceSeqId") == "0"
@@ -361,8 +320,7 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
                 else ""
             jsonResponse("""{"events":[$events],"hasMore":false}""")
         }
-        app.responseGate.countDown()
-        awaitListAndNames()
+        val _ = startList()
         val field = openCreate()
         field.performTextReplacement("Field notes")
         confirm().performClick()
@@ -381,10 +339,18 @@ internal class ChatListProjectCreationRootTest : ChatListRootTestFixture() {
         compose.onNode(failed).assertDoesNotExist()
     }
 
+    private fun withKeyboard(block: () -> Unit) {
+        compose.withKeyboardInput(block = block)
+    }
+
+    private fun openFilter(label: String) {
+        compose.onNodeWithContentDescription("Filter").performClick()
+        compose.onNodeWithText(label).performClick()
+    }
+
     private fun openCreate() =
         compose.onNodeWithContentDescription("Project name").also {
-            compose.onNodeWithContentDescription("Filter").performClick()
-            compose.onNodeWithText("New Project").performClick()
+            openFilter("New Project")
             compose.waitUntilExactlyOneExists(hasTestTag("create_project_sheet"), 10_000)
             val bounds = it.getUnclippedBoundsInRoot()
             assertTrue(bounds.bottom - bounds.top >= 56.dp)

@@ -135,3 +135,26 @@ export const setMemberUsageSelections$ = command(
     set(internalMemberUsageSelections$, selections);
   },
 );
+
+export const selectUsagePackPlan$ = command(
+  (
+    { set },
+    plan: UsagePackPlanTier,
+    management: UsagePackManagementResponse | null,
+  ) => {
+    set(
+      internalMemberUsageSelections$,
+      management
+        ? Object.fromEntries(
+            management.allocations.map((allocation) => {
+              return [
+                allocation.memberId,
+                managedUsagePackSelection(allocation),
+              ] as const;
+            }),
+          )
+        : {},
+    );
+    set(internalSelectedUsagePackPlan$, plan);
+  },
+);

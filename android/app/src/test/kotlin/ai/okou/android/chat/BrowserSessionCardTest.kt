@@ -9,8 +9,11 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.artifacts.ArtifactImageFiles
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
+import ai.okou.android.runWithManualClock
 import ai.okou.android.testImageContext
+import ai.okou.android.withKeyboardInput
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -48,14 +51,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -99,7 +100,7 @@ class BrowserSessionCardTest {
         dark: Boolean = false,
         changes: MutableSharedFlow<ChatChanges>? = null,
         images: ArtifactImageFiles? = null,
-        onCleanup: () -> Unit = {},
+        release: CountDownLatch? = null,
         content: @Composable (ConversationActionCards) -> Unit = { cards ->
             CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 Box(Modifier.fillMaxWidth()) { BrowserSessionCard(browserBlock()) }
@@ -113,28 +114,36 @@ class BrowserSessionCardTest {
                 override val viewModelStore = store
             }
         try {
-            compose.setContent {
-                val cards =
-                    androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = owner) {
-                        val flow = changes ?: emptyFlow()
-                        ConversationActionCards.forTesting(changes = flow) { scope ->
-                            val service = checkNotNull(api.service.browserSessions)
-                            ConversationActionCardStores(
-                                browserSessions =
-                                    if (images == null) {
-                                        BrowserSessionModel(service, { throw it }, scope)
-                                    } else {
-                                        BrowserSessionModel(service, { throw it }, scope, images)
-                                    },
-                            )
+            releaseLatches(*listOfNotNull(release).toTypedArray()) {
+                compose.setContent {
+                    val cards =
+                        androidx.lifecycle.viewmodel.compose.viewModel(
+                            viewModelStoreOwner = owner,
+                        ) {
+                            val flow = changes ?: emptyFlow()
+                            ConversationActionCards.forTesting(changes = flow) { scope ->
+                                val service = checkNotNull(api.service.browserSessions)
+                                ConversationActionCardStores(
+                                    browserSessions =
+                                        if (images == null) {
+                                            BrowserSessionModel(service, { throw it }, scope)
+                                        } else {
+                                            BrowserSessionModel(
+                                                service,
+                                                { throw it },
+                                                scope,
+                                                images,
+                                            )
+                                        },
+                                )
+                            }
                         }
-                    }
-                OkouTheme(dark = dark) { content(cards) }
+                    OkouTheme(dark = dark) { content(cards) }
+                }
+                body()
             }
-            body()
         } finally {
-            onCleanup()
-            compose.runOnIdle { store.clear() }
+            compose.runOnUiThread { store.clear() }
         }
     }
 
@@ -158,7 +167,7 @@ class BrowserSessionCardTest {
                     )
                 } else null
             }
-            withBrowserCard(api, onCleanup = release::countDown) {
+            withBrowserCard(api, release = release) {
                 compose.waitUntil(5_000) { entered.count == 0L }
                 compose.onNodeWithTag("browser-session-card").assertIsDisplayed()
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
@@ -241,38 +250,30 @@ class BrowserSessionCardTest {
     }
 
     @Test
-    fun missingSessionRetainsAKeyboardOpenableStoppedCard() {
-        val keyboard = InstrumentationRegistry.getInstrumentation()
-        keyboard.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            ChatListApiFixture().use { api ->
-                api.commandResponse = { request ->
-                    if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser")
-                        MockResponse().setResponseCode(404)
-                    else null
-                }
-                withBrowserCard(api, dark = true) {
-                    compose.waitUntilAtLeastOneExists(hasText("Stopped"), 5_000)
-                    assertStatusColor(
-                        "Stopped",
-                        resolvePalette(OkouColorPalette.DEFAULT, true).onSurfaceVariant,
-                    )
-                    compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
-                    compose.onNodeWithTag("browser-session-card").performSemanticsAction(
-                        SemanticsActions.RequestFocus,
-                    ) {
-                        assertTrue(it())
-                    }
-                    compose
-                        .onNodeWithTag("browser-session-card")
-                        .assertIsFocused()
-                        .performKeyInput { pressKey(Key.Enter) }
-                    assertOpenedBrowser()
-                }
+    fun missingSessionRetainsAKeyboardOpenableStoppedCard() = compose.withKeyboardInput {
+        ChatListApiFixture().use { api ->
+            api.commandResponse = { request ->
+                if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser")
+                    MockResponse().setResponseCode(404)
+                else null
             }
-        } finally {
-            keyboard.setInTouchMode(true)
+            withBrowserCard(api, dark = true) {
+                compose.waitUntilAtLeastOneExists(hasText("Stopped"), 5_000)
+                assertStatusColor(
+                    "Stopped",
+                    resolvePalette(OkouColorPalette.DEFAULT, true).onSurfaceVariant,
+                )
+                compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
+                compose.onNodeWithTag("browser-session-card").performSemanticsAction(
+                    SemanticsActions.RequestFocus,
+                ) {
+                    assertTrue(it())
+                }
+                compose.onNodeWithTag("browser-session-card").assertIsFocused().performKeyInput {
+                    pressKey(Key.Enter)
+                }
+                assertOpenedBrowser()
+            }
         }
     }
 
@@ -348,7 +349,7 @@ class BrowserSessionCardTest {
                             api,
                             changes = changes,
                             images = images,
-                            onCleanup = secondResumeRelease::countDown,
+                            release = secondResumeRelease,
                         ) {
                             compose.waitUntilAtLeastOneExists(hasText("Unsafe shot"), 5_000)
                             screenshotNodes().assertCountEquals(0)
@@ -501,7 +502,7 @@ class BrowserSessionCardTest {
             }
             withBrowserCard(
                 api,
-                onCleanup = release::countDown,
+                release = release,
                 content = { cards ->
                     val baseDensity = LocalDensity.current
                     CompositionLocalProvider(
@@ -581,12 +582,29 @@ class BrowserSessionCardTest {
                     ArtifactImageFiles(::testImageContext, transfers).use { images ->
                         val platformScale = mutableFloatStateOf(0f)
                         val screenshotMatcher = hasTestTag("browser-session-screenshot")
+                        fun assertFrameOneSnap(message: String, trigger: () -> Unit) =
+                            compose.runWithManualClock {
+                                trigger()
+                                compose.waitUntil(5_000) {
+                                    compose.mainClock.advanceTimeByFrame()
+                                    compose
+                                        .onAllNodes(screenshotMatcher, useUnmergedTree = true)
+                                        .fetchSemanticsNodes()
+                                        .isNotEmpty()
+                                }
+                                val card = compose.onNodeWithTag("browser-session-card")
+                                val firstFrame = card.captureToImage().toPixelMap().buffer.copyOf()
+                                compose.mainClock.advanceTimeBy(300)
+                                compose.waitForIdle()
+                                val settledFrame = card.captureToImage().toPixelMap().buffer
+                                assertTrue(message, firstFrame.contentEquals(settledFrame))
+                            }
 
                         // Reduced motion snaps even when newly downloaded from the network.
                         withBrowserCard(
                             api,
                             images = images,
-                            onCleanup = releaseDownload::countDown,
+                            release = releaseDownload,
                             content = { cards ->
                                 CompositionLocalProvider(
                                     LocalConversationActionCards provides cards,
@@ -605,27 +623,10 @@ class BrowserSessionCardTest {
                             ) {
                                 downloadEntered.count == 0L
                             }
-                            compose.mainClock.autoAdvance = false
-                            try {
+                            assertFrameOneSnap(
+                                "Expected reduced-motion screenshot to snap to full opacity on frame 1",
+                            ) {
                                 releaseDownload.countDown()
-                                compose.waitUntil(5_000) {
-                                    compose.mainClock.advanceTimeByFrame()
-                                    compose
-                                        .onAllNodes(screenshotMatcher, useUnmergedTree = true)
-                                        .fetchSemanticsNodes()
-                                        .isNotEmpty()
-                                }
-                                val card = compose.onNodeWithTag("browser-session-card")
-                                val firstFrame = card.captureToImage().toPixelMap().buffer.copyOf()
-                                compose.mainClock.advanceTimeBy(300)
-                                compose.waitForIdle()
-                                val settledFrame = card.captureToImage().toPixelMap().buffer
-                                assertTrue(
-                                    "Expected reduced-motion screenshot to snap to full opacity on frame 1",
-                                    firstFrame.contentEquals(settledFrame),
-                                )
-                            } finally {
-                                compose.mainClock.autoAdvance = true
                             }
                         }
 
@@ -647,29 +648,12 @@ class BrowserSessionCardTest {
                                 }
                             },
                         ) {
-                            compose.mainClock.autoAdvance = false
-                            try {
+                            assertFrameOneSnap(
+                                "Expected cached screenshot to snap to full opacity on frame 1",
+                            ) {
                                 compose.runOnUiThread { mounted.value = true }
-                                compose.waitUntil(5_000) {
-                                    compose.mainClock.advanceTimeByFrame()
-                                    compose
-                                        .onAllNodes(screenshotMatcher, useUnmergedTree = true)
-                                        .fetchSemanticsNodes()
-                                        .isNotEmpty()
-                                }
-                                val card = compose.onNodeWithTag("browser-session-card")
-                                val firstFrame = card.captureToImage().toPixelMap().buffer.copyOf()
-                                compose.mainClock.advanceTimeBy(300)
-                                compose.waitForIdle()
-                                val settledFrame = card.captureToImage().toPixelMap().buffer
-                                assertTrue(
-                                    "Expected cached screenshot to snap to full opacity on frame 1",
-                                    firstFrame.contentEquals(settledFrame),
-                                )
-                                assertEquals(1, recordedImages.size)
-                            } finally {
-                                compose.mainClock.autoAdvance = true
                             }
+                            assertEquals(1, recordedImages.size)
                         }
                     }
                 }
@@ -678,13 +662,7 @@ class BrowserSessionCardTest {
     }
 
     private fun assertStatusColor(label: String, expected: Color) {
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose
-            .onNodeWithText(label, useUnmergedTree = true)
-            .assertIsDisplayed()
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
-        assertEquals(expected, layouts.single().layoutInput.style.color)
+        compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+        compose.assertStatusColor(label, expected)
     }
 }

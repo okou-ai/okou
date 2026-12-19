@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -182,6 +183,7 @@ fun SettingsRow(
     valueMaxWidth: Dp = 144.dp,
     reserveValueSpace: Boolean = false,
     valueBelowTitle: Boolean = settingsDetailsStacked(),
+    contentPadding: PaddingValues = ListItemDefaults.ContentPadding,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (enabled) LocalContentColor.current else disabledSettingsContentColor()
@@ -199,7 +201,7 @@ fun SettingsRow(
                 .fillMaxWidth()
                 .then(action)
                 .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
-                .padding(ListItemDefaults.ContentPadding),
+                .padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

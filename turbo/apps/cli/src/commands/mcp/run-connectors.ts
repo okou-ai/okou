@@ -9,6 +9,19 @@ export async function resolveRunMcpConnectors(
   signal?: AbortSignal,
 ): Promise<RunMcpConnector[]> {
   const connectors = await listRunMcpConnectors(signal);
+  const routes = selectMcpAccountRoutes(connectors, connectorSlug);
+  if (server === undefined) return routes;
+  const selected = routes.find((route) => {
+    return route.server === server;
+  });
+  if (!selected) throw new Error("Unknown MCP server for this connector");
+  return [selected];
+}
+
+export function selectMcpAccountRoutes(
+  connectors: readonly RunMcpConnector[],
+  connectorSlug: string,
+): RunMcpConnector[] {
   // Resolve the account before selecting a transport. A selector may match
   // multiple routes on one account but never two distinct connectors.
   const accounts = new Map<string, RunMcpConnector>();
@@ -41,17 +54,11 @@ export async function resolveRunMcpConnectors(
       `MCP connector "${connectorSlug}" has no available account in this Chat`,
     );
   }
-  const routes = connectors.filter((item) => {
+  return connectors.filter((item) => {
     return (
       item.target.kind === connector.target.kind &&
       item.connectionId === connector.connectionId &&
       item.slug === connector.slug
     );
   });
-  if (server === undefined) return routes;
-  const selected = routes.find((route) => {
-    return route.server === server;
-  });
-  if (!selected) throw new Error("Unknown MCP server for this connector");
-  return [selected];
 }

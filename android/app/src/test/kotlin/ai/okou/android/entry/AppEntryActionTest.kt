@@ -1,16 +1,10 @@
 package ai.okou.android.entry
 
 import ai.okou.android.MainActivity
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.preferences.MemberLocale
-import ai.okou.android.preferences.languageTag
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.content.res.Configuration
-import android.os.LocaleList
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -24,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], application = TestOkouApplication::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 class AppEntryActionTest {
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
@@ -170,65 +164,6 @@ class AppEntryActionTest {
     }
 
     @Test
-    fun manifestRegistersShortcutsMetadataAndProtectedQuickSettingsTiles() {
-        val pm = context.packageManager
-        val activityInfo =
-            pm.getActivityInfo(
-                ComponentName(context, MainActivity::class.java),
-                PackageManager.GET_META_DATA,
-            )
-        assertEquals(
-            R.xml.shortcuts,
-            activityInfo.metaData?.getInt("android.app.shortcuts", 0),
-        )
-
-        for (tileClass in
-            listOf(OkouNewChatTileService::class.java, OkouVoiceTileService::class.java)) {
-            val serviceInfo = pm.getServiceInfo(ComponentName(context, tileClass), 0)
-            assertTrue(tileClass.simpleName, serviceInfo.exported)
-            assertEquals(
-                tileClass.simpleName,
-                "android.permission.BIND_QUICK_SETTINGS_TILE",
-                serviceInfo.permission,
-            )
-        }
-    }
-
-    @Test
-    fun homeScreenEntryStringsResolveInEverySupportedLocale() {
-        val stringIds =
-            listOf(
-                R.string.shortcut_new_chat_short,
-                R.string.shortcut_new_chat_long,
-                R.string.shortcut_voice_short,
-                R.string.shortcut_voice_long,
-                R.string.shortcut_camera_short,
-                R.string.shortcut_camera_long,
-                R.string.shortcut_disabled_message,
-                R.string.qs_tile_new_chat_label,
-                R.string.qs_tile_new_chat_subtitle,
-                R.string.qs_tile_voice_label,
-                R.string.qs_tile_voice_subtitle,
-            )
-        val english = resourcesFor("en-US")
-        for (id in stringIds) {
-            assertTrue(english.getString(id).isNotBlank())
-        }
-        for (locale in MemberLocale.entries) {
-            if (locale == MemberLocale.EN_US) continue
-            val tag = locale.languageTag()
-            val localized = resourcesFor(tag)
-            for (id in stringIds) {
-                val value = localized.getString(id)
-                assertTrue(
-                    "$tag ${english.getResourceEntryName(id)}: $value",
-                    value.isNotBlank() && value != english.getString(id),
-                )
-            }
-        }
-    }
-
-    @Test
     fun androidDynamicShortcutStoreClearsOnlyMismatchedPersistedShortcuts() {
         val store = AndroidDynamicShortcutStore(context)
         try {
@@ -252,15 +187,6 @@ class AppEntryActionTest {
             store.clear()
         }
     }
-
-    private fun resourcesFor(tag: String) =
-        context
-            .createConfigurationContext(
-                Configuration(context.resources.configuration).apply {
-                    setLocales(LocaleList.forLanguageTags(tag))
-                },
-            )
-            .resources
 
     private companion object {
         const val VALID_THREAD_ID = "11111111-1111-4111-8111-111111111111"

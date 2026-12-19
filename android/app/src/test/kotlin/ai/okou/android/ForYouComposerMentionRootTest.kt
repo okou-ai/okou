@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
@@ -36,7 +37,7 @@ class ForYouComposerMentionRootTest : ForYouRootFixture() {
         compose.onNode(choice).performClick()
         input.assertTextContains("@Personal chat ")
         compose
-            .onNodeWithContentDescription(label(R.string.composer_send))
+            .onNodeWithContentDescription(label(UiR.string.composer_send))
             .assertIsEnabled()
             .performClick()
         awaitText(NEXT_SUGGESTION_TITLE)

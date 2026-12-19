@@ -44,7 +44,6 @@
     <string name="settings_accounts_web_manage">Manage model accounts on Web</string>
     <string name="settings_accounts_web_reconnect">Reconnect on Web</string>
     <string name="settings_model_account_fallback">Account %1$d</string>
-    <string name="settings_account_reconnect">Reconnect required</string>
     <string name="settings_account_switching">Switching…</string>
     <string name="settings_account_switch_failed">Couldn’t switch model accounts.</string>
     <string name="settings_account_reset_title">Reset usage?</string>

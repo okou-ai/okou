@@ -491,6 +491,74 @@ class LocalPreviewExport(
     fun reportFeedback(notice: CopyFeedbackNotice) = feedbackAction(notice)
 }
 
+@Stable
+class PreviewExportFeedback
+internal constructor(
+    val snackbar: SnackbarHostState,
+    private val reportFailureAction: (Int) -> Unit,
+    private val reportNoticeAction: (CopyFeedbackNotice) -> Unit,
+    private val clearTransientAction: () -> Unit,
+) {
+    fun reportFailure(@StringRes message: Int) = reportFailureAction(message)
+
+    fun reportNotice(notice: CopyFeedbackNotice) = reportNoticeAction(notice)
+
+    fun clearTransient() = clearTransientAction()
+}
+
+@Composable
+fun rememberPreviewExportFeedback(
+    saveResult: Pair<String, ArtifactSaveResult>?,
+    dismissSaveResult: (Pair<String, ArtifactSaveResult>) -> Unit,
+    feedbackKey: Any = Unit,
+    onBeforeFailure: () -> Unit = {},
+): PreviewExportFeedback {
+    val snackbar = remember(feedbackKey) { SnackbarHostState() }
+    val actionFailures = remember(feedbackKey) { mutableStateListOf<FeedbackReceipt<Int>>() }
+    val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
+
+    val currentActionFailures by rememberUpdatedState(actionFailures)
+    val currentCopyResult by rememberUpdatedState(copyResultState)
+    val currentOnBeforeFailure by rememberUpdatedState(onBeforeFailure)
+
+    LaunchedEffect(saveResult) {
+        if (saveResult?.second?.toSaveFailureMessageRes() != null) {
+            currentCopyResult.value = null
+        }
+    }
+
+    ArtifactExportFeedback(
+        snackbar = snackbar,
+        failure = actionFailures.firstOrNull(),
+        dismissFailure = { actionFailures.remove(it) },
+        saveResult = saveResult,
+        dismissSaveResult = dismissSaveResult,
+        copyResult = copyResultState.value,
+        dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
+    )
+
+    fun reportFailure(@StringRes message: Int) {
+        currentCopyResult.value = null
+        currentOnBeforeFailure()
+        currentActionFailures.add(FeedbackReceipt(message))
+    }
+
+    return remember(snackbar) {
+        PreviewExportFeedback(
+            snackbar = snackbar,
+            reportFailureAction = ::reportFailure,
+            reportNoticeAction = { notice ->
+                if (notice.isError) reportFailure(notice.message)
+                else currentCopyResult.value = FeedbackReceipt(notice.message)
+            },
+            clearTransientAction = {
+                currentCopyResult.value = null
+                currentActionFailures.clear()
+            },
+        )
+    }
+}
+
 @Composable
 fun rememberLocalPreviewExport(
     activeKey: String,
@@ -506,9 +574,6 @@ fun rememberLocalPreviewExport(
     },
     shouldReportShareFailure: (String) -> Boolean = { true },
 ): LocalPreviewExport {
-    val snackbar = remember(feedbackKey) { SnackbarHostState() }
-    val actionFailures = remember(feedbackKey) { mutableStateListOf<FeedbackReceipt<Int>>() }
-    val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
     var saveResult by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
 
     LaunchedEffect(feedbackKey) {
@@ -516,18 +581,10 @@ fun rememberLocalPreviewExport(
     }
 
     val currentActiveKey by rememberUpdatedState(activeKey)
-    val currentActionFailures by rememberUpdatedState(actionFailures)
-    val currentCopyResult by rememberUpdatedState(copyResultState)
     val currentCanStartExport by rememberUpdatedState(canStartExport)
     val currentIsCurrentDestination by rememberUpdatedState(isCurrentDestination)
     val currentShouldPublishSaveResult by rememberUpdatedState(shouldPublishSaveResult)
     val currentShouldReportShareFailure by rememberUpdatedState(shouldReportShareFailure)
-
-    fun reportFailure(@StringRes message: Int) {
-        currentCopyResult.value = null
-        if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
-        currentActionFailures.add(FeedbackReceipt(message))
-    }
 
     val documentSave =
         rememberLocalDocumentSave(
@@ -537,7 +594,6 @@ fun rememberLocalPreviewExport(
             onWriteStarted = { saveResult = null },
             onOutcome = { key, outcome ->
                 if (currentShouldPublishSaveResult(key, outcome)) {
-                    if (outcome.toSaveFailureMessageRes() != null) currentCopyResult.value = null
                     saveResult = key to outcome
                 }
             },
@@ -546,15 +602,15 @@ fun rememberLocalPreviewExport(
     val effectiveSaveResult =
         documentSave.writingKey?.let { it to ArtifactSaveResult.Saving } ?: saveResult
 
-    ArtifactExportFeedback(
-        snackbar = snackbar,
-        failure = actionFailures.firstOrNull(),
-        dismissFailure = { actionFailures.remove(it) },
-        saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
-        dismissSaveResult = { consumed -> if (saveResult === consumed) saveResult = null },
-        copyResult = copyResultState.value,
-        dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
-    )
+    val feedback =
+        rememberPreviewExportFeedback(
+            saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
+            dismissSaveResult = { consumed -> if (saveResult === consumed) saveResult = null },
+            feedbackKey = feedbackKey,
+            onBeforeFailure = {
+                if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
+            },
+        )
 
     fun isSaveBusyNow(): Boolean = documentSave.busy || pickerTarget.value != null
 
@@ -565,11 +621,10 @@ fun rememberLocalPreviewExport(
             isStillActive = { currentIsCurrentDestination() },
             onStarted = {
                 saveResult = null
-                currentCopyResult.value = null
-                currentActionFailures.clear()
+                feedback.clearTransient()
             },
             onFailure = { key, message ->
-                if (currentShouldReportShareFailure(key)) reportFailure(message)
+                if (currentShouldReportShareFailure(key)) feedback.reportFailure(message)
             },
         )
 
@@ -583,7 +638,7 @@ fun rememberLocalPreviewExport(
         )
 
     return LocalPreviewExport(
-        snackbar = snackbar,
+        snackbar = feedback.snackbar,
         enabled = !isSaveBusyNow() && !handoff.active && !packageConfirmation.active,
         handoff = handoff,
         saveResult = effectiveSaveResult,
@@ -596,8 +651,7 @@ fun rememberLocalPreviewExport(
                     currentCanStartExport(key)
             ) {
                 saveResult = null
-                currentCopyResult.value = null
-                currentActionFailures.clear()
+                feedback.clearTransient()
                 if (!documentSave.launch(key, filename, contentType)) {
                     if (currentShouldPublishSaveResult(key, ArtifactSaveResult.Failed)) {
                         saveResult = key to ArtifactSaveResult.Failed
@@ -626,9 +680,6 @@ fun rememberLocalPreviewExport(
             packageConfirmation.dismiss()
             handoff.cancel()
         },
-        feedbackAction = { notice ->
-            if (notice.isError) reportFailure(notice.message)
-            else currentCopyResult.value = FeedbackReceipt(notice.message)
-        },
+        feedbackAction = feedback::reportNotice,
     )
 }

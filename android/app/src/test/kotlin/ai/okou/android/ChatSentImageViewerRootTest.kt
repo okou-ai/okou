@@ -5,6 +5,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -378,7 +379,7 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
             awaitText("Personal chat")
             compose.onNodeWithText("Personal chat").performClick()
             awaitText(gallery.draftText)
-            val sendLabel = app.getString(R.string.composer_send)
+            val sendLabel = app.getString(UiR.string.composer_send)
             compose.onNodeWithContentDescription(sendLabel).assertIsEnabled().performClick()
             waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
             val tapped =

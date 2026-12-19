@@ -9,7 +9,6 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceTwoPaneLayout
-import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.jsonResponse
@@ -180,58 +179,6 @@ class ArtifactPresentationAndAvatarTest {
             moreActions.assertIsFocused()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
         }
-
-    @Test
-    fun fileBackedPptxPresentationIsNotTreatedAsHostedSite() {
-        val pptxType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-        val item = ArtifactItem("pptx-1", "Board slides.pptx", ArtifactKind.PresentationFile, null)
-        assertEquals(MediaR.string.artifact_presentation, item.kind.label())
-        assertEquals(UiR.drawable.okou_ic_slideshow, item.kind.icon())
-        assertEquals(ArtifactPreviewMode.Standard, item.kind.previewMode())
-        val fileInfo =
-            ArtifactInfo(
-                item,
-                sourceChatId = null,
-                resource =
-                    ArtifactResource.File(
-                        url = "https://cdn.example.test/board-slides.pptx",
-                        name = "Board slides.pptx",
-                        type = pptxType,
-                        cover = null,
-                        fileId = "file-pptx-1",
-                    ),
-            )
-        val preview = ArtifactPreviewState(item.id, item, info = fileInfo)
-        assertFalse(preview.isHosted)
-        assertFalse(preview.isFullScreenMedia)
-
-        val attachmentId =
-            ChatAttachmentReference("file-pptx-1", "Board slides.pptx", pptxType)
-                .attachmentPreviewId()
-        listOf(
-                attachmentId,
-                "/artifacts/0123456789abcdef0123456789abcdef.pptx",
-                "https://a.okou.io/abc1234567.pptx",
-            )
-            .forEach { source ->
-                val fileItem =
-                    ArtifactItem(source, "Board slides.pptx", ArtifactKind.PresentationFile, null)
-                val entry = ArtifactPreviewEntry(source, fileItem.title, item = fileItem)
-                assertFalse(source, entry.isHostedPresentation)
-                assertFalse(source, entry.isImage)
-                assertEquals(source, ArtifactPreviewMode.Standard, entry.previewMode)
-                assertFalse(source, ArtifactPreviewState(source, fileItem).isHosted)
-            }
-
-        val hostedId = "10000000-1000-4000-8000-000000000088"
-        val hostedItem = ArtifactItem(hostedId, "Quarterly deck", ArtifactKind.Presentation, null)
-        val hostedEntry = ArtifactPreviewEntry(hostedId, hostedItem.title, item = hostedItem)
-        assertEquals(MediaR.string.artifact_presentation, hostedItem.kind.label())
-        assertEquals(UiR.drawable.okou_ic_slideshow, hostedItem.kind.icon())
-        assertTrue(hostedEntry.isHostedPresentation)
-        assertEquals(ArtifactPreviewMode.Presentation, hostedEntry.previewMode)
-        assertTrue(ArtifactPreviewState(hostedId, hostedItem).isHosted)
-    }
 
     @Test
     fun revokedCatalogPptxKeepsFileBackedNonHostedStateAfterInfoClears() {

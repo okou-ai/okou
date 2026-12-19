@@ -287,3 +287,13 @@ test.each(["pro", "limited-free-1"])(
     ).resolves.toBeVisible();
   },
 );
+
+test("Empty free credit balance opens Billing plans from Compare plans", async () => {
+  setBilling(context, () => {
+    return billing("limited-free-1", { credits: 0 });
+  });
+  await openWorkspace(context, "/?settings=usage");
+  const prompt = await screen.findByTestId("free-empty-credit-prompt");
+  click(await action("Compare plans", prompt));
+  await expect(screen.findByText("Choose a plan")).resolves.toBeVisible();
+});

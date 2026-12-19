@@ -51,6 +51,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
@@ -169,6 +170,29 @@ class ArtifactMarkdownHtmlPreviewTest {
         return model to document
     }
 
+    private fun setPreviewContent(
+        dark: Boolean = false,
+        host: @Composable () -> MarkdownHtmlPreviewHost? = {
+            remember { MarkdownHtmlPreviewHost { CompletableDeferred(true) } }
+        },
+        lifecycle: LifecycleOwner? = null,
+        interactive: (() -> Boolean)? = null,
+        content: @Composable () -> Unit,
+    ) {
+        compose.setContent {
+            OkouTheme(dark = dark) {
+                val provided = buildList {
+                    add(LocalMarkdownHtmlPreview provides host())
+                    if (lifecycle != null) add(LocalLifecycleOwner provides lifecycle)
+                    if (interactive != null) {
+                        add(LocalDestinationInteractive provides interactive())
+                    }
+                }
+                CompositionLocalProvider(*provided.toTypedArray(), content = content)
+            }
+        }
+    }
+
     @Composable
     private fun SummarySelectionPreview(
         model: ArtifactCatalogModel,
@@ -217,15 +241,7 @@ class ArtifactMarkdownHtmlPreviewTest {
         assertFalse(ArtifactMarkdownDocument("```html-preview\n   \n```").hasHtmlPreviews)
         val enabled = mutableStateOf(true)
         val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(
-                    LocalMarkdownHtmlPreview provides host.takeIf { enabled.value },
-                ) {
-                    PreviewUnderTest(preview)
-                }
-            }
-        }
+        setPreviewContent(host = { host.takeIf { enabled.value } }) { PreviewUnderTest(preview) }
         waitTagCount("conversation_html_preview", 2)
         compose.onAllNodesWithTag("conversation_html_preview").assertCountEquals(2)
         compose.onAllNodesWithTag("conversation_code_card").assertCountEquals(2)
@@ -258,14 +274,10 @@ class ArtifactMarkdownHtmlPreviewTest {
             starts++
             startup
         }
-        compose.setContent {
-            OkouTheme(dark = false) {
-                LaunchedEffect(scroll) { scroll.scroll { stopped.await() } }
-                CompositionLocalProvider(LocalMarkdownHtmlPreview provides host) {
-                    Box(Modifier.width(260.dp).height(140.dp)) {
-                        PreviewUnderTest(preview, position = scroll, paging = paging.value)
-                    }
-                }
+        setPreviewContent(host = { host }) {
+            LaunchedEffect(scroll) { scroll.scroll { stopped.await() } }
+            Box(Modifier.width(260.dp).height(140.dp)) {
+                PreviewUnderTest(preview, position = scroll, paging = paging.value)
             }
         }
         compose.onAllNodesWithTag("conversation_html_placeholder").assertCountEquals(12)
@@ -306,22 +318,18 @@ class ArtifactMarkdownHtmlPreviewTest {
         val active = mutableStateOf(false)
         var starts = 0
         val startup = CompletableDeferred(true)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                val host =
-                    rememberSeededHtmlHost(document, html) {
-                        starts++
-                        startup
-                    }
-                CompositionLocalProvider(
-                    LocalLifecycleOwner provides lifecycle,
-                    LocalDestinationInteractive provides active.value,
-                    LocalMarkdownHtmlPreview provides host,
-                ) {
-                    Box(Modifier.width(240.dp).height(300.dp)) {
-                        PreviewUnderTest(preview, active = active.value)
-                    }
+        setPreviewContent(
+            host = {
+                rememberSeededHtmlHost(document, html) {
+                    starts++
+                    startup
                 }
+            },
+            lifecycle = lifecycle,
+            interactive = { active.value },
+        ) {
+            Box(Modifier.width(240.dp).height(300.dp)) {
+                PreviewUnderTest(preview, active = active.value)
             }
         }
         compose.onNodeWithTag("conversation_html_placeholder").assertHeightIsEqualTo(132.dp)
@@ -349,20 +357,16 @@ class ArtifactMarkdownHtmlPreviewTest {
         val current = mutableStateOf(first.first)
         val startup = CompletableDeferred<Boolean>()
         var starts = 0
-        compose.setContent {
-            OkouTheme(dark = false) {
-                val host =
-                    rememberSeededHtmlHost(first.second, html) {
-                        starts++
-                        startup
-                    }
-                CompositionLocalProvider(LocalMarkdownHtmlPreview provides host) {
-                    if (shown.value) {
-                        Box(Modifier.width(width.value).height(320.dp)) {
-                            PreviewUnderTest(current.value)
-                        }
-                    }
+        setPreviewContent(
+            host = {
+                rememberSeededHtmlHost(first.second, html) {
+                    starts++
+                    startup
                 }
+            },
+        ) {
+            if (shown.value) {
+                Box(Modifier.width(width.value).height(320.dp)) { PreviewUnderTest(current.value) }
             }
         }
         val slot = compose.onNodeWithTag("conversation_html_placeholder")
@@ -398,17 +402,13 @@ class ArtifactMarkdownHtmlPreviewTest {
     @Config(shadows = [MissingReportWebViewProvider::class])
     fun missingSystemWebViewProviderFallsBackToReadableCode() {
         val (preview, _) = markdownPreview("offline-report", "```html-preview\n<p>Offline</p>\n```")
-        compose.setContent {
-            OkouTheme(dark = false) {
+        setPreviewContent(
+            host = {
                 val context = LocalContext.current
-                val host =
-                    remember(context) {
-                        MarkdownHtmlPreviewHost { startChatWebView(context) }
-                    }
-                CompositionLocalProvider(LocalMarkdownHtmlPreview provides host) {
-                    PreviewUnderTest(preview)
-                }
-            }
+                remember(context) { MarkdownHtmlPreviewHost { startChatWebView(context) } }
+            },
+        ) {
+            PreviewUnderTest(preview)
         }
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
         compose.onNodeWithText("<p>Offline</p>", substring = true).assertIsDisplayed()
@@ -454,18 +454,9 @@ class ArtifactMarkdownHtmlPreviewTest {
             val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
             val shown = mutableStateOf(true)
             val page = ArtifactPageState()
-            val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(
-                        LocalLifecycleOwner provides lifecycle,
-                        LocalDestinationInteractive provides true,
-                        LocalMarkdownHtmlPreview provides host,
-                    ) {
-                        if (shown.value) {
-                            SummarySelectionPreview(model, page, fixture.summary.id)
-                        }
-                    }
+            setPreviewContent(lifecycle = lifecycle, interactive = { true }) {
+                if (shown.value) {
+                    SummarySelectionPreview(model, page, fixture.summary.id)
                 }
             }
             compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
@@ -520,14 +511,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                 "Details\n\n".repeat(12) +
                 "Tail"
         val (preview, _) = markdownPreview("compact-dark", source)
-        val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
-        compose.setContent {
-            OkouTheme(dark = true) {
-                CompositionLocalProvider(LocalMarkdownHtmlPreview provides host) {
-                    PreviewUnderTest(preview)
-                }
-            }
-        }
+        setPreviewContent(dark = true) { PreviewUnderTest(preview) }
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
         val word = compose.onNodeWithText("Selectable")
         word.assertIsDisplayed()
@@ -564,17 +548,9 @@ class ArtifactMarkdownHtmlPreviewTest {
             }
             val (model, _) = loadSummaryModel(api, fixture)
             val page = ArtifactPageState()
-            val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
             val viewCodeLabel = compose.activity.getString(R.string.conversation_code_view)
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(
-                        LocalDestinationInteractive provides true,
-                        LocalMarkdownHtmlPreview provides host,
-                    ) {
-                        SummarySelectionPreview(model, page, fixture.summary.id)
-                    }
-                }
+            setPreviewContent(interactive = { true }) {
+                SummarySelectionPreview(model, page, fixture.summary.id)
             }
             compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
             compose.onNodeWithText(viewCodeLabel).performClick()

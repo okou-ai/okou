@@ -314,6 +314,17 @@ test("chat-attachment-annotation-021 undo reverses the drag after confirming the
   expect(mark.style.left).toBe("8%");
 });
 
+test("chat-attachment-annotation-022 Backspace on an empty note removes the mark and focuses the panel", async () => {
+  imageDraft();
+  const panel = await drawBox();
+  const field = await within(panel).findByRole("textbox");
+  expect(field).toHaveFocus();
+  await userEvent.setup().keyboard("{Backspace}");
+  expect(within(panel).queryByTestId("annotation-mark-1")).toBeNull();
+  expect(within(panel).queryByRole("textbox")).toBeNull();
+  expect(within(panel).getByTestId("image-annotation-panel")).toHaveFocus();
+});
+
 test("chat-attachment-annotation-018 A restored mark unlocks the draft after the reference image becomes available", async () => {
   imageDraft({
     annotations: boxAnnotation([

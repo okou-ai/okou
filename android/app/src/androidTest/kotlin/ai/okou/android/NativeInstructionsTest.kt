@@ -21,16 +21,11 @@ import androidx.core.view.children
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.takeScreenshot
-import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
-import androidx.test.uiautomator.Until
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -40,66 +35,60 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 
 @RunWith(AndroidJUnit4::class)
 class NativeInstructionsTest {
     @Test
-    fun nativeEditingImeBackRecreationSaveAndBackgroundRefreshKeepTheirOwners() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val app = instrumentation.targetContext.applicationContext as TestOkouApplication
-        val authentication = app.authentication as TestAuthentication
-        val originalAuthentication = authentication.state.value
-        val originalService = app.instructionsService
-        val originalStore = app.instructionsStore
-        val originalPreferences = app.snapshotApiPreferences()
-        val cachedChats =
-            ChatCacheSnapshot(app.noBackupFilesDir.resolve("chat-list"), app.chatCache)
-        val directory =
-            Files.createTempDirectory(app.cacheDir.toPath(), "instructions-native-").toFile()
-        val drafts = PersonalInstructionsDraftStore(app, directory)
-        val fixture = InstructionsApiFixture()
-        val held = CountDownLatch(1)
-        val entered = CountDownLatch(1)
-        val refreshHeld = CountDownLatch(1)
-        val refreshEntered = CountDownLatch(1)
-        fixture.beforeRead = {
-            entered.countDown()
-            held.await()
-        }
-        app.instructionsService = fixture.service
-        app.instructionsStore = drafts
-        authentication.state.value = testAuthenticationState()
-        val device = UiDevice.getInstance(instrumentation)
-        var scenario: ActivityScenario<MainActivity>? = null
-        lateinit var model: PersonalInstructionsModel
-        var editorJob: Job? = null
-        val failures = mutableListOf<Throwable>()
-        try {
+    fun nativeEditingImeBackRecreationSaveAndBackgroundRefreshKeepTheirOwners() =
+        runNativeCase("native-instructions-failure.png") {
+            val directory =
+                Files.createTempDirectory(app.cacheDir.toPath(), "instructions-native-").toFile()
+            onCleanup { check(directory.deleteRecursively()) }
+            val authentication = preserveAuth()
+            val originalService = app.instructionsService
+            val originalStore = app.instructionsStore
+            onCleanup {
+                app.instructionsService = originalService
+                app.instructionsStore = originalStore
+            }
+            preserveAppState()
+            val fixture = InstructionsApiFixture()
+            onCleanup { fixture.close() }
+            val drafts = PersonalInstructionsDraftStore(app, directory)
+            onCleanup { runBlocking { drafts.close() } }
+            val held = CountDownLatch(1)
+            val entered = CountDownLatch(1)
+            val refreshHeld = CountDownLatch(1)
+            val refreshEntered = CountDownLatch(1)
+            fixture.beforeRead = {
+                entered.countDown()
+                held.await()
+            }
+            app.instructionsService = fixture.service
+            app.instructionsStore = drafts
+            authentication.state.value = testAuthenticationState()
+            var scenario: ActivityScenario<MainActivity>? = null
+            lateinit var model: PersonalInstructionsModel
+            var editorJob: Job? = null
+            onCleanup { runBlocking { withTimeout(10_000) { editorJob?.join() } } }
+            onCleanup { scenario?.close() }
+            onCleanup {
+                held.countDown()
+                refreshHeld.countDown()
+            }
+
             scenario = ActivityScenario.launch(MainActivity::class.java)
-            fun text(value: String) =
-                checkNotNull(
-                    device.wait(Until.findObject(By.pkg(app.packageName).text(value)), 10_000),
-                )
+            fun text(value: String) = checkNotNull(device.waitObject(app.pkgText(value)))
             fun reveal(value: String) {
-                val target = By.pkg(app.packageName).text(value)
-                val scrollable = By.pkg(app.packageName).scrollable(true)
+                val target = app.pkgText(value)
+                val scrollable = app.pkgSelector().scrollable(true)
                 assertTrue(
                     "Instructions control or scrollable content is visible: $value",
-                    device.wait(
-                        object : Condition<UiDevice, Boolean> {
-                            override fun apply(device: UiDevice) =
-                                device.hasObject(target) || device.hasObject(scrollable)
-                        },
-                        10_000,
-                    ) == true,
+                    device.waitCondition { hasObject(target) || hasObject(scrollable) },
                 )
                 if (!device.hasObject(target)) {
-                    val visible =
-                        object : Condition<UiObject2, Boolean> {
-                            // Compose exposes virtual descendants in the current window.
-                            override fun apply(unused: UiObject2) = device.hasObject(target)
-                        }
+                    // Compose exposes virtual descendants in the current window.
+                    val visible = Condition<UiObject2, Boolean> { _ -> device.hasObject(target) }
                     if (device.findObject(scrollable)?.scrollUntil(Direction.UP, visible) != true) {
                         device.findObject(scrollable)?.scrollUntil(Direction.DOWN, visible)
                     }
@@ -109,24 +98,15 @@ class NativeInstructionsTest {
             fun click(id: Int) {
                 val label = app.getString(id)
                 reveal(label)
-                checkNotNull(
-                        device.wait(
-                            Until.findObject(By.pkg(app.packageName).text(label).enabled(true)),
-                            10_000,
-                        ),
-                    )
-                    .click()
+                checkNotNull(device.waitObject(app.pkgText(label).enabled(true))).click()
             }
             fun editor(requireFocus: Boolean = false, expectedText: String? = null) =
                 checkNotNull(
-                    device.wait(
-                        Until.findObject(
-                            By.pkg(app.packageName).clazz("android.widget.EditText").apply {
-                                if (requireFocus) focused(true)
-                                if (expectedText != null) this.text(expectedText)
-                            },
-                        ),
-                        10_000,
+                    device.waitObject(
+                        app.pkgSelector().clazz("android.widget.EditText").apply {
+                            if (requireFocus) focused(true)
+                            if (expectedText != null) this.text(expectedText)
+                        },
                     ),
                 ) {
                     "Instructions editor did not match focus=$requireFocus and text=$expectedText"
@@ -136,14 +116,7 @@ class NativeInstructionsTest {
                     it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
                 }
             fun awaitIme(visible: Boolean) {
-                assertTrue(
-                    device.wait(
-                        object : Condition<UiDevice, Boolean> {
-                            override fun apply(unused: UiDevice): Boolean = imeVisible() == visible
-                        },
-                        10_000,
-                    ) == true,
-                )
+                assertTrue(device.waitCondition { imeVisible() == visible })
             }
             device.awaitChatList(app)
             device.openChatListSettings(app)
@@ -190,13 +163,9 @@ class NativeInstructionsTest {
             awaitIme(false)
             click(UiR.string.instructions_save)
             assertTrue(
-                device.wait(
-                    object : Condition<UiDevice, Boolean> {
-                        override fun apply(unused: UiDevice) =
-                            fixture.saved.content.contains("Native **instructions** 👋")
-                    },
-                    10_000,
-                ) == true,
+                device.waitCondition {
+                    fixture.saved.content.contains("Native **instructions** 👋")
+                },
             )
             assertTrue(fixture.saved.content.contains("Native **instructions** 👋"))
             reveal(app.getString(SettingsR.string.appearance))
@@ -210,14 +179,7 @@ class NativeInstructionsTest {
             val localDraft = "Keep this local draft"
             editor().text = localDraft
             refreshHeld.countDown()
-            assertTrue(
-                device.wait(
-                    object : Condition<UiDevice, Boolean> {
-                        override fun apply(unused: UiDevice) = !model.uiState.value.busy
-                    },
-                    10_000,
-                ) == true,
-            )
+            assertTrue(device.waitCondition { !model.uiState.value.busy })
             editor().click()
             editor(requireFocus = true)
             awaitIme(true)
@@ -242,13 +204,9 @@ class NativeInstructionsTest {
             fixture.externalEdit(webText)
             scenario.onActivity { model.refresh() }
             assertTrue(
-                device.wait(
-                    object : Condition<UiDevice, Boolean> {
-                        override fun apply(unused: UiDevice) =
-                            model.uiState.value.let { !it.busy && it.saved?.content == webText }
-                    },
-                    10_000,
-                ) == true,
+                device.waitCondition {
+                    model.uiState.value.let { !it.busy && it.saved?.content == webText }
+                },
             )
             assertEquals(beforeRefresh, editor(requireFocus = true).text)
             if (composition != null) {
@@ -276,40 +234,7 @@ class NativeInstructionsTest {
             reveal(app.getString(SettingsR.string.appearance))
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)
-        } catch (error: Throwable) {
-            failures += error
-            try {
-                takeScreenshot().writeToTestStorage("native-instructions-failure.png")
-            } catch (diagnostic: Throwable) {
-                error.addSuppressed(diagnostic)
-            }
-        } finally {
-            held.countDown()
-            refreshHeld.countDown()
-            for (cleanup in
-                listOf<() -> Unit>(
-                    { scenario?.close() },
-                    { runBlocking { withTimeout(10_000) { editorJob?.join() } } },
-                    { runBlocking { drafts.close() } },
-                    { fixture.close() },
-                    { cachedChats.restore() },
-                    { app.restoreApiPreferences(originalPreferences) },
-                    {
-                        app.instructionsService = originalService
-                        app.instructionsStore = originalStore
-                    },
-                    { authentication.state.value = originalAuthentication },
-                    { check(directory.deleteRecursively()) },
-                )) {
-                try {
-                    cleanup()
-                } catch (error: Throwable) {
-                    failures += error
-                }
-            }
         }
-        MultipleFailureException.assertEmpty(failures)
-    }
 }
 
 @RequiresApi(29)
@@ -331,24 +256,19 @@ private fun instructionsInputConnection(instrumentation: Instrumentation): Input
 }
 
 internal fun UiDevice.confirmInstructionsDiscard(context: Context) {
-    val label =
-        By.pkg(context.packageName).text(context.getString(SettingsR.string.instructions_discard))
+    val label = context.pkgText(SettingsR.string.instructions_discard)
     val button =
         checkNotNull(
-            wait(
-                object : Condition<UiDevice, UiObject2?> {
-                    override fun apply(device: UiDevice): UiObject2? =
-                        device.findObjects(label).firstNotNullOfOrNull { node ->
-                            // The heading also uses this label. Compose may expose button text
-                            // as a child of the actionable node.
-                            generateSequence(node) { it.parent }
-                                .firstOrNull {
-                                    it.isEnabled && it.isClickable
-                                }
+            waitFor {
+                findObjects(label).firstNotNullOfOrNull { node ->
+                    // The heading also uses this label. Compose may expose button text
+                    // as a child of the actionable node.
+                    generateSequence(node) { it.parent }
+                        .firstOrNull {
+                            it.isEnabled && it.isClickable
                         }
-                },
-                10_000,
-            ),
+                }
+            },
         ) {
             "Discard confirmation button was not reachable"
         }

@@ -1649,7 +1649,9 @@ private fun ForYouRow(entry: ForYouEntry, modifier: Modifier) {
                 Icon(
                     painterResource(R.drawable.ic_volunteer_activism),
                     contentDescription = null,
-                    tint = colors.onSurfaceVariant,
+                    tint =
+                        if (entry.selected) itemColors.selectedContentColor
+                        else colors.onSurfaceVariant,
                     modifier = Modifier.size(ChatListLeadingIconSize),
                 )
                 Spacer(Modifier.width(ChatListLeadingIconGap))
@@ -2079,12 +2081,18 @@ private fun ChatRow(
                             if (labels.isNotEmpty()) stateDescription = labels.joinToString()
                         },
             ) {
+                val secondaryIconTint =
+                    when {
+                        !enabled -> itemColors.disabledContentColor
+                        isSelected -> itemColors.selectedContentColor
+                        else -> colors.onSurfaceVariant
+                    }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (hasDraft) {
                         Icon(
                             painterResource(R.drawable.ic_edit_note),
                             contentDescription = null,
-                            tint = colors.onSurfaceVariant,
+                            tint = secondaryIconTint,
                             modifier =
                                 Modifier.size(ChatListLeadingIconSize).testTag("chat_draft_icon"),
                         )
@@ -2101,7 +2109,7 @@ private fun ChatRow(
                         fontWeight =
                             if (status == ChatRowStatus.Unread) FontWeight.SemiBold else null,
                     )
-                    ChatStatusGlyph(status, runningFrame, row)
+                    ChatStatusGlyph(status, runningFrame, row, mutedTint = secondaryIconTint)
                 }
             }
         }
@@ -2190,7 +2198,12 @@ private fun ChatRowStatus.label(): String? =
     }
 
 @Composable
-private fun ChatStatusGlyph(status: ChatRowStatus, runningFrame: LongState, row: Int) {
+private fun ChatStatusGlyph(
+    status: ChatRowStatus,
+    runningFrame: LongState,
+    row: Int,
+    mutedTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
     val color = MaterialTheme.colorScheme.primary
     Box(Modifier.padding(start = 8.dp).size(16.dp), contentAlignment = Alignment.Center) {
         when (status) {
@@ -2200,7 +2213,7 @@ private fun ChatStatusGlyph(status: ChatRowStatus, runningFrame: LongState, row:
                 Icon(
                     painterResource(R.drawable.ic_notifications_off),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = mutedTint,
                     modifier = Modifier.size(16.dp),
                 )
             ChatRowStatus.None -> Unit

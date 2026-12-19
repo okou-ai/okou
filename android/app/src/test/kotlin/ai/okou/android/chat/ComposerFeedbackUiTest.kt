@@ -4,12 +4,12 @@ import ai.okou.android.CHAT_EVENT
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.MailDraftBatch
-import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.auth.WorkspaceFeatureSwitches
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.resolvePalette
 import android.os.Looper
 import android.widget.Magnifier
 import androidx.activity.ComponentActivity
@@ -20,10 +20,21 @@ import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -164,11 +175,15 @@ internal class ComposerFeedbackUiTest {
             textGaps = List(blocks.size + 1) { ComposerTextGap("g-$it") },
         )
 
+    private var disabledQuoteRemoveTint = Color.Unspecified
+
     private fun withComposerField(
         draft: EditableComposerDraft,
         fontScale: Float? = null,
         layoutDirection: LayoutDirection? = null,
         boxSize: DpSize? = null,
+        editAvailable: State<Boolean> = mutableStateOf(true),
+        inputMode: InputModeManager? = null,
         test: (ChatComposerModel, ComposerTarget) -> Unit,
     ) {
         ComposerApiFixture().use { fixture ->
@@ -191,8 +206,16 @@ internal class ComposerFeedbackUiTest {
                 compose.runOnUiThread { model.open(target) }
                 compose.setContent {
                     OkouTheme {
+                        val themeColors = MaterialTheme.colorScheme
+                        disabledQuoteRemoveTint =
+                            IconButtonDefaults.iconButtonColors(
+                                    contentColor = themeColors.onSurfaceVariant,
+                                )
+                                .disabledContentColor
+                                .compositeOver(themeColors.surfaceContainerLow)
                         val providers = buildList {
                             add(LocalDestinationInteractive provides true)
+                            if (inputMode != null) add(LocalInputModeManager provides inputMode)
                             if (fontScale != null) {
                                 add(
                                     LocalDensity provides
@@ -204,8 +227,19 @@ internal class ComposerFeedbackUiTest {
                         }
                         CompositionLocalProvider(*providers.toTypedArray()) {
                             if (boxSize != null)
-                                Box(Modifier.size(boxSize)) { ChatComposerField(model, target) }
-                            else ChatComposerField(model, target)
+                                Box(Modifier.size(boxSize)) {
+                                    ChatComposerField(
+                                        model,
+                                        target,
+                                        editAvailable = editAvailable.value,
+                                    )
+                                }
+                            else
+                                ChatComposerField(
+                                    model,
+                                    target,
+                                    editAvailable = editAvailable.value,
+                                )
                         }
                     }
                 }
@@ -231,7 +265,13 @@ internal class ComposerFeedbackUiTest {
         try {
             val provider = renderWithContextMenu {
                 Box(Modifier.fillMaxWidth()) {
-                    MailDraftBody(model, id, draft, status, onQuote) {}
+                    MailDraftBody(
+                        model = model,
+                        id = id,
+                        draft = draft,
+                        effectiveStatus = status,
+                        selectionModifier = mailSelectionQuoteModifier(onQuote),
+                    ) {}
                 }
             }
             test(provider, longClickMenu(provider, draft.body))
@@ -251,7 +291,7 @@ internal class ComposerFeedbackUiTest {
 
                 override suspend fun send(id: String): MailDraft = error("unused")
 
-                override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+                override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
                     error("unused")
 
                 override suspend fun delete(id: String) = error("unused")
@@ -288,7 +328,7 @@ internal class ComposerFeedbackUiTest {
                 .assertHeightIsAtLeast(48.dp)
             compose.onNodeWithTag("composer_quote_count").assertDoesNotExist()
             compose
-                .onNodeWithContentDescription(compose.activity.getString(R.string.composer_send))
+                .onNodeWithContentDescription(compose.activity.getString(UiR.string.composer_send))
                 .assertIsEnabled()
 
             compose.onNodeWithTag("composer_quote_note_q-1").performTextInput("Tighten phrasing")
@@ -343,7 +383,7 @@ internal class ComposerFeedbackUiTest {
             val sendBounds =
                 compose
                     .onNodeWithContentDescription(
-                        compose.activity.getString(R.string.composer_send),
+                        compose.activity.getString(UiR.string.composer_send),
                     )
                     .assertIsDisplayed()
                     .assertIsEnabled()
@@ -513,6 +553,78 @@ internal class ComposerFeedbackUiTest {
             assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Quote })
             assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Fork })
         }
+    }
+
+    @Test
+    fun quoteRemoveButtonDrawsKeyboardFocusOutlineAndHonorsDisabledOpacity() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = true
+            }
+        val editAvailable = mutableStateOf(true)
+        val initial = feedbackDraft(ComposerFeedbackBlock("q-1", "Quoted excerpt"))
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        withComposerField(initial, editAvailable = editAvailable, inputMode = keyboard) { _, _ ->
+            val removeButton = compose.onNodeWithTag("composer_quote_remove_q-1")
+            val unfocusedPixels = removeButton.captureToImage().toPixelMap()
+            assertTrue(
+                "Enabled quote-remove icon should tint with onSurfaceVariant",
+                hasColorNear(unfocusedPixels, colors.onSurfaceVariant),
+            )
+
+            removeButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val focusedPixels = removeButton.captureToImage().toPixelMap()
+            assertTrue(
+                "Focused quote-remove button should draw an onSurface keyboard focus outline",
+                hasAddedColorPixels(unfocusedPixels, focusedPixels, colors.onSurface.toArgb()),
+            )
+
+            compose.runOnIdle { editAvailable.value = false }
+            compose.waitForIdle()
+            removeButton.assertIsNotEnabled()
+            val disabledPixels = removeButton.captureToImage().toPixelMap()
+            assertFalse(
+                "Disabled quote-remove icon must not retain full-opacity onSurfaceVariant",
+                hasColorNear(disabledPixels, colors.onSurfaceVariant),
+            )
+            assertTrue(
+                "Disabled quote-remove icon should use M3 disabled content color",
+                hasColorNear(disabledPixels, disabledQuoteRemoveTint),
+            )
+        }
+    }
+
+    private fun hasColorNear(pixels: PixelMap, expected: Color, tolerance: Float = 0.04f): Boolean {
+        for (x in 0 until pixels.width) {
+            for (y in 0 until pixels.height) {
+                val c = pixels[x, y]
+                if (
+                    kotlin.math.abs(c.red - expected.red) <= tolerance &&
+                        kotlin.math.abs(c.green - expected.green) <= tolerance &&
+                        kotlin.math.abs(c.blue - expected.blue) <= tolerance
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun hasAddedColorPixels(
+        before: PixelMap,
+        after: PixelMap,
+        targetArgb: Int,
+    ): Boolean {
+        for (x in 0 until minOf(before.width, after.width)) {
+            for (y in 0 until minOf(before.height, after.height)) {
+                if (after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }
 

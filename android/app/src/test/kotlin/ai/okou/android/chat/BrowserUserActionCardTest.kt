@@ -9,7 +9,9 @@ import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlO
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
 import ai.okou.android.api.generated.BrowserUserActionResponseState
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
+import ai.okou.android.withKeyboardInput
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -51,7 +53,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.ViewModelStore
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
@@ -187,8 +188,8 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun applyFocusesFirstInvalidFieldAndUsesMultilineMinimumHeightForTextarea() {
-        withKeyboardMode {
+    fun applyFocusesFirstInvalidFieldAndUsesMultilineMinimumHeightForTextarea() =
+        compose.withKeyboardInput {
             withApi { api ->
                 api.response =
                     browserInputResponse(
@@ -244,11 +245,10 @@ class BrowserUserActionCardTest {
                 compose.onNodeWithText("Priority").assertIsFocused()
             }
         }
-    }
 
     @Test
-    fun outlinedSelectionReturnsKeyboardFocusAndSwatchesExposeTheCurrentColor() {
-        withKeyboardMode {
+    fun outlinedSelectionReturnsKeyboardFocusAndSwatchesExposeTheCurrentColor() =
+        compose.withKeyboardInput {
             withApi { api ->
                 api.response =
                     browserInputResponse(
@@ -307,7 +307,6 @@ class BrowserUserActionCardTest {
                 black.assertIsOff()
             }
         }
-    }
 
     @Test
     fun onlyStandaloneCurrentChatLinksPromoteAndTableLinkRemainsNavigable() {
@@ -383,7 +382,7 @@ class BrowserUserActionCardTest {
                 api.response = api.response.copy(state = BrowserUserActionResponseState.SUCCEEDED)
                 jsonResponse(Json.encodeToString(api.response))
             }
-            try {
+            releaseLatches(releaseApply) {
                 renderCard(api)
                 openSheet("Standard plan")
                 compose
@@ -412,8 +411,6 @@ class BrowserUserActionCardTest {
                         .jsonArray
                         .map { it.jsonPrimitive.content }
                 assertEquals(listOf("1"), indexes)
-            } finally {
-                releaseApply.countDown()
             }
         }
     }
@@ -441,7 +438,7 @@ class BrowserUserActionCardTest {
                 }
                 BrowserUserActionCard(browserInputRequest)
             }
-            try {
+            releaseLatches(reply) {
                 waitEnabledText("Continue")
                 compose.onNodeWithText("Continue").performClick()
                 compose.waitUntil(5_000) {
@@ -455,8 +452,6 @@ class BrowserUserActionCardTest {
                         FollowupDelivery.Revoked,
                     )
                 assertFollowupRevoked()
-            } finally {
-                reply.countDown()
             }
             // The transcript can update the label before the owner receives the HTTP response.
             compose.waitUntil(5_000) {
@@ -653,40 +648,6 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun invalidFieldErrorsSurviveSheetRecreation() {
-        withApi { api ->
-            api.response =
-                browserInputResponse(
-                    fields =
-                        listOf(
-                            browserInputField(
-                                "password",
-                                FieldKind.PASSWORD,
-                                InputType.PASSWORD,
-                                label = "Site password",
-                            ),
-                        ),
-                )
-            val showOverlay = mutableStateOf(true)
-            renderCard(api, showOverlay = { showOverlay.value })
-            openSheet("Site password (required)")
-
-            compose.onNodeWithText("Apply input").assertIsEnabled().performClick()
-            compose.onNodeWithText(validationError).assertIsDisplayed()
-            api.assertNoApply()
-
-            // Recreating the overlay host keeps model-owned invalidFields visible without
-            // resubmitting.
-            recreateOverlay(showOverlay) {
-                compose.onNodeWithText(validationError).assertDoesNotExist()
-            }
-            compose.onNodeWithTag(sheetTag).assertIsDisplayed()
-            compose.onNodeWithText(validationError).assertIsDisplayed()
-            api.assertNoApply()
-        }
-    }
-
-    @Test
     fun recreatedSheetScrollsToNextStillInvalidFieldAfterFirstIsFixed() {
         withApi { api ->
             api.response =
@@ -709,16 +670,22 @@ class BrowserUserActionCardTest {
             compose.onNodeWithText("Apply input").assertIsEnabled().performClick()
             compose.waitForIdle()
             assertEquals(2, compose.onAllNodes(hasText(validationError)).fetchSemanticsNodes().size)
+            api.assertNoApply()
 
             // Fix the first invalid field without resubmitting.
             compose.onAllNodes(hasSetTextAction())[0].performTextInput("valid value")
             compose.waitForIdle()
             assertEquals(1, compose.onAllNodes(hasText(validationError)).fetchSemanticsNodes().size)
 
-            // Recreating the sheet must scroll to the remaining invalid last field.
-            recreateOverlay(showOverlay)
+            // Recreating the sheet keeps model-owned invalidFields visible without resubmitting
+            // and scrolls to the remaining invalid last field.
+            recreateOverlay(showOverlay) {
+                compose.onNodeWithText(validationError).assertDoesNotExist()
+            }
+            compose.onNodeWithTag(sheetTag).assertIsDisplayed()
             compose.onNodeWithText("Final required field (required)").assertIsDisplayed()
             compose.onNodeWithText(validationError).assertIsDisplayed()
+            api.assertNoApply()
         }
     }
 
@@ -775,43 +742,38 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun checkStatusSwapsToCheckingAndRetainsKeyboardFocus() {
+    fun checkStatusSwapsToCheckingAndRetainsKeyboardFocus() = compose.withKeyboardInput {
         val checkEntered = CountDownLatch(1)
         val releaseCheck = CountDownLatch(1)
-        try {
-            withKeyboardMode {
-                withApi { api ->
-                    api.response =
-                        browserInputResponse(state = BrowserUserActionResponseState.APPLYING)
-                    renderCard(api)
-                    waitEnabledText("Check status")
-                    val checkButton = compose.onNodeWithText("Check status")
-                    checkButton.performSemanticsAction(SemanticsActions.RequestFocus) {
-                        assertTrue(it())
-                    }
-                    checkButton.assertIsFocused()
-                    api.beforeRead = {
-                        checkEntered.countDown()
-                        assertTrue(releaseCheck.await(5, TimeUnit.SECONDS))
-                    }
-                    checkButton.performClick()
-                    assertTrue(checkEntered.await(5, TimeUnit.SECONDS))
-                    waitText("Checking…")
-                    compose.onNodeWithText("Checking…").assertIsNotEnabled().assertIsFocused()
-                    api.response =
-                        browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
-                    releaseCheck.countDown()
-                    waitEnabledText("Continue")
-                    compose.onNodeWithText("Continue").assertIsFocused()
+        withApi { api ->
+            releaseLatches(releaseCheck) {
+                api.response = browserInputResponse(state = BrowserUserActionResponseState.APPLYING)
+                renderCard(api)
+                waitEnabledText("Check status")
+                val checkButton = compose.onNodeWithText("Check status")
+                checkButton.performSemanticsAction(SemanticsActions.RequestFocus) {
+                    assertTrue(it())
                 }
+                checkButton.assertIsFocused()
+                api.beforeRead = {
+                    checkEntered.countDown()
+                    assertTrue(releaseCheck.await(5, TimeUnit.SECONDS))
+                }
+                checkButton.performClick()
+                assertTrue(checkEntered.await(5, TimeUnit.SECONDS))
+                waitText("Checking…")
+                compose.onNodeWithText("Checking…").assertIsNotEnabled().assertIsFocused()
+                api.response =
+                    browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
+                releaseCheck.countDown()
+                waitEnabledText("Continue")
+                compose.onNodeWithText("Continue").assertIsFocused()
             }
-        } finally {
-            releaseCheck.countDown()
         }
     }
 
     @Test
-    fun inlineCancelTransfersKeyboardFocusAcrossFollowupHandoff() {
+    fun inlineCancelTransfersKeyboardFocusAcrossFollowupHandoff() = compose.withKeyboardInput {
         val cancelEntered = CountDownLatch(1)
         val releaseCancel = CountDownLatch(1)
         val firstSendEntered = CountDownLatch(1)
@@ -819,91 +781,71 @@ class BrowserUserActionCardTest {
         val secondSendEntered = CountDownLatch(1)
         val releaseSecondSend = CountDownLatch(1)
         var sendAttempts = 0
-        try {
-            withKeyboardMode {
-                withApi { api ->
-                    api.cancel = {
-                        cancelEntered.countDown()
-                        assertTrue(releaseCancel.await(5, TimeUnit.SECONDS))
-                        api.response =
-                            api.response.copy(state = BrowserUserActionResponseState.CANCELLED)
-                        jsonResponse(Json.encodeToString(api.response))
-                    }
-                    api.composer.disconnectSend = true
-                    api.composer.beforeSendReturn = {
-                        if (++sendAttempts == 1) {
-                            firstSendEntered.countDown()
-                            assertTrue(releaseFirstSend.await(5, TimeUnit.SECONDS))
-                        } else {
-                            secondSendEntered.countDown()
-                            assertTrue(releaseSecondSend.await(5, TimeUnit.SECONDS))
-                        }
-                    }
-                    renderCard(api)
-                    waitEnabledText("Cancel")
-                    val cancelButton = compose.onNodeWithText("Cancel")
-                    cancelButton.performSemanticsAction(SemanticsActions.RequestFocus) {
-                        assertTrue(it())
-                    }
-                    cancelButton.assertIsFocused().performClick()
-
-                    compose.waitUntil(5_000) {
-                        compose.waitForIdle()
-                        cancelEntered.count == 0L
-                    }
-                    waitText("Canceling request…")
-                    compose
-                        .onNodeWithText("Canceling request…")
-                        .assertIsNotEnabled()
-                        .assertIsFocused()
-                    assertEquals(
-                        1,
-                        compose.onAllNodesWithText("Canceling request…").fetchSemanticsNodes().size,
-                    )
-
-                    releaseCancel.countDown()
-                    compose.waitUntil(5_000) {
-                        compose.waitForIdle()
-                        firstSendEntered.count == 0L
-                    }
-                    waitText("Sending…")
-                    compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
-
-                    releaseFirstSend.countDown()
-                    waitEnabledText("Continue")
-                    compose.onNodeWithText("Continue").assertIsFocused().performClick()
-
-                    compose.waitUntil(5_000) {
-                        compose.waitForIdle()
-                        secondSendEntered.count == 0L
-                    }
-                    waitText("Sending…")
-                    compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
-                    api.composer.disconnectSend = false
-                    releaseSecondSend.countDown()
-                    waitText("Follow-up sent")
+        withApi { api ->
+            releaseLatches(releaseCancel, releaseFirstSend, releaseSecondSend) {
+                api.cancel = {
+                    cancelEntered.countDown()
+                    assertTrue(releaseCancel.await(5, TimeUnit.SECONDS))
+                    api.response =
+                        api.response.copy(state = BrowserUserActionResponseState.CANCELLED)
+                    jsonResponse(Json.encodeToString(api.response))
                 }
+                api.composer.disconnectSend = true
+                api.composer.beforeSendReturn = {
+                    if (++sendAttempts == 1) {
+                        firstSendEntered.countDown()
+                        assertTrue(releaseFirstSend.await(5, TimeUnit.SECONDS))
+                    } else {
+                        secondSendEntered.countDown()
+                        assertTrue(releaseSecondSend.await(5, TimeUnit.SECONDS))
+                    }
+                }
+                renderCard(api)
+                waitEnabledText("Cancel")
+                val cancelButton = compose.onNodeWithText("Cancel")
+                cancelButton.performSemanticsAction(SemanticsActions.RequestFocus) {
+                    assertTrue(it())
+                }
+                cancelButton.assertIsFocused().performClick()
+
+                compose.waitUntil(5_000) {
+                    compose.waitForIdle()
+                    cancelEntered.count == 0L
+                }
+                waitText("Canceling request…")
+                compose.onNodeWithText("Canceling request…").assertIsNotEnabled().assertIsFocused()
+                assertEquals(
+                    1,
+                    compose.onAllNodesWithText("Canceling request…").fetchSemanticsNodes().size,
+                )
+
+                releaseCancel.countDown()
+                compose.waitUntil(5_000) {
+                    compose.waitForIdle()
+                    firstSendEntered.count == 0L
+                }
+                waitText("Sending…")
+                compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+
+                releaseFirstSend.countDown()
+                waitEnabledText("Continue")
+                compose.onNodeWithText("Continue").assertIsFocused().performClick()
+
+                compose.waitUntil(5_000) {
+                    compose.waitForIdle()
+                    secondSendEntered.count == 0L
+                }
+                waitText("Sending…")
+                compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+                api.composer.disconnectSend = false
+                releaseSecondSend.countDown()
+                waitText("Follow-up sent")
             }
-        } finally {
-            releaseCancel.countDown()
-            releaseFirstSend.countDown()
-            releaseSecondSend.countDown()
         }
     }
 
     private fun withApi(block: (BrowserUserActionFixture) -> Unit) =
         BrowserUserActionFixture().use(block)
-
-    private fun withKeyboardMode(block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
-    }
 
     private fun renderCard(
         api: BrowserUserActionFixture,
@@ -942,10 +884,8 @@ class BrowserUserActionCardTest {
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
             val colors = resolvePalette(OkouColorPalette.DEFAULT, isDark)
-            compose
-                .onNodeWithText(label, useUnmergedTree = true)
-                .assertIsDisplayed()
-                .assertTextColor(role(colors))
+            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            compose.assertStatusColor(label, role(colors))
         }
     }
 

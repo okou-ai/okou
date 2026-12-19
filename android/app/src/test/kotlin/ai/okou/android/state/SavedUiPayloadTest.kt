@@ -36,6 +36,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextRange
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -255,6 +256,33 @@ class SavedUiPayloadTest {
                 assertEquals(6, t.bodyIndex)
                 assertEquals("image", t.markdownImage)
                 assertTrue(t.positioned)
+                host.visit =
+                    ConversationFindVisit(
+                        transcript = null,
+                        rows = emptyList(),
+                        artifactCards = false,
+                        restoreActionsFocus = false,
+                        threadId = "thread",
+                        initialQuery = "query",
+                        initialTarget =
+                            ConversationFindTarget(
+                                id = "run",
+                                markdownBlockPath = "block",
+                                markdownImage = "x".repeat(600),
+                                initiallyPositioned = true,
+                            ),
+                        initialFocusOnEntry = false,
+                    )
+            }
+            restore { (host, _) ->
+                val find = checkNotNull(host.visit)
+                assertFalse(find.focusOnEntry)
+                val t = checkNotNull(find.target)
+                assertEquals("run", t.id)
+                assertEquals("block", t.markdownBlockPath)
+                assertNull(t.markdownImage)
+                assertTrue(t.positioned)
+                assertFalse(t.highlighted)
             }
         }
     }

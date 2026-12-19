@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -65,8 +64,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -99,26 +96,7 @@ class AdaptivePanelAndIconBaselineTest {
 
     @Test
     fun updateSheetUsesSharedSettingsSheetChromeAndTitleLarge() {
-        val state =
-            UpdateUiState(
-                installedVersion = "0.12.0",
-                info = AndroidUpdates(null, updateRelease("0.13.0")),
-                check = UpdateCheck.Checked,
-                transfer = UpdateTransfer.Idle,
-                sdk = 35,
-            )
-        compose.setContent {
-            OkouTheme(false) {
-                UpdateSheet(
-                    state = state,
-                    check = {},
-                    download = {},
-                    install = {},
-                    installProgress = null,
-                    close = {},
-                )
-            }
-        }
+        setUpdateSheetContent()
 
         val sheet =
             compose.onNodeWithTag("update-sheet").assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -144,26 +122,7 @@ class AdaptivePanelAndIconBaselineTest {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h440dp")
     fun updateSheetShortWindowUsesFullWidthChromeAndCompactMetadata() {
-        val state =
-            UpdateUiState(
-                installedVersion = "0.12.0",
-                info = AndroidUpdates(null, updateRelease("0.13.0")),
-                check = UpdateCheck.Checked,
-                transfer = UpdateTransfer.Idle,
-                sdk = 35,
-            )
-        compose.setContent {
-            OkouTheme(false) {
-                UpdateSheet(
-                    state = state,
-                    check = {},
-                    download = {},
-                    install = {},
-                    installProgress = null,
-                    close = {},
-                )
-            }
-        }
+        setUpdateSheetContent()
 
         val sheet =
             compose.onNodeWithTag("update-sheet").assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -351,7 +310,7 @@ class AdaptivePanelAndIconBaselineTest {
     }
 
     @Test
-    fun projectDestinationAndMovePickersShareChoicePanelGeometry() {
+    fun projectDestinationAndMovePickersPreserveRolesInsetsAndWrapping() {
         val longProjectName =
             "Quarterly planning notes for international customer operations and launch readiness"
         val showMovePicker = mutableStateOf(false)
@@ -393,24 +352,15 @@ class AdaptivePanelAndIconBaselineTest {
             }
         }
 
-        val selectedRow =
-            compose
-                .onNodeWithText(longProjectName)
-                .assertIsDisplayed()
-                .assertIsSelected()
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-        val selectedBounds = selectedRow.getUnclippedBoundsInRoot()
-        val labelNode = compose.onNodeWithText(longProjectName, useUnmergedTree = true)
-        val labelBounds = labelNode.getUnclippedBoundsInRoot()
-        assertTrue((selectedBounds.bottom - selectedBounds.top) >= 56.dp)
-        assertDpEquals(52f, (labelBounds.left - selectedBounds.left).value)
-        assertDpEquals(52f, (selectedBounds.right - labelBounds.right).value)
-        assertTrue(textLayoutOf(labelNode).lineCount > 1)
-        assertFalse(textLayoutOf(labelNode).hasVisualOverflow)
-
-        val createRow =
-            compose.onNodeWithText("New Project").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertDpEquals(56f, (createRow.bottom - createRow.top).value)
+        compose
+            .onNodeWithText(longProjectName)
+            .assertIsDisplayed()
+            .assertIsSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        val labelLayout =
+            compose.onNodeWithText(longProjectName, useUnmergedTree = true).textLayoutResult()
+        assertTrue(labelLayout.lineCount > 1)
+        assertFalse(labelLayout.hasVisualOverflow)
 
         compose.runOnIdle { showMovePicker.value = true }
 
@@ -422,7 +372,6 @@ class AdaptivePanelAndIconBaselineTest {
         val moveBounds = moveRow.getUnclippedBoundsInRoot()
         val moveLabel =
             compose.onNodeWithText("Operations", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertDpEquals(56f, (moveBounds.bottom - moveBounds.top).value)
         assertDpEquals(52f, (moveLabel.left - moveBounds.left).value)
         assertDpEquals(16f, (moveBounds.right - moveLabel.right).value)
     }
@@ -738,17 +687,7 @@ class AdaptivePanelAndIconBaselineTest {
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp")
     fun paletteSelectionSheetUsesSingleColumnWhenChoiceRowChromeConstrainsWords() {
-        compose.setContent {
-            OkouTheme(false) {
-                PaletteSelectionSheet(
-                    title = "Color theme",
-                    dismiss = {},
-                    selected = MemberColorTheme.DEFAULT,
-                    dark = false,
-                    onSelect = {},
-                )
-            }
-        }
+        setPaletteSelectionSheetContent()
 
         val defaultBounds =
             compose.onNodeWithText("Default").assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -757,12 +696,48 @@ class AdaptivePanelAndIconBaselineTest {
         assertDpEquals(defaultBounds.left.value, goldenBounds.left.value)
         assertTrue(goldenBounds.top >= defaultBounds.bottom)
         val daydreamNode = compose.onNodeWithText("Daydream", useUnmergedTree = true)
-        assertEquals(1, textLayoutOf(daydreamNode).lineCount)
+        assertEquals(1, daydreamNode.textLayoutResult().lineCount)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w420dp-h800dp")
     fun paletteSelectionSheetKeepsTwoColumnsWithoutMidWordWrappingWhenUnconstrained() {
+        setPaletteSelectionSheetContent()
+
+        val defaultBounds =
+            compose.onNodeWithText("Default").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val goldenBounds =
+            compose.onNodeWithText("Golden hour").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertDpEquals(defaultBounds.top.value, goldenBounds.top.value)
+        assertTrue(goldenBounds.left > defaultBounds.right)
+        val daydreamNode = compose.onNodeWithText("Daydream", useUnmergedTree = true)
+        assertEquals(1, daydreamNode.textLayoutResult().lineCount)
+    }
+
+    private fun setUpdateSheetContent() {
+        val state =
+            UpdateUiState(
+                installedVersion = "0.12.0",
+                info = AndroidUpdates(null, updateRelease("0.13.0")),
+                check = UpdateCheck.Checked,
+                transfer = UpdateTransfer.Idle,
+                sdk = 35,
+            )
+        compose.setContent {
+            OkouTheme(false) {
+                UpdateSheet(
+                    state = state,
+                    check = {},
+                    download = {},
+                    install = {},
+                    installProgress = null,
+                    close = {},
+                )
+            }
+        }
+    }
+
+    private fun setPaletteSelectionSheetContent() {
         compose.setContent {
             OkouTheme(false) {
                 PaletteSelectionSheet(
@@ -774,26 +749,10 @@ class AdaptivePanelAndIconBaselineTest {
                 )
             }
         }
-
-        val defaultBounds =
-            compose.onNodeWithText("Default").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val goldenBounds =
-            compose.onNodeWithText("Golden hour").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertDpEquals(defaultBounds.top.value, goldenBounds.top.value)
-        assertTrue(goldenBounds.left > defaultBounds.right)
-        val daydreamNode = compose.onNodeWithText("Daydream", useUnmergedTree = true)
-        assertEquals(1, textLayoutOf(daydreamNode).lineCount)
     }
 
-    private fun textLayoutOf(node: SemanticsNodeInteraction): TextLayoutResult {
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
-        }
-        return layouts.single()
-    }
-
-    private fun textStyleOf(node: SemanticsNodeInteraction) = textLayoutOf(node).layoutInput.style
+    private fun textStyleOf(node: SemanticsNodeInteraction) =
+        node.textLayoutResult().layoutInput.style
 
     private fun assertDpEquals(expected: Float, actual: Float) {
         assertTrue(

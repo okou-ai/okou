@@ -34,12 +34,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.printToString
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
-import androidx.test.platform.app.InstrumentationRegistry
 import java.time.Instant
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -67,7 +65,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         val reply = "A plain-text reply from the workspace."
         startChat(settled(reply))
-        val copy = compose.onNodeWithContentDescription("Copy reply")
+        val copy = desc("Copy reply")
         compose.waitUntilExactlyOneExists(hasContentDescription("Copy reply"), 5_000)
         copy.performClick()
         awaitText("Reply copied")
@@ -82,17 +80,17 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(shadows = [ConversationClipboardShadow::class])
     fun codeCopyRejectionIsVisibleFromTheCardAndTheFullPage() {
-        val source = (1..16).joinToString(separator = "\n", postfix = "\n") { "val item$it = $it" }
+        val source = itemLines()
         startChat(settled("```kt\n$source```"))
         awaitText("Showing 12 / 16 lines")
         rejectClipboardWrites()
 
-        val copy = compose.onNodeWithContentDescription("Copy code")
+        val copy = desc("Copy code")
         copy.performClick()
         awaitText("Couldn’t copy code.")
-        compose.onNodeWithText("View full code").performClick()
+        text("View full code").performClick()
         awaitText("Full code")
-        compose.onNodeWithText("Couldn’t copy code.").assertDoesNotExist()
+        text("Couldn’t copy code.").assertDoesNotExist()
 
         copy.performClick()
         awaitText("Couldn’t copy code.")
@@ -101,15 +99,15 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(sdk = [32])
     fun fullCodeCopyUsesTheSharedFiveSecondTimeout() {
-        val source = (1..16).joinToString(separator = "\n", postfix = "\n") { "val item$it = $it" }
+        val source = itemLines()
         startChat(settled("```kt\n$source```"))
         awaitText("Showing 12 / 16 lines")
-        compose.onNodeWithText("View full code").performClick()
+        text("View full code").performClick()
         awaitText("Full code")
 
-        compose.onNodeWithContentDescription("Copy code").performClick()
+        desc("Copy code").performClick()
         awaitText("Code copied")
-        val notice = compose.onNodeWithText("Code copied")
+        val notice = text("Code copied")
         compose.mainClock.advanceTimeBy(4_700)
         notice.assertIsDisplayed()
         compose.mainClock.advanceTimeBy(650)
@@ -118,108 +116,80 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun longReplyKeepsItsCopyHeaderAndRestoresTheFullCodeTrigger() {
+    fun longReplyKeepsItsCopyHeaderAndRestoresTheFullCodeTrigger() = withKeyboard {
         val original =
             "\tval title = \"Release checklist\" // " +
                 "Release plan and environment review ".repeat(7) +
                 "\r\n" +
                 (2..16).joinToString("\r\n", postfix = "\r\n") { "val checkpoint$it = $it" }
-        val wrapped = "```kotlin\r\n$original```"
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            startChat(settled(wrapped))
-            awaitText("Showing 12 / 16 lines")
-            val read = compose.onNodeWithText("View full code")
-            val copy = compose.onNodeWithContentDescription("Copy code")
-            val card = compose.onNodeWithTag("conversation_code_card")
-            val copyBounds = copy.getUnclippedBoundsInRoot()
-            val hit = copy.fetchSemanticsNode().touchBoundsInRoot
-            assertEquals(48.dp, with(compose.density) { hit.width.toDp() })
-            assertEquals(48.dp, with(compose.density) { hit.height.toDp() })
-            assertTrue(copyBounds.right < card.getUnclippedBoundsInRoot().right)
+        startChat(settled("```kotlin\r\n$original```"))
+        awaitText("Showing 12 / 16 lines")
+        val read = text("View full code")
+        val copy = desc("Copy code")
+        val card = tag("conversation_code_card")
+        val copyBounds = copy.getUnclippedBoundsInRoot()
+        val hit = copy.fetchSemanticsNode().touchBoundsInRoot
+        assertEquals(48.dp, with(compose.density) { hit.width.toDp() })
+        assertEquals(48.dp, with(compose.density) { hit.height.toDp() })
+        assertTrue(copyBounds.right < card.getUnclippedBoundsInRoot().right)
 
-            val preview = compose.onNodeWithTag("conversation_code_source")
-            val layouts = mutableListOf<TextLayoutResult>()
-            compose.waitUntil(5_000) {
-                layouts.clear()
-                preview.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                    assertTrue(it(layouts))
-                }
-                val text = layouts.single().layoutInput.text
-                text.spanStyles.any { text.text.substring(it.start, it.end) == "val" }
-            }
-            assertEquals(12, layouts.single().lineCount)
-            val width = with(compose.density) { layouts.single().size.width.toDp() }
-            assertTrue(
-                "Code width $width should extend beyond the card",
-                width > card.getUnclippedBoundsInRoot().width,
-            )
-            copy.performClick()
-            assertClipboard(original)
-            compose.onNodeWithText("Code copied").assertDoesNotExist()
-
-            read.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            read.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            awaitText("Full code")
-            compose.onNodeWithTag("chat_list").assertIsDisplayed()
-            val viewer = compose.onNodeWithTag("conversation_full_code")
-            val pane = viewer.getUnclippedBoundsInRoot()
-            compose
-                .onNodeWithText("Full code")
-                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-            val backTouch =
-                compose.onNodeWithContentDescription("Back").fetchSemanticsNode().touchBoundsInRoot
-            assertEquals(pane.left + 12.dp, with(compose.density) { backTouch.left.toDp() })
-            val toolbarPixels =
-                compose.onNodeWithTag("conversation_code_toolbar").captureToImage().toPixelMap()
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            assertEquals(
-                colors.outlineVariant.toArgb(),
-                toolbarPixels[toolbarPixels.width / 2, toolbarPixels.height - 1].toArgb(),
-            )
-            val source = compose.onNodeWithTag("conversation_code_source")
-            val selection = TextRange(30, 42)
-            source.performSemanticsAction(SemanticsActions.SetSelection) {
-                assertTrue(it(selection.start, selection.end, false))
-            }
-            val scroller = horizontalCodeScroll("conversation_full_code")
-            val offset = scrollCodeHorizontally(scroller)
-            assertEquals(
-                selection,
-                source.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-            )
-
-            compose.onNodeWithContentDescription("Expand code viewer").performClick()
-            compose.onNodeWithTag("chat_list").assertDoesNotExist()
-            assertTrue(viewer.getUnclippedBoundsInRoot().width > pane.width)
-            assertEquals(offset, scroller.horizontalOffset(), 1f)
-            assertEquals(
-                selection,
-                source.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-            )
-            compose.onNodeWithContentDescription("Collapse code viewer").performClick()
-            assertEquals(pane, viewer.getUnclippedBoundsInRoot())
-            assertEquals(offset, scroller.horizontalOffset(), 1f)
-            assertEquals(
-                selection,
-                source.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-            )
-            compose.onNodeWithContentDescription("Copy code").performClick()
-            assertClipboard(original)
-            compose.onNodeWithText("Code copied").assertDoesNotExist()
-
-            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            try {
-                compose.waitUntilExactlyOneExists(hasText("View full code") and isFocused(), 10_000)
-            } catch (error: ComposeTimeoutException) {
-                throw AssertionError(compose.onRoot(useUnmergedTree = true).printToString(), error)
-            }
-            assertEquals(copyBounds, copy.getUnclippedBoundsInRoot())
-        } finally {
-            instrumentation.resetInTouchMode()
+        val preview = tag("conversation_code_source")
+        compose.waitUntil(5_000) {
+            val text = preview.textLayoutResult().layoutInput.text
+            text.spanStyles.any { text.text.substring(it.start, it.end) == "val" }
         }
+        val layout = preview.textLayoutResult()
+        assertEquals(12, layout.lineCount)
+        val width = with(compose.density) { layout.size.width.toDp() }
+        assertTrue(
+            "Code width $width should extend beyond the card",
+            width > card.getUnclippedBoundsInRoot().width,
+        )
+        copy.performClick()
+        assertClipboard(original)
+        text("Code copied").assertDoesNotExist()
+
+        read.focusAndPress(Key.Enter)
+        awaitText("Full code")
+        tag("chat_list").assertIsDisplayed()
+        val viewer = tag("conversation_full_code")
+        val pane = viewer.getUnclippedBoundsInRoot()
+        text("Full code").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        val backTouch = desc("Back").fetchSemanticsNode().touchBoundsInRoot
+        assertEquals(pane.left + 12.dp, with(compose.density) { backTouch.left.toDp() })
+        val toolbarPixels = tag("conversation_code_toolbar").captureToImage().toPixelMap()
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        assertEquals(
+            colors.outlineVariant.toArgb(),
+            toolbarPixels[toolbarPixels.width / 2, toolbarPixels.height - 1].toArgb(),
+        )
+        val source = tag("conversation_code_source")
+        val selection = TextRange(30, 42)
+        source.setSelection(selection)
+        val scroller = horizontalCodeScroll("conversation_full_code")
+        val offset = scrollCodeHorizontally(scroller)
+        assertEquals(selection, source.selectionRange())
+
+        desc("Expand code viewer").performClick()
+        tag("chat_list").assertDoesNotExist()
+        assertTrue(viewer.getUnclippedBoundsInRoot().width > pane.width)
+        assertEquals(offset, scroller.horizontalOffset(), 1f)
+        assertEquals(selection, source.selectionRange())
+        desc("Collapse code viewer").performClick()
+        assertEquals(pane, viewer.getUnclippedBoundsInRoot())
+        assertEquals(offset, scroller.horizontalOffset(), 1f)
+        assertEquals(selection, source.selectionRange())
+        desc("Copy code").performClick()
+        assertClipboard(original)
+        text("Code copied").assertDoesNotExist()
+
+        pressBack()
+        try {
+            compose.waitUntilExactlyOneExists(hasText("View full code") and isFocused(), 10_000)
+        } catch (error: ComposeTimeoutException) {
+            throw AssertionError(compose.onRoot(useUnmergedTree = true).printToString(), error)
+        }
+        assertEquals(copyBounds, copy.getUnclippedBoundsInRoot())
     }
 
     @Test
@@ -232,12 +202,12 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         try {
             startChat(settled("```text\n$sample```"))
             awaitText("Showing 12 / 18 lines")
-            compose.onNodeWithTag("workspace_search_entry").performClick()
-            val query = compose.onNodeWithTag("chat_search_query")
+            tag("workspace_search_entry").performClick()
+            val query = tag("chat_search_query")
             query.performTextReplacement("release")
             val preview = horizontalCodeScroll("conversation_code_card")
             val previewOffset = scrollCodeHorizontally(preview)
-            compose.onNodeWithText("View full code").performClick()
+            text("View full code").performClick()
             awaitText("Full code")
             query.assertIsDisplayed()
             val fullSource = horizontalCodeScroll("conversation_full_code")
@@ -249,11 +219,11 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             query.assertDoesNotExist()
             assertEquals(offset, fullSource.horizontalOffset(), 1f)
 
-            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            pressBack()
             awaitText("Showing 12 / 18 lines")
             query.assertDoesNotExist()
             compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
-            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            pressBack()
             query.assertTextContains("release")
         } finally {
             RuntimeEnvironment.setQualifiers(originalQualifiers)
@@ -270,23 +240,19 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         fun emit(index: Long, chunk: String, replyId: String = ReplyId) =
             realtime.emitCode(at, index, chunk, replyId)
         val lines =
-            "val item1 = 1 // " +
-                "original checkpoint ".repeat(10) +
-                "\n" +
-                (2..12).joinToString("\n", postfix = "\n") { "val item$it = $it" }
+            "val item1 = 1 // " + "original checkpoint ".repeat(10) + "\n" + itemLines(2..12)
         emit(0, "```kt\n$lines")
         awaitText("val item12 = 12", partial = true)
-        compose.onNodeWithText("View full code").assertDoesNotExist()
+        text("View full code").assertDoesNotExist()
         emit(1, "val item13 = 13\n")
         awaitText("Showing 12 / 13 lines")
         val preview = horizontalCodeScroll("conversation_code_card")
         val previewOffset = scrollCodeHorizontally(preview)
-        compose.onNodeWithText("View full code").performClick()
+        text("View full code").performClick()
         awaitText("Full code")
         assertEquals(subscription, realtime.target.value)
 
-        val continuation = (14..79).joinToString("\n", postfix = "\n") { "val item$it = $it" }
-        emit(2, continuation)
+        emit(2, itemLines(14..79))
         awaitText("val item79 = 79", partial = true)
         val scrolling =
             compose.onNode(
@@ -296,23 +262,16 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         fun axis() =
             scrolling.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         compose.waitUntil(10_000) { axis().maxValue() > 0f && axis().value() == axis().maxValue() }
-        val document = compose.onNodeWithTag("conversation_code_source")
+        val document = tag("conversation_code_source")
         val length = document.fetchSemanticsNode().config[SemanticsProperties.EditableText].length
         val selection = TextRange(length - 7, length - 1)
-        document.performSemanticsAction(SemanticsActions.SetSelection) {
-            assertTrue(it(selection.start, selection.end, false))
-        }
+        document.setSelection(selection)
         val selectedOffset = axis().value()
         emit(3, "val item80 = 80\n")
         awaitText("val item80 = 80", partial = true)
-        assertEquals(
-            selection,
-            document.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(selection, document.selectionRange())
         assertEquals(selectedOffset, axis().value(), 1f)
-        document.performSemanticsAction(SemanticsActions.SetSelection) {
-            assertTrue(it(selection.start, selection.start, false))
-        }
+        document.setSelection(TextRange(selection.start, selection.start))
         scrolling.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, -400f)) }
         compose.waitUntil(10_000) { axis().value() < axis().maxValue() }
         compose.waitForIdle()
@@ -322,34 +281,25 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitForIdle()
         assertEquals(offset, axis().value(), 1f)
         emit(0, "The next reply is ready.", "51385000-0000-4000-8000-000000000004")
-        compose.onNodeWithContentDescription("Back").performClick()
+        desc("Back").performClick()
         awaitText("The next reply is ready.")
         awaitText("Showing 12 / 81 lines")
         compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
     }
 
     @Test
-    fun indentedCodeOpensTheWholeBlockAndReturnsToTheCard() {
+    fun indentedCodeOpensTheWholeBlockAndReturnsToTheCard() = withKeyboard {
         val source = (1..13).joinToString("\n") { "entry $it" }
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            startChat(settled(source.prependIndent("    ")))
-            awaitText("Showing 12 / 13 lines")
-            compose.onNodeWithText("Code").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Copy code").performClick()
-            assertClipboard(source)
-            val open = compose.onNodeWithText("View full code")
-            open.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            open.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            awaitText("Full code")
-            awaitText("entry 13", partial = true)
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.waitUntilExactlyOneExists(hasText("View full code") and isFocused(), 8_000)
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
+        startChat(settled(source.prependIndent("    ")))
+        awaitText("Showing 12 / 13 lines")
+        text("Code").assertIsDisplayed()
+        desc("Copy code").performClick()
+        assertClipboard(source)
+        text("View full code").focusAndPress(Key.Enter)
+        awaitText("Full code")
+        awaitText("entry 13", partial = true)
+        desc("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasText("View full code") and isFocused(), 8_000)
     }
 
     @Test
@@ -363,7 +313,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             hasTestTag("artifact_image_transform") and hasContentDescription("Mermaid diagram")
         compose.waitUntilExactlyOneExists(viewer, 8_000)
         compose.onNode(viewer).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").performClick()
+        desc("Back").performClick()
 
         compose.waitUntilExactlyOneExists(diagram and isFocused(), 8_000)
         compose.onNode(viewer).assertDoesNotExist()
@@ -379,10 +329,10 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         startChat(settled("```mermaid\n$source```"))
         awaitText("Couldn’t render this diagram")
         awaitText("Showing 12 / 14 lines")
-        compose.onNodeWithTag("conversation_mermaid_preview").assertDoesNotExist()
-        compose.onNodeWithText("View full code").performClick()
+        tag("conversation_mermaid_preview").assertDoesNotExist()
+        text("View full code").performClick()
         awaitText("Full code")
-        compose.onNodeWithContentDescription("Copy code").performClick()
+        desc("Copy code").performClick()
         assertClipboard(source)
     }
 
@@ -400,15 +350,46 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitUntilExactlyOneExists(diagram, 10_000)
         val preview = horizontalCodeScroll("conversation_code_card")
         val offset = scrollCodeHorizontally(preview)
-        compose.onNodeWithTag("conversation_code_source").assertIsNotFocused()
+        tag("conversation_code_source").assertIsNotFocused()
 
         realtime.emitCode(at, 1, "```")
         compose.waitUntilNodeCount(diagram, 2, 10_000)
-        val hide = compose.onNodeWithText("Hide source").assertExists()
+        val hide = text("Hide source").assertExists()
         assertEquals(offset, preview.horizontalOffset(), 1f)
 
         hide.performClick()
-        compose.onNodeWithTag("conversation_code_source").assertDoesNotExist()
+        tag("conversation_code_source").assertDoesNotExist()
+    }
+
+    private fun withKeyboard(block: () -> Unit) {
+        compose.withKeyboardInput(block = block)
+    }
+
+    private fun itemLines(range: IntRange = 1..16) =
+        range.joinToString(separator = "\n", postfix = "\n") { "val item$it = $it" }
+
+    private fun tag(name: String) = compose.onNodeWithTag(name)
+
+    private fun text(label: String) = compose.onNodeWithText(label)
+
+    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
+
+    private fun pressBack() = compose.runOnIdle {
+        compose.activity.onBackPressedDispatcher.onBackPressed()
+    }
+
+    private fun SemanticsNodeInteraction.focusAndPress(key: Key) {
+        performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        assertIsFocused().performKeyInput { pressKey(key) }
+    }
+
+    private fun SemanticsNodeInteraction.selectionRange() =
+        fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+    private fun SemanticsNodeInteraction.setSelection(range: TextRange) {
+        performSemanticsAction(SemanticsActions.SetSelection) {
+            assertTrue(it(range.start, range.end, false))
+        }
     }
 
     private fun awaitCodeRealtime(): TestRealtimeService {

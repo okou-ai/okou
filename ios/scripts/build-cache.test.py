@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise iOS cache transport, identity and main-only warming against a local store."""
+"""Exercise Apple cache transport, identity and main-only warming against a local store."""
 
 import ast
 import json
@@ -122,8 +122,8 @@ print(json.dumps({"ContentLength": obj.stat().st_size, "ETag": hashlib.md5(obj.r
             result = self.publish(kind)
             self.assertEqual(result.returncode, 0, result.stderr)
 
-    def authorize(self, job):
-        steps = yaml(ROOT / ".github/workflows/ios.yml")["jobs"][job]["steps"]
+    def authorize(self, job, workflow="ios"):
+        steps = yaml(ROOT / f".github/workflows/{workflow}.yml")["jobs"][job]["steps"]
         subprocess.run(
             ["bash", "-c", steps[0]["run"]],
             env=self.env | {"GITHUB_JOB": job},
@@ -142,6 +142,39 @@ print(json.dumps({"ContentLength": obj.stat().st_size, "ETag": hashlib.md5(obj.r
         result = self.cache("restore", **env)
         self.assertEqual(result.returncode, 0, result.stderr)
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    def test_desktop_release_restores_only_verified_exact_inputs(self):
+        self.env.update(IOS_CACHE_TARGET="desktop")
+        self.seed("compilation")
+        self.authorize("deploy-desktop", "desktop")
+        destination = self.root / "compiler"
+
+        def restore(key):
+            output = Path(self.env["GITHUB_OUTPUT"])
+            output.write_text("")
+            result = self.cache(
+                "restore-exact",
+                CACHE_NAME="desktop-compilation",
+                CACHE_KEY=key,
+                CACHE_PATH=str(destination),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return output.read_text().strip()
+
+        self.assertEqual(restore("other-toolchain"), "publish=true")
+        self.assertFalse(destination.exists())
+        key = self.env["COMPILATION_KEY"]
+        self.assertEqual(restore(key), "publish=false")
+        self.assertEqual((destination / "payload").read_text(), "contents")
+        destination.rename(self.root / "first")
+        self.age("compilation", 8)
+        self.assertEqual(restore(key), "publish=true")
+        self.assertEqual((destination / "payload").read_text(), "contents")
+        destination.rename(self.root / "second")
+        archive = next(self.root.glob("bucket/**/desktop-compilation/*.zst"))
+        archive.write_bytes(b"x" * archive.stat().st_size)
+        self.assertEqual(restore(key), "publish=true")
+        self.assertFalse(destination.exists())
 
     def test_pr_reads_locked_sources_and_a_compatible_compiler_without_credentials(
         self,
@@ -336,6 +369,50 @@ class BuildCacheTests(unittest.TestCase):
             check=True,
         )
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    def test_desktop_versions_reuse_dependencies_but_lock_changes_invalidate(self):
+        desktop = self.repo / "desktop"
+        shutil.copytree(self.repo / "ios/Okou.xcodeproj", desktop / "Okou.xcodeproj")
+        lock = desktop / self.resolved.relative_to(self.repo / "ios")
+        (desktop / "Package.swift").write_text("first package")
+        (self.repo / "rust-toolchain.toml").write_text('[toolchain]\nchannel="1.90.0"')
+        crates = self.repo / "crates"
+        crates.mkdir()
+        cargo = crates / "Cargo.lock"
+        cargo.write_text('version = "1.0.0"\nchecksum = "abc"\n')
+        jobs = yaml(ROOT / ".github/workflows/desktop.yml")["jobs"]
+        self.env["RUSTUP_HOME"] = str(self.root / "rustup")
+
+        def keys(job, **env):
+            output = Path(self.env["GITHUB_OUTPUT"])
+            output.write_text("")
+            script = next(
+                s["run"] for s in jobs[job]["steps"] if s.get("id") == "cache-keys"
+            )
+            subprocess.run(
+                ["bash", "-c", script],
+                cwd=self.repo,
+                env=self.env | {"GITHUB_JOB": job} | env,
+                check=True,
+            )
+            return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+        initial = keys("package-macos")
+        (desktop / "version.txt").write_text("1.2.3")
+        cargo.write_text('version = "1.0.1"\nchecksum = "abc"\n')
+        self.assertEqual(initial, keys("deploy-desktop"))
+        self.assertEqual(initial["tests"], keys("test-native")["tests"])
+        lock.write_text('{"pins": ["other revision"]}')
+        changed = keys("package-macos")
+        self.assertNotEqual(initial["xcode"], changed["xcode"])
+        self.assertEqual(initial["tests"], changed["tests"])
+        cargo.write_text('version = "1.0.1"\nchecksum = "xyz"\n')
+        updated = keys("deploy-desktop", TEST_SDK="new-sdk")
+        self.assertNotEqual(updated["crates"], changed["crates"])
+        self.assertNotEqual(updated["xcode"], changed["xcode"])
+        self.assertNotEqual(updated["tests"], changed["tests"])
+        Path(initial["rust-path"]).mkdir(parents=True)
+        self.assertNotIn("rust-path", keys("package-macos"))
 
     def test_cache_identity_tracks_sources_lock_and_actual_toolchain(self):
         initial = self.identity()

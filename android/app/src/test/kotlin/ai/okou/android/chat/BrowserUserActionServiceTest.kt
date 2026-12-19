@@ -5,6 +5,8 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.BrowserUserActionApplyRequestValuesItemVariant7Operation as FileOperation
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
+import ai.okou.android.httpStatusResponse
+import ai.okou.android.releaseLatches
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
@@ -14,27 +16,16 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayInputStream
 import java.io.InterruptedIOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Rule
@@ -45,10 +36,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
-class BrowserUserActionServiceTest {
+class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
     private fun registerFixtureProvider(authority: String, name: String, bytes: ByteArray) {
@@ -104,7 +94,7 @@ class BrowserUserActionServiceTest {
         registerFixtureProvider("browser-fixture", "example.txt", bytes)
         BrowserUserActionFixture().use { api ->
             MockWebServer().use { storage ->
-                storage.enqueue(MockResponse().setResponseCode(204))
+                storage.enqueue(httpStatusResponse(204))
                 api.prepareUrl = storage.url("/upload?signature=fixture").toString()
                 val selected =
                     api.service.inspectFiles(
@@ -197,12 +187,9 @@ class BrowserUserActionServiceTest {
         val fingerprint = "a".repeat(64)
         val readEntered = CompletableDeferred<Unit>()
         val releaseRead = CountDownLatch(1)
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        var scopeJob: Job? = null
-        try {
-            BrowserUserActionFixture().use { api ->
-                MockWebServer().use { storage ->
+        MockWebServer().use { storage ->
+            withModel(
+                configure = { api ->
                     api.prepareUrl = storage.url("/upload?signature=fixture").toString()
                     api.response =
                         browserInputResponse(
@@ -218,90 +205,55 @@ class BrowserUserActionServiceTest {
                                     },
                                 ),
                         )
-                    val changes = MutableSharedFlow<ChatChanges>()
-                    val cards =
-                        ConversationActionCards.forTesting(changes) { scope ->
-                            ConversationActionCardStores(
-                                browserUserActions =
-                                    BrowserUserActionModel(
-                                        api.service,
-                                        api.composer.service,
-                                        {},
-                                        { throw it },
-                                        scope,
-                                    ),
-                            )
-                        }
-                    scopeJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
-                    store.put("cards", cards)
-                    val model = checkNotNull(cards.browserUserActions)
-                    suspend fun settled(check: (BrowserActionEntry) -> Boolean) =
-                        checkNotNull(
-                            model.observe(browserInputRequest).first {
-                                it != null && it.operation == null && check(it)
-                            },
-                        )
-                    try {
-                        model.activate(browserInputRequest)
-                        settled { it.action != null }
-                        model.open(browserInputRequest)
-                        settled { it.editor?.form != null }
-                        api.beforeRead = {
-                            readEntered.complete(Unit)
-                            assertTrue(releaseRead.await(5, TimeUnit.SECONDS))
-                        }
-                        changes.emit(
-                            ChatChanges(
-                                browserUserActionThreads = setOf(browserInputRequest.threadId),
-                            ),
-                        )
-                        readEntered.await()
-                        model.pickFiles(
-                            browserInputRequest,
-                            "file",
-                            listOf("content://browser-model-fixture/upload".toUri()),
-                        )
-                        releaseRead.countDown()
-                        val picked = settled {
-                            val edit = it.editor?.form?.edits?.get("file") as? BrowserFieldEdit.File
-                            edit?.operation == FileOperation.REPLACE
-                        }
-                        assertEquals(
-                            "upload.txt",
-                            (picked.editor?.form?.edits?.get("file") as BrowserFieldEdit.File)
-                                .files
-                                .single()
-                                .name,
-                        )
-                        storage.enqueue(MockResponse().setResponseCode(500))
-                        model.submit(browserInputRequest)
-                        val failed = settled {
-                            it.editor?.problem == BrowserEditorProblem.FileFailed
-                        }
-                        assertNotNull(failed.editor?.form)
-                        assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
-                        assertNotNull(storage.takeRequest(5, TimeUnit.SECONDS))
-
-                        storage.enqueue(MockResponse().setResponseCode(204))
-                        model.submit(browserInputRequest)
-                        settled { it.followup == FollowupState.Sent }
-                        val uploaded = checkNotNull(storage.takeRequest(5, TimeUnit.SECONDS))
-                        assertEquals("PUT", uploaded.method)
-                        assertArrayEquals(bytes, uploaded.body.readByteArray())
-                        val paths = api.requests.mapNotNull { it.requestUrl?.encodedPath }
-                        val lastPrepare = paths.indexOfLast { it.endsWith("/files/prepare") }
-                        val applyIndex = paths.indexOfLast { it.endsWith("/apply") }
-                        assertTrue(lastPrepare in 0 until applyIndex)
-                    } finally {
-                        releaseRead.countDown()
-                        store.clear()
+                },
+            ) { api, model, changes ->
+                releaseLatches(releaseRead) {
+                    model.open(request)
+                    model.settled { it.editor?.form != null }
+                    api.beforeRead = {
+                        readEntered.complete(Unit)
+                        assertTrue(releaseRead.await(5, TimeUnit.SECONDS))
                     }
+                    changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
+                    readEntered.await()
+                    model.pickFiles(
+                        request,
+                        "file",
+                        listOf("content://browser-model-fixture/upload".toUri()),
+                    )
+                    releaseRead.countDown()
+                    val picked = model.settled {
+                        val edit = it.editor?.form?.edits?.get("file") as? BrowserFieldEdit.File
+                        edit?.operation == FileOperation.REPLACE
+                    }
+                    assertEquals(
+                        "upload.txt",
+                        (picked.editor?.form?.edits?.get("file") as BrowserFieldEdit.File)
+                            .files
+                            .single()
+                            .name,
+                    )
+                    storage.enqueue(httpStatusResponse(500))
+                    model.submit(request)
+                    val failed = model.settled {
+                        it.editor?.problem == BrowserEditorProblem.FileFailed
+                    }
+                    assertNotNull(failed.editor?.form)
+                    assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
+                    assertNotNull(storage.takeRequest(5, TimeUnit.SECONDS))
+
+                    storage.enqueue(httpStatusResponse(204))
+                    model.submit(request)
+                    model.settled { it.followup == FollowupState.Sent }
+                    val uploaded = checkNotNull(storage.takeRequest(5, TimeUnit.SECONDS))
+                    assertEquals("PUT", uploaded.method)
+                    assertArrayEquals(bytes, uploaded.body.readByteArray())
+                    val paths = api.requests.mapNotNull { it.requestUrl?.encodedPath }
+                    val lastPrepare = paths.indexOfLast { it.endsWith("/files/prepare") }
+                    val applyIndex = paths.indexOfLast { it.endsWith("/apply") }
+                    assertTrue(lastPrepare in 0 until applyIndex)
                 }
             }
-        } finally {
-            store.clear()
-            scopeJob?.join()
-            Dispatchers.resetMain()
         }
     }
 }

@@ -40,7 +40,6 @@
     <string name="settings_accounts_web_manage">Modellkonten im Web verwalten</string>
     <string name="settings_accounts_web_reconnect">Im Web erneut verbinden</string>
     <string name="settings_model_account_fallback">Konto %1$d</string>
-    <string name="settings_account_reconnect">Erneute Verbindung erforderlich</string>
     <string name="settings_account_switching">Wird gewechselt…</string>
     <string name="settings_account_switch_failed">Das Modellkonto konnte nicht gewechselt werden.</string>
     <string name="settings_account_reset_title">Nutzung zurücksetzen?</string>

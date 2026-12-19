@@ -251,6 +251,13 @@ def build(version, development, output):
     identifier = "ai.okou.desktop.dev" if development else "ai.okou.desktop"
     # Custom settings are consumed only by our target. Global PRODUCT_NAME
     # would also rename Swift package resource bundles on a clean build.
+    cache_args = []
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        cache_args = [
+            "-skipPackageUpdates",
+            "COMPILATION_CACHE_ENABLE_CACHING=YES",
+            "COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES",
+        ]
     try:
         run(
             "xcodebuild",
@@ -268,6 +275,7 @@ def build(version, development, output):
             "-derivedDataPath",
             ROOT / ".build-app",
             "-onlyUsePackageVersionsFromResolvedFile",
+            *cache_args,
             "CODE_SIGNING_ALLOWED=NO",
             f"OKOU_PRODUCT_NAME={name}",
             f"OKOU_BUNDLE_IDENTIFIER={identifier}",

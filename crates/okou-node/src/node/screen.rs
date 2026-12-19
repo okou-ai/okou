@@ -1,8 +1,10 @@
 //! One paired screen protocol. The helper writes a display header followed
 //! by complete access units, never a network socket. See docs/node-tunnel-protocol.md.
 mod direct_rate;
+mod iroh_rate;
 mod video;
 use direct_rate::{DirectRate, Sample};
+use iroh_rate::IrohRate;
 use std::io;
 use std::process::Stdio;
 use std::time::Duration;
@@ -11,6 +13,13 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream
 use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout};
+
+const MAX_PENDING: usize = 6;
+
+enum Request {
+    KeyFrame,
+    NextFrame,
+}
 
 const AVC: u8 = 1;
 const HEVC: u8 = 2;
@@ -137,7 +146,7 @@ pub(super) async fn serve(
     mut stream: DuplexStream,
     streams: mpsc::Receiver<super::session::TunnelStream>,
     secret: [u8; 32],
-    is_v3: bool,
+    connection: Option<iroh::endpoint::Connection>,
 ) -> io::Result<()> {
     stream.write_all(b"OKS2").await?;
     stream.flush().await?;
@@ -165,7 +174,7 @@ pub(super) async fn serve(
             let _ = child.kill().await;
         }
     });
-    serve_after_flags(stream, flags, input, output, streams, secret, is_v3).await
+    serve_after_flags(stream, flags, input, output, streams, secret, connection).await
 }
 
 async fn serve_after_flags(
@@ -175,7 +184,7 @@ async fn serve_after_flags(
     mut output: impl AsyncRead + Unpin,
     streams: mpsc::Receiver<super::session::TunnelStream>,
     secret: [u8; 32],
-    is_v3: bool,
+    connection: Option<iroh::endpoint::Connection>,
 ) -> io::Result<()> {
     input.write_all(format!("{flags}\n").as_bytes()).await?;
     let mut header = [0; 5];
@@ -185,8 +194,7 @@ async fn serve_after_flags(
     stream.write_u8(u8::from(local_cursor)).await?;
     stream.flush().await?;
 
-    let (refresh, requests) = mpsc::channel(4);
-    let video = if is_v3 {
+    let video = if connection.is_some() {
         // A zero selector starts OKS2 immediately. Decline older clients' alternate mode.
         if timeout(Duration::from_secs(12), stream.read_u32()).await?? != 0 {
             stream.write_u8(0).await?;
@@ -202,23 +210,30 @@ async fn serve_after_flags(
     };
 
     let webrtc_feedback = video.as_ref().map(video::Video::feedback);
-    let (sent, pending) = mpsc::channel(6);
+    let (sent, pending) = mpsc::channel(MAX_PENDING);
     if video.is_none() {
         // Measure unloaded RTT before the first large key frame.
         sent.try_send((Instant::now(), 0)).map_err(|_| invalid())?;
         stream.write_all(&[0; 5]).await?;
         stream.flush().await?;
-        input.write_all(b"R\n").await?;
-    } else {
-        input.write_all(b"D\n").await?;
     }
-    let direct_rate = video.is_some().then(|| DirectRate::new(size));
+    let (control, requests) = mpsc::channel(4);
+    let (mode, feedback, next_frame) = match connection {
+        Some(conn) => (
+            b"V\n",
+            Feedback::Iroh(IrohRate::new(conn, size)),
+            Some(control.clone()),
+        ),
+        None if video.is_some() => (b"D\n", Feedback::Direct(DirectRate::new(size)), None),
+        None => (b"R\n", Feedback::Relay(Rate::new()), None),
+    };
+    input.write_all(mode).await?;
     let (reader, writer) = tokio::io::split(stream);
     tokio::select! {
         _ = super::desktop::clipboard(streams, secret) => Ok(()),
-        result = events(reader, input, size, pending, requests, direct_rate) => result,
-        result = frames(output, writer, video, sent) => result,
-        result = video::feedback(webrtc_feedback, refresh) => result,
+        result = events(reader, input, size, pending, requests, feedback) => result,
+        result = frames(output, writer, video, sent, next_frame) => result,
+        result = video::feedback(webrtc_feedback, control) => result,
     }
 }
 
@@ -265,19 +280,37 @@ impl Rate {
     }
 }
 
+enum Feedback {
+    Relay(Rate),
+    Direct(DirectRate),
+    Iroh(IrohRate),
+}
+
 async fn events(
     mut reader: impl AsyncRead + Unpin,
     mut input: impl AsyncWrite + Unpin,
     (w, h): Size,
     mut pending: mpsc::Receiver<(Instant, usize)>,
-    mut requests: mpsc::Receiver<()>,
-    mut direct_rate: Option<DirectRate>,
+    mut requests: mpsc::Receiver<Request>,
+    mut feedback: Feedback,
 ) -> io::Result<()> {
-    let mut rate = Rate::new();
     loop {
         let kind = tokio::select! {
-            Some(()) = requests.recv() => {
-                input.write_all(b"I\n").await?;
+            Some(request) = requests.recv() => {
+                match (&mut feedback, request) {
+                    (Feedback::Iroh(rate), Request::NextFrame) => rate.frame_sent(),
+                    (Feedback::Direct(_), Request::KeyFrame) => input.write_all(b"I\n").await?,
+                    _ => return Err(invalid()),
+                }
+                continue;
+            }
+            () = async {
+                match &mut feedback {
+                    Feedback::Iroh(rate) => rate.grant(pending.len()).await,
+                    _ => std::future::pending().await,
+                }
+            } => {
+                input.write_all(b"G\n").await?;
                 continue;
             }
             kind = reader.read_u8() => kind?,
@@ -285,9 +318,13 @@ async fn events(
         let line = match kind {
             0 => {
                 let (sent, bytes) = pending.try_recv().map_err(|_| invalid())?;
-                let Some(target) = rate.delivered(sent, bytes, Instant::now()) else {
-                    continue;
+                let target = match &mut feedback {
+                    Feedback::Iroh(_) if bytes == 0 => continue,
+                    Feedback::Iroh(rate) => rate.decoded().map(u64::from),
+                    Feedback::Relay(rate) => rate.delivered(sent, bytes, Instant::now()),
+                    Feedback::Direct(_) => return Err(invalid()),
                 };
+                let Some(target) = target else { continue };
                 format!("B {target}\n")
             }
             1 => format!("C {}\n", u8::from(reader.read_u8().await? != 0)),
@@ -306,7 +343,9 @@ async fn events(
                 format!("P {mask} {x} {y}\n")
             }
             4 => {
-                let controller = direct_rate.as_mut().ok_or_else(invalid)?;
+                let Feedback::Direct(controller) = &mut feedback else {
+                    return Err(invalid());
+                };
                 let sample = Sample::read(&mut reader).await?;
                 let Some(target) = controller.observe(sample, Instant::now()) else {
                     continue;
@@ -331,6 +370,7 @@ async fn frames(
     mut writer: impl AsyncWrite + Unpin,
     mut video: Option<video::Video>,
     sent: mpsc::Sender<(Instant, usize)>,
+    next_frame: Option<mpsc::Sender<Request>>,
 ) -> io::Result<()> {
     loop {
         let kind = output.read_u8().await?;
@@ -363,6 +403,11 @@ async fn frames(
         writer.write_u32(len).await?;
         writer.write_all(&data).await?;
         writer.flush().await?;
+        if kind != CURSOR
+            && let Some(tx) = &next_frame
+        {
+            tx.send(Request::NextFrame).await.map_err(|_| invalid())?;
+        }
     }
 }
 
@@ -427,7 +472,7 @@ mod tests {
                 (8, 8),
                 mpsc::channel(1).1,
                 mpsc::channel(1).1,
-                None
+                Feedback::Relay(Rate::new())
             )
             .await
             .unwrap_err()
@@ -440,13 +485,44 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v3_screen_streams_frames_after_the_latency_probe() {
+    async fn v3_waits_for_the_first_decode_without_blocking_input_or_cursor() {
+        use crate::node::iroh::{TUNNEL_V3_ALPN, stream::IrohBiStream};
+        use iroh::{Endpoint, EndpointAddr, endpoint::presets};
+
+        let server = Endpoint::builder(presets::Minimal)
+            .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
+            .clear_ip_transports()
+            .bind_addr("127.0.0.1:0")
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let client = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+        let addr = EndpointAddr::new(server.id())
+            .with_ip_addr(server.bound_sockets().into_iter().next().unwrap());
+        let (connected, accepted) = tokio::join!(client.connect(addr, TUNNEL_V3_ALPN), async {
+            server.accept().await.unwrap().await
+        });
+        let (client, server) = (connected.unwrap(), accepted.unwrap());
         for selector in [0, 1] {
-            let (host, mut viewer) = duplex(64);
+            let (send, recv) = client.open_bi().await.unwrap();
+            let mut viewer = IrohBiStream::new(send, recv);
+            viewer.write_u8(AVC).await.unwrap();
+            let (send, recv) = server.accept_bi().await.unwrap();
+            let mut host = IrohBiStream::new(send, recv);
+            let flags = host.read_u8().await.unwrap();
             let (input, mut commands) = duplex(64);
             let (mut helper, output) = duplex(64);
             let (_sender, streams) = mpsc::channel(1);
-            let capture = serve_after_flags(host, AVC, input, output, streams, [0; 32], true);
+            let capture = serve_after_flags(
+                host,
+                flags,
+                input,
+                output,
+                streams,
+                [0; 32],
+                Some(server.clone()),
+            );
             let client = async {
                 helper.write_all(&[0, 8, 0, 8, AVC]).await.unwrap();
                 let mut header = [0; 6];
@@ -462,15 +538,23 @@ mod tests {
                 viewer.write_u8(0).await.unwrap();
                 let mut mode = [0; 4];
                 commands.read_exact(&mut mode).await.unwrap();
-                assert_eq!(&mode, b"1\nR\n");
-                for kind in [KEY, DELTA, CURSOR] {
+                assert_eq!(&mode, b"1\nV\n");
+                for kind in [KEY, CURSOR, DELTA] {
                     let packet = [kind, 0, 0, 0, 2, 7, 8];
                     helper.write_all(&packet).await.unwrap();
                     let mut frame = [0; 7];
                     viewer.read_exact(&mut frame).await.unwrap();
                     assert_eq!(frame, packet);
-                    if kind != CURSOR {
+                    if kind == CURSOR {
+                        viewer.write_all(&[3, 0, 0, 4, 0, 5]).await.unwrap();
+                        let mut pointer = [0; 8];
+                        commands.read_exact(&mut pointer).await.unwrap();
+                        assert_eq!(&pointer, b"P 0 4 5\n");
+                        assert!(futures_util::poll!(Box::pin(commands.read_u8())).is_pending());
                         viewer.write_u8(0).await.unwrap();
+                        let mut grant = [0; 2];
+                        commands.read_exact(&mut grant).await.unwrap();
+                        assert_eq!(&grant, b"G\n");
                     }
                 }
             };
@@ -497,7 +581,7 @@ mod tests {
             (8, 8),
             mpsc::channel(1).1,
             mpsc::channel(1).1,
-            None,
+            Feedback::Relay(Rate::new()),
         )
         .await;
         assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
@@ -517,7 +601,7 @@ mod tests {
             size,
             mpsc::channel(1).1,
             mpsc::channel(1).1,
-            Some(DirectRate::new(size)),
+            Feedback::Direct(DirectRate::new(size)),
         );
         let exercise = async {
             // High jitter, then elevated buffer and decode time. The
@@ -546,7 +630,10 @@ mod tests {
 
     #[tokio::test]
     async fn feedback_cannot_change_the_tunnel_bitrate_or_send_arbitrary_rates() {
-        for (rate, loss) in [(None, 10_u16), (Some(DirectRate::new((8, 8))), 1001)] {
+        for (rate, loss) in [
+            (Feedback::Relay(Rate::new()), 10_u16),
+            (Feedback::Direct(DirectRate::new((8, 8))), 1001),
+        ] {
             let [hi, lo] = loss.to_be_bytes();
             let (host, mut client) = duplex(64);
             let (input, mut helper) = duplex(64);
@@ -582,8 +669,15 @@ mod tests {
             ])
             .await
             .unwrap();
-        let send = frames(output, writer, None, sent);
-        let receive = events(reader, input, (8, 8), pending, mpsc::channel(1).1, None);
+        let send = frames(output, writer, None, sent, None);
+        let receive = events(
+            reader,
+            input,
+            (8, 8),
+            pending,
+            mpsc::channel(1).1,
+            Feedback::Relay(Rate::new()),
+        );
         let exercise = async {
             let mut frame = [0; 12];
             client.read_exact(&mut frame).await.unwrap();
@@ -614,7 +708,7 @@ mod tests {
         let (writer, _client) = duplex(128);
         helper.write_all(&[KEY, 255, 255, 255, 255]).await.unwrap();
         assert_eq!(
-            frames(output, writer, None, mpsc::channel(1).0)
+            frames(output, writer, None, mpsc::channel(1).0, None)
                 .await
                 .unwrap_err()
                 .kind(),
