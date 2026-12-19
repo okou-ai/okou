@@ -117,12 +117,19 @@ fun SettingsModal(
                 if (window.attributes.windowAnimations != 0) {
                     window.setWindowAnimations(0)
                 }
-                if (fullScreen && window.attributes.flags and FLAG_DIM_BEHIND != 0) {
-                    window.clearFlags(FLAG_DIM_BEHIND)
-                } else if (!fullScreen && window.attributes.height != MATCH_PARENT) {
-                    // Keep window measurement independent of panel height and its animations.
-                    // Dialog still centers the measured panel and handles presses outside it.
-                    window.setLayout(MATCH_PARENT, MATCH_PARENT)
+                if (fullScreen) {
+                    if (window.attributes.flags and FLAG_DIM_BEHIND != 0) {
+                        window.clearFlags(FLAG_DIM_BEHIND)
+                    }
+                } else {
+                    if (window.attributes.flags and FLAG_DIM_BEHIND == 0) {
+                        window.addFlags(FLAG_DIM_BEHIND)
+                    }
+                    if (window.attributes.height != MATCH_PARENT) {
+                        // Keep window measurement independent of panel height and its animations.
+                        // Dialog still centers the measured panel and handles presses outside it.
+                        window.setLayout(MATCH_PARENT, MATCH_PARENT)
+                    }
                 }
             }
             if (fullScreen) {

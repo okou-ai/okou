@@ -15,6 +15,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,6 +109,44 @@ class SettingsModalWindowAnimationsTest {
         compose.runOnIdle {
             val window = checkNotNull(dialogWindow)
             assertEquals(0, window.attributes.windowAnimations)
+            assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
+        }
+    }
+
+    @Test
+    fun wideModalRestoresDimBehindWhenLeavingFullScreen() {
+        val fullScreen = mutableStateOf(true)
+        var dialogWindow: Window? = null
+        compose.setContent {
+            OkouTheme(false) {
+                SettingsModal(onDismiss = {}, fullScreen = fullScreen.value) {
+                    val window = (LocalView.current.parent as DialogWindowProvider).window
+                    SideEffect { dialogWindow = window }
+                    Text(if (fullScreen.value) "Full-screen modal" else "Centered modal")
+                }
+            }
+        }
+
+        compose.onNodeWithText("Full-screen modal").assertIsDisplayed()
+        val initialWindow = compose.runOnIdle {
+            checkNotNull(dialogWindow).also { window ->
+                assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
+            }
+        }
+
+        compose.runOnIdle { fullScreen.value = false }
+        compose.onNodeWithText("Centered modal").assertIsDisplayed()
+        compose.runOnIdle {
+            val window = checkNotNull(dialogWindow)
+            assertSame(initialWindow, window)
+            assertNotEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
+        }
+
+        compose.runOnIdle { fullScreen.value = true }
+        compose.onNodeWithText("Full-screen modal").assertIsDisplayed()
+        compose.runOnIdle {
+            val window = checkNotNull(dialogWindow)
+            assertSame(initialWindow, window)
             assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
         }
     }
