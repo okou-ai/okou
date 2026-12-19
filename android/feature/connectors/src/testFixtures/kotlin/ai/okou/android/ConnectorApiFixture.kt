@@ -272,6 +272,7 @@ class ConnectorApiFixture(
     val policyWriteChoices = CopyOnWriteArrayList<Pair<String, String>>()
     @Volatile var loseMemberApprovalReply = false
     val memberApprovals = CopyOnWriteArrayList<String>()
+    val memberApprovalDurations = CopyOnWriteArrayList<Pair<String, String?>>()
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
     val overviewRequests = AtomicInteger()
@@ -1380,9 +1381,12 @@ class ConnectorApiFixture(
             parts.getOrNull(1) == "connector-account-access" && parts.getOrNull(3) == "approve" -> {
                 val id = parts[2]
                 val account = accounts[id] ?: return rejected(404)
-                if (request.method != "POST" || body(request)["target"] != account.targetJson())
+                val requestBody = body(request)
+                if (request.method != "POST" || requestBody["target"] != account.targetJson())
                     return rejected(403)
                 memberApprovals += id
+                memberApprovalDurations +=
+                    id to requestBody["expiresIn"]?.jsonPrimitive?.contentOrNull
                 memberPolicies[id] = true to (Clock.System.now() + 1.hours).toString()
                 if (loseMemberApprovalReply) rejected(503) else json(policy(id))
             }

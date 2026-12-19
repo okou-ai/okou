@@ -646,6 +646,8 @@ internal fun MailReviewPanel(
             else listOfNotNull(member?.takeIf { it.isAvailable }?.mailDraftId)
         }
     val entries = observeMailDrafts(model, ids, reviewing = true)
+    val streamingBatches by model.batchReviewStreaming.collectAsStateWithLifecycle()
+    val batchStreaming = batchLink != null && batchLink.id in streamingBatches
     val batchActions by model.batchActions.collectAsStateWithLifecycle()
     val bulkAction = batchLink?.let { batchActions[it.id] }
     val bulkBusy = bulkAction?.busy == true
@@ -744,13 +746,17 @@ internal fun MailReviewPanel(
                     val sendLabel = stringResource(R.string.composer_send)
                     val sendingLabel = stringResource(R.string.mail_review_sending)
                     val footerError = mailDraftErrorLabel(entry.error)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (footerError != null) {
-                            MailReviewNotice(
-                                footerError,
-                                isError = entry.error == Error.WriteRejected,
-                            )
-                        }
+                    ConversationFormFooter(
+                        statusLabels = mailDraftFooterStatusLabels,
+                        status = {
+                            if (footerError != null) {
+                                MailReviewNotice(
+                                    footerError,
+                                    isError = entry.error == Error.WriteRejected,
+                                )
+                            }
+                        },
+                    ) {
                         FlowRow(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -896,7 +902,7 @@ internal fun MailReviewPanel(
         modifier = Modifier.testTag("mail-review-panel"),
         actions = writeActions,
         pinActions = true,
-        actionStatusHeight = if (showBatchFooter) conversationFormFooterAllowance() else 0.dp,
+        actionStatusHeight = if (writeActions != null) conversationFormFooterAllowance() else 0.dp,
         pageRetainedScroll = { if (it.draftId == null) batchScroll else null },
         showBack = true,
         onBack = detailBack,
@@ -1170,7 +1176,12 @@ internal fun MailReviewPanel(
                             item?.summary?.subjectLabel()
                                 ?: stringResource(R.string.mail_review_draft)
                         val rowStatus =
-                            mailBatchRowStatusLabel(item, switches.bounceEnabled, rowMember)
+                            mailBatchRowStatusLabel(
+                                item,
+                                switches.bounceEnabled,
+                                rowMember,
+                                streaming = batchStreaming,
+                            )
                         val selectLabel =
                             stringResource(R.string.mail_review_select_email, rowTitle)
                         Row(
@@ -1555,10 +1566,15 @@ private fun mailBatchRowStatusLabel(
     item: BatchMemberReview?,
     showBounces: Boolean,
     member: MailDraftBatchDraftsItem,
+    streaming: Boolean = false,
 ): Int {
     val summary = item?.summary
     val status = member.effectiveReviewStatus(summary)
     val unconfirmed = item?.error == Error.SendUnconfirmed || item?.error == Error.DeleteUnconfirmed
+    val knownBounced =
+        showBounces &&
+            status == MailDraftStatus.SENT &&
+            (member.bounced == true || !summary?.bounces.isNullOrEmpty())
     return when {
         item?.unavailable == true || !member.isAvailable -> R.string.mail_review_unavailable
         item?.writing == MailDraftModel.Write.Send -> R.string.mail_review_sending
@@ -1566,16 +1582,12 @@ private fun mailBatchRowStatusLabel(
         item?.failed == true ->
             if (unconfirmed) R.string.mail_review_batch_row_unconfirmed
             else R.string.mail_review_read_failed
+        knownBounced -> R.string.mail_review_bounced
+        item == null && streaming && status != MailDraftStatus.DELETED ->
+            R.string.mail_review_loading
         status == null ->
-            when {
-                unconfirmed -> R.string.mail_review_batch_row_unconfirmed
-                item == null -> R.string.mail_review_loading
-                else -> R.string.mail_review_read_failed
-            }
-        showBounces &&
-            status == MailDraftStatus.SENT &&
-            (member.bounced == true || !summary?.bounces.isNullOrEmpty()) ->
-            R.string.mail_review_bounced
+            if (unconfirmed) R.string.mail_review_batch_row_unconfirmed
+            else R.string.mail_review_read_failed
         member.reviewNeedsReconnect(summary) -> SettingsR.string.settings_account_reconnect
         unconfirmed -> R.string.mail_review_batch_row_unconfirmed
         status == MailDraftStatus.DRAFT && item?.error == Error.RateLimited ->
@@ -1771,6 +1783,15 @@ private fun mailDraftErrorLabel(problem: Error?): Int? =
         Error.DeleteUnconfirmed -> R.string.mail_review_delete_unconfirmed
         null -> null
     }
+
+private val mailDraftFooterStatusLabels =
+    listOf(
+        R.string.mail_review_read_failed,
+        R.string.mail_review_rate_limited,
+        R.string.mail_review_send_temporarily_rejected,
+        R.string.mail_review_changed,
+        R.string.mail_review_write_rejected,
+    )
 
 private val mailBatchFooterStatusLabels =
     listOf(

@@ -129,6 +129,7 @@ internal constructor(
             get() =
                 error != Error.SendUnconfirmed &&
                     error != Error.DeleteUnconfirmed &&
+                    error != Error.GmailReadTimeout &&
                     !unavailable &&
                     draft?.status == MailDraftStatus.DRAFT &&
                     draft.detailAvailable &&
@@ -2266,7 +2267,7 @@ internal constructor(
     private fun mutate(id: String, reviewed: MailDraft, sending: Boolean) {
         val current = mutable.value[id] ?: return
         val allowed = if (sending) current.canSend else current.canDelete
-        if (current.draft != reviewed || !allowed) return
+        if (current.draft != reviewed || !allowed || id in mutableRetrying.value) return
         val writing = if (sending) Write.Send else Write.Delete
         put(id, current.copy(writing = writing, error = null))
         updateAllBatchMemberReviews(id) { it.copy(writing = writing, error = null) }

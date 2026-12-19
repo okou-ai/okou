@@ -650,6 +650,59 @@ class MailReviewStreamingAndTimeoutModelTest {
             assertEquals(readsBeforeEntry + 2, fixture.reads.size)
         }
 
+    @Test
+    fun cachedDraftGmailReadTimeoutHidesWriteActionsAndBlocksWritesDuringRetry() =
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            advanceUntilIdle()
+            val loaded = checkNotNull(model.state.value[firstMailId])
+            assertTrue(loaded.showWriteActions)
+            assertTrue(loaded.canSend)
+            assertTrue(loaded.canDelete)
+
+            // Refresh hitting Gmail read timeout preserves the draft but withholds write actions.
+            fixture.readFailure = gmailTimeoutFailure()
+            model.refresh(firstMailId)
+            advanceUntilIdle()
+            val timedOut = checkNotNull(model.state.value[firstMailId])
+            assertEquals(loaded.draft, timedOut.draft)
+            assertEquals(MailDraftModel.Error.GmailReadTimeout, timedOut.error)
+            assertFalse(timedOut.showWriteActions)
+            assertFalse(timedOut.canSend)
+            assertFalse(timedOut.canDelete)
+
+            model.send(firstMailId, checkNotNull(timedOut.draft))
+            model.delete(firstMailId, checkNotNull(timedOut.draft))
+            advanceUntilIdle()
+            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.deletes.isEmpty())
+
+            // Writes remain blocked while manual retry is in flight, then recover on 200.
+            val retryStarted = CompletableDeferred<Unit>()
+            val releaseRetry = CompletableDeferred<Unit>()
+            fixture.readFailure = null
+            fixture.beforeRead = {
+                retryStarted.complete(Unit)
+                releaseRetry.await()
+            }
+            model.retryTimedOutDraft(firstMailId)
+            runCurrent()
+            retryStarted.await()
+            assertTrue(firstMailId in model.retrying.value)
+            model.send(firstMailId, checkNotNull(timedOut.draft))
+            runCurrent()
+            assertTrue(fixture.sends.isEmpty())
+
+            releaseRetry.complete(Unit)
+            advanceUntilIdle()
+            val recovered = checkNotNull(model.state.value[firstMailId])
+            assertNull(recovered.error)
+            assertTrue(recovered.showWriteActions)
+            assertTrue(recovered.canSend)
+            assertTrue(recovered.canDelete)
+        }
+
     private fun MailDraftModel.memberReview(id: String) =
         batchMemberReviews.value[mailBatchId]?.get(id)
 

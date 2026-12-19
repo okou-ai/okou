@@ -162,8 +162,11 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             content(fixture)
             openBatch()
             waitMatcher(batchRow("Release review"))
-            // Second row is still pending in the stream and neither batch row triggered a GET.
+            // Second row is still pending in the stream, displays loading status, and did not
+            // trigger GET.
             compose.onNode(batchRow("Quarterly follow-up")).assertDoesNotExist()
+            compose.onNode(batchRow("Email draft", "Loading email draft…")).assertIsDisplayed()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").assertIsNotEnabled()
             compose.runOnIdle {
                 assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
                 assertTrue(secondMailId !in fixture.reads)
@@ -313,6 +316,43 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             compose.onNode(batchRow("Quarterly follow-up", "Outcome unknown")).assertIsDisplayed()
             compose.onNode(hasText("Couldn’t load this draft.") and inPanel).assertDoesNotExist()
             compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").assertIsNotEnabled()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun cachedDraftRefreshGmailTimeoutHidesWriteFooterUntilTryAgainRecovers() {
+        val fixture = Fixture(batchEnabled = false)
+        try {
+            content(fixture, standalone = true)
+            waitMatcher(hasText("Release review") and !inPanel)
+            compose.onNodeWithTag("mail-review-card").performClick()
+            waitMatcher(hasText(draftBody) and inPanel)
+            compose.onNode(hasText("Send") and inPanel).assertIsDisplayed().assertIsEnabled()
+            compose.onNode(hasText("Delete") and inPanel).assertIsDisplayed().assertIsEnabled()
+
+            // Refresh hitting Gmail timeout keeps cached body visible, shows Try again, and hides
+            // Send/Delete.
+            compose.runOnIdle {
+                fixture.readFailure = gmailTimeout()
+                fixture.resync()
+            }
+            val panelRetry = retryTag and inPanel
+            waitMatcher(panelRetry)
+            compose.onNode(hasText(draftBody) and inPanel).assertIsDisplayed()
+            compose
+                .onNode(hasText("Gmail took too long to respond.") and inPanel)
+                .assertIsDisplayed()
+            compose.onNode(hasText("Send") and inPanel).assertDoesNotExist()
+            compose.onNode(hasText("Delete") and inPanel).assertDoesNotExist()
+
+            // Retrying with 200 clears Try again and restores the pinned Send/Delete footer.
+            compose.runOnIdle { fixture.readFailure = null }
+            compose.onNode(panelRetry).performClick()
+            waitMatcher(hasText("Send") and inPanel)
+            compose.onNode(panelRetry).assertDoesNotExist()
+            compose.onNode(hasText("Delete") and inPanel).assertIsDisplayed().assertIsEnabled()
         } finally {
             compose.runOnIdle { fixture.close() }
         }
