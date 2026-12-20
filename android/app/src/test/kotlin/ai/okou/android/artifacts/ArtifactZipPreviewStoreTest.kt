@@ -461,4 +461,148 @@ class ArtifactZipPreviewStoreTest {
             assertEquals("readme.txt", model.awaitZip(localId).index.entries.single().filename)
         }
     }
+
+    @Test
+    fun preservesSaveWhenPromotingNeighborOversizedAndCachedEmptyZip() {
+        val firstId = zipId(12)
+        val hugeId = zipId(13)
+        val emptyId = zipId(14)
+        val firstBytes = textZip("a.txt" to "hi")
+        val emptyBytes = buildZipBytes(emptyList())
+        val hugeDownloads = AtomicInteger()
+        val emptyDownloads = AtomicInteger()
+        withZipCatalog(
+            setup = {
+                zip(firstId, "first-neighbor.zip", firstBytes, "zipfst0001.zip")
+                zip(
+                    id = hugeId,
+                    file = "huge-neighbor.zip",
+                    bytes = firstBytes,
+                    ref = "zipbig0002.zip",
+                    size = MAX_ZIP_BYTES + 1L,
+                ) {
+                    hugeDownloads.incrementAndGet()
+                    zipResponse(firstBytes)
+                }
+                zip(emptyId, "empty-neighbor.zip", emptyBytes, "zipemp0002.zip") {
+                    emptyDownloads.incrementAndGet()
+                    zipResponse(emptyBytes)
+                }
+            },
+        ) { model ->
+            val firstItem = ArtifactItem(firstId, "first-neighbor.zip", ArtifactKind.File, null)
+            val hugeItem = ArtifactItem(hugeId, "huge-neighbor.zip", ArtifactKind.File, null)
+            val emptyItem = ArtifactItem(emptyId, "empty-neighbor.zip", ArtifactKind.File, null)
+
+            // Seed empty-neighbor.zip into the disk cache first so neighbor lookup hits cache.
+            model.select(emptyId, emptyItem)
+            assertNotNull(model.await<ArtifactContent.ZipEmpty>(emptyId).access?.save)
+            assertEquals(1, emptyDownloads.get())
+
+            val entries =
+                listOf(emptyItem, firstItem, hugeItem).map {
+                    ArtifactPreviewEntry(it.id, it.title, item = it)
+                }
+            val visit = ArtifactPreviewVisit(CHAT_PERSONAL, entries, start = 1)
+            model.showArtifactVisit(visit)
+            model.select(firstId, firstItem)
+            model.awaitZip(firstId)
+
+            model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
+            assertNull(model.await<ArtifactContent.PreparedZip>(hugeId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedZip>(emptyId).access?.save)
+            assertEquals(0, hugeDownloads.get())
+            assertEquals(1, emptyDownloads.get())
+
+            visit.selectedIndex = 2
+            model.select(hugeId, hugeItem)
+            val hugeState = model.await<ArtifactContent.ZipOversized>(hugeId)
+            assertNotNull(hugeState.access?.save)
+            assertEquals(0, hugeDownloads.get())
+
+            visit.selectedIndex = 0
+            model.select(emptyId, emptyItem)
+            val emptyState = model.await<ArtifactContent.ZipEmpty>(emptyId)
+            assertNotNull(emptyState.access?.save)
+            assertEquals(1, emptyDownloads.get())
+        }
+    }
+
+    @Test
+    fun preservesSaveForNeighborLocalZipAndEvictsCachedCorruptNeighborZip() {
+        val firstId = zipId(15)
+        val localId = zipId(16)
+        val corruptId = zipId(17)
+        val firstBytes = textZip("first.txt" to "one")
+        val localBytes = textZip("local.txt" to "two")
+        val validRemoteBytes = textZip("recovered.txt" to "ok")
+        val localFile = temporary.newFile("neighbor-local.zip")
+        localFile.writeBytes(localBytes)
+        val localDownloads = AtomicInteger()
+        val corruptDownloads = AtomicInteger()
+        withZipCatalog(
+            setup = {
+                zip(firstId, "first-local-neighbor.zip", firstBytes, "zipfst0002.zip")
+                zip(localId, "neighbor-local.zip", localBytes, "ziploc0002.zip") {
+                    localDownloads.incrementAndGet()
+                    zipResponse(localBytes)
+                }
+                zip(corruptId, "cached-corrupt-neighbor.zip", validRemoteBytes, "zipbad0002.zip") {
+                    corruptDownloads.incrementAndGet()
+                    zipResponse(validRemoteBytes)
+                }
+            },
+        ) { model ->
+            val corruptInfo = model.service.info(corruptId)
+            val corruptResource = corruptInfo.resource as ArtifactResource.File
+            val corruptAccess = model.service.fileAccess(corruptResource, corruptInfo.item)
+            val corruptCacheKey = checkNotNull(corruptAccess.version)
+            val cache = (testImageContext().applicationContext as OkouApplication).zipDiskCache
+            val corruptDiskFile = temporary.newFile("cached-corrupt.zip")
+            corruptDiskFile.writeText("not-a-valid-zip")
+            checkNotNull(retainDiskCacheFile(cache, corruptCacheKey, corruptDiskFile)).close()
+
+            val localItem = ArtifactItem(localId, "Local Neighbor", ArtifactKind.Zip, null)
+            val firstItem = ArtifactItem(firstId, "First Archive", ArtifactKind.File, null)
+            val corruptItem = ArtifactItem(corruptId, "Corrupt Cached", ArtifactKind.File, null)
+            val entries =
+                listOf(
+                    ArtifactPreviewEntry(
+                        localId,
+                        localItem.title,
+                        item = localItem,
+                        localFile = localFile,
+                    ),
+                    ArtifactPreviewEntry(firstId, firstItem.title, item = firstItem),
+                    ArtifactPreviewEntry(corruptId, corruptItem.title, item = corruptItem),
+                )
+            val visit = ArtifactPreviewVisit(CHAT_PERSONAL, entries, start = 1)
+            model.showArtifactVisit(visit)
+            model.select(firstId, firstItem)
+            model.awaitZip(firstId)
+
+            model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
+            assertNull(model.await<ArtifactContent.PreparedZip>(localId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedZip>(corruptId).access?.save)
+            assertEquals(0, localDownloads.get())
+            assertEquals(0, corruptDownloads.get())
+
+            visit.selectedIndex = 0
+            model.select(localId, localItem)
+            val localState = model.await<ArtifactContent.LocalZip>(localId)
+            val localZip = localState.content as ArtifactContent.LocalZip
+            assertNotNull(localState.access?.save)
+            assertEquals(localFile, localZip.file)
+            assertEquals(0, localDownloads.get())
+
+            visit.selectedIndex = 2
+            model.select(corruptId, corruptItem)
+            val corruptState = model.await<ArtifactContent.Zip>(corruptId)
+            val corruptZip = corruptState.content as ArtifactContent.Zip
+            assertFalse(corruptZip.prepared)
+            assertEquals("recovered.txt", corruptZip.index.entries.single().filename)
+            assertNotNull(corruptState.access?.save)
+            assertEquals(1, corruptDownloads.get())
+        }
+    }
 }
