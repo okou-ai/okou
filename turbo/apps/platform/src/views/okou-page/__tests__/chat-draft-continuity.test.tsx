@@ -17,6 +17,7 @@ import {
   fill,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
@@ -865,4 +866,52 @@ test("a refresh during an in-flight save applies the merged draft at the receipt
     expect(editor).toHaveTextContent("Phone Initial web");
   });
   expect(reads).toStrictEqual([first.id, first.id]);
+});
+
+test("Returning to New chat saves fresh edits while the previous page's draft save is pending", async () => {
+  const sync = {
+    epoch: 0,
+    revision: 1,
+    ydoc: "AAA=",
+    signature: "1".repeat(64),
+  };
+  const started = context.mocks.deferred<void>();
+  const token = context.mocks.deferred<string>();
+  const saved: string[] = [];
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, { ...textContinuityDraft("First"), sync });
+  });
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
+    saved.push(draftPlainText(body.draftUserMessage));
+    return respond(200, { sync: { ...sync, revision: 2 }, refresh: false });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("First");
+  });
+  // The SDK may still be reading a token when the first page goes away.
+  mockedClerk.sessionGetToken.mockImplementationOnce(() => {
+    started.resolve();
+    return token.promise;
+  });
+  await fill(editor, "old");
+  await started.promise;
+  await fill(editor, "queued");
+  window.history.pushState(null, "", "/works");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await waitFor(() => {
+    expect(editor).not.toBeInTheDocument();
+  });
+  window.history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await fill(await findComposerEditor(), "fresh");
+  token.resolve("previous-page-token");
+  await waitFor(() => {
+    expect(saved).toStrictEqual(["fresh"]);
+  });
 });

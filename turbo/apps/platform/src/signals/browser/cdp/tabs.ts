@@ -258,7 +258,11 @@ function createCreationVerification(
         throw new CdpFault("tab", "The new page moved before it was ready.");
       }
       // Native destination is last: pendingUrl may precede a CDP URL change.
-      const observation = await native.call("getTab", { tabId: created.id });
+      const observation = await native.call(
+        "getTab",
+        { tabId: created.id },
+        signal,
+      );
       signal.throwIfAborted();
       set(check$, attempt, observation.startedSequence, signal);
       if (!ownsMarker(attempt, observation.value)) {
@@ -323,7 +327,11 @@ function createCreationPreparation(
       if (!created) {
         throw new CdpFault("tab", "The native new-tab receipt is unavailable.");
       }
-      const observation = await native.call("getTab", { tabId: created.id });
+      const observation = await native.call(
+        "getTab",
+        { tabId: created.id },
+        signal,
+      );
       signal.throwIfAborted();
       set(check$, attempt, observation.startedSequence, signal);
       const tab = observation.value;
@@ -421,7 +429,11 @@ function createCreationCleanup(resources: CreationResources) {
       if (!receipt) {
         return;
       }
-      const observation = await native.call("getTab", { tabId: receipt.id });
+      const observation = await native.call(
+        "getTab",
+        { tabId: receipt.id },
+        signal,
+      );
       signal.throwIfAborted();
       if (
         attempt.tabSequence <= observation.startedSequence &&

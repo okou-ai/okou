@@ -324,7 +324,7 @@ function createCaptureCore(owner: ScreencastOwner, graph: CaptureState) {
     }
   });
   const pause$ = command(({ set }) => {
-    set(resetFirstFrame$, AbortSignal.abort());
+    set(resetFirstFrame$);
     set(accepting$, false);
     set(invalidateFrames$);
     owner.sink.invalidate();
@@ -388,7 +388,7 @@ function createCaptureStop(owner: ScreencastOwner, graph: CaptureState) {
         return;
       }
       const native = get(native$);
-      set(resetFirstFrame$, AbortSignal.abort());
+      set(resetFirstFrame$);
       set(accepting$, false);
       set(invalidateFrames$);
       owner.sink.invalidate();
@@ -520,7 +520,7 @@ function createCaptureBegin(
         throw new CdpFault("frame", "The live image is unavailable.");
       }
       const native: NativeCapture = { kind: "possible", epoch: {} };
-      set(resetFirstFrame$, AbortSignal.abort());
+      set(resetFirstFrame$);
       observation.reset();
       set(accepting$, true);
       set(native$, native);

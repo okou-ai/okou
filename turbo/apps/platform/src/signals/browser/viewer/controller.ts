@@ -3471,20 +3471,8 @@ function createFramesConnectionGraph(
     async ({ get, set }, signal: AbortSignal): Promise<CdpClient> => {
       set(assertAvailable$, signal);
       const frames = get(framesState$) ?? set(createFrames$);
-      // Selection cancellation stops waiting; the controller still owns the
-      // socket, so another selection can reuse it and unmount will close it.
-      const cancellation = createDeferredPromise<void>(
-        { rejection: "owner" },
-        signal,
-      );
-      using _wait = {
-        [Symbol.dispose]: () => {
-          if (!cancellation.settled()) {
-            cancellation.resolve();
-          }
-        },
-      };
-      await Promise.race([frames.opened, cancellation.promise]);
+      // The controller owns the socket across selections.
+      await frames.opened;
       signal.throwIfAborted();
       set(assertAvailable$, signal);
       if (get(framesState$) !== frames) {
@@ -5017,11 +5005,11 @@ function createDisposalGraph(
       signal.throwIfAborted();
       // The ended sockets have rejected their pending receipts. Let native
       // cleanup settle before aborting their owner, preserving those failures.
-      set(resetOwner$, AbortSignal.abort());
+      set(resetOwner$);
       // Publish only after local retirement, never after a peer acknowledgement.
       set(closedState$, result);
       set(wake$);
-      set(resetClosing$, AbortSignal.abort());
+      set(resetClosing$);
     },
   );
   const beginClosing$ = command(({ get, set }) => {
