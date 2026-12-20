@@ -48,6 +48,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -55,6 +56,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -450,6 +453,7 @@ class ArtifactDocumentOverlayStoreTest {
             ) -> Unit,
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        var scopeJob: Job? = null
         try {
             ChatListApiFixture().use { api ->
                 val fixture = ArtifactApiFixture(api).apply { install() }
@@ -463,6 +467,7 @@ class ArtifactDocumentOverlayStoreTest {
                 val owners = ViewModelStore()
                 try {
                     val model = createOverlayCatalogModel(owners, api, unavailable)
+                    scopeJob = model.viewModelScope.coroutineContext[Job]
                     if (query != null) {
                         model.setActive(true, query)
                     } else {
@@ -480,7 +485,20 @@ class ArtifactDocumentOverlayStoreTest {
                 }
             }
         } finally {
-            Dispatchers.resetMain()
+            try {
+                scopeJob?.let { job ->
+                    withContext(NonCancellable) {
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                        while (!job.isCompleted && System.nanoTime() < deadline) {
+                            runCurrent()
+                            if (!job.isCompleted) withContext(Dispatchers.Default) { delay(10) }
+                        }
+                        runCurrent()
+                    }
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
         }
     }
 

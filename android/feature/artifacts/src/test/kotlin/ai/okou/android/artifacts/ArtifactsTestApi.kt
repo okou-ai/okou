@@ -12,18 +12,25 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.text.TextStyle
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import java.io.Closeable
+import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.Dispatcher
@@ -59,6 +66,7 @@ internal fun withArtifactCatalogModel(
     runTest(timeout = 15.seconds) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val owners = ViewModelStore()
+        var scopeJob: Job? = null
         try {
             ArtifactsTestApi().use { api ->
                 configureApi(api)
@@ -72,6 +80,7 @@ internal fun withArtifactCatalogModel(
                         sessionFailure = { throw AssertionError("Unexpected session failure", it) },
                     )
                 owners.put("artifactCatalog", model)
+                scopeJob = model.viewModelScope.coroutineContext[Job]
                 try {
                     block(api, model, owners)
                 } finally {
@@ -80,7 +89,20 @@ internal fun withArtifactCatalogModel(
                 }
             }
         } finally {
-            Dispatchers.resetMain()
+            try {
+                scopeJob?.let { job ->
+                    withContext(NonCancellable) {
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                        while (!job.isCompleted && System.nanoTime() < deadline) {
+                            runCurrent()
+                            if (!job.isCompleted) withContext(Dispatchers.Default) { delay(10) }
+                        }
+                        runCurrent()
+                    }
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
         }
     }
 
