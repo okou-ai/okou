@@ -231,20 +231,7 @@ internal fun ConversationInlineImage(
         var focused by remember { mutableStateOf(false) }
         val restore = artifacts.restoreKey == focusKey || links?.restoreKey == focusKey
         val restored = if (artifacts.restoreKey == focusKey) artifacts.restored else links?.restored
-        val reveal = find?.reveal
-        val currentReveal by rememberUpdatedState(reveal)
         var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-        if (find != null && reveal != null) {
-            LaunchedWhileInteractive(find.target) {
-                val bounds = snapshotFlow {
-                    coordinates?.takeIf { it.isAttached }
-                }
-                    .filterNotNull()
-                    .first()
-                currentReveal?.invoke(bounds)
-                if (bounds.isAttached) focus.restoreFocusIfKeyboard(inputMode)
-            }
-        }
         // The placeholder and clickable image use different focus nodes.
         val keepFindFocus = remember(action != null) { find != null && focused }
         LaunchedWhenInteractive(action != null) {
@@ -278,10 +265,9 @@ internal fun ConversationInlineImage(
             Modifier.fillMaxSize()
                 .then(visibility)
                 .then(
-                    if (restore || reveal != null)
-                        Modifier.onGloballyPositioned { coordinates = it }
-                    else Modifier,
+                    if (restore) Modifier.onGloballyPositioned { coordinates = it } else Modifier,
                 )
+                .revealFindHit(find, focus)
                 .then(if (find != null) Modifier.testTag("conversation_find_hit") else Modifier)
                 .focusProperties { if (!interactive) canFocus = false }
                 .focusRequester(focus)

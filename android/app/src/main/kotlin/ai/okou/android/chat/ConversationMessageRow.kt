@@ -10,7 +10,6 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberPendingInteraction
-import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberEarlierRepliesExpanded
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1109,6 +1108,34 @@ internal data class ConversationFindHighlight(
 )
 
 @Composable
+internal fun Modifier.revealFindHit(
+    highlight: ConversationFindHighlight?,
+    focus: FocusRequester,
+): Modifier {
+    if (highlight == null) return this
+    val input = LocalInputModeManager.current
+    val bringIntoView = remember { BringIntoViewRequester() }
+    val currentReveal by rememberUpdatedState(highlight.reveal)
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    LaunchedWhileInteractive(highlight.target) {
+        if (currentReveal == null) return@LaunchedWhileInteractive
+        val bounds = snapshotFlow { coordinates?.takeIf { it.isAttached } }.filterNotNull().first()
+        val reveal = currentReveal ?: return@LaunchedWhileInteractive
+        reveal(bounds)
+        if (!bounds.isAttached) return@LaunchedWhileInteractive
+        // Finish positioning the timeline before a cancellable scroll inside a table.
+        // Keep this effect alive for the target even after reveal has been consumed.
+        if (input.inputMode == InputMode.Keyboard) focus.requestFocus()
+        else bringIntoView.bringIntoView()
+    }
+    return bringIntoViewRequester(bringIntoView)
+        .then(
+            if (highlight.reveal != null) Modifier.onGloballyPositioned { coordinates = it }
+            else Modifier,
+        )
+}
+
+@Composable
 internal fun Modifier.conversationFindHighlight(
     highlight: ConversationFindHighlight?,
     contentPadding: PaddingValues? = null,
@@ -1116,25 +1143,6 @@ internal fun Modifier.conversationFindHighlight(
     if (highlight == null) return this
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
-    val inputMode = LocalInputModeManager.current
-    val bringIntoView = remember { BringIntoViewRequester() }
-    val reveal = highlight.reveal
-    val currentReveal by rememberUpdatedState(reveal)
-    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    if (reveal != null) {
-        LaunchedWhileInteractive(highlight.target) {
-            val bounds = snapshotFlow {
-                coordinates?.takeIf { it.isAttached }
-            }
-                .filterNotNull()
-                .first()
-            // Timeline positioning only scrolls vertically. Reveal a match inside a
-            // horizontally scrolling table even when focus won't bring it into view.
-            if (inputMode.inputMode == InputMode.Touch) bringIntoView.bringIntoView()
-            currentReveal?.invoke(bounds)
-            if (bounds.isAttached) focus.restoreFocusIfKeyboard(inputMode)
-        }
-    }
     return drawBehind {
             if (highlight.target.highlighted) {
                 val edge = 2.dp.toPx()
@@ -1154,13 +1162,7 @@ internal fun Modifier.conversationFindHighlight(
                 )
             }
         }
-        .then(
-            if (reveal != null)
-                Modifier.bringIntoViewRequester(bringIntoView).onGloballyPositioned {
-                    coordinates = it
-                }
-            else Modifier,
-        )
+        .revealFindHit(highlight, focus)
         .focusRequester(focus)
         .focusable()
         .semantics(mergeDescendants = true) {}
