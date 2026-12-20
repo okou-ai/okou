@@ -1,8 +1,8 @@
 package ai.okou.android.entry
 
 import ai.okou.android.MainActivity
+import ai.okou.android.chat.isStrictUuid
 import ai.okou.android.push.MAX_EXTERNAL_IDENTIFIER_LENGTH
-import ai.okou.android.push.isValidExternalUuid
 import ai.okou.android.push.safeIntentStringExtra
 import android.content.Context
 import android.content.Intent
@@ -213,7 +213,7 @@ private fun extractOpenChatAction(intent: Intent): AppEntryAction.OpenChat? {
     if (
         userId.length > MAX_EXTERNAL_IDENTIFIER_LENGTH ||
             workspaceId.length > MAX_EXTERNAL_IDENTIFIER_LENGTH ||
-            !isValidExternalUuid(threadId)
+            !isStrictUuid(threadId)
     ) {
         return null
     }
