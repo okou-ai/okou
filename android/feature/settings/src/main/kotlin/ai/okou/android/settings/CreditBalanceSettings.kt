@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
@@ -145,6 +146,13 @@ class CreditBalanceSettings(
 
     fun refreshOnBillingInvalidation() {
         if (!canReadPersisted()) return
+        if (
+            visible in creditBalanceDestinations &&
+                usagePackRead?.isActive != true &&
+                workspaceCreditsRead?.isActive != true
+        ) {
+            failureReportedForVisit = false
+        }
         if (visible in creditBalanceDestinations) {
             refreshUsagePack(forceRefresh = true)
         }
@@ -361,18 +369,21 @@ class CreditBalanceSettings(
                             }
                         }
                     mutable.update { current ->
-                        current.copy(
-                            usagePack = SettingsRead(response.personal, readAt = readAt),
-                            memberCredits = nextMemberCredits,
-                            refreshFailure =
-                                if (
-                                    visible == SettingsDestination.MemberCreditBalances &&
-                                        nextMemberCredits.initialFailure
-                                ) {
-                                    null
-                                } else current.refreshFailure,
-                        )
+                        val updated =
+                            current.copy(
+                                usagePack = SettingsRead(response.personal, readAt = readAt),
+                                memberCredits = nextMemberCredits,
+                                refreshFailure =
+                                    if (
+                                        visible == SettingsDestination.MemberCreditBalances &&
+                                            nextMemberCredits.initialFailure
+                                    ) {
+                                        null
+                                    } else current.refreshFailure,
+                            )
+                        clearRecoveredRefreshFailure(updated)
                     }
+                    if (isVisiblePageClean(mutable.value)) failureReportedForVisit = false
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -442,7 +453,10 @@ class CreditBalanceSettings(
                                 canReadPersisted() &&
                                 visible in creditBalanceDestinations
                         usagePackRefreshRequested = false
-                        if (rerun) refreshUsagePack()
+                        if (rerun) {
+                            failureReportedForVisit = false
+                            refreshUsagePack()
+                        }
                     }
                 }
             }
@@ -504,8 +518,11 @@ class CreditBalanceSettings(
                     if (!authorized() || workspaceCreditsRevision != token) return@launch
                     val readAt = nowMillis()
                     mutable.update {
-                        it.copy(workspaceCredits = SettingsRead(summary, readAt = readAt))
+                        clearRecoveredRefreshFailure(
+                            it.copy(workspaceCredits = SettingsRead(summary, readAt = readAt)),
+                        )
                     }
+                    if (isVisiblePageClean(mutable.value)) failureReportedForVisit = false
                     cache?.save(
                         identity,
                         WORKSPACE_CREDITS_CACHE_KEY,
@@ -556,7 +573,10 @@ class CreditBalanceSettings(
                                 canReadPersisted() &&
                                 visible == SettingsDestination.CreditBalance
                         workspaceCreditsRefreshRequested = false
-                        if (rerun) refreshWorkspaceCredits()
+                        if (rerun) {
+                            failureReportedForVisit = false
+                            refreshWorkspaceCredits()
+                        }
                     }
                 }
             }
@@ -610,29 +630,34 @@ class CreditBalanceSettings(
                     currentCoroutineContext().ensureActive()
                     if (!authorized() || orgMembersRevision != token) return@launch
                     orgMembersSnapshots.put(Unit, members)
-                    mutable.update { it.copy(orgMembers = SettingsRead(members)) }
+                    mutable.update {
+                        clearRecoveredRefreshFailure(it.copy(orgMembers = SettingsRead(members)))
+                    }
+                    if (isVisiblePageClean(mutable.value)) failureReportedForVisit = false
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
                     if (!authorized() || orgMembersRevision != token) return@launch
-                    if (error.isAccessDeniedFailure()) {
+                    if (error is ApiFailure.Http && error.status == 403) {
                         revokeAdminAccess()
                         return@launch
                     }
                     onSessionFailure(error)
                     if (!authorized()) return@launch
+                    val denied = error.isAccessDeniedFailure()
+                    if (denied) orgMembersSnapshots.clear()
                     mutable.update { current ->
                         current.copy(
                             orgMembers =
                                 SettingsRead(
-                                    value = current.orgMembers.value,
+                                    value = current.orgMembers.value.takeUnless { denied },
                                     unavailable = true,
                                     refreshing = false,
                                 ),
                         )
                     }
-                    if (memberBalancesContentVisible()) {
+                    if (!denied && memberBalancesContentVisible()) {
                         reportRefreshFailure()
                     }
                 } finally {
@@ -719,6 +744,21 @@ class CreditBalanceSettings(
             if (members == current.orgMembers) current else current.copy(orgMembers = members)
         }
     }
+
+    private fun isVisiblePageClean(state: CreditBalanceState): Boolean =
+        when (visible) {
+            SettingsDestination.CreditBalance ->
+                !state.usagePack.unavailable &&
+                    (!state.showWorkspaceCredits || !state.workspaceCredits.unavailable)
+            SettingsDestination.MemberCreditBalances ->
+                !state.memberCredits.unavailable && !state.orgMembers.unavailable
+            else -> false
+        }
+
+    private fun clearRecoveredRefreshFailure(state: CreditBalanceState): CreditBalanceState =
+        if (state.refreshFailure != null && isVisiblePageClean(state)) {
+            state.copy(refreshFailure = null)
+        } else state
 
     private fun memberBalancesContentVisible(
         state: CreditBalanceState = mutable.value,

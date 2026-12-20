@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -752,5 +753,82 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             assertFalse(cleared.showMemberCreditBalances)
             assertNull(cleared.orgMembers.value)
             assertNull(cleared.memberCredits.value)
+        }
+
+    @Test
+    fun orgMembers401ReportsSessionFailureWithoutRevokingAdminAccess() =
+        withSettingsApi { api, fixture ->
+            var authorized = true
+            var sessionFailures = 0
+            val cache = settingsCache()
+            val m =
+                settings(
+                    api,
+                    admin = true,
+                    cache = cache,
+                    readWorkspaceAdmin = { true },
+                    authorized = { authorized },
+                    onSessionFailure = {
+                        sessionFailures++
+                        authorized = false
+                    },
+                )
+            m.visible(Dest.CreditBalance)
+            val loaded = m.awaitCredit {
+                it.showMemberCreditBalances && it.workspaceCredits.value != null
+            }
+            assertEquals(2, loaded.orgMembers.value?.size)
+
+            fixture.orgMembersStatus = 401
+            m.visible(Dest.MemberCreditBalances)
+            val cleared = m.awaitCredit {
+                it.orgMembers.value == null && it.memberCredits.value == null
+            }
+            assertEquals(1, sessionFailures)
+            assertFalse(authorized)
+            assertTrue(cleared.showWorkspaceCredits)
+            assertEquals(loaded.workspaceCredits.value, cache.loadCredits(api.identity)?.value)
+        }
+
+    @Test
+    fun realtimeBillingRefreshClearsPriorRefreshFailureAndReportsSubsequentFailure() =
+        withSettingsApi { api, fixture ->
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val m =
+                settings(
+                    api,
+                    admin = true,
+                    readWorkspaceAdmin = { true },
+                    realtimeInvalidations = invalidations,
+                )
+            m.visible(Dest.CreditBalance)
+            val _ = m.awaitCredit {
+                it.usagePack.value != null && it.workspaceCredits.value != null
+            }
+
+            // Initial cached refresh failure raises one notice.
+            fixture.usagePackStatus = 400
+            fixture.billingStatus = 400
+            m.reopen(Dest.CreditBalance)
+            val firstFailure =
+                checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
+            m.awaitCredit { it.usagePack.unavailable && it.workspaceCredits.unavailable }
+
+            // Subsequent realtime billing recovery clears the stale failure notice.
+            fixture.usagePackStatus = 200
+            fixture.billingStatus = 200
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val recovered = m.awaitCredit {
+                !it.usagePack.unavailable && !it.workspaceCredits.unavailable
+            }
+            assertNull(recovered.refreshFailure)
+
+            // A later realtime billing refresh failure on the same visit raises a new notice.
+            fixture.usagePackStatus = 400
+            fixture.billingStatus = 400
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val secondFailure =
+                checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
+            assertNotSame(firstFailure, secondFailure)
         }
 }

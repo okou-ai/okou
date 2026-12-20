@@ -259,4 +259,59 @@ class CreditUsageSettingsTest {
             releaseSecondRead.complete(Unit)
         }
     }
+
+    @Test
+    fun teamUsage401ReportsSessionFailureWithoutRevokingAdminOrRefreshingMine() = runTest {
+        var authorized = true
+        var sessionFailures = 0
+        var revokedCalls = 0
+        val sessionFailed = CompletableDeferred<Unit>()
+        withCreditUsage(
+            isAuthorized = { authorized },
+            onSessionFailure = {
+                sessionFailures++
+                authorized = false
+                sessionFailed.complete(Unit)
+            },
+            onAdminRevoked = { revokedCalls++ },
+        ) { fixture, model, _ ->
+            model.show(timezone = "UTC", isAdmin = true)
+            model.state.first { it.myData.value != null }
+            val mineReadsBefore = fixture.creditUsageRecordReads.size
+
+            fixture.creditUsageMembersStatus = 401
+            model.selectTab(CreditUsageTab.Team)
+            sessionFailed.await()
+            model.synchronizeAfterSessionFailure()
+            runCurrent()
+
+            assertEquals(1, sessionFailures)
+            assertEquals(0, revokedCalls)
+            assertEquals(mineReadsBefore, fixture.creditUsageRecordReads.size)
+            assertNull(model.state.value.teamData.value)
+        }
+    }
+
+    @Test
+    fun loadMore403ClearsLoadedRowsAndSnapshots() = runTest {
+        withCreditUsage(onSessionFailure = {}, pageSize = 1) { fixture, model, _ ->
+            fixture.creditUsageRecordResponse = { _, _, page, _ ->
+                """{"period":null,"rows":[{"threadId":"t-$page","title":"Row $page","credits":5,"tokens":50,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"}],"totalCredits":10,"pagination":{"page":$page,"pageSize":1,"total":2}}"""
+            }
+            model.show(timezone = "UTC", isAdmin = false)
+            model.state.first { it.myData.value?.rows?.size == 1 && !it.mySyncPending }
+
+            fixture.creditUsageRecordStatus = 403
+            model.loadMore()
+            val denied = model.state.first { it.myData.initialFailure }
+            assertNull(denied.myData.value)
+            assertFalse(denied.loadingMore)
+            assertFalse(denied.loadMoreFailed)
+
+            // Reopening within 10 minutes must not restore evicted rows from the memory cache.
+            model.hide()
+            model.show(timezone = "UTC", isAdmin = false, foreground = false)
+            assertNull(model.state.value.myData.value)
+        }
+    }
 }

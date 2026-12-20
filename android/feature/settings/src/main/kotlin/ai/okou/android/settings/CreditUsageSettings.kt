@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.markContentReadStart
@@ -306,6 +307,18 @@ class CreditUsageSettings(
                     if (!authorized() || myRevision != token) return@launch
                     onSessionFailure(error)
                     if (!authorized()) return@launch
+                    if (error.isAccessDeniedFailure()) {
+                        myPendingRefresh = false
+                        mySnapshots.clear()
+                        mutable.update {
+                            it.copy(
+                                myData = SettingsRead(value = null, unavailable = true),
+                                loadingMore = false,
+                                loadMoreFailed = false,
+                            )
+                        }
+                        return@launch
+                    }
                     mutable.update { it.copy(loadingMore = false, loadMoreFailed = true) }
                 } finally {
                     if (loadMoreJob === currentCoroutineContext()[Job]) {
@@ -606,7 +619,7 @@ class CreditUsageSettings(
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
                     if (!authorized() || teamRevision != token) return@launch
-                    if (error.isAccessDeniedFailure()) {
+                    if (error is ApiFailure.Http && error.status == 403) {
                         isAdmin = false
                         teamPendingRefresh = false
                         teamSnapshots.clear()
@@ -617,8 +630,13 @@ class CreditUsageSettings(
                     }
                     onSessionFailure(error)
                     if (!authorized()) return@launch
+                    val denied = error.isAccessDeniedFailure()
+                    if (denied) {
+                        teamPendingRefresh = false
+                        teamSnapshots.clear()
+                    }
                     mutable.update { state ->
-                        val cached = state.teamData.value
+                        val cached = state.teamData.value.takeUnless { denied }
                         state.copy(
                             teamData =
                                 SettingsRead(
