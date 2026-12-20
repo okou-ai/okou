@@ -187,7 +187,7 @@ export function createComputerUseHostRealtimeToken(
   return createNodePresenceToken(channelName, target.userId, signal);
 }
 
-export async function isNodePresent(
+export async function threadNodeEpoch(
   channelName: string,
   userId: string,
   signal: AbortSignal,
@@ -198,7 +198,14 @@ export async function isNodePresent(
     "Node presence is temporarily unavailable",
     signal,
   );
-  return items.length > 0;
+  const data: unknown = items[0]?.data;
+  return data &&
+    typeof data === "object" &&
+    "epoch" in data &&
+    typeof data.epoch === "string" &&
+    /^[0-9a-f]{32}$/.test(data.epoch)
+    ? data.epoch
+    : null;
 }
 
 export async function createNodePresenceToken(

@@ -422,7 +422,7 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-banking` / `:core:api-browser` / `:core:api-common` / `:core:api-connectors` / `:core:api-mail` / `:core:api-push` / `:core:api-remote-devices` / `:core:api-settings` / `:core:api-workflows` contract bindings,
-`:core:auth` authentication, `:core:chat` confirmed list synchronization and replay, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifacts catalog/preview/PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
+`:core:auth` authentication, `:core:chat` confirmed list synchronization and replay, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
@@ -463,11 +463,12 @@ availability and write responses through the actual native route.
 on API 35. Its synthetic HTTP content and private temporary journal do not use
 production credentials or establish physical/OEM keyboard coverage.
 
-`RealtimeApiTest` verifies that `GET /api/realtime/token` fetches a fresh JWT
-with a bearer token, Android client headers, empty body, and 426 upgrade enforcement;
+`ApiTransportAndEndpointsTest` verifies that `GET /api/realtime/token` fetches a fresh JWT
+with a bearer token, Android client headers, and empty body (while `ApiClientTest` and
+`ApiTransportTest` cover shared 426 upgrade enforcement);
 `:core:realtime`'s `RealtimeTokenBridgeTest` verifies initial/renewal bridging and
 cancellable shutdown. `:core:realtime`'s `AblyRealtimeConnectionTest` starts/closes
-the real Android SDK with held or failed authentication. `RealtimeCatchUpTest` keeps
+the real Android SDK with held or failed authentication. `RealtimeRoutingTest` keeps
 canonical history held while list changes and status failures remain independent. `NativeRealtimeTest` covers
 the real native route's connecting first display, cross-client confirmed changes,
 disconnect/reconnect and foreground restoration while retaining a typed draft.
@@ -828,7 +829,7 @@ locale/script matching on APIs 24 and 35. These are local tests; they do not
 establish physical-device IME/rendering or startup budgets.
 MemberPreferencesModelTest covers shared display mode, confirmed and pending
 selections, failed saves, retry, readback and retired work. PaletteColorsTest resolves all sixteen
-mode/palette combinations from the generated Material 3 scheme. LegacyLanguageSettingsTest
+mode/palette combinations from the generated Material 3 scheme. MainActivityTest also
 exercises pre-Android13 app-language changes through the real Activity.
 Add modules and shared helpers for actual application boundaries.
 SessionModelTest holds workspace responses to exercise preference restoration,
@@ -1534,7 +1535,7 @@ the ordinary time budget. A deadline while consuming an incomplete error body
 preserves the already received HTTP status, including the blocking 426 state;
 the absent envelope metadata remains unknown.
 
-`CanonicalReadTransportTest` exercises progressing history/archive responses past
+`ApiTransportAndEndpointsTest` exercises progressing history/archive responses past
 the control budget, stalled successful bodies, bounded progressing error bodies,
 and cancellation during streaming.
 

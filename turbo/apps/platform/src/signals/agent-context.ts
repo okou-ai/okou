@@ -3,7 +3,12 @@ import {
   liveRunDiagnosticsSchema,
   type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
-import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
+import {
+  nodeTunnelContract,
+  threadNodeContract,
+} from "@okouai/api-contracts/client/node-tunnel";
 
 import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
 import { command, computed, state, type Computed, type State } from "ccstate";
@@ -16,18 +21,44 @@ const CONNECTION_THROTTLE_MS = 1500;
 const MAX_FRAME_LENGTH = 128 * 1024;
 
 interface AgentTarget {
+  readonly threadId: string;
   readonly runId: string;
   readonly activity: boolean;
   readonly frame$: State<LiveRunDiagnostics | undefined>;
 }
 
-const connect$ = command(
-  async (
-    { get, set },
-    { runId, activity, frame$ }: AgentTarget,
-    signal: AbortSignal,
-  ) => {
+const issue$ = command(
+  async ({ get }, { threadId, runId }: AgentTarget, signal: AbortSignal) => {
+    const flags = await get(featureSwitches$);
     signal.throwIfAborted();
+    if (flags[FeatureSwitchKey.ThreadNodes]) {
+      const response = await accept(
+        get(apiClient$)(threadNodeContract).connectV3({
+          query: { service: "sandbox" },
+          body: { threadId, target: "svc:agent:context" },
+          fetchOptions: { signal },
+        }),
+        [200, 400, 403, 404, 409, 503],
+        signal,
+        { showErrorToast: false },
+      );
+      signal.throwIfAborted();
+      if (response.status === 200) {
+        const { target } = response.body;
+        if (target.nodeId !== threadId || target.runId !== runId) {
+          return;
+        }
+        return { connect: response.body, service: "svc:agent:context" };
+      }
+      // Retire with legacyContext$ when legacy owners and CLI consumers have
+      // drained and supported Web builds and rollback targets use Thread nodes.
+      if (
+        response.status !== 409 ||
+        response.body.error.code !== "LEGACY_CONTEXT"
+      ) {
+        return;
+      }
+    }
     const response = await accept(
       get(apiClient$)(nodeTunnelContract).openAgentContext({
         body: { runId },
@@ -42,14 +73,29 @@ const connect$ = command(
       return;
     }
     const issued = response.body;
+    return {
+      connect: {
+        ticket: issued.authorization.ticket,
+        ticketExp: issued.authorization.ticketExp,
+        target: issued.v3.target,
+      },
+      service: "svc:agent",
+    };
+  },
+);
+
+const connect$ = command(
+  async ({ get, set }, target: AgentTarget, signal: AbortSignal) => {
+    const { activity, frame$ } = target;
+    const issued = await set(issue$, target, signal);
+    signal.throwIfAborted();
+    if (!issued) {
+      return;
+    }
     const client = { kind: "web" as const, version: __OKOU_APP_VERSION__ };
     const session = (
       await connectNodeTunnelV3({
-        connect: {
-          ticket: issued.authorization.ticket,
-          ticketExp: issued.authorization.ticketExp,
-          target: issued.v3.target,
-        },
+        connect: issued.connect,
         client,
         signal,
         pureBrowserDialer: get(pureBrowserIrohDialer$),
@@ -61,7 +107,7 @@ const connect$ = command(
     signal.addEventListener("abort", close, { once: true });
     const consume = async () => {
       signal.throwIfAborted();
-      const stream = await session.openStream("svc:agent", { signal });
+      const stream = await session.openStream(issued.service, { signal });
       if (activity) {
         const writer = stream.writable.getWriter();
         await writer.write(Uint8Array.of(RUN_ACTIVITY_REQUEST)).finally(() => {
@@ -112,6 +158,7 @@ const connect$ = command(
 );
 
 export function createAgentStream(
+  threadId: string,
   liveRunId$: Computed<string | null>,
   activeRunId$: Computed<string | null>,
   visible$: State<boolean | null>,
@@ -128,6 +175,7 @@ export function createAgentStream(
       return null;
     }
     return {
+      threadId,
       runId,
       activity: !!visible,
       frame$: state<LiveRunDiagnostics | undefined>(undefined),

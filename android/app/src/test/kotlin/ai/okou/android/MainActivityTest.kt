@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.NativeAccount
+import ai.okou.android.preferences.resetApplicationLocale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.InputMode
@@ -18,8 +19,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
+import androidx.core.app.LocaleManagerCompat
 import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -47,13 +49,15 @@ class MainActivityTest {
         val email = "account@example.com"
         compose.runOnIdle { auth.account.value = NativeAccount("user-a", email) }
         compose.onNodeWithText("Email").assertIsDisplayed()
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(email).performScrollTo().assertIsDisplayed().performSemanticsAction(
-            SemanticsActions.GetTextLayoutResult,
-        ) {
-            assertTrue(it(layouts))
-        }
-        assertTrue(layouts.single().lineCount == 1)
+        assertEquals(
+            1,
+            compose
+                .onNodeWithText(email)
+                .performScrollTo()
+                .assertIsDisplayed()
+                .textLayoutResult()
+                .lineCount,
+        )
         val signOut = compose.onNodeWithText("Sign out")
         signOut.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
         signOut.assertIsFocused().performClick()
@@ -116,13 +120,9 @@ class MainActivityTest {
         choice.assertDoesNotExist()
         val colors = resolvePalette(OkouColorPalette.COTTON_SKY, dark = false)
         fun readable(value: String) {
-            val layouts = mutableListOf<TextLayoutResult>()
             val node = compose.onNodeWithText(value, useUnmergedTree = true)
             node.performScrollTo()
-            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
-            val foreground = layouts.single().layoutInput.style.color
+            val foreground = node.textLayoutResult().layoutInput.style.color
             val surface = colors.surface
             assertTrue("$value exposes its rendered text color", foreground != Color.Unspecified)
             val contrast =
@@ -135,5 +135,33 @@ class MainActivityTest {
         readable("English")
         compose.onNodeWithText("Language").performScrollTo().performClick()
         readable("日本語")
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun applicationLanguageChangesUseTheNativeCompatibilityPathAndRecreateTheList() {
+        try {
+            compose.onNodeWithContentDescription("Chats").assertExists()
+            compose.openChatListSettings()
+            compose.onNodeWithText("Language").performScrollTo().performClick()
+            compose
+                .onNodeWithText("日本語")
+                .performScrollTo()
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithText("設定").assertExists()
+            assertEquals(
+                "ja",
+                LocaleManagerCompat.getApplicationLocales(compose.activity)[0]?.language,
+            )
+            assertEquals("en", LocaleManagerCompat.getSystemLocales(compose.activity)[0]?.language)
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose
+                .onNodeWithContentDescription(compose.activity.getString(R.string.chat_list_title))
+                .assertExists()
+        } finally {
+            compose.runOnUiThread { resetApplicationLocale() }
+        }
     }
 }

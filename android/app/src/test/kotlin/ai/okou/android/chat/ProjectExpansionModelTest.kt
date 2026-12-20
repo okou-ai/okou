@@ -2,20 +2,28 @@ package ai.okou.android.chat
 
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -23,11 +31,16 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProjectExpansionModelTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     private val identity = WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a")
 
     @Test
@@ -156,18 +169,69 @@ class ProjectExpansionModelTest {
         }
     }
 
+    @Test
+    fun choicesSurviveReopeningAndStayWithTheirAccountWorkspaceAndOrigin() = runTest {
+        val file = temporary.root.resolve("project-expansion.preferences_pb")
+        val otherWorkspace = identity.copy(workspaceId = "org-b")
+        val otherAccount = identity.copy(userId = "user-b")
+        val otherOrigin = identity.copy(apiOrigin = "https://preview.okou.ai/")
+        withStore(file) { store ->
+            assertEquals(emptySet<String>(), store.observe(identity).first())
+            coroutineScope {
+                launch { store.setExpanded(identity, "project-a", true) }
+                launch { store.setExpanded(identity, "project-b", true) }
+                launch { store.setExpanded(otherWorkspace, "project-b", true) }
+            }
+        }
+        withStore(file) { store ->
+            val newSession = identity.copy(sessionId = "session-b")
+            assertEquals(setOf("project-a", "project-b"), store.observe(newSession).first())
+            assertEquals(setOf("project-b"), store.observe(otherWorkspace).first())
+            assertEquals(emptySet<String>(), store.observe(otherAccount).first())
+            assertEquals(emptySet<String>(), store.observe(otherOrigin).first())
+            store.setExpanded(newSession, "project-b", false)
+        }
+        withStore(file) { store ->
+            assertEquals(setOf("project-a"), store.observe(identity).first())
+            assertEquals(setOf("project-b"), store.observe(otherWorkspace).first())
+        }
+    }
+
+    private suspend fun withStore(file: File, exercise: suspend (ProjectExpansionStore) -> Unit) =
+        coroutineScope {
+            val job = Job(coroutineContext[Job])
+            try {
+                val store =
+                    ProjectExpansionStore(
+                        PreferenceDataStoreFactory.create(
+                            scope = CoroutineScope(coroutineContext + job),
+                        ) {
+                            file
+                        },
+                    )
+                exercise(store)
+            } finally {
+                withContext(NonCancellable) { job.cancelAndJoin() }
+            }
+        }
+
     private suspend fun TestScope.withModel(
         store: ProjectExpansionStore,
         exercise: suspend (ProjectExpansionModel) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val model = ProjectExpansionModel(store, identity)
+        var model: ProjectExpansionModel? = null
         try {
-            exercise(model)
+            val activeModel = ProjectExpansionModel(store, identity)
+            model = activeModel
+            exercise(activeModel)
         } finally {
-            model.viewModelScope.cancel()
-            runCurrent()
-            Dispatchers.resetMain()
+            try {
+                model?.viewModelScope?.cancel()
+                runCurrent()
+            } finally {
+                Dispatchers.resetMain()
+            }
         }
     }
 

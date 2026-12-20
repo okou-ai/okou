@@ -22,81 +22,52 @@ class WorkflowsSavedStateTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun workflowConnectorVisitRestoresSlugAndOptionalRuleIdAcrossRecreation() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var visit: MutableState<WorkflowConnectorVisit?>
-        restoration.setContent { visit = rememberWorkflowConnectorVisit() }
-
-        compose.runOnIdle {
-            assertNull(visit.value)
-            visit.value = WorkflowConnectorVisit("gmail", "rule-42")
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertEquals(WorkflowConnectorVisit("gmail", "rule-42"), visit.value)
-            visit.value = WorkflowConnectorVisit("google-calendar", null)
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertEquals(WorkflowConnectorVisit("google-calendar", null), visit.value)
-            visit.value = null
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertNull(visit.value) }
-    }
-
-    @Test
-    fun workflowEditorReturnFocusRestoresAndResetsWhenKeyChanges() {
-        val restoration = StateRestorationTester(compose)
-        var workflowId by mutableStateOf<String?>("wf-1")
-        lateinit var focusKey: MutableState<String?>
-        restoration.setContent {
-            val initial = "rule:bound".takeIf { workflowId == "wf-1" }
-            focusKey = rememberWorkflowEditorReturnFocus(workflowId, initial)
-        }
-
-        compose.runOnIdle {
-            assertEquals("rule:bound", focusKey.value)
-            focusKey.value = null
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertNull(focusKey.value)
-            focusKey.value = "rule:rule-7"
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertEquals("rule:rule-7", focusKey.value)
-            focusKey.value = "instructions"
-            workflowId = "wf-2"
-        }
-        compose.runOnIdle { assertNull(focusKey.value) }
-    }
-
-    @Test
-    fun workflowDiscardConfirmationRestoresAndResetsWhenEditingEnds() {
+    fun workflowSavedStatesRestoreAcrossRecreationAndResetOnKeyChanges() {
         val restoration = StateRestorationTester(compose)
         var workflowId by mutableStateOf<String?>("wf-1")
         var editing by mutableStateOf(true)
+        lateinit var visit: MutableState<WorkflowConnectorVisit?>
+        lateinit var focusKey: MutableState<String?>
         lateinit var confirm: MutableState<Boolean>
         restoration.setContent {
+            visit = rememberWorkflowConnectorVisit()
+            val initial = "rule:bound".takeIf { workflowId == "wf-1" }
+            focusKey = rememberWorkflowEditorReturnFocus(workflowId, initial)
             confirm = rememberWorkflowDiscardConfirmation(workflowId, editing)
         }
 
         compose.runOnIdle {
+            assertNull(visit.value)
+            assertEquals("rule:bound", focusKey.value)
             assertFalse(confirm.value)
+            visit.value = WorkflowConnectorVisit("gmail", "rule-42")
+            focusKey.value = null
             confirm.value = true
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
+            assertEquals(WorkflowConnectorVisit("gmail", "rule-42"), visit.value)
+            assertNull(focusKey.value)
             assertTrue(confirm.value)
+            visit.value = WorkflowConnectorVisit("google-calendar", null)
+            focusKey.value = "rule:rule-7"
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(WorkflowConnectorVisit("google-calendar", null), visit.value)
+            assertEquals("rule:rule-7", focusKey.value)
+            visit.value = null
+            focusKey.value = "instructions"
             workflowId = "wf-2"
         }
         compose.runOnIdle {
+            assertNull(focusKey.value)
             assertFalse(confirm.value)
             confirm.value = true
             editing = false
         }
         compose.runOnIdle { assertFalse(confirm.value) }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertNull(visit.value) }
     }
 }

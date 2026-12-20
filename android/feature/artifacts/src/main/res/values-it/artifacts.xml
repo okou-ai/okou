@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">Non ci sono ancora risorse della chat</string>
+    <string name="chat_resources">Risorse della chat</string>
+    <string name="chat_resources_back">Torna alle risorse della chat</string>
+    <string name="artifact_title">Artefatti</string>
+    <string name="chat_resources_syncing">Sincronizzazione delle risorse della chat</string>
+    <string name="chat_resources_related">Chat correlate</string>
+    <string name="chat_resources_related_access_lost">Le chat correlate non sono più disponibili</string>
+    <string name="chat_resources_origin">Origine</string>
+    <string name="chat_resources_workflows">Flussi di lavoro attivati in precedenza</string>
     <string name="artifact_scope_document_media">Media del documento</string>
     <string name="artifact_type_filter">Filtra per tipo di artefatto</string>
     <string name="artifact_filter_files">File</string>

@@ -306,6 +306,8 @@ pub struct SubscribeConfig {
     pub enter_presence: bool,
     /// Publish measured Ably heartbeat round trips on this presence member.
     pub report_presence_latency: bool,
+    /// Replace this member's data on change and after every reattach.
+    pub presence_data: Option<tokio::sync::watch::Receiver<serde_json::Value>>,
 }
 
 impl SubscribeConfig {
@@ -326,6 +328,7 @@ impl SubscribeConfig {
             timing: None,
             enter_presence: false,
             report_presence_latency: false,
+            presence_data: None,
         }
     }
 }

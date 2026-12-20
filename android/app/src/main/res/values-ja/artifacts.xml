@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_resources_empty">チャットの資料はまだありません</string>
-    <string name="chat_resources">チャットの資料</string>
-    <string name="chat_resources_back">チャットの資料に戻る</string>
-    <string name="artifact_title">成果物</string>
     <string name="artifact_scope_reply_content">返信の内容</string>
     <string name="artifact_scope_message_attachments">メッセージの添付ファイル</string>
     <string name="artifact_scope_unsent_images">未送信の画像</string>
@@ -12,11 +8,6 @@
     <string name="artifact_return_preview">成果物のプレビューに戻る</string>
     <string name="artifact_select_prompt">成果物を選択してプレビューを表示</string>
     <string name="artifact_preview_loading_more">続きの成果物を読み込み中…</string>
-    <string name="chat_resources_syncing">チャットの資料を同期中</string>
-    <string name="chat_resources_related">関連するチャット</string>
-    <string name="chat_resources_related_access_lost">関連するチャットは利用できなくなりました</string>
-    <string name="chat_resources_origin">ソース</string>
-    <string name="chat_resources_workflows">過去に起動したワークフロー</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">メッセージ</string>

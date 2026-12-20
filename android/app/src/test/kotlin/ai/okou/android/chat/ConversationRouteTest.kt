@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouColorPalette
@@ -20,15 +19,17 @@ import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.historyEventWire
+import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
+import ai.okou.android.runWithManualClock
 import ai.okou.android.waitThroughRetries
 import android.content.ClipboardManager
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.ImageView
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarDuration
@@ -60,7 +61,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -70,13 +70,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -92,12 +87,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -106,13 +98,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
-class ConversationRouteTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-    private val owners = ViewModelStore()
-    private val fixture = ChatListApiFixture()
-    private var cache: ChatCacheStore? = null
-    private var ownerJob: Job? = null
+internal class ConversationRouteTest : ConversationRouteTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
@@ -272,20 +258,6 @@ class ConversationRouteTest {
         assertEquals(rendered, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
     }
 
-    @After
-    fun close() {
-        try {
-            onIdle { owners.clear() }
-            waitOnIdle { ownerJob?.isCompleted != false }
-        } finally {
-            try {
-                runBlocking { cache?.close() }
-            } finally {
-                fixture.close()
-            }
-        }
-    }
-
     @Test
     fun visibleVisitsTrackSelectionLifecycleAndReadRecovery() {
         val originalRows =
@@ -360,7 +332,7 @@ class ConversationRouteTest {
         tag("conversation").performScrollToIndex(0)
         setVisible(false)
         val successfulRead = fixture.historyMarkRead
-        fixture.historyMarkRead = { MockResponse().setResponseCode(503) }
+        fixture.historyMarkRead = { httpStatusResponse(503) }
         setVisible(true)
         waitOnIdle {
             h.readSessionFor(CHAT_IN_PROJECT)?.readState?.value == HistoryReadState.Failed
@@ -426,18 +398,9 @@ class ConversationRouteTest {
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun staleHistoryUsesRecoveryFeedbackUntilTheBarIsVisible() {
         var now = System.currentTimeMillis()
-        val model = createListModel { now }
+        val model = createListModel(wallMillis = { now })
         val recovering = mutableStateOf(true)
-        val controls = provideModel {
-            RunControlsModel(
-                fixture.service,
-                RunControlOwners(),
-                fixture.identity,
-                model.history,
-                { true },
-                {},
-            )
-        }
+        val controls = createRunControlsModel(model.history)
         setRouteContent(model) { list ->
             val state by model.history.uiState.collectAsStateWithLifecycle()
             val output by model.history.output.state.collectAsStateWithLifecycle()
@@ -618,8 +581,8 @@ class ConversationRouteTest {
         val mounted = mutableStateOf(false)
         val model = createListModel()
         val historyRows = fixture.historyRows
-        fixture.historyRows = { MockResponse().setResponseCode(503) }
-        fixture.historyCatchUp = { MockResponse().setResponseCode(503) }
+        fixture.historyRows = { httpStatusResponse(503) }
+        fixture.historyCatchUp = { httpStatusResponse(503) }
         compose.setContent {
             val list = model.uiState.collectAsStateWithLifecycle()
             if (mounted.value)
@@ -631,7 +594,7 @@ class ConversationRouteTest {
         val retryLabel = str(UiR.string.okou_retry)
         val skeleton = desc(R.string.history_loading)
         waitHistoryPhase(model, HistoryPhase.Failed, 5_000)
-        withManualClock {
+        compose.runWithManualClock {
             onIdle {
                 org.robolectric.shadows.ShadowSystemClock.advanceBy(
                     java.time.Duration.ofMillis(250),
@@ -652,7 +615,7 @@ class ConversationRouteTest {
         waitOnIdle(5_000) { model.history.uiState.value.consecutiveReadFailures > 0 }
         assertEquals(bounds, compose.onNode(skeleton).assertIsDisplayed().bounds())
         text(retryLabel).assertDoesNotExist()
-        withManualClock {
+        compose.runWithManualClock {
             fixture.historyRows = historyRows
             compose.waitThroughRetries {
                 onIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
@@ -794,7 +757,7 @@ class ConversationRouteTest {
             waitNone(hasTestTag("conversation"))
         }
         hideConversation()
-        withManualClock {
+        compose.runWithManualClock {
             onIdle { showConversation.value = true }
             compose.mainClock.advanceTimeUntil(1_000) {
                 text("The first reply").assertIsNotDisplayed()
@@ -868,7 +831,7 @@ class ConversationRouteTest {
         conversation.performScrollToIndex(1)
         withActiveDrag(conversation) {
             working.assertIsDisplayed()
-            fixture.historyDetail = { MockResponse().setResponseCode(403) }
+            fixture.historyDetail = { httpStatusResponse(403) }
             onIdle { model.history.invalidateDetail(CHAT_IN_PROJECT) }
             waitHistoryPhase(model, HistoryPhase.Missing, 5_000)
             text(str(UiR.string.history_missing)).assertIsDisplayed()
@@ -883,7 +846,7 @@ class ConversationRouteTest {
         val originalRows = fixture.historyRows
         val missing = hasText(str(UiR.string.history_missing))
         val lastMessage = hasText("Prompt number 12")
-        fixture.historyRows = { MockResponse().setResponseCode(403) }
+        fixture.historyRows = { httpStatusResponse(403) }
         onIdle { model.history.invalidate(CHAT_IN_PROJECT) }
         waitOne(missing, 5_000)
 
@@ -933,9 +896,6 @@ class ConversationRouteTest {
         else compose.waitUntil(timeoutMs, check)
     }
 
-    private fun scrollEventId(sequence: Int) =
-        "aaaaaaaa-aaaa-4aaa-8aaa-${sequence.toString().padStart(12, '0')}"
-
     private fun seqEvent(
         seq: Int,
         thread: String = CHAT_PERSONAL,
@@ -956,11 +916,6 @@ class ConversationRouteTest {
         jsonResponse(
             """{"rows":[$rows],"cursor":{"lastEventId":"${scrollEventId(lastSeqId)}","lastSeqId":$lastSeqId},"hasMore":false}""",
         )
-
-    private inline fun <reified T : ViewModel> provideModel(crossinline create: () -> T): T =
-        compose.runOnUiThread {
-            ViewModelProvider(owners, viewModelFactory { initializer { create() } })[T::class.java]
-        }
 
     private fun setRouteContent(
         model: ChatListModel,
@@ -1001,15 +956,6 @@ class ConversationRouteTest {
         phase: HistoryPhase,
         timeoutMs: Long = 10_000,
     ) = waitOnIdle(timeoutMs) { model.history.uiState.value.phase == phase }
-
-    private fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
 
     private fun <T> withActiveDrag(conversation: SemanticsNodeInteraction, block: () -> T): T {
         conversation.performTouchInput {
@@ -1068,12 +1014,10 @@ class ConversationRouteTest {
                 previous(request)
             }
         }
-        try {
+        releaseLatches(allowResponse) {
             onIdle(trigger)
             waitOnIdle(5_000, awaitDescription) { requested.count == 0L }
             block()
-        } finally {
-            allowResponse.countDown()
         }
     }
 
@@ -1141,26 +1085,6 @@ class ConversationRouteTest {
         waitOne(hasTestTag("conversation_jump") and desc(R.string.conversation_new_reply))
     }
 
-    private fun createListModel(wallMillis: () -> Long = System::currentTimeMillis): ChatListModel =
-        provideModel {
-            val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
-            cache = storage
-            ChatListModel(
-                fixture.service,
-                storage,
-                fixture.identity,
-                { true },
-                {},
-                wallMillis = wallMillis,
-            )
-        }
-        .also {
-            compose.runOnUiThread {
-                ownerJob = it.viewModelScope.coroutineContext[Job]
-                it.refresh()
-            }
-        }
-
     @Test
     fun anEffectCannotAcknowledgeContentThatArrivedAfterItsComposition() {
         var sequence = 37L
@@ -1210,7 +1134,7 @@ class ConversationRouteTest {
             }
             compose.waitForIdle()
             onIdle { assertEquals(listOf(37L), markedSequences) }
-            withManualClock {
+            compose.runWithManualClock {
                 onIdle {
                     sequence = 53
                     advanceAfterComposition.set(true)
@@ -1331,7 +1255,7 @@ class ConversationRouteTest {
         try {
             block(model)
         } finally {
-            onIdle {
+            compose.runOnUiThread {
                 model.close()
                 scope.cancel()
                 lease.close()

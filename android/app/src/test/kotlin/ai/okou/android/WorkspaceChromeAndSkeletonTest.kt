@@ -83,7 +83,6 @@ import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -255,7 +254,7 @@ class WorkspaceChromeAndSkeletonTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w840dp-h800dp")
+    @Config(qualifiers = "en-rUS-w1100dp-h800dp")
     fun settingsPageWithSharedDetailTopBarDrawsSingleDividerInWideMode() {
         compose.setContent {
             OkouTheme(false) {
@@ -763,13 +762,8 @@ class WorkspaceChromeAndSkeletonTest {
             wide = true,
             configureApi = { api, artifacts ->
                 artifacts.install()
-                val respond = api.commandResponse
-                api.commandResponse = { request ->
-                    when (request.requestUrl?.encodedPath) {
-                        "/api/artifacts/catalog" ->
-                            jsonResponse("""{"items":[],"nextCursor":null}""")
-                        else -> respond(request)
-                    }
+                api.interceptCommandPath("/api/artifacts/catalog") {
+                    jsonResponse("""{"items":[],"nextCursor":null}""")
                 }
             },
             extraContent = {
@@ -1185,12 +1179,6 @@ class WorkspaceChromeAndSkeletonTest {
         assertTrue("Expected pixels matching target color", maxX >= minX && maxY >= minY)
         return PixelBox(minX, minY, maxX - minX + 1, maxY - minY + 1)
     }
-}
-
-internal object WorkspaceKeyboardInputModeManager : InputModeManager {
-    override val inputMode = InputMode.Keyboard
-
-    override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
 }
 
 internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtifactResources(

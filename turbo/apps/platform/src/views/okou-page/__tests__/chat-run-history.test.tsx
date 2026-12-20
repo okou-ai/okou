@@ -20,7 +20,10 @@ import type {
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
-import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  nodeTunnelContract,
+  threadNodeContract,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -492,9 +495,11 @@ function mockLiveDiagnostics(
     disconnect: () => void,
   ) => void,
   hasAgent?: (runId: string) => boolean,
+  threadRun?: () => string,
 ) {
   return mockTunnelNode(context, {
-    nodeId: crypto.randomUUID(),
+    nodeId: threadRun ? RUN_THREAD_ID : crypto.randomUUID(),
+    threadRun,
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
@@ -560,51 +565,71 @@ function speedSample(value: number) {
   };
 }
 
-test("a new run never displays the previous run's speed while its agent is unavailable", async () => {
-  const first = crypto.randomUUID();
-  const second = crypto.randomUUID();
-  const events = [
-    input(first, 1, "Read logs"),
-    output(first, 2, "Reading logs"),
-  ];
-  const unavailable = context.mocks.deferred<void>();
-  const node = mockLiveDiagnostics(speedSample(35), undefined, (runId) => {
-    if (runId === second && !unavailable.settled()) {
-      unavailable.resolve();
-    }
-    return runId === first;
-  });
-  createChatRunFixtures(context).installRunChat({
-    chatEvents: events,
-    activeRunIds: [first, second],
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
-  });
-  const pane = transcript(await screen.findByText("Reading logs"));
-  const user = userEvent.setup({ delay: null });
-  await user.click(await findEnabledButton("Thinking...", pane));
-  await screen.findByText("35.0 t/s");
-  events.push(
-    end(first, 3),
-    input(second, 4, "Review results"),
-    output(second, 5, "Checking results"),
-  );
-  publishRunUpdate();
-  await screen.findByText("Checking results");
-  await unavailable.promise;
-  await waitFor(() => {
-    expect(node.activeConnections()).toBe(0);
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-  await user.click(await findEnabledButton("Thinking...", pane));
-  const panel = within(await screen.findByRole("dialog"));
-  expect(panel.getByRole("status", { name: "Loading" })).toBeVisible();
-  expect(panel.queryByText("35.0 t/s")).toBeNull();
-});
+test.each(["legacy", "thread"])(
+  "a new run never displays the previous run's speed with a stale %s publisher",
+  async (mode) => {
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+    const events = [
+      input(first, 1, "Read logs"),
+      output(first, 2, "Reading logs"),
+    ];
+    const unavailable = context.mocks.deferred<void>();
+    let replaced = false;
+    const node = mockLiveDiagnostics(
+      speedSample(35),
+      undefined,
+      (runId) => {
+        if (runId === second && !unavailable.settled()) {
+          unavailable.resolve();
+        }
+        return runId === first;
+      },
+      mode === "thread"
+        ? () => {
+            if (replaced && !unavailable.settled()) {
+              unavailable.resolve();
+            }
+            return first;
+          }
+        : undefined,
+    );
+    createChatRunFixtures(context).installRunChat({
+      chatEvents: events,
+      activeRunIds: [first, second],
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: {
+        [FeatureSwitchKey.ChatRunActivity]: true,
+        [FeatureSwitchKey.ThreadNodes]: mode === "thread",
+      },
+    });
+    const pane = transcript(await screen.findByText("Reading logs"));
+    const user = userEvent.setup({ delay: null });
+    await user.click(await findEnabledButton("Thinking...", pane));
+    await screen.findByText("35.0 t/s");
+    replaced = true;
+    events.push(
+      end(first, 3),
+      input(second, 4, "Review results"),
+      output(second, 5, "Checking results"),
+    );
+    publishRunUpdate();
+    await screen.findByText("Checking results");
+    await unavailable.promise;
+    await waitFor(() => {
+      expect(node.activeConnections()).toBe(0);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await user.click(await findEnabledButton("Thinking...", pane));
+    const panel = within(await screen.findByRole("dialog"));
+    expect(panel.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(panel.queryByText("35.0 t/s")).toBeNull();
+  },
+);
 
 test.each(["online", "chat event"])(
   "the open statistics panel resumes on the next %s after a stream ends",
@@ -622,14 +647,30 @@ test.each(["online", "chat event"])(
     const initial = activity
       ? { panel: { connectors: ["slack"], connections: [] } }
       : speedSample(10);
-    const node = mockLiveDiagnostics(initial, (send, close) => {
-      if (!closed.settled()) {
-        send(speedSample(10));
-        closed.resolve(close);
-      } else {
-        resumed.resolve(send);
-      }
-    });
+    const node = mockLiveDiagnostics(
+      initial,
+      (send, close) => {
+        if (!closed.settled()) {
+          send(speedSample(10));
+          closed.resolve(close);
+        } else {
+          resumed.resolve(send);
+        }
+      },
+      undefined,
+      activity
+        ? () => {
+            return run;
+          }
+        : undefined,
+    );
+    if (!activity) {
+      context.mocks.api(threadNodeContract.connectV3, ({ respond }) => {
+        return respond(409, {
+          error: { code: "LEGACY_CONTEXT", message: "Run publication" },
+        });
+      });
+    }
     createChatRunFixtures(context).installRunChat({
       chatEvents: events,
       activeRunIds: [run],
@@ -639,6 +680,7 @@ test.each(["online", "chat event"])(
       path: RUN_PATH,
       host: "app.okou.ai",
       featureSwitches: {
+        [FeatureSwitchKey.ThreadNodes]: true,
         [FeatureSwitchKey.ChatRunActivity]: activity,
       },
     });

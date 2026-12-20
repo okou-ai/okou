@@ -7,6 +7,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryTitleStyle
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
@@ -140,7 +141,7 @@ internal fun ConversationToolbarActions(
                         },
                         openResources?.let { open ->
                             WorkspaceMenuItem(
-                                stringResource(R.string.chat_resources),
+                                stringResource(ArtifactsR.string.chat_resources),
                                 UiR.drawable.okou_ic_folder,
                             ) {
                                 menu = false

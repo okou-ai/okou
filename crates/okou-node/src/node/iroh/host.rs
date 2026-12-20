@@ -63,6 +63,21 @@ impl IrohHost {
     ) -> Result<Self, String> {
         let identity = IrohIdentity::load_or_create(path)
             .map_err(|err| format!("Failed to initialize iroh identity: {err}"))?;
+        let host = Self::bind(identity, node, shutdown).await?;
+        super::loopback::start(
+            host.node.clone(),
+            host.identity.clone(),
+            host.shutdown.clone(),
+        );
+        Ok(host)
+    }
+
+    // Sandbox hosts never start the device loopback listener.
+    pub(crate) async fn bind(
+        identity: IrohIdentity,
+        node: Arc<NodeContext>,
+        shutdown: CancellationToken,
+    ) -> Result<Self, String> {
         let endpoint = build_endpoint(
             &identity,
             &IrohEndpointConfig {
@@ -74,7 +89,6 @@ impl IrohHost {
         .map_err(|err| format!("Failed to start iroh endpoint: {err}"))?;
         node.update_state(|state| state.endpoint_id = Some(identity.endpoint_id_hex()));
         let server = spawn_server(endpoint.clone(), node.clone(), shutdown.clone());
-        super::loopback::start(node.clone(), identity.clone(), shutdown.clone());
         Ok(Self {
             identity,
             node,

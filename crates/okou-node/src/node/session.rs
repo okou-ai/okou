@@ -237,6 +237,24 @@ async fn serve_session(
         Ok(claims) => claims,
         Err(err) => return reject_session(&mut control, err.code(), &err.to_string()).await,
     };
+    // A shared Sandbox endpoint selects exactly one local owner after verification.
+    // It must never enter device admission, even with a valid device ticket.
+    let mut withdrawal = None;
+    let kind = match kind {
+        LinkKind::Iroh { endpoint_id, path } if ctx.kind == super::context::NodeKind::Sandbox => {
+            let Some((publication, cancelled)) = ctx
+                .thread_services
+                .get()
+                .and_then(|services| services.resolve(&claims))
+            else {
+                return reject_session(&mut control, "policy_denied", "No matching publication")
+                    .await;
+            };
+            withdrawal = Some(cancelled);
+            LinkKind::Sandbox(Arc::new(publication.with_iroh_binding(endpoint_id, path)))
+        }
+        other => other,
+    };
     let mut policy = match SessionPolicy::admit(kind, versions, claims, client) {
         Ok(policy) => policy,
         Err(err) => return reject_session(&mut control, err.code, &err.message).await,
@@ -388,12 +406,21 @@ async fn serve_session(
                         let stream = tokio::io::join(recv, send);
                         if let LinkKind::Sandbox(publication) = policy.link() {
                             let ctx_stream = ctx.clone();
-                            tasks.spawn(publication.clone().serve(
-                                stream,
-                                policy.clone(),
-                                draining,
-                                move || ctx_stream.now_unix(),
-                            ));
+                            let forward = publication.clone().serve(
+                                stream, policy.clone(), draining, move || ctx_stream.now_unix(),
+                            );
+                            let owner = withdrawal.clone();
+                            tasks.spawn(async move {
+                                if let Some(owner) = owner {
+                                    tokio::select! {
+                                        biased;
+                                        _ = owner.cancelled() => Ok(()),
+                                        result = forward => result,
+                                    }
+                                } else {
+                                    forward.await
+                                }
+                            });
                             continue;
                         }
                         tracing::info!(streams=tasks.len()+1,service=?policy.claims().service,"Opening tunnel stream");
@@ -409,6 +436,16 @@ async fn serve_session(
                 }
             };
             let reply = match ctx.verify_ticket(&ticket).await {
+                // An unrelated publisher can rotate the epoch. A renewed
+                // ticket must be current and the session stays pinned to its owner.
+                Ok(next)
+                    if ctx
+                        .thread_services
+                        .get()
+                        .is_some_and(|services| services.resolve(&next).is_none()) =>
+                {
+                    error("ticket_invalid", "Stale Thread publication")
+                }
                 Ok(next) => match policy.apply_reauth(next) {
                     Ok(ticket_exp) => Control::ReauthOk { ticket_exp },
                     Err(err) => error(err.code, &err.message),
@@ -432,6 +469,13 @@ async fn serve_session(
             reason = session => reason,
         }
     };
+    if let Some(withdrawal) = &withdrawal {
+        return tokio::select! {
+            biased;
+            _ = withdrawal.cancelled() => "publication_withdrawn".into(),
+            reason = session => reason,
+        };
+    }
     let Some(end) = deadline else {
         return session.await;
     };

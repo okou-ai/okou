@@ -13,6 +13,7 @@ import type {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   claimSandboxTarget,
+  connectThreadNode,
   connectNodeTunnelV3,
 } from "../api/domains/node-tunnel";
 
@@ -27,6 +28,7 @@ export interface CliTunnel {
   readonly session: NodeTunnelSession;
   /** Stop issuing new credentials while the daemon drains admitted work. */
   stopRenewal?(): void;
+  beforeOpen?(): Promise<void>;
   /** The calling run's chat thread, for the Desktop activity log. */
   readonly managed?: boolean;
   readonly thread: {
@@ -34,6 +36,63 @@ export interface CliTunnel {
     readonly threadTitle?: string;
   };
   close(reason: string): void;
+}
+
+export async function openThreadTunnel(
+  threadId: string,
+  target: string,
+  dialV3?: IrohV3Dial,
+): Promise<CliTunnel> {
+  const source = uuid().safeParse(decodeSandboxTokenPayload()?.runId);
+  if (!source.success)
+    throw new Error("Use --thread-id from a running Sandbox.");
+  const issue = () => {
+    return connectThreadNode(threadId, target);
+  };
+  const issued = await issue();
+  const session = await (dialV3 ?? dialGuestIrohV3(source.data))({
+    target: issued.target,
+    ticket: issued.ticket,
+    expectedNodeId: threadId,
+    client: CLIENT,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (
+    session.welcome.kind !== "sandbox" ||
+    session.welcome.services.length !== 1 ||
+    session.welcome.services[0] !== target
+  ) {
+    session.close("Unexpected Thread service");
+    throw new Error("Unexpected Thread service");
+  }
+
+  // A long-lived pipe requests another ticket only when opening a new stream.
+  let pending: Promise<void> | undefined;
+  async function renew() {
+    const next = await issue();
+    if (
+      next.target.runId !== issued.target.runId ||
+      next.target.endpointId !== issued.target.endpointId
+    ) {
+      throw new Error("Thread node changed. Reopen the pipe.");
+    }
+    await session.reauth(next.ticket);
+  }
+  return {
+    session,
+    thread: {},
+    async beforeOpen() {
+      if (session.welcome.ticketExp * 1000 <= Date.now() + 1000) {
+        pending ??= renew().finally(() => {
+          pending = undefined;
+        });
+        await pending;
+      }
+    },
+    close(reason) {
+      session.close(reason);
+    },
+  };
 }
 
 // A Sandbox offer is already waiting. Never wake a device or retry a consumed grant.

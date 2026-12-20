@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_resources_empty">Belum ada sumber daya chat</string>
-    <string name="chat_resources">Sumber daya chat</string>
-    <string name="chat_resources_back">Kembali ke sumber daya chat</string>
-    <string name="artifact_title">Artefak</string>
     <string name="artifact_scope_reply_content">Isi balasan</string>
     <string name="artifact_scope_message_attachments">Lampiran pesan</string>
     <string name="artifact_scope_unsent_images">Gambar belum terkirim</string>
@@ -12,11 +8,6 @@
     <string name="artifact_return_preview">Kembali ke pratinjau artefak</string>
     <string name="artifact_select_prompt">Pilih artefak untuk melihat pratinjau</string>
     <string name="artifact_preview_loading_more">Memuat lebih banyak hasil…</string>
-    <string name="chat_resources_syncing">Menyinkronkan sumber daya chat</string>
-    <string name="chat_resources_related">Chat terkait</string>
-    <string name="chat_resources_related_access_lost">Chat terkait sudah tidak tersedia</string>
-    <string name="chat_resources_origin">Sumber</string>
-    <string name="chat_resources_workflows">Alur kerja yang pernah dipicu</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Pesan</string>

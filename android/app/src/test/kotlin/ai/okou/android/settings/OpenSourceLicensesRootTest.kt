@@ -10,6 +10,10 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.openChatListSettings
+import ai.okou.android.textLayoutResult
+import ai.okou.android.withKeyboardInput
+import ai.okou.android.withTestFontScale
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -34,10 +38,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -49,7 +51,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -75,17 +76,17 @@ class OpenSourceLicensesRootTest {
         try {
             compose.activityRule.scenario.close()
         } finally {
-            PackagedOpenSourceLicenses.setCachedForTest(null)
-            runBlocking { app.chatCache.close() }
+            try {
+                PackagedOpenSourceLicenses.setCachedForTest(null)
+            } finally {
+                runBlocking { app.chatCache.close() }
+            }
         }
     }
 
     @Test
     fun opensThePackagedReaderAfterStartupFailureAndRestoresBothKeyboardAnchors() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
+        compose.withKeyboardInput {
             val session = compose.runOnIdle {
                 val app = compose.activity.application as PendingWorkspaceApplication
                 app.authorizationResponse.completeExceptionally(
@@ -101,10 +102,10 @@ class OpenSourceLicensesRootTest {
                 }
             }
             assertNull(PackagedOpenSourceLicenses.cached)
-            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.openChatListSettings()
             val label = compose.activity.getString(SettingsR.string.settings_open_source_licenses)
-            val entry = compose.onNodeWithText(label).performScrollTo().assertIsEnabled()
-            entry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            val entry =
+                compose.onNodeWithText(label).performScrollTo().assertIsEnabled().requestFocus()
             val entryBounds = entry.assertIsFocused().getUnclippedBoundsInRoot()
             assertNull(PackagedOpenSourceLicenses.cached)
             entry.performKeyInput { pressKey(Key.Enter) }
@@ -119,8 +120,7 @@ class OpenSourceLicensesRootTest {
                 .performClick()
             compose.onNodeWithText("No matching licenses").assertDoesNotExist()
             search.performTextReplacement("org.commonmark:commonmark")
-            val library = compose.onNodeWithText("CommonMark")
-            library.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            val library = compose.onNodeWithText("CommonMark").requestFocus()
             val libraryBounds = library.assertIsFocused().getUnclippedBoundsInRoot()
             library.performKeyInput { pressKey(Key.Enter) }
             compose.onNodeWithText("License text").performScrollTo().assertIsDisplayed()
@@ -155,8 +155,6 @@ class OpenSourceLicensesRootTest {
             compose.onNodeWithContentDescription("Back").performClick()
             entry.assertIsFocused().assertIsDisplayed()
             assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
-        } finally {
-            instrumentation.resetInTouchMode()
         }
     }
 
@@ -167,67 +165,37 @@ class OpenSourceLicensesRootTest {
     )
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun wrapsTitlesAtLargeTextAndRecreatesTheSelectedLibrary() {
-        RuntimeEnvironment.setFontScale(2f)
-        compose.activityRule.scenario.recreate()
-        val configuration = compose.activity.resources.configuration
-        assertEquals(320, configuration.screenWidthDp)
-        assertEquals(2f, configuration.fontScale)
-        val session = compose.runOnIdle {
-            val app = compose.activity.application as PendingWorkspaceApplication
-            app.authorizationResponse.complete(Unit)
-            app.organizationResponse.complete(Unit)
-            app.preferencesResponse.complete(Unit)
-            ViewModelProvider(compose.activity)[SessionModel::class.java]
-        }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { session.uiState.value.stage == SessionStage.Ready }
-        }
-        compose.onNodeWithContentDescription("Settings").performClick()
-        val pageTitle = "Open source licenses"
-        compose.onNodeWithText(pageTitle).performScrollTo().performClick()
-        val search = awaitSearch()
-        assertTitleWraps(pageTitle)
-        val searchBounds = search.getUnclippedBoundsInRoot()
-        val pageBounds = compose.onRoot().getUnclippedBoundsInRoot()
-        assertEquals(16.dp, searchBounds.left - pageBounds.left)
-        assertEquals(16.dp, pageBounds.right - searchBounds.right)
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
+            val configuration = compose.activity.resources.configuration
+            assertEquals(320, configuration.screenWidthDp)
+            assertEquals(2f, configuration.fontScale)
+            val search = openReadyWorkspaceLicenses()
+            assertTitleWraps("Open source licenses")
+            val searchBounds = search.getUnclippedBoundsInRoot()
+            val pageBounds = compose.onRoot().getUnclippedBoundsInRoot()
+            assertEquals(16.dp, searchBounds.left - pageBounds.left)
+            assertEquals(16.dp, pageBounds.right - searchBounds.right)
 
-        val coordinate = "com.google.accompanist:accompanist-drawablepainter"
-        val library = "Accompanist Drawable Painter library"
-        search.performTextReplacement(coordinate)
-        compose.onNodeWithText(library).performClick()
-        compose.onNodeWithText("License text").assertExists()
-        assertTitleWraps(library)
+            val coordinate = "com.google.accompanist:accompanist-drawablepainter"
+            val library = "Accompanist Drawable Painter library"
+            search.performTextReplacement(coordinate)
+            compose.onNodeWithText(library).performClick()
+            compose.onNodeWithText("License text").assertExists()
+            assertTitleWraps(library)
 
-        compose.activityRule.scenario.recreate()
-        compose.waitUntilExactlyOneExists(hasText("License text"), 10_000)
-        assertTitleWraps(library)
-        compose.onNodeWithContentDescription("Back").performClick()
-        awaitSearch().assertTextContains(coordinate)
-        compose.onNodeWithText(library).assertIsDisplayed()
+            compose.activityRule.scenario.recreate()
+            compose.waitUntilExactlyOneExists(hasText("License text"), 10_000)
+            assertTitleWraps(library)
+            compose.onNodeWithContentDescription("Back").performClick()
+            awaitSearch().assertTextContains(coordinate)
+            compose.onNodeWithText(library).assertIsDisplayed()
+        }
     }
 
     @Test
     @Config(application = FreshWorkspaceAccessApplication::class)
     fun returnsToListWhenRecreatedDetailIdIsAbsentFromInstalledCatalog() {
-        val session = compose.runOnIdle {
-            val app = compose.activity.application as PendingWorkspaceApplication
-            app.authorizationResponse.complete(Unit)
-            app.organizationResponse.complete(Unit)
-            app.preferencesResponse.complete(Unit)
-            ViewModelProvider(compose.activity)[SessionModel::class.java]
-        }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { session.uiState.value.stage == SessionStage.Ready }
-        }
-        compose.onNodeWithContentDescription("Settings").performClick()
-        compose
-            .onNodeWithText(
-                compose.activity.getString(SettingsR.string.settings_open_source_licenses),
-            )
-            .performScrollTo()
-            .performClick()
-        val search = awaitSearch()
+        val search = openReadyWorkspaceLicenses()
         search.performTextReplacement("Unicode-3.0")
         compose.onNodeWithText("Mermaid Native").performClick()
         compose.onNodeWithText("Notices").performScrollTo().assertIsDisplayed()
@@ -246,14 +214,34 @@ class OpenSourceLicensesRootTest {
         compose.onNodeWithText("No matching licenses").assertIsDisplayed()
     }
 
-    private fun assertTitleWraps(title: String) {
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(title).assertIsDisplayed().performSemanticsAction(
-            SemanticsActions.GetTextLayoutResult,
-        ) {
-            assertTrue(it(layouts))
+    private fun openReadyWorkspaceLicenses(): SemanticsNodeInteraction {
+        val session = compose.runOnIdle {
+            val app = compose.activity.application as PendingWorkspaceApplication
+            app.authorizationResponse.complete(Unit)
+            app.organizationResponse.complete(Unit)
+            app.preferencesResponse.complete(Unit)
+            ViewModelProvider(compose.activity)[SessionModel::class.java]
         }
-        val layout = layouts.single()
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { session.uiState.value.stage == SessionStage.Ready }
+        }
+        compose.openChatListSettings()
+        compose
+            .onNodeWithText(
+                compose.activity.getString(SettingsR.string.settings_open_source_licenses),
+            )
+            .performScrollTo()
+            .performClick()
+        return awaitSearch()
+    }
+
+    private fun SemanticsNodeInteraction.requestFocus(): SemanticsNodeInteraction {
+        performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        return this
+    }
+
+    private fun assertTitleWraps(title: String) {
+        val layout = compose.onNodeWithText(title).assertIsDisplayed().textLayoutResult()
         assertTrue("Expected $title to wrap within ${layout.size.width}px", layout.lineCount > 1)
         assertFalse("Expected $title to remain visible", layout.hasVisualOverflow)
     }

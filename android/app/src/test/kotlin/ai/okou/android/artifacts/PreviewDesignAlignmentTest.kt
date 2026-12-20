@@ -18,6 +18,7 @@ import ai.okou.android.chat.FullCodePage
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.withKeyboardInput
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -336,7 +337,7 @@ class PreviewDesignAlignmentTest {
                 )
             }
             val title = tag("artifact_preview_scope_title")
-            title.assertIsDisplayed().assertTextEquals(string(R.string.artifact_title))
+            title.assertIsDisplayed().assertTextEquals(string(ArtifactsR.string.artifact_title))
 
             compose.runOnIdle { threadState.value = CHAT_PERSONAL }
             title.assertTextEquals(string(R.string.artifact_scope_reply_content))
@@ -375,7 +376,7 @@ class PreviewDesignAlignmentTest {
             waitForTextOnMain("Check the release notes")
             tag("artifact_preview_scope_title")
                 .assertIsDisplayed()
-                .assertTextEquals(string(R.string.artifact_title))
+                .assertTextEquals(string(ArtifactsR.string.artifact_title))
         }
 
     @Test
