@@ -316,20 +316,6 @@ export const computerUseSessionHostsContract = c.router({
     },
     summary: "Read current revocation versions for this host generation",
   },
-  v3Pair: {
-    method: "POST",
-    path: "/api/computer-use/hosts/:hostId/v3-pair",
-    headers: authHeadersSchema,
-    pathParams: sessionHostPathParamsSchema,
-    body: sessionHostGenerationSchema.extend({
-      ticketId: string().min(1).max(512),
-    }),
-    responses: {
-      200: object({ pairingKey: string() }),
-      ...sessionHostResponses,
-    },
-    summary: "Redeem a one-time interactive stream pairing",
-  },
   realtimeToken: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/realtime-token",

@@ -281,11 +281,11 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
     tokio::time::timeout(Duration::from_secs(15), async {
         use okou_node::node::exec_codec::{self, Decoder};
         let mut stream = session.open_target(&OpenPayload {
-            target: "svc:control".into(), authorization: None, pair_id: None, operation: Some("exec".into()),
+            target: "svc:control".into(), authorization: None, operation: Some("exec".into()),
             address: None, reason: None, thread_id: None, thread_title: None,
         }).await.unwrap();
         let body = json!({"argv":["sh","-c","head -c 2097152 /dev/zero; wc -c"]}).to_string();
-        let req = format!("POST /v1/exec HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {ticket}\r\nConnection: Upgrade\r\nUpgrade: okou-exec/1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let req = format!("POST /v1/exec HTTP/1.1\r\nHost: node\r\nConnection: Upgrade\r\nUpgrade: okou-exec/1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
         stream.write_all(req.as_bytes()).await.unwrap();
         let (recv,send) = stream.into_inner();
         let mut reader = tokio::io::BufReader::new(recv);
@@ -737,7 +737,6 @@ async fn desktop_node_emits_iroh_transport() {
         let mut stream = session
             .open_target(&OpenPayload {
                 target: "svc:control".into(),
-                pair_id: None,
                 authorization: None,
                 operation: Some("meta".into()),
                 address: None,
@@ -758,9 +757,7 @@ async fn desktop_node_emits_iroh_transport() {
         send_relays(&both).await;
         let advertised_relays = wait_for_relays(&both).await;
         stream
-            .write_all(
-                format!("Authorization: Bearer {ticket}\r\nConnection: close\r\n\r\n").as_bytes(),
-            )
+            .write_all(b"Connection: close\r\n\r\n")
             .await
             .unwrap();
         stream.shutdown().await.unwrap();
@@ -774,7 +771,7 @@ async fn desktop_node_emits_iroh_transport() {
             (alternate, local_relay)
         };
         assert_eq!(advertised_relays, [active.url(), standby.url()]);
-        // No Configure, token refresh, direct route or periodic proof refresh.
+        // No Configure, token refresh or direct route.
         let _ = active.shutdown().await;
         let switched = tokio::time::timeout(Duration::from_secs(35), async {
             loop {
@@ -1130,7 +1127,6 @@ async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
     let mut tcp_stream = session
         .open_target(&OpenPayload {
             target: "svc:network".into(),
-            pair_id: None,
             authorization: None,
             operation: Some("tcp".into()),
             address: Some(format!("127.0.0.1:{echo_port}")),
@@ -2371,7 +2367,6 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let mut pending_tcp = network
         .open_target_pipelined(&OpenPayload {
             target: "svc:network".into(),
-            pair_id: None,
             authorization: None,
             operation: Some("tcp".into()),
             address: Some(format!("127.0.0.1:{closed_port}")),
@@ -2403,7 +2398,6 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let active_tcp = network
         .open_target(&OpenPayload {
             target: "svc:network".into(),
-            pair_id: None,
             authorization: None,
             operation: Some("tcp".into()),
             address: Some(format!("127.0.0.1:{hold_port}")),
@@ -2418,7 +2412,6 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let draining = network
         .open_target(&OpenPayload {
             target: "svc:network".into(),
-            pair_id: None,
             authorization: None,
             operation: Some("tcp".into()),
             address: Some(format!("127.0.0.1:{hold_port}")),
@@ -2573,7 +2566,6 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
 
         let open_meta = OpenPayload {
             target: "svc:control".into(),
-            pair_id: None,
             authorization: None,
             operation: Some("meta".into()),
             address: None,
@@ -2581,9 +2573,8 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
             thread_id: None,
             thread_title: None,
         };
-        let http_req = format!(
-            "GET /v1/meta HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {wan_ticket}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
-        );
+        let http_req =
+            "GET /v1/meta HTTP/1.1\r\nHost: node\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 
         let rounds = 3u32;
         let t2 = std::time::Instant::now();

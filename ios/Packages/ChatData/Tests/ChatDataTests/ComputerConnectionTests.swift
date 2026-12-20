@@ -58,10 +58,8 @@ private let allowance = ChatHTTPResponse(
   #expect(paths.withLock { $0.sorted() } == ["/api/computer-use/hosts/\(hostID)", "/api/org"])
 }
 
-@Test(arguments: [true, false])
-func personalSessionsAuthorizeOnlyTheRequestedOperation(streamGrants: Bool) async throws {
+@Test func personalSessionsAuthorizeOnlyTheRequestedOperation() async throws {
   let sessionID = UUID()
-  let pairingKey = String(repeating: "A", count: 43)
   let writes = Mutex<[String]>([])
   let fixture = ChatHTTPFixture.api { request in
     let url = try #require(request.url)
@@ -82,8 +80,8 @@ func personalSessionsAuthorizeOnlyTheRequestedOperation(streamGrants: Bool) asyn
           "relayUrls":[],"directAddrs":["192.0.2.1:4433"]}}
           """)
     }
-    let route = streamGrants ? "v3/authorize-stream" : "pair-stream"
-    guard matchesChatRequest(request, method: "POST", path: "/api/node-tunnel/\(route)") else {
+    guard matchesChatRequest(request, method: "POST", path: "/api/node-tunnel/v3/authorize-stream")
+    else {
       throw URLError(.unsupportedURL)
     }
     let body = try JSONDecoder().decode([String: String].self, from: data)
@@ -92,12 +90,7 @@ func personalSessionsAuthorizeOnlyTheRequestedOperation(streamGrants: Bool) asyn
     let operation = try #require(body["operation"])
     writes.withLock { $0.append(operation) }
     let id = UUID().uuidString.lowercased()
-    if streamGrants {
-      #expect(body["transport"] == nil)
-      return try ChatHTTPResponse(json: ["id": id, "ticket": "\(operation)-ticket"])
-    }
-    #expect(body["transport"] == "iroh")
-    return try ChatHTTPResponse(json: ["pairId": id, "pairingKey": pairingKey])
+    return try ChatHTTPResponse(json: ["id": id, "ticket": "\(operation)-ticket"])
   }
   let service = ChatRemoteDevices(client: fixture.client)
   let device = try computerDevice(
@@ -112,21 +105,16 @@ func personalSessionsAuthorizeOnlyTheRequestedOperation(streamGrants: Bool) asyn
     #expect(control["ticket"] as? String == "control-ticket")
     let target = try #require(control["target"] as? [String: Any])
     #expect(target["nodeId"] as? String == hostID)
-    let stream = try await service.authorizeStream(
-      session, sessionID: sessionID, streamGrants: streamGrants)
+    let stream = try await service.authorizeStream(session, sessionID: sessionID)
     let grant = try JSONDecoder().decode([String: String].self, from: stream)
-    let id = try #require(grant[streamGrants ? "id" : "pairId"])
+    let id = try #require(grant["id"])
     #expect(UUID(uuidString: id) != nil)
-    if streamGrants {
-      #expect(grant["ticket"] == "\(mode.rawValue)-ticket")
-    } else {
-      #expect(grant["pairingKey"] == pairingKey)
-    }
+    #expect(grant["ticket"] == "\(mode.rawValue)-ticket")
   }
   #expect(writes.withLock { $0 } == ["control", "desktop", "control", "terminal"])
 }
 
-@Test func refusedStreamGrantDoesNotRequestPairing() async throws {
+@Test func refusedStreamGrantSurfacesAccessDenial() async throws {
   let attempts = Mutex<[String]>([])
   let fixture = ChatHTTPFixture.api { request in
     let path = try #require(request.url?.path)
@@ -140,7 +128,7 @@ func personalSessionsAuthorizeOnlyTheRequestedOperation(streamGrants: Bool) asyn
   let snapshot = try await service.computers(for: [device])
   let session = try #require(snapshot.shared.first?.session(.desktop))
   do {
-    _ = try await service.authorizeStream(session, sessionID: UUID(), streamGrants: true)
+    _ = try await service.authorizeStream(session, sessionID: UUID())
     Issue.record("A refused stream grant cannot open a desktop")
   } catch let error as APIClientError {
     #expect(error.statusCode == 403)

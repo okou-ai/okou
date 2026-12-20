@@ -4,10 +4,7 @@ import {
 } from "../lib/desktop/clipboard.ts";
 import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
 import { desktopCapabilities } from "./remote-desktop-video.ts";
-import {
-  interactiveChannel,
-  type InteractiveAccess,
-} from "@okouai/core/node-tunnel/browser";
+import { interactiveChannel } from "@okouai/core/node-tunnel/browser";
 import type {
   NodeTunnelStream,
   NodeTunnelSession,
@@ -38,7 +35,7 @@ export interface DesktopClient {
 
 // Serialize input and bound the queue if the link stops draining.
 function sender(
-  channel: Awaited<ReturnType<typeof interactiveChannel>>,
+  channel: ReturnType<typeof interactiveChannel>,
   stop: () => void,
   signal: AbortSignal,
 ) {
@@ -77,7 +74,7 @@ function sender(
   };
 }
 
-type Channel = Awaited<ReturnType<typeof interactiveChannel>>;
+type Channel = ReturnType<typeof interactiveChannel>;
 
 async function negotiate(channel: Channel, resolution: CaptureHeight) {
   if (new TextDecoder().decode(await channel.read(4)) !== "OKS2") {
@@ -190,7 +187,7 @@ interface DesktopOptions {
   readonly stream: NodeTunnelStream;
   close(): void;
   ensureFresh(): Promise<void>;
-  readonly access: InteractiveAccess;
+  readonly grantId: string;
   readonly resolution: CaptureHeight;
   readonly watching: boolean;
 }
@@ -210,11 +207,7 @@ export async function runDesktopClient(
     }
     lifetime.addEventListener("abort", close, { once: true });
     failure = "nativeUnavailable";
-    const channel = await interactiveChannel(
-      stream,
-      options.access,
-      "okou-screen-v2",
-    );
+    const channel = interactiveChannel(stream);
     const { resolution } = options;
     const { codec, width, height, localCursor } = await negotiate(
       channel,
@@ -245,7 +238,7 @@ export async function runDesktopClient(
         startClipboard(
           {
             session,
-            access: options.access,
+            grantId: options.grantId,
             ensureFresh: options.ensureFresh,
             canvas,
             input,

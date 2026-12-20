@@ -294,7 +294,8 @@ export const nodeTunnelContract = initContract().router({
       ...sandboxErrors,
       503: apiErrorSchema,
     },
-    summary: "Pair one interactive stream on a live browser Control session",
+    summary:
+      "Retired iOS operation. Authenticated callers receive HOST_UNSUPPORTED",
   },
   connectV3: {
     method: "POST",

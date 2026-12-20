@@ -118,7 +118,6 @@ impl Publication {
             || !self.allows_target(&open.target)
             || open.operation.is_some()
             || open.address.is_some()
-            || open.pair_id.is_some()
             || open.authorization.is_some()
         {
             return reject(&mut stream, "policy_denied", "Target not authorized").await;
@@ -558,7 +557,6 @@ mod tests {
         write_json(
             &mut stream,
             &OpenPayload {
-                pair_id: None,
                 authorization: None,
                 operation: None,
                 address: None,

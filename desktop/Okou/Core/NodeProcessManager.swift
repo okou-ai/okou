@@ -242,7 +242,7 @@ public actor NodeProcessManager {
   }
 
   /// Strips ephemeral proof signature fields (`proofTimestamp`, `endpointProof`) so
-  /// periodic proof refreshes do not trigger spurious `/state` re-advertisements.
+  /// new signatures do not trigger spurious `/state` re-advertisements.
   public static func irohTransportStructuralDescriptor(_ value: JSONValue?) -> JSONValue? {
     guard case .object(var fields) = value else { return value }
     fields.removeValue(forKey: "proofTimestamp")

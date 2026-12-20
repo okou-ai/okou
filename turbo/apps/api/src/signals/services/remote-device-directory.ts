@@ -155,9 +155,7 @@ const sharedDevices$ = command(
 );
 
 function sessionFeatures(capabilities: readonly string[]) {
-  // Installed CLI and App clients select the V3 endpoint using this response hint.
   return {
-    tunnelV3Enabled: true,
     supportsTunnelV3: supportsTunnelV3(capabilities),
     serviceSessions: supportsV3ServiceSessions(capabilities),
   };

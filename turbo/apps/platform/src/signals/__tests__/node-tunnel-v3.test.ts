@@ -19,7 +19,7 @@ import { createTestRuntime, testContext } from "./test-helpers.ts";
 const context = testContext();
 
 const HOST_ID = "11111111-1111-4111-8111-111111111111";
-const PAIR_ID = "22222222-2222-4222-8222-222222222222";
+const GRANT_ID = "22222222-2222-4222-8222-222222222222";
 const ENDPOINT_ID = "b".repeat(64);
 
 function createFakeNativeLink(
@@ -271,13 +271,13 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     await expect(second).resolves.toStrictEqual({ kind: "ok", value: listing });
   });
 
-  it("dials pure-browser iroh-wasm and pairs desktop/terminal over V3", async () => {
+  it("dials pure-browser iroh-wasm and authorizes desktop/terminal over V3", async () => {
     const openedStreams: Record<string, unknown>[] = [];
     allowControl();
-    context.mocks.api(nodeTunnelContract.pairStream, ({ respond }) => {
+    context.mocks.api(nodeTunnelContract.authorizeStream, ({ respond }) => {
       return respond(200, {
-        pairId: PAIR_ID,
-        pairingKey: "K".repeat(43),
+        id: GRANT_ID,
+        ticket: "interactive-ticket",
       });
     });
     await setupPage({ context, path: "/" });
@@ -287,6 +287,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
         {
           nodeId: HOST_ID,
           endpointId: ENDPOINT_ID,
+          streamGrants: true,
           onOpenStream(header) {
             openedStreams.push(header);
           },
@@ -296,13 +297,13 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     });
     context.store.set(setPureBrowserIrohDialer$, dialer);
 
-    const pairedTerminal = await context.store.set(
+    const terminal = await context.store.set(
       openBrowserStream$,
       HOST_ID,
       "terminal",
       context.signal,
     );
-    expect(pairedTerminal.status).toBe(200);
+    expect(terminal.status).toBe(200);
     expect(dialer).toHaveBeenCalledTimes(1);
     expect(dialer).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -317,22 +318,22 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
       expect.objectContaining({
         target: "svc:control",
         operation: "terminal",
-        pairId: PAIR_ID,
+        authorization: { ticket: "interactive-ticket" },
       }),
     );
 
-    const pairedDesktop = await context.store.set(
+    const desktop = await context.store.set(
       openBrowserStream$,
       HOST_ID,
       "desktop",
       context.signal,
     );
-    expect(pairedDesktop.status).toBe(200);
+    expect(desktop.status).toBe(200);
     expect(openedStreams).toContainEqual(
       expect.objectContaining({
         target: "svc:control",
         operation: "desktop",
-        pairId: PAIR_ID,
+        authorization: { ticket: "interactive-ticket" },
       }),
     );
   });

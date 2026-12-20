@@ -193,10 +193,7 @@ impl SessionPolicy {
             .as_deref()
             .and_then(|op| service.operation(op))
             .ok_or_else(invalid)?;
-        if open.authorization.is_some() && open.pair_id.is_some()
-            || (open.pair_id.is_some() || open.authorization.is_some())
-                && !matches!(scope, SCOPE_SCREEN | SCOPE_TERMINAL)
-        {
+        if open.authorization.is_some() && !matches!(scope, SCOPE_SCREEN | SCOPE_TERMINAL) {
             return Err(invalid());
         }
         let target = match (scope, open.address.as_deref()) {
@@ -275,7 +272,6 @@ mod tests {
             target: "svc:control".into(),
             operation: Some(op.into()),
             address: None,
-            pair_id: None,
             authorization: None,
             reason: None,
             thread_id: None,

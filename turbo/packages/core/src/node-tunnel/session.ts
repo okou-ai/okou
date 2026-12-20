@@ -77,7 +77,6 @@ export interface IrohSessionStats extends IrohNetworkStats {
 
 export interface NodeTunnelSession {
   /** Only installed V3 hosts predating session HTTP auth require a bearer. */
-  readonly httpTicket?: string;
   readonly networkStats?: () => IrohSessionStats;
   readonly welcome: NodeTunnelWelcome;
   readonly closed: Promise<string>;
@@ -85,7 +84,6 @@ export interface NodeTunnelSession {
     target: string,
     options?: NodeActivityLabels & {
       readonly signal?: AbortSignal;
-      readonly pairId?: string;
       readonly authorization?: { ticket: string } | { desktop: string };
       /**
        * When true on a native stream transport (Tunnel v3 QUIC), return the
@@ -217,7 +215,6 @@ export interface NativeTunnelLink {
 
 class TunnelSessionImpl implements NodeTunnelSession {
   welcome!: NodeTunnelWelcome;
-  httpTicket?: string;
   readonly networkStats?: NodeTunnelSession["networkStats"];
   private computerRelay?: string;
 
@@ -317,15 +314,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     }
     this.welcome = welcome;
-    if (message.sessionHttp !== true && welcome.kind !== "sandbox")
-      this.httpTicket = ticket;
   }
 
   async openStream(
     target: string,
     options: NodeActivityLabels & {
       readonly signal?: AbortSignal;
-      readonly pairId?: string;
       readonly authorization?: { ticket: string } | { desktop: string };
       readonly pipelined?: boolean;
     } = {},
@@ -357,7 +351,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
       signal?.throwIfAborted();
       await channel.sendHeader({
         ...route,
-        pairId: options.pairId,
         authorization: options.authorization,
         ...definedLabels(options),
       });
@@ -386,7 +379,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     }
     this.welcome = { ...this.welcome, ticketExp: message.ticketExp };
-    if (this.httpTicket !== undefined) this.httpTicket = ticket;
   }
 
   close(reason = "closed by client", mode?: "normal" | "abort"): void {

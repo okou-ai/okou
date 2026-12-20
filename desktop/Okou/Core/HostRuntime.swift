@@ -505,7 +505,6 @@ public actor HostRuntime {
   ) async {
     guard let id = message["id"].string else { return }
     let route: ApiRoute
-    var body: JSONValue = .object([:])
     switch message["route"].string {
     case "v3Ready":
       presenceReady = true
@@ -529,13 +528,10 @@ public actor HostRuntime {
       route = ApiRoutes.computerUseHostRealtimeToken(hostId: connection.hostId)
     case "v3-access":
       route = ApiRoutes.computerUseHostV3Access(hostId: connection.hostId)
-    case "v3-pair":
-      route = ApiRoutes.computerUseHostV3Pair(hostId: connection.hostId)
-      body = .object(["ticketId": message["ticketId"]])
     default: return
     }
     let result = try? await request(
-      route, connection: connection, body: body, timeout: 10, generation: current)
+      route, connection: connection, body: .object([:]), timeout: 10, generation: current)
     guard generation == current, acceptingCommands, !Task.isCancelled else { return }
     if message["route"].string == "v3-access", let result, await rejectAuthority(result) { return }
     await node.respondToNode(id, body: result?.status == 200 ? result?.body ?? .null : .null)

@@ -11,12 +11,6 @@ import {
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
-import {
-  createCipheriv,
-  createDecipheriv,
-  createECDH,
-  hkdfSync,
-} from "node:crypto";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   TestNode,
@@ -51,72 +45,7 @@ vi.mock("ghostty-web", () => {
 });
 
 const context = testContext();
-const pairingKey = Buffer.alloc(32).toString("base64url");
-
-// A local video peer with the same framing as the Desktop node. Keep the real
-// transport, cryptography, frame parsing and input in the test.
-async function pairStream(
-  stream: Pick<TestStream, "accept" | "body">,
-  purpose: string,
-) {
-  await stream.accept();
-  const body = stream.body();
-  const reader = body.readable.getReader();
-  const writer = body.writable.getWriter();
-  const client = (await reader.read()).value;
-  if (!client) {
-    throw new Error("Missing client key");
-  }
-  const pair = createECDH("prime256v1");
-  const host = pair.generateKeys();
-  const key = Buffer.from(
-    hkdfSync(
-      "sha256",
-      pair.computeSecret(client),
-      Buffer.from(pairingKey, "base64url"),
-      Buffer.concat([Buffer.from(purpose), client, host]),
-      64,
-    ),
-  );
-  await writer.write(host);
-  await reader.read();
-  let sequence = 0;
-  function send(payload: Uint8Array) {
-    const iv = Buffer.alloc(12);
-    iv.writeUInt32BE(sequence++, 8);
-    const cipher = createCipheriv("aes-256-gcm", key.subarray(32), iv);
-    const size = Buffer.alloc(2);
-    size.writeUInt16BE(payload.length + 16);
-    const record = Buffer.concat([
-      size,
-      cipher.update(payload),
-      cipher.final(),
-      cipher.getAuthTag(),
-    ]);
-    return writer.write(record);
-  }
-  await send(Buffer.alloc(0));
-  // The pairing confirmation consumed record zero.
-  let incoming = 1;
-  async function receive() {
-    const { value } = await reader.read();
-    if (!value) {
-      return;
-    }
-    const iv = Buffer.alloc(12);
-    iv.writeUInt32BE(incoming++, 8);
-    const decipher = createDecipheriv("aes-256-gcm", key.subarray(0, 32), iv, {
-      authTagLength: 16,
-    });
-    decipher.setAuthTag(value.subarray(-16));
-    return Buffer.concat([
-      decipher.update(value.subarray(2, -16)),
-      decipher.final(),
-    ]);
-  }
-  return { receive, send };
-}
-async function quicPeer(stream: TestStream) {
+async function quicPeer(stream: Pick<TestStream, "accept" | "body">) {
   await stream.accept();
   const body = stream.body();
   const reader = body.readable.getReader();
@@ -721,8 +650,8 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
       },
     });
   });
-  context.mocks.api(nodeTunnelContract.pairStream, ({ respond }) => {
-    return respond(200, { pairId: crypto.randomUUID(), pairingKey });
+  context.mocks.api(nodeTunnelContract.authorizeStream, ({ respond }) => {
+    return respond(200, { id: crypto.randomUUID(), ticket: "desktop-ticket" });
   });
   const control = quicChannelPair();
   const video = quicChannelPair();
@@ -765,7 +694,8 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
       version: 3,
       nodeId,
       kind: "desktop",
-      nodeVersion: "1.31.0",
+      nodeVersion: "1.33.3",
+      streamGrants: true,
       services: ["svc:control"],
       limits: { maxStreams: 128 },
       sessionId: crypto.randomUUID(),
@@ -773,19 +703,18 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
       endpointId,
       transportPath: "relay",
     });
-    await video.peer.readHeader();
+    expect((await video.peer.readHeader()).authorization).toStrictEqual({
+      ticket: "desktop-ticket",
+    });
     await serveScreen(
-      await pairStream(
-        {
-          accept: () => {
-            return video.peer.sendHeader({ type: "opened" });
-          },
-          body: () => {
-            return video.peer.body();
-          },
+      await quicPeer({
+        accept: () => {
+          return video.peer.sendHeader({ type: "opened" });
         },
-        "okou-screen-v2",
-      ),
+        body: () => {
+          return video.peer.body();
+        },
+      }),
     );
   };
   await Promise.all([

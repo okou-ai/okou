@@ -8,7 +8,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { computerUseHosts } from "./computer-use-host";
 
-// A grant for one interactive stream. No plaintext pairing key is stored.
+// Retired. Drop after API deployments using paired streams have drained.
 export const nodeStreamPairings = pgTable(
   "node_stream_pairings",
   {

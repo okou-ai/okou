@@ -29,8 +29,7 @@ ticket and iroh addresses.
 ### Browser loopback adapter
 
 On a new V3 Control session, the browser on `https://app.okou.ai` can open
-`ws://127.0.0.1:18443/v3/window` using WebSocket. If the socket cannot open
-(including permission denial or an older listener that only accepts `/v3`),
+`ws://127.0.0.1:18443/v3/window` using WebSocket. If the socket cannot open,
 use browser iroh for this page. Once open,
 authentication or dial failures end the attempt. Renewal keeps the same link.
 
@@ -53,13 +52,11 @@ listener key before carrying one bidirectional stream. Binary messages contain
 up to 64 KiB of stream bytes. An empty binary message closes one direction.
 A reset interrupts both halves even when the data socket is blocked.
 
-The control socket path selects flow control for the whole session. On
-`/v3/window`, each download starts with 16 frame credits. The adapter pauses
+Each download starts with 16 frame credits. The adapter pauses
 QUIC reads at zero. After consuming eight nonempty frames the browser sends
 the JSON string `"ack:<stream UUID>"` on the control socket to replenish eight
 credits. The browser also limits each data socket's queued uploads to 1 MiB
-using `bufferedAmount`. Existing pages using `/v3` retain native stream
-backpressure and send no credits. These messages stay on the local machine.
+using `bufferedAmount`. These messages stay on the local machine.
 
 ### Presence and access
 
@@ -68,6 +65,12 @@ with the API to attach and publish presence.
 Ably owns online status and reconnects. Notifications carry no grants,
 credentials or operation payloads. Each new session requires an attached
 host and a fresh generation-bound access check with the API.
+
+The API excludes hosts below their product's minimum version from new
+connections. Registration and state sync return HTTP 426. A host that
+advertises `node.update.v1` can also receive `updateRequested` when renewing
+its presence token. Only the current generation receives that notification.
+The host selects and verifies the release through its own updater.
 
 While sessions are active, the host reads access versions on `accessChanged`,
 on reattach and every 30 seconds to catch missed notifications. A temporary
@@ -86,7 +89,7 @@ cannot restore an old ticket. Removing a recipient retires the member ID,
 including for interactive sessions. Interactive access is independent of
 agent service grants. Sandbox tickets use their publication's authorization.
 
-When the host advertises `streamGrants: true`, the browser sends
+Interactive streams require `streamGrants: true`. The browser sends
 `connectionId`, `sessionId` and `operation` (`terminal` or `desktop`) to
 `POST /api/node-tunnel/v3/authorize-stream`. The API checks the signed-in
 user's access and organization reverification policy and audits the result.
@@ -170,7 +173,7 @@ opening target streams. On failure the node sends `error` and closes the link.
   "transportPath": "direct",
   "nodeId": "<host id>",
   "kind": "desktop",
-  "nodeVersion": "1.8.0",
+  "nodeVersion": "1.33.3",
   "services": ["svc:control"],
   "limits": {
     "maxStreams": 128
@@ -326,31 +329,6 @@ advertising `node.screen.v2`. A reconnect needs a new grant. For a stream
 authorized by a ticket, the application protocol starts immediately after
 `opened`. The screen codec has its own protocol version.
 
-#### Installed V3 clients with paired records
-
-Older Web clients use the original pairing route. Updated Web clients use
-it only for hosts without `streamGrants`. A refusal ends the attempt.
-Retire this path after the supported Web, Desktop and Node builds all
-understand stream grants.
-
-For these peers, `POST /api/node-tunnel/pair-stream` includes
-`transport: "iroh"`. The same interactive access checks apply. The API
-returns a `pairId` and a fresh 32-byte base64url key. The primary header
-carries only the `pairId` for authorization. The authenticated host redeems
-the ID once within 45 seconds for the subject, session and operation.
-The key stays out of tickets, relay URLs and control frames.
-
-After `opened`, the browser and node exchange ephemeral uncompressed P-256
-public keys (65 bytes each, client first). HKDF-SHA256 takes the ECDH secret
-as input, the decoded pairing key as salt and the concatenation of ASCII
-`okou-screen-v2`, client public key and node public key as info. Split its 64
-output bytes into client-to-node and node-to-client AES-256-GCM keys in order.
-Each direction starts at sequence zero. A record has a big-endian u16 byte
-length followed by ciphertext and a 16-byte tag. Use at most 16 KiB plaintext,
-empty AAD and a big-endian 96-bit counter nonce. Reject invalid records and
-close on EOF. Each side first sends an authenticated empty record, client
-first. The v2 key purpose requires both endpoints to update together.
-
 ### Native video
 
 The first application bytes from the node are ASCII `OKS2`. The browser sends a capability
@@ -422,10 +400,8 @@ The browser opens a second `svc:screen` stream on the same Control session
 only while controlling the desktop. It supplies
 `"authorization":{"desktop":"<active desktop grant ID>"}`. The host accepts
 this ID only while the corresponding desktop is running. This opens no new
-capture and requires no separate API call. Installed paired peers instead
-repeat the proof with the same secret, fresh ephemeral keys and HKDF label
-`okou-clipboard-v1`. At most one clipboard helper runs per capture. Closing
-the primary stream or revoking screen access also terminates that helper
+capture and requires no separate API call. At most one clipboard helper runs
+per capture. Closing the primary stream or revoking screen access ends the helper
 and removes its private staging directory.
 
 Each message has a u8 kind, a big-endian u32 body length and the body.
@@ -463,8 +439,7 @@ and excludes file transfers.
 With `sessionHttp: true`, a stream carries one request under the session's
 signed operation. The host checks that the route matches that operation and
 the ticket is still valid when the request arrives. A request header cannot
-grant a different operation. Clients send `Authorization: Bearer <ticket>`
-only to older V3 hosts that omit this capability. `X-Okou-Reason`, `X-Okou-Thread-Id` and
+grant a different operation. `X-Okou-Reason`, `X-Okou-Thread-Id` and
 `X-Okou-Thread-Title` label the Desktop Logs record (see Activity Log);
 `traceparent` is propagated to logs. Errors use
 `{"error":{"code":string,"message":string}}` with codes `bad_request`,
@@ -524,10 +499,8 @@ the shell capability, a running Run and a current exec grant. There are no
 per-terminal permissions. Sharing gives full access to every local shell.
 
 Each viewer opens one authorized terminal stream on a Control session.
-Installed paired peers use the record format described for screen sharing
-with HKDF label `okou-terminal-v1`. Established terminal and desktop streams
-have no fixed lifetime. Revocation and explicit grant deadlines still end
-them. Reconnect with a fresh grant. Never resend input or repeat an operation
+Established terminal and desktop streams have no fixed lifetime.
+Revocation and explicit grant deadlines still end them. Reconnect with a fresh grant. Never resend input or repeat an operation
 after an uncertain outcome.
 
 Frames use a big-endian u32 length and at most

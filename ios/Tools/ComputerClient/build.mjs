@@ -65,7 +65,7 @@ const result = await build({
   ],
 });
 // A build against the pre-cutover web client could silently bundle the
-// previous transport even though iOS can only pair an iroh stream.
+// previous transport when it only needs authenticated iroh streams.
 const legacyTransport = Object.keys(result.metafile.inputs).find((file) =>
   /(?:@libp2p\/|node-tunnel\/(?:webrtc|trickle|links)\.ts$)/u.test(file),
 );

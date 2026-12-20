@@ -504,7 +504,7 @@ describe("node tunnel routes", () => {
     expect(expires).toBeLessThanOrEqual(Math.floor(now() / 1000) + 45);
   });
 
-  it("uses independent presence and a generation-bound single-use pairing on a V3-only host", async () => {
+  it("publishes service revocation to the current V3 host generation", async () => {
     setupOkouRelayEnv();
     const owner = member();
     const hosts = createComputerUseBddApi(context);
@@ -519,18 +519,6 @@ describe("node tunnel routes", () => {
       items: [{ clientId: owner.userId }],
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const sessionId = randomUUID();
-    const pair = () => {
-      return nodeTunnelApi.pairStream({
-        headers,
-        body: {
-          connectionId,
-          sessionId,
-          operation: "terminal",
-          transport: "iroh",
-        },
-      });
-    };
     await accept(
       nodeTunnelApi.connectV3({
         headers,
@@ -539,33 +527,6 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    const issued = await accept(pair(), [200]);
-    const ticket = `${owner.orgId}:${owner.userId}:owner/${sessionId}/svc:terminal/${issued.body.pairId}`;
-    const wrongUser = ticket.replace(owner.userId, randomUUID());
-    expect((await hosts.v3Pair(connection, wrongUser)).status).toBe(409);
-    expect(
-      (
-        await hosts.v3Pair(
-          connection,
-          ticket.replace("svc:terminal", "svc:screen"),
-        )
-      ).status,
-    ).toBe(409);
-    expect(
-      (
-        await hosts.v3Pair(
-          {
-            ...connection,
-            connectionGeneration: connection.connectionGeneration + 1,
-          },
-          ticket,
-        )
-      ).status,
-    ).toBe(409);
-    expect((await hosts.v3Pair(connection, ticket)).body).toStrictEqual({
-      pairingKey: issued.body.pairingKey,
-    });
-    expect((await hosts.v3Pair(connection, ticket)).status).toBe(409);
     const initial = await hosts.v3Access(connection);
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId: connectionId };

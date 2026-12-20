@@ -3,7 +3,6 @@
 
 pub mod context;
 pub mod control;
-pub(crate) mod desktop;
 pub mod exec;
 pub mod exec_codec;
 pub mod exec_job;
@@ -26,4 +25,3 @@ pub mod shell;
 mod terminal;
 pub mod ticket;
 pub(crate) mod v3_presence;
-pub mod worker;

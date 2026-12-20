@@ -461,7 +461,7 @@ def seat_session(loop, greeter):
 
 
 def bridge_greeter(path):
-    # stdin and stdout are the paired node's pipes. Only the GDM service
+    # stdin and stdout are the node's pipes. Only the GDM service
     # can read the greeter's Xauthority. EOF in either direction ends both.
     with socket.socket(socket.AF_UNIX) as client:
         client.connect(path)
@@ -476,7 +476,7 @@ def main():
     loop = GLib.MainLoop()
     if len(sys.argv) > 1:
         # Keep the proxy alive for the lifetime of this session. A seat
-        # change ends the stream and a fresh pairing selects the next one.
+        # change ends the stream and a new stream selects the next one.
         seat = seat_session(loop, sys.argv[1] == "--greeter")
         if seat is None:
             return bridge_greeter(sys.argv[2])
