@@ -523,6 +523,7 @@ fn as_wire_matches_serde_serialization() {
     for variant in [
         HomeReuseResult::Reused,
         HomeReuseResult::SandboxReused,
+        HomeReuseResult::SessionRestored,
         HomeReuseResult::CacheMiss,
         HomeReuseResult::NoReuseKey,
         HomeReuseResult::InvalidWorkingDir,

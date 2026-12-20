@@ -160,6 +160,18 @@ impl Dir {
         }
     }
 
+    /// Atomically publish a private staged file under this pinned parent, without replacement.
+    pub(crate) fn install_child_file(&self, staged: &Path, name: &OsStr) -> io::Result<()> {
+        rustix::fs::renameat_with(
+            rustix::fs::CWD,
+            staged,
+            &self.0,
+            child_name_c_string(name)?.as_c_str(),
+            rustix::fs::RenameFlags::NOREPLACE,
+        )?;
+        Ok(())
+    }
+
     /// Create a fresh regular file without following or truncating an existing leaf.
     pub fn create_child_file(&self, name: &OsStr) -> io::Result<File> {
         use rustix::fs::{Mode, OFlags, openat};

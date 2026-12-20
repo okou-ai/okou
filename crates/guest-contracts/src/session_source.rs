@@ -12,6 +12,9 @@ use api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DI
 /// Compressed `.tar.zst` archives are not capped below R2's single-`PutObject` platform limit.
 pub const SESSION_BACKUP_MAX_EXTRACTED_BYTES: u64 = 256 * 1024 * 1024;
 
+/// R2 single-PutObject limit, shared by the archive writer and reader.
+pub const SESSION_BACKUP_MAX_COMPRESSED_BYTES: u64 = 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024;
+
 /// Native file identity for a specific CLI execution. Contains no history bytes.
 #[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]

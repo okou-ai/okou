@@ -16,6 +16,7 @@ use tempfile::TempDir;
 
 mod jsonl;
 mod pi;
+mod restore;
 mod select;
 mod sqlite;
 
@@ -34,6 +35,7 @@ pub struct SessionCopy {
     pub sha256: [u8; 32],
 }
 
+pub use restore::restore_session_archive;
 pub use select::{
     canonical_session_relative_path, codex_rollout_thread_id, codex_sessions_relative_dir,
     is_valid_codex_date_segment,
@@ -46,6 +48,13 @@ fn invalid() -> io::Error {
     )
 }
 
+fn private_staging(destination: &Path) -> io::Result<TempDir> {
+    Dir::open_absolute(destination)?;
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(destination)
+}
+
 impl SessionSource {
     /// Copy the observed Session into a new private directory on a separate trusted tree.
     ///
@@ -55,10 +64,7 @@ impl SessionSource {
     /// publish the result if the enclosing Home generation changes. Run on a blocking worker.
     pub fn copy_to(&self, home: &Path, destination: &Path) -> io::Result<SessionCopy> {
         let source = SourceFiles::open(home, self)?;
-        Dir::open_absolute(destination)?;
-        let staged = tempfile::Builder::new()
-            .permissions(std::fs::Permissions::from_mode(0o700))
-            .tempdir_in(destination)?;
+        let staged = private_staging(destination)?;
         let path = staged.path().join(&source.relative_path);
         let parent = path.parent().ok_or_else(invalid)?;
         std::fs::create_dir_all(parent)?;
@@ -88,7 +94,9 @@ impl SessionSource {
                 jsonl::validate_codex(BufReader::new(decoded), id)?;
             }
             Self::Codex(id) => jsonl::validate_codex(BufReader::new(&mut input), id)?,
-            Self::Pi { id, .. } => pi::validate(BufReader::new(&mut input), id, staged.path())?,
+            Self::Pi { id, .. } => {
+                pi::validate(BufReader::new(&mut input), Some(id), staged.path())?
+            }
             Self::Antigravity(_) => {
                 io::copy(&mut input, &mut io::sink())?;
             }

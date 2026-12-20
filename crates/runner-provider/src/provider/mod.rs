@@ -11,8 +11,8 @@ mod connector_runtime_sync;
 mod local;
 mod worker_join;
 
-pub use api::ApiClient;
 pub use api::decode_execution_publication;
+pub use api::{ApiClient, SessionBackupReader};
 pub use api::{ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths};
 pub use connector_runtime_sync::{ConnectorRuntimeSyncHandle, ConnectorRuntimeSyncRegistration};
 pub use local::LocalProvider;

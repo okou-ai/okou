@@ -9,6 +9,7 @@ session-files = [
     "dep:rusqlite",
     "dep:rustix",
     "dep:struson",
+    "dep:tar",
     "dep:tempfile",
     "dep:zstd",
 ]
@@ -32,6 +33,7 @@ nix = { workspace = true, features = ["fs"] }
 rusqlite = { workspace = true, features = ["bundled"], optional = true }
 rustix = { workspace = true, features = ["fs", "linux_4_11", "std"], optional = true }
 struson = { workspace = true, optional = true }
+tar = { workspace = true, optional = true }
 zstd = { workspace = true, optional = true }
 
 [dev-dependencies]

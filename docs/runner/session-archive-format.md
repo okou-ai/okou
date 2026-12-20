@@ -122,3 +122,31 @@ paths or identifiers.
 | `HomeArchiveError::EntryBusy`          | Entry lock held by active Run, handoff, promotion, or GC                  | Existing cache entry untouched |
 | `HomeArchiveError::NotFound`           | Cached Home metadata or backing generation image does not exist           | Existing cache entry untouched |
 | `HomeArchiveError::GenerationMismatch` | Cached `imageGeneration` does not match expected `sourceRunId`            | Existing cache entry untouched |
+
+## 6. Cold-start restore
+
+Keep the normal finalizing-predecessor handoff, Sandbox lookup and local Home
+checkout. Only a continuation with a reuse key and a local Home miss on a
+cold or blank Sandbox can request a backup. The official Runner sends one
+`read` to `POST /api/runners/session-backups` with the current Run, profile,
+Runner ID and heartbeat generation. The API resolves the predecessor from
+the active Run and Thread and compares it with the committed object's metadata.
+The Runner also checks any source required by its local handoff. A pending PUT
+does not block the read. No listing or older generation is involved.
+
+The grant request has a two-second budget. The Runner passes the grant on
+stdin to the unprivileged Guest helper. Its single HTTPS GET uses the signed
+`If-Match`, a six-second deadline and no redirects. Require HTTP 200, matching
+`x-amz-meta-source-run-id` (ETags can repeat) and a complete bounded body.
+The helper streams one frame with a maximum window log of 27 to private staging
+on the mounted Home. It checks the tar end, canonical path, mode and native
+file, restores mtime and installs without replacing a file or following links.
+The normal terminal path can later promote the whole Home.
+
+Missing, unauthorized, stale (including 412), timed-out or invalid objects
+leave the Guest fresh after staging cleanup. User cancellation drains accepted
+writes. The outer ten-second helper timeout also covers native validation and
+cleanup. If installation or cleanup cannot be confirmed, retire this Guest
+through the existing bounded preparation replacement path. Do not repeat the
+read on the replacement. See [Runner operations](../../crates/runner/README.md#execution-transports)
+for rollout and rollback.

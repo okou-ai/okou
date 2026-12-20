@@ -37,6 +37,7 @@ use super::env::{
     prepare_required_agent_files,
 };
 use super::guest_state::{restore_guest_state, sync_guest_timezone};
+use super::session_restore::{RestoreOutcome, SessionRestore};
 use super::storage::{CompletedInstructionCheck, InstructionReusePlan, PreparedInstructionReuse};
 use super::telemetry::{RunnerSpawnTiming, record_api_startup_boundaries};
 use super::{
@@ -767,6 +768,7 @@ pub(super) struct RunControls {
 pub(super) struct PreparedRunInputs {
     pub(super) controls: RunControls,
     pub(super) run_payload: PreparedRunPayload,
+    pub(super) session_restore: Option<SessionRestore>,
 }
 
 impl PreparedRunInputs {
@@ -774,6 +776,7 @@ impl PreparedRunInputs {
         Self {
             controls,
             run_payload,
+            session_restore: None,
         }
     }
 }
@@ -1880,7 +1883,7 @@ pub(super) struct AgentRunLifecycle {
     pub(super) deferred_completion: Option<DeferredCompletion>,
     pub(super) storage_preparation_complete: bool,
     pub(super) instruction_preparation_complete: bool,
-    pub(super) startup_report: Option<super::StartupReport>,
+    pub(super) startup: Option<(super::StartupReport, HomeReuseResult)>,
     process_cancel_timeouts: ProcessCancelTimeouts,
 }
 
@@ -1917,7 +1920,7 @@ impl AgentRunLifecycle {
             deferred_completion: None,
             storage_preparation_complete: false,
             instruction_preparation_complete: false,
-            startup_report: None,
+            startup: None,
             process_cancel_timeouts,
         }
     }
@@ -1956,6 +1959,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
     let PreparedRunInputs {
         mut controls,
         run_payload: prepared_run_payload,
+        session_restore,
     } = inputs;
     let pre_spawn_started = Instant::now();
 
@@ -2040,6 +2044,51 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         }
     };
     model_catalog_prefetch.record_outcome(telemetry);
+    let mut startup_home = start.home_reuse_result;
+    if let (Some(restore), Some(reader)) = (session_restore, &config.session_backup_reader) {
+        let outcome = model_catalog_prefetch
+            .race(run_pre_spawn_phase(
+                PreparationCancellation::new(&controls.cancel, &controls.hard_cancel),
+                &OperationCancellationContext::new(
+                    &context.run_id.to_string(),
+                    sandbox.id(),
+                    "session_restore",
+                ),
+                Box::pin(restore.run(sandbox, reader, context, &controls.cancel, telemetry)),
+            ))
+            .await;
+        match outcome {
+            Some(RestoreOutcome::Installed) => startup_home = HomeReuseResult::SessionRestored,
+            Some(RestoreOutcome::Miss) => {}
+            Some(RestoreOutcome::Uncertain) | None => {
+                model_catalog_prefetch.finish(telemetry).await;
+                if let Some(prepared) = controls.prepared_storage.as_mut() {
+                    prepared.delivery.cancel_and_drain(telemetry).await;
+                }
+                // Only a skipped or hard-cancelled phase has no report to
+                // reconcile. Retire an uncertain Guest even on user cancellation.
+                if outcome.is_none() {
+                    return Ok(pre_spawn_cancelled(
+                        context.run_id,
+                        pre_spawn_started,
+                        telemetry,
+                        &controls.cooperative_user_cancel,
+                        &controls.hard_cancel,
+                    ));
+                }
+                let mut result =
+                    AgentExecutionResult::failure_from_error("uncertain Session restore");
+                controls.prepared_storage = None;
+                controls.guest_state_prepared = false;
+                result.pre_agent_retry = Some(Box::new(PreparedRunInputs {
+                    controls,
+                    run_payload: prepared_run_payload,
+                    session_restore: Some(restore),
+                }));
+                return Ok(result);
+            }
+        }
+    }
     let prepared_reuse = completed_check
         .map(PreparedInstructionReuse::Checked)
         .or(prepared_reuse);
@@ -2123,7 +2172,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
     } = controls;
     let pre_spawn_start = &start;
     let pre_spawn_telemetry = &mut *telemetry;
-    let startup_report = &mut lifecycle.startup_report;
+    let startup = &mut lifecycle.startup;
     let startup_report_cancel = cancel.clone();
     let cancellation = PreparationCancellation::new(&cancel, &hard_cancel);
     let pre_spawn_owner = OperationCancellationContext::new(
@@ -2421,17 +2470,18 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                     telemetry.record_sandbox_startup(
                         start.sandbox_startup_path,
                         start.reuse_result,
-                        start.home_reuse_result,
+                        startup_home,
                         context.reuse_key(),
                     );
-                    *startup_report = Some(super::StartupReport::spawn(
+                    let report = super::StartupReport::spawn(
                         config.http.clone(), context.run_id, context.sandbox_token.clone(),
                         start.sandbox_startup_path, startup_report_cancel,
-                    ));
+                    );
+                    *startup = Some((report, startup_home));
                     info!(
                         run_id = %context.run_id,
                         sandbox_reuse = ?start.reuse_result,
-                        home_reuse = ?start.home_reuse_result,
+                        home_reuse = ?startup_home,
                         sandbox_startup_path = guest_contracts::sandbox_startup::as_wire(start.sandbox_startup_path),
                         shell_spawn_ms = timing.shell_started_at.saturating_duration_since(t).as_millis(),
                         agent_ready_ms = timing.ready_at.saturating_duration_since(t).as_millis(),

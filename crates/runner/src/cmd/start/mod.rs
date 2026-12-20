@@ -93,6 +93,9 @@ pub struct StartArgs {
     /// Use local file queue provider instead of API (for testing)
     #[arg(long)]
     local: bool,
+    /// Skip remote Session reads on a local Home miss.
+    #[arg(long)]
+    disable_session_restore: bool,
 }
 
 #[cfg(test)]
@@ -729,15 +732,16 @@ async fn run_start_observed(
                 )
             })
     };
-    let (provider, group_name, connector_runtime_sync): (
+    let (provider, group_name, connector_runtime_sync, session_backup_reader): (
         Arc<dyn JobProvider>,
         String,
         Option<ConnectorRuntimeSyncHandle>,
+        Option<runner_provider::SessionBackupReader>,
     ) = if let Some(group_dir) = local_group_dir {
         let profiles: Vec<String> = runner_config.profiles.keys().cloned().collect();
         let provider =
             LocalProvider::new(group_dir, profiles, cancel.clone(), cancel_tokens.clone());
-        (provider, group, None)
+        (provider, group, None, None)
     } else {
         let group_name = group.clone();
         let provider = ApiProvider::new(
@@ -758,7 +762,9 @@ async fn run_start_observed(
             cancel_tokens.clone(),
         );
         let connector_runtime_sync = provider.connector_runtime_sync_handle();
-        (provider, group_name, Some(connector_runtime_sync))
+        let reader = (!args.disable_session_restore)
+            .then(|| provider.session_backup_reader(runner_identity));
+        (provider, group_name, Some(connector_runtime_sync), reader)
     };
 
     let guest_rpc = guest_rpc.map(|runtime| match &connector_runtime_sync {
@@ -783,6 +789,7 @@ async fn run_start_observed(
         network_log_upload_health: crate::network_logs::NetworkLogUploadHealthTracker::new(),
         mitm_jsonl_flush: Some(mitm.jsonl_flush_handle()),
         connector_runtime_sync,
+        session_backup_reader,
         guest_rpc,
         run_context_mounts: run_context_mounts.as_ref().map(|(sink, _)| sink.clone()),
         active_runs: Some(active_runs.clone()),

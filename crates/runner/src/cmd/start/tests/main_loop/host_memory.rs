@@ -15,6 +15,7 @@ async fn startup_failure_joins_the_passive_observer_before_returning() {
             api_url: None,
             token: None,
             local: true,
+            disable_session_restore: false,
         },
         &sandbox_firecracker::FirecrackerRuntimeProvider,
         || panic!("invalid startup must not load runtime home"),

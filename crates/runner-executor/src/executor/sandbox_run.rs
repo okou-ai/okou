@@ -898,7 +898,11 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
                 .and_then(HomeImageLease::previous_storage),
         },
         telemetry,
-        PreparedRunInputs::new(controls, prepared_run_payload),
+        PreparedRunInputs::new(controls, prepared_run_payload).with_session_restore(
+            context,
+            params,
+            home_reuse_result,
+        ),
     )
     .await;
     if preparation != FreshPreparation::DiskReplacement && attempt.retry_inputs.is_some() {
@@ -1771,6 +1775,7 @@ pub(super) async fn replace_disk_full_sandbox(
     let home_full = diagnostics.is_some_and(super::diagnostics::home_is_clearly_full);
     let rootfs_full = diagnostics.is_some_and(super::diagnostics::rootfs_is_clearly_full);
     let reason = match (home_full, rootfs_full) {
+        _ if inputs.session_restore.is_some() => "session_restore_uncertain",
         (true, true) => "bootstrap_home_and_rootfs_disk_full",
         (true, false) => "bootstrap_home_disk_full",
         (false, true) => "bootstrap_rootfs_disk_full",
@@ -2022,7 +2027,6 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
         active_runs.attach_activity_reader(context.run_id, runtime_dir, reader)
     });
     let reuse_result = start.reuse_result;
-    let home_reuse_result = start.home_reuse_result;
     let previous_storage = start.prev_storage;
 
     let mut inputs = inputs;
@@ -2131,6 +2135,7 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
             StorageFingerprint::tainted(),
         );
     }
+    let (startup_report, home_reuse_result) = lifecycle.startup.unzip();
     PreparedSandboxAttempt {
         retry_inputs,
         outcome: ExecuteOutcome {
@@ -2142,8 +2147,8 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
             source_ip,
             network_log_session: Some(network_log_session),
             home_image: None,
-            home_reuse_result: lifecycle.startup_report.as_ref().map(|_| home_reuse_result),
-            startup_report: lifecycle.startup_report,
+            home_reuse_result,
+            startup_report,
             memory_published: agent_result.memory_published,
         },
     }
