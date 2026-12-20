@@ -1,5 +1,27 @@
 # Changelog
 
+## [11.48.0](https://github.com/okou-ai/okou/compare/cli-v11.47.6...cli-v11.48.0) (2026-12-20)
+
+
+### Features
+
+* **cli:** show personal subscription token usage ([#57927](https://github.com/okou-ai/okou/issues/57927)) ([87f905c](https://github.com/okou-ai/okou/commit/87f905cc8b28b0015f9646b4ede031365fb5a4a2))
+
+
+### Performance Improvements
+
+* **cli:** batch whoami permission metadata in the run account inventory ([#57932](https://github.com/okou-ai/okou/issues/57932)) ([9bf09cc](https://github.com/okou-ai/okou/commit/9bf09cc697c370ead39659fed66459aa91d68784))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.82.0
+    * @okouai/connectors bumped to 3.35.0
+    * @okouai/core bumped to 8.1007.0
+    * @okouai/pi-agent-runtime bumped to 1.59.10
+
 ## [11.47.6](https://github.com/okou-ai/okou/compare/cli-v11.47.5...cli-v11.47.6) (2026-12-20)
 
 

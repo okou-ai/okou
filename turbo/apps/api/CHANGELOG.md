@@ -11,6 +11,44 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.89.0](https://github.com/okou-ai/okou/compare/api-v3.88.1...api-v3.89.0) (2026-12-20)
+
+
+### Features
+
+* **cli:** show personal subscription token usage ([#57927](https://github.com/okou-ai/okou/issues/57927)) ([87f905c](https://github.com/okou-ai/okou/commit/87f905cc8b28b0015f9646b4ede031365fb5a4a2))
+* enable session output RPC by default for everyone ([#57930](https://github.com/okou-ai/okou/issues/57930)) ([84b25e1](https://github.com/okou-ai/okou/commit/84b25e14fa1b476ee08aca43c461712d38408d6d))
+* keep for you suggestions current with passive inner voice ([#57924](https://github.com/okou-ai/okou/issues/57924)) ([1c37c14](https://github.com/okou-ai/okou/commit/1c37c14d5df627f8deb041bcca8e20d164f0d574))
+* support public ipv4 relays and add the scoped beijing node ([#57918](https://github.com/okou-ai/okou/issues/57918)) ([a6ea65c](https://github.com/okou-ai/okou/commit/a6ea65c5216b4493709c32e7da51d1d07435f0b9))
+
+
+### Bug Fixes
+
+* **api:** remove okou chat options from global web run prompt ([#57923](https://github.com/okou-ai/okou/issues/57923)) ([4f93ea5](https://github.com/okou-ai/okou/commit/4f93ea54c0815a9fee3340f5dc0bc7e7a7501a1c))
+
+
+### Refactoring
+
+* **api:** rename home-backups endpoint to session-backups and drop backup-kind ([#57899](https://github.com/okou-ai/okou/issues/57899)) ([744f82e](https://github.com/okou-ai/okou/commit/744f82e3f1b51b6abd8c1970c02263ce28831ecd))
+
+
+### Performance Improvements
+
+* **api:** defer Worker schema fields and prefer ESM at startup ([#57921](https://github.com/okou-ai/okou/issues/57921)) ([e6b26fc](https://github.com/okou-ai/okou/commit/e6b26fc095347dea2565ce0edd5d6be2742211c1))
+* **api:** reuse bootstrap feature switches and prefetch new chat environments unconditionally ([#57904](https://github.com/okou-ai/okou/issues/57904)) ([d9d1852](https://github.com/okou-ai/okou/commit/d9d1852bb2cb8ed5cba0c9edca10555ea0b507b2))
+* **cli:** batch whoami permission metadata in the run account inventory ([#57932](https://github.com/okou-ai/okou/issues/57932)) ([9bf09cc](https://github.com/okou-ai/okou/commit/9bf09cc697c370ead39659fed66459aa91d68784))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.82.0
+    * @okouai/connectors bumped to 3.35.0
+    * @okouai/core bumped to 8.1007.0
+    * @okouai/db bumped to 3.45.0
+    * @okouai/pi-agent-runtime bumped to 1.59.10
+
 ## [3.88.1](https://github.com/okou-ai/okou/compare/api-v3.88.0...api-v3.88.1) (2026-12-20)
 
 

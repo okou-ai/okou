@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.178.0](https://github.com/okou-ai/okou/compare/android-v0.177.0...android-v0.178.0) (2026-12-20)
+
+
+### Features
+
+* **android:** support elicitation input status checks and structured Q&A receipts ([#57917](https://github.com/okou-ai/okou/issues/57917)) ([64465ad](https://github.com/okou-ai/okou/commit/64465adbd38447ab78aafb4ff34654181c0701e2))
+
+
+### Bug Fixes
+
+* **android:** enforce 403 eviction, coalescing refreshes, and realtime settings sync ([#57915](https://github.com/okou-ai/okou/issues/57915)) ([72c2a3e](https://github.com/okou-ai/okou/commit/72c2a3e268c721dbc5c8885af535d5daab4a5d0a))
+* **android:** set WebView MATCH_PARENT layout params and dark-mode Surface in authenticated web screen ([#57920](https://github.com/okou-ai/okou/issues/57920)) ([429f747](https://github.com/okou-ai/okou/commit/429f747045d374bf976f714241fff611f582571b))
+
+
+### Refactoring
+
+* **android:** extract :feature:updates module from :app ([#57910](https://github.com/okou-ai/okou/issues/57910)) ([7acc6a0](https://github.com/okou-ai/okou/commit/7acc6a0e6ccd8b394a93cba2cf1c4e458273bacd))
+
 ## [0.177.0](https://github.com/okou-ai/okou/compare/android-v0.176.0...android-v0.177.0) (2026-12-20)
 
 
