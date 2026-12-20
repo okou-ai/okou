@@ -712,6 +712,62 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             }
             assertNull(model.await { it.browse.data != null }.browse.failureRound)
         }
+
+    @Test
+    fun overlappingDirectoryRefreshQueuesTrailingReadForBrowseConnectedAndCustom() = runBlocking {
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
+            withMainModel(main = main) { fixture, model ->
+                val firstBrowse = CountDownLatch(1)
+                fixture.discoveryRequested = firstBrowse
+                val browseGate = CountDownLatch(1)
+                val connectedGate = CountDownLatch(1)
+                val customGate = CountDownLatch(1)
+                fixture.discoveryGate = browseGate
+                fixture.overviewReplyGate = connectedGate
+                fixture.customConnectorsReplyGate = customGate
+                try {
+                    model.setOpen(true)
+                    firstBrowse.awaitReady()
+                    withTimeout(5_000) {
+                        while (
+                            fixture.overviewRequests.get() < 1 ||
+                                fixture.customConnectorRequests.get() < 1
+                        ) {
+                            kotlinx.coroutines.delay(10)
+                        }
+                    }
+
+                    // Trigger an overlapping refresh while all three reads are active.
+                    model.enterDirectoryTab(ConnectorDirectoryScope.All)
+
+                    val secondBrowse = CountDownLatch(1)
+                    fixture.discoveryRequested = secondBrowse
+                    fixture.discoveryGate = null
+                    fixture.overviewReplyGate = null
+                    fixture.customConnectorsReplyGate = null
+                    browseGate.countDown()
+                    connectedGate.countDown()
+                    customGate.countDown()
+
+                    secondBrowse.awaitReady()
+                    withTimeout(5_000) {
+                        while (
+                            fixture.overviewRequests.get() < 2 ||
+                                fixture.customConnectorRequests.get() < 2
+                        ) {
+                            kotlinx.coroutines.delay(10)
+                        }
+                    }
+                    assertTrue(fixture.overviewRequests.get() >= 2)
+                    assertTrue(fixture.customConnectorRequests.get() >= 2)
+                } finally {
+                    browseGate.countDown()
+                    connectedGate.countDown()
+                    customGate.countDown()
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

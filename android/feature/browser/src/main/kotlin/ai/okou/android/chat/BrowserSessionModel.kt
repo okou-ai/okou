@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedTransportRetryDelayMillis
 import ai.okou.android.api.imageVersion
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isAllowedTransportUrl
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
@@ -190,10 +191,10 @@ class BrowserSessionModel(
 
     private fun refresh(threadId: String) {
         if (!cards.isVisible(threadId)) return
-        var sessionFailed = false
+        var accessCleared = false
         cards.launchCoalesced(
             key = threadId,
-            shouldContinue = { !sessionFailed && cards.isVisible(threadId) },
+            shouldContinue = { !accessCleared && cards.isVisible(threadId) },
         ) {
             mutable.update {
                 it + (threadId to (it[threadId] ?: Entry()).copy(reading = true, failed = false))
@@ -214,22 +215,23 @@ class BrowserSessionModel(
             } catch (error: ApiFailure) {
                 ensureActive()
                 val sessionFailure = error.isWorkspaceSessionFailure()
-                if (sessionFailure) cancelScreenshot(threadId)
+                val clearCached = sessionFailure || error.isAccessDeniedFailure()
+                if (clearCached) cancelScreenshot(threadId)
                 mutable.update {
                     it +
                         (threadId to
                             (it[threadId] ?: Entry()).copy(
-                                summary = it[threadId]?.summary.takeUnless { sessionFailure },
+                                summary = it[threadId]?.summary.takeUnless { clearCached },
                                 reading = false,
                                 failed = true,
-                                screenshot = it[threadId]?.screenshot.takeUnless { sessionFailure },
+                                screenshot = it[threadId]?.screenshot.takeUnless { clearCached },
                             ))
                 }
-                if (sessionFailure) {
-                    sessionFailed = true
+                if (clearCached) {
+                    accessCleared = true
                     cards.clearPending(threadId)
-                    onSessionFailure(error)
                 }
+                if (sessionFailure) onSessionFailure(error)
             }
         }
     }

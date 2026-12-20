@@ -265,6 +265,7 @@ internal class BankingTestServer(
 
     @Volatile var status = bankingStatusFixture()
     @Volatile var readStatus = 200
+    @Volatile var readErrorCode = "FORBIDDEN"
     @Volatile var mutationStatus = 200
     @Volatile var applyBeforeFailure = false
     @Volatile var connectUrl = "https://connect.finicity.com/fixture"
@@ -285,7 +286,7 @@ internal class BankingTestServer(
                         beforeRead()
                         if (readStatus != 200) {
                             return jsonResponse(
-                                    """{"error":{"code":"FORBIDDEN","message":"Unavailable"}}""",
+                                    """{"error":{"code":"$readErrorCode","message":"Unavailable"}}""",
                                 )
                                 .setResponseCode(readStatus)
                         }

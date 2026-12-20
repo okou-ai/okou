@@ -39,7 +39,7 @@ interface ArtifactCatalogCache {
 
     suspend fun loadWorkflowResources(threadId: String): ConfirmedWorkflowResources?
 
-    suspend fun saveWorkflowResources(threadId: String, data: ConfirmedWorkflowResources)
+    suspend fun saveWorkflowResources(threadId: String, data: ConfirmedWorkflowResources?)
 
     suspend fun deleteRelatedResources(threadId: String?)
 }

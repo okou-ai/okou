@@ -345,4 +345,35 @@ class BrowserSessionModelTest {
             collector.cancel()
         }
     }
+
+    @Test
+    fun nonAuthorization403ClearsSummaryAndStopsPendingInvalidationsWithoutSessionFailure() {
+        val changes = MutableSharedFlow<ChatChanges>()
+        val failures = mutableListOf<ApiFailure>()
+        val held =
+            blockingDispatcher(holdAttempt = 2) { attempt ->
+                if (attempt == 2) {
+                    httpStatusResponse(403)
+                        .setBody("""{"error":{"code":"ACCESS_DENIED","message":"Forbidden"}}""")
+                } else sessionResponse()
+            }
+        withModelServer(
+            dispatcher = held.dispatcher,
+            changes = changes,
+            onSessionFailure = { failures.add(it) },
+            onFinally = held.release::countDown,
+        ) { _, model, _ ->
+            model.activate(BROWSER_TEST_THREAD)
+            model.awaitEntry { it.summary != null }
+            changes.emit(ChatChanges(browserSessionThreads = setOf(BROWSER_TEST_THREAD)))
+            held.entered.await()
+            changes.emit(ChatChanges(resync = true))
+            held.release.countDown()
+            model.awaitEntry { it.failed }
+            runCurrent()
+            assertNull(model.state.value[BROWSER_TEST_THREAD]?.summary)
+            assertTrue(failures.isEmpty())
+            assertEquals(2, held.reads.get())
+        }
+    }
 }

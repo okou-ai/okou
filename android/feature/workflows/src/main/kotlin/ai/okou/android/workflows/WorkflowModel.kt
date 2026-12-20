@@ -538,38 +538,47 @@ class WorkflowModel(
         failure: (WorkflowReadFailure) -> Unit,
         finished: () -> Unit = {},
     ) {
-        if (range.job?.isActive == true) return
+        if (range.job?.isActive == true) {
+            range.pendingRefresh = true
+            return
+        }
+        range.pendingRefresh = false
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 started()
                 try {
-                    retryReads(failure) {
-                        val attempt = WorkflowRangeAttempt(++readSequence)
-                        range.pending = attempt
-                        val result =
-                            try {
-                                read(fetch)
-                            } finally {
-                                if (range.pending === attempt) range.pending = null
-                            }
-                        if (!authorized()) return@retryReads null
-                        val error = result.exceptionOrNull()
-                        when {
-                            error?.isAccessDeniedFailure() == true -> {
-                                range.receipt = null
-                                denied()
-                                null
-                            }
-                            error != null -> error
-                            else -> {
-                                range.receipt =
-                                    TimedMemorySnapshot(attempt.sequence, readClock.markNow())
-                                receive(result.getOrThrow(), attempt.updates)
-                                null
+                    do {
+                        range.pendingRefresh = false
+                        retryReads(failure) {
+                            val attempt = WorkflowRangeAttempt(++readSequence)
+                            range.pending = attempt
+                            val result =
+                                try {
+                                    read(fetch)
+                                } finally {
+                                    if (range.pending === attempt) range.pending = null
+                                }
+                            if (!authorized()) return@retryReads null
+                            val error = result.exceptionOrNull()
+                            when {
+                                error?.isAccessDeniedFailure() == true -> {
+                                    range.pendingRefresh = false
+                                    range.receipt = null
+                                    denied()
+                                    null
+                                }
+                                error != null -> error
+                                else -> {
+                                    range.receipt =
+                                        TimedMemorySnapshot(attempt.sequence, readClock.markNow())
+                                    receive(result.getOrThrow(), attempt.updates)
+                                    null
+                                }
                             }
                         }
-                    }
+                    } while (isActive && authorized() && range.pendingRefresh)
                 } finally {
+                    if (range.job === currentCoroutineContext()[Job]) range.job = null
                     if (isActive) finished()
                 }
             }
@@ -1179,6 +1188,7 @@ private class WorkflowRangeRead {
 
     var job: Job? = null
     var pending: WorkflowRangeAttempt? = null
+    var pendingRefresh = false
 
     fun isNewerThan(sequence: Long): Boolean = (receipt?.value ?: 0L) > sequence
 
@@ -1186,6 +1196,7 @@ private class WorkflowRangeRead {
         job?.cancel()
         job = null
         pending = null
+        pendingRefresh = false
     }
 
     fun invalidate() {

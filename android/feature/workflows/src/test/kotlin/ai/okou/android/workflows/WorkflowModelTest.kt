@@ -857,6 +857,31 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertNull(ui.detail)
         assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
     }
+
+    @Test
+    fun overlappingCatalogRefreshQueuesTrailingReadInsteadOfDroppingIt() = workflowTest {
+        val firstCatalog = CompletableDeferred<List<WorkflowSummary>>()
+        val updatedSummary = service.summary.copy(displayName = "Updated daily brief")
+        var reads = 0
+        service.catalogRead = {
+            reads++
+            if (reads == 1) firstCatalog.await() else listOf(updatedSummary)
+        }
+
+        showDirectory()
+        assertEquals(1, reads)
+
+        // Navigating into detail and back while the first catalog read is still in flight triggers
+        // an overlapping refresh(directoryScopes) that must run one trailing catalog read.
+        model.select(workflowId)
+        model.select(null)
+        runCurrent()
+        assertEquals(1, reads)
+
+        completeAndRun(firstCatalog, summaryList)
+        assertEquals(2, reads)
+        assertEquals(listOf(updatedSummary.toCatalogItem()), ui.catalog)
+    }
 }
 
 internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {

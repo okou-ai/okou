@@ -202,7 +202,7 @@ class FeatureSwitchSettingsTest {
             notices = notices,
             effective = effective,
         ) { api, fixture, model ->
-            fixture.featureWriteStatus = 403
+            fixture.featureWriteStatus = 400
             model.toggle("futureFeature", false)
             model.state.first {
                 it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
@@ -280,6 +280,25 @@ class FeatureSwitchSettingsTest {
                 assertFalse(effective.last().getValue("futureFeature"))
                 assertTrue("futureFeature" in api.service.featureSwitches().enabled)
             }
+        }
+    }
+
+    @Test
+    fun write403EvictsCatalogAndPreventsStaleReentryRetention() = runTest {
+        val notices = mutableListOf<SettingsNotice>()
+        withFeatureSwitches(
+            enabled = listOf("_debug", "futureFeature"),
+            notices = notices,
+        ) { _, fixture, model ->
+            fixture.featureWriteStatus = 403
+            model.toggle("futureFeature", false)
+            val evicted =
+                model.state.first {
+                    it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
+                }
+            assertNull(evicted.catalog.value)
+            assertTrue(evicted.catalog.unavailable)
+            assertEquals(1, fixture.labReads.get())
         }
     }
 

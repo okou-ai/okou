@@ -406,12 +406,13 @@ class BuiltInToolsCatalogCacheTest {
                 reload = false,
                 trigger = ::reforeground,
             )
+            assertNull(m.ui.record)
             assertNull(m.ui.settingsCatalogRefreshFailure)
             catalogError = null
             reforeground()
-            val _ = m.state.first { it.options != null }
+            val _ = m.state.first { it.options != null && it.record != null }
             writeError = http(403)
-            m.select("gpt-test")
+            m.select("claude-test")
             val rolledBack = m.state.first { it.saveFeedback != null }
             assertNotNull(rolledBack.options)
             assertEquals(DefaultModelNotice.SaveRolledBack, rolledBack.saveFeedback?.value)
@@ -435,6 +436,7 @@ class BuiltInToolsCatalogCacheTest {
                 m.showSettings(null)
             }
             checkCatalogError(403, expectedAuth = true, unavailable = true) { m.showSettings(null) }
+            assertNull(m.ui.record)
         }
     }
 

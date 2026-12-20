@@ -71,6 +71,7 @@ data class WorkflowResourcesState(
     val readStart: TimeMark? = null,
     val syncingStale: Boolean = false,
     val failed: Boolean = false,
+    val denied: Boolean = false,
     val confirmedIds: Set<String>? = null,
     val refreshFailure: ArtifactRefreshFailure? = null,
 )

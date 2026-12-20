@@ -241,7 +241,25 @@ class FeatureSwitchSettings(
                     if (!authorized()) return@launch
                     onSessionFailure(error)
                     if (!authorized()) return@launch
-                    mutable.update { it.copy(pending = null) }
+                    val denied = error.isAccessDeniedFailure()
+                    if (denied) {
+                        confirmedAt = null
+                        refreshAfterWrite = false
+                    }
+                    mutable.update {
+                        it.copy(
+                            pending = null,
+                            catalog =
+                                if (denied) {
+                                    it.catalog.copy(
+                                        value = null,
+                                        unavailable = true,
+                                        refreshing = false,
+                                        initialReadStartedAt = null,
+                                    )
+                                } else it.catalog,
+                        )
+                    }
                     notice(SettingsNotice.FeatureSwitchSaveFailed)
                 } finally {
                     if (writeJob === currentCoroutineContext()[Job]) {

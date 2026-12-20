@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import java.util.concurrent.atomic.AtomicLong
@@ -266,12 +267,14 @@ class RemoteDeviceActionModel(
 
     private fun refreshDirectory() {
         if (!scope.isActive) return
+        var accessDenied = false
         directoryReads.launchCoalesced(
             key = Unit,
-            shouldContinue = { hasVisibleRequest() },
+            shouldContinue = { !accessDenied && hasVisibleRequest() },
         ) {
             mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) }
             val epoch = directoryEpoch.incrementAndGet()
+            var clearCached = false
             val directory =
                 try {
                     readWithBoundedRetry({ scope.isActive && hasVisibleRequest() }) {
@@ -279,19 +282,31 @@ class RemoteDeviceActionModel(
                     }
                 } catch (failure: ApiFailure) {
                     ensureActive()
+                    clearCached =
+                        failure.isAccessDeniedFailure() || failure.isWorkspaceSessionFailure()
+                    if (clearCached) {
+                        accessDenied = true
+                        directoryReads.clearPending(Unit)
+                    }
                     reportSessionFailure(failure)
                     null
                 }
             ensureActive()
-            val readAgain = isActive && directoryReads.hasPending(Unit) && hasVisibleRequest()
+            val readAgain =
+                !clearCached && isActive && directoryReads.hasPending(Unit) && hasVisibleRequest()
             val now = clock.now()
             mutable.update { snapshot ->
                 val current = epoch >= snapshot.lastPublishedEpoch
                 val devices =
-                    if (directory != null && current) directory.devices.associateBy { it.id }
-                    else snapshot.devices
+                    when {
+                        !current -> snapshot.devices
+                        clearCached -> emptyMap()
+                        directory != null -> directory.devices.associateBy { it.id }
+                        else -> snapshot.devices
+                    }
                 val nextEpoch =
-                    if (directory != null && current) epoch else snapshot.lastPublishedEpoch
+                    if ((directory != null || clearCached) && current) epoch
+                    else snapshot.lastPublishedEpoch
                 val status =
                     when {
                         readAgain -> DirectoryStatus.Loading
@@ -311,11 +326,13 @@ class RemoteDeviceActionModel(
 
     private fun refreshBatchSwitch() {
         if (!scope.isActive) return
+        var accessDenied = false
         batchSwitchReads.launchCoalesced(
             key = Unit,
-            shouldContinue = { hasVisibleBatchRequest() },
+            shouldContinue = { !accessDenied && hasVisibleBatchRequest() },
         ) {
             mutable.update { it.copy(batchSwitchStatus = DirectoryStatus.Loading) }
+            var clearCached = false
             val enabled =
                 try {
                     readWithBoundedRetry({ scope.isActive && hasVisibleBatchRequest() }) {
@@ -323,12 +340,21 @@ class RemoteDeviceActionModel(
                     }
                 } catch (failure: ApiFailure) {
                     ensureActive()
+                    clearCached =
+                        failure.isAccessDeniedFailure() || failure.isWorkspaceSessionFailure()
+                    if (clearCached) {
+                        accessDenied = true
+                        batchSwitchReads.clearPending(Unit)
+                    }
                     reportSessionFailure(failure)
                     null
                 }
             ensureActive()
             val readAgain =
-                isActive && batchSwitchReads.hasPending(Unit) && hasVisibleBatchRequest()
+                !clearCached &&
+                    isActive &&
+                    batchSwitchReads.hasPending(Unit) &&
+                    hasVisibleBatchRequest()
             mutable.update { snapshot ->
                 val status =
                     when {
@@ -338,7 +364,7 @@ class RemoteDeviceActionModel(
                         else -> DirectoryStatus.Ready
                     }
                 snapshot.copy(
-                    batchesEnabled = enabled ?: snapshot.batchesEnabled,
+                    batchesEnabled = if (clearCached) null else enabled ?: snapshot.batchesEnabled,
                     batchSwitchStatus = status,
                 )
             }
@@ -415,7 +441,18 @@ class RemoteDeviceActionModel(
                         try {
                             refreshDirectoryNow()
                         } catch (readFailure: ApiFailure) {
-                            if (directoryReads.hasJob(Unit) && hasVisibleRequest()) {
+                            val clearCached =
+                                readFailure.isAccessDeniedFailure() ||
+                                    readFailure.isWorkspaceSessionFailure()
+                            if (clearCached) {
+                                directoryReads.clearPending(Unit)
+                                mutable.update {
+                                    it.copy(
+                                        devices = emptyMap(),
+                                        directoryStatus = DirectoryStatus.Failed,
+                                    )
+                                }
+                            } else if (directoryReads.hasJob(Unit) && hasVisibleRequest()) {
                                 directoryReads.requestPending(Unit)
                             } else {
                                 mutable.update { it.copy(directoryStatus = DirectoryStatus.Failed) }

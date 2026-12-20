@@ -14,6 +14,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
+import ai.okou.android.monotonicTimeSource
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.push.AndroidNotificationReconciler
 import ai.okou.android.settings.ModelEffort
@@ -1686,7 +1687,9 @@ class ChatListModel(
                 listReadFailure =
                     previous.listReadFailure?.takeIf { it == ChatListReadFailure.Retrying },
                 listReadStartedAt = previous.listReadStartedAt ?: wallMillis(),
-                listSkeletonStartedAt = previous.listSkeletonStartedAt ?: markContentReadStart(),
+                listSkeletonStartedAt =
+                    previous.listSkeletonStartedAt
+                        ?: markContentReadStart(monotonicTimeSource(monotonicMillis)),
             )
         try {
             // A normal catch-up still needs the sort event. Resume can
@@ -1989,7 +1992,7 @@ class ChatListModel(
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent()
-                onFailure(error)
+                if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
             } finally {
                 if (draftIndexRead === read) draftIndexRead = null
             }
@@ -2037,7 +2040,8 @@ class ChatListModel(
                 // Write verification can take over the active indicator read during backoff.
                 indicatorsReadStartedAt = previous.indicatorsReadStartedAt ?: wallMillis(),
                 indicatorsSkeletonStartedAt =
-                    previous.indicatorsSkeletonStartedAt ?: markContentReadStart(),
+                    previous.indicatorsSkeletonStartedAt
+                        ?: markContentReadStart(monotonicTimeSource(monotonicMillis)),
             )
         indicatorsJob = viewModelScope.launch {
             var verifyInvalidatedCursors = false

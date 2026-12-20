@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -186,7 +187,9 @@ class MemberConfirmationElicitationModelTest {
             model.activate(request)
             backend.onRead = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
             model.loadMemberConfirmation(request)
+            advanceTimeBy(6_000L)
             runCurrent()
+            assertEquals(3, backend.reads.size)
             assertEquals(MemberConfirmationState.LoadFailed, card().memberConfirmation)
 
             backend.onRead = { _, _ -> throw ApiFailure.Http(401, null, null, null) }
@@ -833,6 +836,116 @@ class MemberConfirmationElicitationModelTest {
                         Json.parseToJsonElement(postRequest.body.readUtf8()),
                     )
                 }
+        }
+    }
+
+    @Test
+    fun loadMemberConfirmationRetriesTransientFailureBeforeSucceeding() = runWithModel {
+        var attempts = 0
+        val loaded = memberPayload()
+        backend.onRead = { _, _ ->
+            attempts++
+            if (attempts == 1) throw ApiFailure.Http(503, null, null, null)
+            MemberConfirmationForm.Pending(
+                loaded,
+                MemberConfirmationTestToken,
+                MemberConfirmationSource.Okou,
+            )
+        }
+        model.activate(request)
+        model.loadMemberConfirmation(request)
+        runCurrent()
+        assertEquals(1, attempts)
+        assertEquals(MemberConfirmationState.Loading, card().memberConfirmation)
+
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertEquals(2, attempts)
+        val pending = card().memberConfirmation as MemberConfirmationState.Pending
+        assertEquals(loaded, pending.payload)
+    }
+
+    @Test
+    fun forbidden403MarksConfirmationUnavailableAndClosesEditorAcrossLoadRespondAndReconcile() {
+        val formPayload =
+            memberPayload(
+                fields = """"reason":{"type":"string","title":"Reason"}""",
+                required = """"reason"""",
+            )
+        // Load 403 -> Unavailable
+        runWithModel {
+            backend.onRead = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
+            model.activate(request)
+            model.loadMemberConfirmation(request)
+            runCurrent()
+            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
+        }
+        // Reverify 403 -> Unavailable + closes editor + drops Pending token
+        runWithModel {
+            backend.onRead = { _, _ ->
+                MemberConfirmationForm.Pending(
+                    formPayload,
+                    MemberConfirmationTestToken,
+                    MemberConfirmationSource.Okou,
+                )
+            }
+            backend.onReverify = { throw ApiFailure.Http(403, null, null, null) }
+            model.activate(request)
+            model.loadMemberConfirmation(request)
+            runCurrent()
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("approved"))
+            model.submit(request)
+            runCurrent()
+            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
+            assertNull(card().editor)
+        }
+        // Answer 403 -> Unavailable + closes editor
+        runWithModel {
+            backend.onRead = { _, _ ->
+                MemberConfirmationForm.Pending(
+                    formPayload,
+                    MemberConfirmationTestToken,
+                    MemberConfirmationSource.Provider,
+                )
+            }
+            backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(403, null, null, null) }
+            model.activate(request)
+            model.loadMemberConfirmation(request)
+            runCurrent()
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("approved"))
+            model.submit(request)
+            runCurrent()
+            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
+            assertNull(card().editor)
+        }
+        // Reconcile 403 after 409 -> Unavailable + closes editor
+        runWithModel {
+            var reads = 0
+            backend.onRead = { _, _ ->
+                reads++
+                if (reads == 1) {
+                    MemberConfirmationForm.Pending(
+                        formPayload,
+                        MemberConfirmationTestToken,
+                        MemberConfirmationSource.Provider,
+                    )
+                } else {
+                    throw ApiFailure.Http(403, null, null, null)
+                }
+            }
+            backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(409, null, null, null) }
+            model.activate(request)
+            model.loadMemberConfirmation(request)
+            runCurrent()
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("approved"))
+            model.submit(request)
+            runCurrent()
+            assertEquals(2, reads)
+            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
+            assertNull(card().editor)
         }
     }
 }

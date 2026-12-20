@@ -269,6 +269,128 @@ class ChatResourcesRefreshTest {
             }
         }
 
+    @Test
+    fun workflowResources403ClearsMemoryAndPersistedCacheWithoutFabricatingEmptySnapshot() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ArtifactsTestApi().use { api ->
+                    val savedWorkflows = mutableListOf<ConfirmedWorkflowResources?>()
+                    var storedWorkflows: ConfirmedWorkflowResources? = null
+                    val cache =
+                        object : ArtifactCatalogCache {
+                            override suspend fun loadArtifactCatalog(threadId: String) = null
+
+                            override suspend fun saveArtifactCatalog(
+                                threadId: String,
+                                snapshot: ConfirmedArtifactCatalog,
+                                appendedTo: ConfirmedArtifactCatalog?,
+                            ) = Unit
+
+                            override suspend fun deleteArtifactCatalog(threadId: String?) = Unit
+
+                            override suspend fun loadRelatedResources(threadId: String) = null
+
+                            override suspend fun saveRelatedResources(
+                                threadId: String,
+                                data: ConfirmedRelatedChats?,
+                            ) = Unit
+
+                            override suspend fun loadWorkflowResources(threadId: String) =
+                                storedWorkflows
+
+                            override suspend fun saveWorkflowResources(
+                                threadId: String,
+                                data: ConfirmedWorkflowResources?,
+                            ) {
+                                savedWorkflows += data
+                                storedWorkflows = data
+                            }
+
+                            override suspend fun deleteRelatedResources(threadId: String?) = Unit
+                        }
+                    val model =
+                        ArtifactCatalogModel(api.artifacts, cache = cache) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("artifactCatalog", model)
+                    val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
+                    model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf("referenced-workflow"))
+                    model.setActive(true, query)
+                    model.awaitConfirmedResources(query)
+                    assertNotNull(storedWorkflows)
+                    assertEquals(1, savedWorkflows.size)
+
+                    api.commandResponse = { request ->
+                        if (request.requestUrl?.encodedPath == "/api/workflows") {
+                            MockResponse().setResponseCode(403)
+                        } else null
+                    }
+                    model.setActive(false)
+                    model.setActive(true, query)
+                    val denied = model.observeCatalog(query).first { it.workflows.denied }
+                    runCurrent()
+                    assertNull(denied.workflows.confirmed)
+                    assertFalse(denied.workflows.failed)
+                    assertNull(storedWorkflows)
+                    assertNull(savedWorkflows.last())
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun unauthorizedArtifactCatalogBlocksNewReadsAndIgnoresLateResponses() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ArtifactsTestApi().use { api ->
+                    var authorized = true
+                    val started = Channel<Unit>(1)
+                    val released = Channel<Unit>(1)
+                    val release = CountDownLatch(1)
+                    var catalogRequests = 0
+                    api.commandResponse = { request ->
+                        if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
+                            catalogRequests++
+                            started.trySend(Unit)
+                            check(release.await(8, TimeUnit.SECONDS))
+                            released.trySend(Unit)
+                        }
+                        null
+                    }
+                    try {
+                        val model =
+                            ArtifactCatalogModel(api.artifacts, authorized = { authorized }) {
+                                throw AssertionError("Unexpected session failure", it)
+                            }
+                        owners.put("artifactCatalog", model)
+                        val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
+                        model.setActive(true, query)
+                        started.receive()
+                        authorized = false
+                        release.countDown()
+                        released.receive()
+                        runCurrent()
+                        assertNull(model.observeCatalog(query).value.page)
+                        model.setActive(false)
+                        model.setActive(true, query)
+                        runCurrent()
+                        assertEquals(1, catalogRequests)
+                    } finally {
+                        release.countDown()
+                    }
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
     private suspend fun TestScope.withResources(
         verify:
             suspend (

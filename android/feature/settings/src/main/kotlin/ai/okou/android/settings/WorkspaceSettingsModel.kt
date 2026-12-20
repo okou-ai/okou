@@ -23,11 +23,13 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -142,6 +144,12 @@ data class WorkspaceSettingsState(
     val actionFailures: List<FeedbackReceipt<SettingsNotice>> = emptyList(),
 )
 
+data class WorkspaceSettingsRealtimeInvalidation(
+    val billing: Boolean = false,
+    val runModels: Boolean = false,
+    val resync: Boolean = false,
+)
+
 /** Lives with the authorized workspace. Reading settings never participates in startup. */
 class WorkspaceSettingsModel(
     private val service: WorkspaceSettingsService,
@@ -156,6 +164,7 @@ class WorkspaceSettingsModel(
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
     onFeedSourcesChanged: () -> Unit = {},
     private val workspaceFeatureSwitches: WorkspaceFeatureSwitches? = null,
+    realtimeInvalidations: Flow<WorkspaceSettingsRealtimeInvalidation> = emptyFlow(),
 ) : ViewModel() {
     private val mutable =
         MutableStateFlow(WorkspaceSettingsState(showWorkspaceCredits = initialWorkspaceAdmin))
@@ -187,6 +196,7 @@ class WorkspaceSettingsModel(
                 ::reportActionFailure,
                 nowMillis = nowMillis,
                 onFeedSourcesChanged = onFeedSourcesChanged,
+                clock = monotonicTimeSource(monotonicMillis),
             )
         }
     val defaultModel =
@@ -197,6 +207,7 @@ class WorkspaceSettingsModel(
             defaultModelStore,
             authorized,
             nowMillis = nowMillis,
+            clock = monotonicTimeSource(monotonicMillis),
         ) {
             reportSessionFailure(it, fromDefaultModel = true)
         }
@@ -298,7 +309,9 @@ class WorkspaceSettingsModel(
     private var accountsRead: Job? = null
     private var accountsRefreshRequested = false
     private var usagePackRead: Job? = null
+    private var usagePackRefreshRequested = false
     private var workspaceCreditsRead: Job? = null
+    private var workspaceCreditsRefreshRequested = false
     private var conversationOptionsRead: Job? = null
     private var settingsDebugRefreshedForVisit = false
     private var conversationDebugRefreshedForVisit = false
@@ -312,6 +325,11 @@ class WorkspaceSettingsModel(
     private val resettingJobs = mutableMapOf<String, Job>()
 
     init {
+        viewModelScope.launch {
+            realtimeInvalidations.collect { invalidation ->
+                handleRealtimeInvalidation(invalidation)
+            }
+        }
         workspaceFeatureSwitches?.let { shared ->
             viewModelScope.launch {
                 shared.snapshot
@@ -380,6 +398,8 @@ class WorkspaceSettingsModel(
         }
         if (destination != SettingsDestination.CreditBalance) {
             creditFailureReported = false
+            usagePackRefreshRequested = false
+            workspaceCreditsRefreshRequested = false
             mutable.update { it.copy(creditRefreshFailure = null) }
             usagePackRead?.cancel()
             workspaceCreditsRead?.cancel()
@@ -543,6 +563,27 @@ class WorkspaceSettingsModel(
         job.start()
     }
 
+    private fun handleRealtimeInvalidation(invalidation: WorkspaceSettingsRealtimeInvalidation) {
+        if (!authorized()) return
+        val billing = invalidation.billing || invalidation.resync
+        val runModels = invalidation.runModels || invalidation.resync
+        if (!billing && !runModels) return
+        if (billing) {
+            if (canRead() && visible == SettingsDestination.CreditBalance) {
+                refreshUsagePack(forceRefresh = true)
+                refreshWorkspaceCredits(forceRefresh = true)
+            }
+            builtInTools?.refresh()
+        }
+        if (billing || runModels) {
+            if (canRead() && visible == SettingsDestination.ModelAccounts) {
+                refreshAccounts(forceRefresh = true)
+            }
+            defaultModel.invalidateRealtime()
+            modelUsage.refreshIfVisible()
+        }
+    }
+
     private fun refresh() {
         if (!canRead()) return
         refreshAccounts()
@@ -552,8 +593,12 @@ class WorkspaceSettingsModel(
         }
     }
 
-    private fun refreshUsagePack() {
-        if (usagePackRead?.isActive == true) return
+    private fun refreshUsagePack(forceRefresh: Boolean = false) {
+        if (usagePackRead?.isActive == true) {
+            if (forceRefresh) usagePackRefreshRequested = true
+            return
+        }
+        usagePackRefreshRequested = false
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
@@ -563,19 +608,32 @@ class WorkspaceSettingsModel(
                         service::usagePackCredits,
                         { mutable.value.usagePack },
                         onCachedFailure = ::reportCreditRefreshFailure,
+                        onAccessDenied = { usagePackRefreshRequested = false },
                     ) { data ->
                         mutable.update { it.copy(usagePack = data) }
                     }
                 } finally {
-                    if (usagePackRead === currentCoroutineContext()[Job]) usagePackRead = null
+                    if (usagePackRead === currentCoroutineContext()[Job]) {
+                        usagePackRead = null
+                        val rerun =
+                            usagePackRefreshRequested &&
+                                canRead() &&
+                                visible == SettingsDestination.CreditBalance
+                        usagePackRefreshRequested = false
+                        if (rerun) refreshUsagePack()
+                    }
                 }
             }
         usagePackRead = job
         job.start()
     }
 
-    private fun refreshWorkspaceCredits() {
-        if (workspaceCreditsRead?.isActive == true) return
+    private fun refreshWorkspaceCredits(forceRefresh: Boolean = false) {
+        if (workspaceCreditsRead?.isActive == true) {
+            if (forceRefresh) workspaceCreditsRefreshRequested = true
+            return
+        }
+        workspaceCreditsRefreshRequested = false
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
@@ -589,12 +647,20 @@ class WorkspaceSettingsModel(
                         { mutable.value.workspaceCredits },
                         onCachedFailure = ::reportCreditRefreshFailure,
                         beforeFetch = ::confirmWorkspaceCreditAccess,
+                        onAccessDenied = { workspaceCreditsRefreshRequested = false },
                     ) { data ->
                         mutable.update { it.copy(workspaceCredits = data) }
                     }
                 } finally {
-                    if (workspaceCreditsRead === currentCoroutineContext()[Job])
+                    if (workspaceCreditsRead === currentCoroutineContext()[Job]) {
                         workspaceCreditsRead = null
+                        val rerun =
+                            workspaceCreditsRefreshRequested &&
+                                canRead() &&
+                                visible == SettingsDestination.CreditBalance
+                        workspaceCreditsRefreshRequested = false
+                        if (rerun) refreshWorkspaceCredits()
+                    }
                 }
             }
         workspaceCreditsRead = job
@@ -628,13 +694,17 @@ class WorkspaceSettingsModel(
         return admin
     }
 
-    private fun refreshAccounts() {
+    private fun refreshAccounts(forceRefresh: Boolean = false) {
         if (visible != SettingsDestination.ModelAccounts) return
         if (mutable.value.switching.isNotEmpty() || mutable.value.resetting.isNotEmpty()) {
             accountsRefreshRequested = true
             return
         }
-        if (accountsRead?.isActive == true) return
+        if (accountsRead?.isActive == true) {
+            if (forceRefresh) accountsRefreshRequested = true
+            return
+        }
+        accountsRefreshRequested = false
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
@@ -657,11 +727,22 @@ class WorkspaceSettingsModel(
                         },
                         { mutable.value.accounts },
                         onConfirmed = ::reconcilePendingResetKeys,
+                        onAccessDenied = { accountsRefreshRequested = false },
                     ) { data ->
                         mutable.update { it.copy(accounts = data) }
                     }
                 } finally {
-                    if (accountsRead === currentCoroutineContext()[Job]) accountsRead = null
+                    if (accountsRead === currentCoroutineContext()[Job]) {
+                        accountsRead = null
+                        val rerun =
+                            accountsRefreshRequested &&
+                                canRead() &&
+                                visible == SettingsDestination.ModelAccounts &&
+                                mutable.value.switching.isEmpty() &&
+                                mutable.value.resetting.isEmpty()
+                        accountsRefreshRequested = false
+                        if (rerun) refreshAccounts()
+                    }
                 }
             }
         accountsRead = job
@@ -889,6 +970,7 @@ class WorkspaceSettingsModel(
         onCachedFailure: () -> Unit = {},
         beforeFetch: (suspend () -> Boolean)? = null,
         onConfirmed: (T) -> Unit = {},
+        onAccessDenied: () -> Unit = {},
         publish: (SettingsRead<T>) -> Unit,
     ) {
         val token = Any()
@@ -899,7 +981,9 @@ class WorkspaceSettingsModel(
                 (if (before.initialFailure) SettingsRead() else before).copy(
                     refreshing = before.isStale(nowMillis()),
                     initialReadStartedAt =
-                        if (before.value == null) markContentReadStart() else null,
+                        if (before.value == null)
+                            markContentReadStart(monotonicTimeSource(monotonicMillis))
+                        else null,
                 ),
             )
             var checkAccess = beforeFetch
@@ -931,7 +1015,10 @@ class WorkspaceSettingsModel(
                 if (!authorized()) return
                 val current = state()
                 val accessDenied = error is ApiFailure.Http && error.status == 403
-                if (accessDenied) cache?.save(identity, resource.cacheKey, serializer, null)
+                if (accessDenied) {
+                    onAccessDenied()
+                    cache?.save(identity, resource.cacheKey, serializer, null)
+                }
                 val value = current.value.takeUnless { accessDenied }
                 val refreshFailure =
                     if (
@@ -984,6 +1071,8 @@ class WorkspaceSettingsModel(
     private fun synchronizeAfterSessionFailure() {
         if (authorized()) return
         accountsRefreshRequested = false
+        usagePackRefreshRequested = false
+        workspaceCreditsRefreshRequested = false
         settingsDebugRefreshedForVisit = false
         conversationDebugRefreshedForVisit = false
         val retiringRestore = restore

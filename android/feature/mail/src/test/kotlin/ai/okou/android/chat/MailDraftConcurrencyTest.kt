@@ -248,6 +248,56 @@ class MailDraftConcurrencyTest {
             assertEquals(listOf(firstMailId, secondMailId), deletes)
         }
 
+    @Test
+    fun forbidden403EvictsSwitchesAndDraftCacheWithoutRequestingReadback() =
+        runMailDraftTest { store ->
+            var switchStatus403 = false
+            val reads = mutableListOf<String>()
+            val draft = mailDraft("Protected draft")
+            val service =
+                mailDraftService(
+                    get = { id ->
+                        reads += id
+                        draft
+                    },
+                    send = { throw ApiFailure.Http(403, null, null, null) },
+                )
+            val model =
+                createModel(
+                    store,
+                    service,
+                    switches = {
+                        if (switchStatus403) throw ApiFailure.Http(403, null, null, null)
+                        setOf("mailBatchSend", "mailBounceStatus")
+                    },
+                )
+
+            model.observeSwitches()
+            model.activate(listOf(firstMailId))
+            advanceUntilIdle()
+            assertEquals(true, model.switches.value.batchEnabled)
+            assertTrue(model.switches.value.bounceEnabled)
+            assertEquals(draft, model.state.value[firstMailId]?.draft)
+
+            switchStatus403 = true
+            model.onChatChanges(ChatChanges(resync = true))
+            advanceUntilIdle()
+            assertNull(model.switches.value.batchEnabled)
+            assertTrue(model.switches.value.failed)
+
+            val check = model.confirmBatchSendEnabled()
+            assertEquals(MailDraftModel.BatchSendSwitchCheck.Failed, check)
+            assertNull(model.switches.value.batchEnabled)
+
+            val readsBeforeSend = reads.size
+            model.send(firstMailId, draft)
+            advanceUntilIdle()
+            // Preflight get + send 403: no follow-up readback, draft evicted, unavailable set.
+            assertEquals(readsBeforeSend + 1, reads.size)
+            assertNull(model.state.value[firstMailId]?.draft)
+            assertTrue(model.state.value[firstMailId]?.unavailable == true)
+        }
+
     private fun runMailDraftTest(block: suspend TestScope.(ViewModelStore) -> Unit) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()

@@ -1093,7 +1093,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val visitThreadId = visit.threadId ?: query.chatThreadId
         if (visitThreadId != null && visitThreadId in catalog.historyUnavailableThreads) return
         if (
-            !catalog.active ||
+            !catalog.isAuthorized() ||
+                !catalog.active ||
                 !catalog.foreground ||
                 previewVisit !== visit ||
                 previewPageJob?.isActive == true
@@ -1103,8 +1104,12 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (!visit.beginAppend()) return
         previewPageJob = scope.launch {
             try {
-                val page = retryArtifactOperation { service.page(query, cursor) }
+                val page =
+                    retryArtifactOperation(canRetry = catalog::isAuthorized) {
+                        service.page(query, cursor)
+                    }
                 currentCoroutineContext().ensureActive()
+                if (!catalog.isAuthorized()) return@launch
                 visit.receive(page)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1708,7 +1713,13 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     private fun readPreview(id: String, refresh: Boolean = false) {
-        if (!catalog.active || !catalog.foreground || isVisitDeniedFor(id)) return
+        if (
+            !catalog.isAuthorized() ||
+                !catalog.active ||
+                !catalog.foreground ||
+                isVisitDeniedFor(id)
+        )
+            return
         val record = activePreviews[id] ?: return
         val before = record.state
         val selected = isSelected(id)
@@ -1752,9 +1763,11 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             var stage = ReadStage.Unverified
             try {
                 updatePreview(id) { copy(problem = null, readStartedAt = startedAt) }
-                retryArtifactOperation { remainingRetries ->
+                retryArtifactOperation(canRetry = catalog::isAuthorized) { remainingRetries ->
+                    if (!catalog.isAuthorized()) return@retryArtifactOperation
                     stage = ReadStage.Unverified
                     val info = resolvePreviewInfo(id) ?: return@retryArtifactOperation
+                    if (!catalog.isAuthorized()) return@retryArtifactOperation
                     if (!unverifiedTarget) stage = ReadStage.Detail
                     applyResolvedInfo(id, info)
                     val content =
@@ -1765,6 +1778,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                             remainingRetries = remainingRetries,
                             onFileAccess = { if (!unverifiedTarget) stage = ReadStage.FileAccess },
                         )
+                    if (!catalog.isAuthorized()) return@retryArtifactOperation
                     updatePreview(id) {
                         copy(content = content, problem = null).also {
                             when {

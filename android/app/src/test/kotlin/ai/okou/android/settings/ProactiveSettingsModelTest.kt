@@ -374,6 +374,59 @@ class ProactiveSettingsModelTest {
             }
         }
 
+    @Test
+    fun write403EvictsMemoryAndDiskCacheForAllFiveSettings() = withProactive { api, fixture ->
+        val dir = java.nio.file.Files.createTempDirectory("proactive-write-403").toFile()
+        try {
+            val cache =
+                WorkspaceSettingsCache.create(backgroundScope) {
+                    dir.resolve("proactive.preferences_pb")
+                }
+            val notices = MutableStateFlow<List<Notice>>(emptyList())
+            val m =
+                ProactiveSettingsModel(
+                    backgroundScope,
+                    api.service.proactivePreferences,
+                    api.identity,
+                    cache,
+                    authorized = { true },
+                    onSessionFailure = {},
+                    notice = { notices.value += it },
+                )
+            m.show()
+            for (setting in Setting.entries) {
+                val _ = m[setting].await { it.confirmed != null }
+            }
+
+            fixture.morningWriteStatus = 403
+            fixture.suggestionsWriteStatus = 403
+            fixture.sourceWriteStatus = 403
+            for (setting in Setting.entries) {
+                val current = checkNotNull(m[setting].ui.confirmed).enabled
+                m[setting].choose(!current)
+            }
+            for (setting in Setting.entries) {
+                val state = m[setting].await { it.confirmed == null && it.choice == null }
+                if (setting == Setting.Suggestions) {
+                    assertTrue(state.hidden)
+                    assertFalse(state.readFailed)
+                } else {
+                    assertTrue(state.readFailed)
+                }
+                assertNull(
+                    cache.load(
+                        api.identity,
+                        setting.cacheKey,
+                        ProactivePreference.serializer(),
+                    ),
+                )
+            }
+            assertEquals(5, notices.value.size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun TestScope.model(
         api: ChatListApiFixture,
         scope: CoroutineScope = backgroundScope,
