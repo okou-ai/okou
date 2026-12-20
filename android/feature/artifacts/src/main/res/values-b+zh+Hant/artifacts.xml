@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">還沒有對話資料</string>
+    <string name="chat_resources">對話資料</string>
+    <string name="chat_resources_back">返回對話資料</string>
+    <string name="artifact_title">成果</string>
+    <string name="chat_resources_syncing">正在同步對話資料</string>
+    <string name="chat_resources_related">關聯聊天</string>
+    <string name="chat_resources_related_access_lost">關聯聊天已無法使用</string>
+    <string name="chat_resources_origin">來源</string>
+    <string name="chat_resources_workflows">曾觸發的工作流程</string>
     <string name="artifact_scope_document_media">文件媒體</string>
     <string name="artifact_type_filter">按成果類型篩選</string>
     <string name="artifact_filter_files">檔案</string>

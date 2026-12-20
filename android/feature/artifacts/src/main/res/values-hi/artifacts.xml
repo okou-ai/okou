@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">अभी कोई चैट संसाधन नहीं है</string>
+    <string name="chat_resources">चैट के संसाधन</string>
+    <string name="chat_resources_back">चैट के संसाधनों पर वापस जाएँ</string>
+    <string name="artifact_title">आर्टिफ़ैक्ट</string>
+    <string name="chat_resources_syncing">चैट संसाधन सिंक हो रहे हैं</string>
+    <string name="chat_resources_related">संबंधित चैट</string>
+    <string name="chat_resources_related_access_lost">संबंधित चैट अब उपलब्ध नहीं हैं</string>
+    <string name="chat_resources_origin">स्रोत</string>
+    <string name="chat_resources_workflows">पहले ट्रिगर हुए वर्कफ़्लो</string>
     <string name="artifact_scope_document_media">दस्तावेज़ का मीडिया</string>
     <string name="artifact_type_filter">आर्टिफ़ैक्ट के प्रकार से फ़िल्टर करें</string>
     <string name="artifact_filter_files">फ़ाइलें</string>

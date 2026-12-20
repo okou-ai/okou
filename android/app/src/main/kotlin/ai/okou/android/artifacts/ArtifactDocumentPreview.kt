@@ -381,7 +381,7 @@ internal fun rememberDocumentActions(
                 null,
                 listOf(entry),
                 0,
-                scopeTitleRes = R.string.artifact_title,
+                scopeTitleRes = ArtifactsR.string.artifact_title,
             )
         val opened =
             if (onReplaceDocumentVisit != null) {

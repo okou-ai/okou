@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_resources_empty">Aucune ressource de conversation pour le moment</string>
-    <string name="chat_resources">Ressources de la conversation</string>
-    <string name="chat_resources_back">Retour aux ressources de la conversation</string>
-    <string name="artifact_title">Artefacts</string>
     <string name="artifact_scope_reply_content">Contenu de la réponse</string>
     <string name="artifact_scope_message_attachments">Pièces jointes du message</string>
     <string name="artifact_scope_unsent_images">Images non envoyées</string>
@@ -12,11 +8,6 @@
     <string name="artifact_return_preview">Retour à l’aperçu</string>
     <string name="artifact_select_prompt">Sélectionnez un artefact pour afficher son aperçu</string>
     <string name="artifact_preview_loading_more">Chargement de résultats supplémentaires…</string>
-    <string name="chat_resources_syncing">Synchronisation des ressources de la conversation</string>
-    <string name="chat_resources_related">Conversations associées</string>
-    <string name="chat_resources_related_access_lost">Les conversations associées ne sont plus disponibles</string>
-    <string name="chat_resources_origin">Origine</string>
-    <string name="chat_resources_workflows">Workflows déjà déclenchés</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Messages</string>
