@@ -205,7 +205,6 @@ final class NodeProcessManagerTests: XCTestCase {
   func testNativeScreenTracksHostAndSystemPermissions() async throws {
     let recorder = NodeLaunchRecorder()
     let manager = makeManager(recorder)
-    let executor = CommandExecutor(node: manager)
     _ = await manager.start()
     let node = try XCTUnwrap(recorder.processes.first)
     await manager.updatePermissions(.object([
@@ -219,7 +218,7 @@ final class NodeProcessManagerTests: XCTestCase {
     let afterHost = await manager.nativeScreenEnabled
     XCTAssertTrue(afterHost)
     XCTAssertEqual(node.messages.last?["hostId"].string, hostId)
-    let advertised = await executor.supportedCapabilities()
+    let advertised = await manager.supportedCapabilities()
     XCTAssertTrue(advertised.contains("node.screen.v2"))
 
     for recording in [true, false] {
@@ -228,7 +227,7 @@ final class NodeProcessManagerTests: XCTestCase {
       ]))
       let partial = await manager.nativeScreenEnabled
       XCTAssertFalse(partial)
-      let capabilities = await executor.supportedCapabilities()
+      let capabilities = await manager.supportedCapabilities()
       XCTAssertFalse(capabilities.contains("node.screen.v2"))
     }
     await manager.stop()
@@ -296,16 +295,15 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.stop()
   }
 
-  func testExecutorAdvertisesTunnelOnceTheNodeIsReady() async throws {
+  func testNodeAdvertisesTunnelOnceTheNodeIsReady() async throws {
     let recorder = NodeLaunchRecorder()
     let manager = makeManager(recorder)
-    let executor = CommandExecutor(node: manager)
 
-    let beforeStart = await executor.supportedCapabilities()
+    let beforeStart = await manager.supportedCapabilities()
     XCTAssertEqual(beforeStart, [])
     _ = await manager.start()
     let node = try XCTUnwrap(recorder.processes.first)
-    let started = await executor.supportedCapabilities()
+    let started = await manager.supportedCapabilities()
     XCTAssertEqual(
       started,
       [
@@ -322,20 +320,19 @@ final class NodeProcessManagerTests: XCTestCase {
   }
 
   func testUnavailableNodeAdvertisesNothing() async {
-    let executor = CommandExecutor()
-    let capabilities = await executor.supportedCapabilities()
+    let manager = NodeProcessManager()
+    let capabilities = await manager.supportedCapabilities()
     XCTAssertEqual(capabilities, [])
   }
 
   func testRaiseOpenFileLimitSucceeds() throws {
-    let raised = try XCTUnwrap(CommandExecutor.raiseOpenFileLimit())
+    let raised = try XCTUnwrap(NodeProcessManager.raiseOpenFileLimit())
     XCTAssertGreaterThanOrEqual(raised, 256)
   }
 
   func testTunnelV3AdvertisesOnlyAfterIrohTransportArrives() async throws {
     let recorder = NodeLaunchRecorder(automaticallyReady: false)
     let manager = makeManager(recorder)
-    let executor = CommandExecutor(node: manager)
     let changes = LockedCounter()
     await manager.setReadinessObserver { changes.increment() }
 
@@ -352,7 +349,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(initialConfigure["installationId"].string, "11111111-1111-4111-8111-111111111111")
 
     // Before irohTransport descriptor arrives, node.tunnel.v3 is not advertised yet.
-    let beforeTransport = await executor.supportedCapabilities()
+    let beforeTransport = await manager.supportedCapabilities()
     XCTAssertFalse(beforeTransport.contains(NodeProcessManager.nodeTunnelV3Capability))
     let nilTransport = await manager.irohTransport
     XCTAssertNil(nilTransport)
@@ -368,7 +365,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(
       transport["endpointId"].string,
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-    let afterTransport = await executor.supportedCapabilities()
+    let afterTransport = await manager.supportedCapabilities()
     XCTAssertTrue(afterTransport.contains(NodeProcessManager.nodeTunnelV3Capability))
     await waitUntil { changes.value > observerCountBefore }
     XCTAssertGreaterThan(changes.value, observerCountBefore)

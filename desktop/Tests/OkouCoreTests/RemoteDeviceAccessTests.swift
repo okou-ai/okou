@@ -19,34 +19,30 @@ final class RemoteDeviceAccessTests: XCTestCase {
     XCTAssertEqual(RemoteDeviceAccessState.formatRemaining(24 * 3600), "24h")
   }
 
-  func testPhaseMenuBarAndMenuTitlesAcrossStates() {
+  func testPhaseAndMenuTitlesAcrossStates() {
     let now = Date(timeIntervalSince1970: 1_700_000_000)
 
     let off = RemoteDeviceAccessState(
       deviceId: "dev-1", displayName: "lisa", accessAllowed: false, accessExpiresAt: nil)
     XCTAssertEqual(off.phase(at: now), .off)
-    XCTAssertNil(off.menuBarTitle(at: now))
     XCTAssertEqual(off.menuItemTitle(at: now), "Access off")
     XCTAssertNil(off.nextRefreshDelay(at: now))
 
     let always = RemoteDeviceAccessState(
       deviceId: "dev-1", displayName: "lisa", accessAllowed: true, accessExpiresAt: nil)
     XCTAssertEqual(always.phase(at: now), .always)
-    XCTAssertNil(always.menuBarTitle(at: now))
     XCTAssertEqual(always.menuItemTitle(at: now), "Access allowed · Always")
     XCTAssertNil(always.nextRefreshDelay(at: now))
 
     let timed = RemoteDeviceAccessState(
       deviceId: "dev-1", displayName: "lisa", accessAllowed: true,
       accessExpiresAt: now.addingTimeInterval(84 * 60))
-    XCTAssertEqual(timed.menuBarTitle(at: now), "1h 24m")
     XCTAssertEqual(timed.menuItemTitle(at: now), "Access allowed · 1h 24m")
 
     let expired = RemoteDeviceAccessState(
       deviceId: "dev-1", displayName: "lisa", accessAllowed: true,
       accessExpiresAt: now.addingTimeInterval(-1))
     XCTAssertEqual(expired.phase(at: now), .off)
-    XCTAssertNil(expired.menuBarTitle(at: now))
     XCTAssertEqual(expired.menuItemTitle(at: now), "Access off")
 
     let hour = RemoteDeviceAccessOption.hours1
@@ -67,11 +63,11 @@ final class RemoteDeviceAccessTests: XCTestCase {
     let firstDelay = try XCTUnwrap(state.nextRefreshDelay(at: now))
     XCTAssertEqual(firstDelay, 5.1, accuracy: 0.05)
     let afterFirst = now.addingTimeInterval(firstDelay)
-    XCTAssertEqual(state.menuBarTitle(at: afterFirst), "59m")
+    XCTAssertEqual(state.menuItemTitle(at: afterFirst), "Access allowed · 59m")
 
     // Final minute wakes immediately after expiry to transition to .off.
     let nearExpiry = now.addingTimeInterval(3600 - 30)
-    XCTAssertEqual(state.menuBarTitle(at: nearExpiry), "<1m")
+    XCTAssertEqual(state.menuItemTitle(at: nearExpiry), "Access allowed · <1m")
     let finalDelay = try XCTUnwrap(state.nextRefreshDelay(at: nearExpiry))
     XCTAssertEqual(finalDelay, 30.1, accuracy: 0.05)
     XCTAssertEqual(state.phase(at: nearExpiry.addingTimeInterval(finalDelay)), .off)
@@ -108,7 +104,6 @@ final class RemoteDeviceAccessTests: XCTestCase {
       deviceId: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
       services: [commands, files, .init(service: .desktop, action: .ask, expiresAt: nil)])
     XCTAssertEqual(state.menuItemTitle(at: now), "Agent access · Access still active")
-    XCTAssertEqual(state.menuBarTitle(at: now), "<1m")
     let expired = now.addingTimeInterval(30)
     XCTAssertEqual(state.phase(at: expired), .off)
     XCTAssertEqual(state.menuItemTitle(at: expired), "Agent access · Blocked")
@@ -125,8 +120,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
         .init(service: .forward, action: .allow,
               expiresAt: RemoteDeviceAccessState.formatISO8601(now.addingTimeInterval(60))),
       ])
-    XCTAssertEqual(state.menuBarTitle(at: now), "1h")
-    XCTAssertEqual(state.menuBarTitle(at: now.addingTimeInterval(60)), "59m")
+    XCTAssertEqual(state.nextRefreshDelay(at: now), 5.1)
     XCTAssertEqual(state.phase(at: now.addingTimeInterval(3600)), .always)
     XCTAssertEqual(state.accessLabel(at: now.addingTimeInterval(3600)), "Access still active")
   }
@@ -164,7 +158,6 @@ final class RemoteDeviceAccessTests: XCTestCase {
     let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, hostId: "mac"))
     let expiry = try XCTUnwrap(state.accessExpiresAt)
     XCTAssertEqual(state.services?.map(\.service), [.mac])
-    XCTAssertEqual(state.menuBarTitle(at: expiry.addingTimeInterval(-30)), "<1m")
     XCTAssertEqual(state.menuItemTitle(at: expiry), "Agent access · Ask every time")
     XCTAssertEqual(ServiceAccessOption.week.requestBody(for: .mac),
       .object(["service": .string("mac"), "action": .string("allow"), "expiresIn": .string("7d")]))

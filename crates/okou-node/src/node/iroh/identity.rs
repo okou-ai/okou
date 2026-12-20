@@ -43,14 +43,6 @@ impl IrohIdentity {
         }
     }
 
-    /// Reconstructs an identity from a 64-character hex-encoded 32-byte Ed25519 seed.
-    pub fn from_seed_hex(seed_hex: &str) -> Result<Self, String> {
-        let mut raw = decode_secret_hex(seed_hex.trim())?;
-        let identity = Self::from_bytes(raw);
-        raw.zeroize();
-        Ok(identity)
-    }
-
     /// Loads an identity from `path`, or generates and atomically saves one with `0600` permissions.
     pub fn load_or_create(path: &Path) -> Result<Self, String> {
         if path.exists() {

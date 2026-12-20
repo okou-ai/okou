@@ -67,17 +67,14 @@ public struct RuntimeState: Sendable {
   public var authorityFailure: HostAuthorityFailure?
   public var updateRequired = false
   public var minimumSupportedVersion: String?
-  public var recoveryAttempt = 0
-  public var retryAt: Date?
   public var errors: [String] = []
   public var accessState: RemoteDeviceAccessState?
   public init() {}
-  public var busy: Bool { false }
 }
 
 public actor HostRuntime {
   private let api: APIClient
-  private let executor: CommandExecutor
+  private let node: NodeProcessManager
   private let enableWorkspaceIndexing: Bool
   private let enableRemoteAccessSync: Bool
   private let requestUpdate: (@MainActor @Sendable () -> Void)?
@@ -132,7 +129,7 @@ public actor HostRuntime {
   ])
 
   public init(
-    api: APIClient, executor: CommandExecutor, installationId: String, hostName: String,
+    api: APIClient, node: NodeProcessManager, installationId: String, hostName: String,
     version: String,
     enableWorkspaceIndexing: Bool = false,
     enableRemoteAccessSync: Bool = false,
@@ -141,7 +138,7 @@ public actor HostRuntime {
     onChange: @escaping @MainActor @Sendable (RuntimeState) -> Void
   ) {
     self.api = api
-    self.executor = executor
+    self.node = node
     self.enableWorkspaceIndexing = enableWorkspaceIndexing
     self.enableRemoteAccessSync = enableRemoteAccessSync
     self.requestUpdate = requestUpdate
@@ -153,7 +150,7 @@ public actor HostRuntime {
   }
   public func updatePermissions(_ value: JSONValue) async {
     permissions = value
-    await executor.node.updatePermissions(value)
+    await node.updatePermissions(value)
     await refreshAdvertisement()
   }
   public func refreshAdvertisement() async {
@@ -181,9 +178,9 @@ public actor HostRuntime {
   private func body(refreshIrohProof: Bool = true) async -> JSONValue {
     let irohTransport: JSONValue? =
       refreshIrohProof
-      ? await executor.node.freshIrohTransport()
-      : await executor.node.irohTransport
-    var capabilities = await executor.supportedCapabilities()
+      ? await node.freshIrohTransport()
+      : await node.irohTransport
+    var capabilities = await node.supportedCapabilities()
     if requestUpdate != nil { capabilities.append("node.update.v1") }
     if capabilities.contains(NodeProcessManager.nodeTunnelV3Capability) {
       capabilities.append("node.v3.presence.v1")
@@ -237,15 +234,15 @@ public actor HostRuntime {
     state.lastError = nil
     state.updateRequired = false
     state.minimumSupportedVersion = nil
-    await executor.node.setReadinessObserver { [weak self] in
+    await node.setReadinessObserver { [weak self] in
       await self?.refreshAdvertisement()
     }
-    await executor.node.setRelayRefreshObserver { [weak self] in
+    await node.setRelayRefreshObserver { [weak self] in
       await self?.refreshIrohRelay()
     }
-    await executor.node.setInstallationId(installationId)
-    await executor.node.updatePermissions(permissions)
-    await executor.node.start()
+    await node.setInstallationId(installationId)
+    await node.updatePermissions(permissions)
+    await node.start()
     await publish()
     guard running, current == generation else { return }
     let registering = Task { try await self.register(generation: current) }
@@ -257,7 +254,7 @@ public actor HostRuntime {
       guard running, current == generation, !(await rejectAuthentication(error)) else { return }
       running = false
       acceptingCommands = false
-      await executor.node.stop()
+      await node.stop()
       state.status = "error"
       state.lastError = error.localizedDescription
       await publish()
@@ -322,8 +319,8 @@ public actor HostRuntime {
       throw DesktopFailure("invalid_response", "Host registration response is missing its identity")
     }
     self.connection = connection
-    await executor.node.setHostId(connection.hostId)
-    let requests = await executor.node.startPresence(connection.channel)
+    await node.setHostId(connection.hostId)
+    let requests = await node.startPresence(connection.channel)
     presenceTask = Task {
       for await message in requests {
         guard !Task.isCancelled, generation == current, acceptingCommands else { return }
@@ -331,20 +328,18 @@ public actor HostRuntime {
       }
     }
     if let relays = registration.irohRelays, !relays.isEmpty {
-      await executor.node.setIrohRelays(relays, token: registration.irohRelayToken)
+      await node.setIrohRelays(relays, token: registration.irohRelayToken)
     }
     lastObservedState = advertisedFingerprint(advertised)
     state.hostId = connection.hostId
     state.status = "connecting"
     state.lastError = nil
-    state.recoveryAttempt = 0
-    state.retryAt = nil
     await publish()
     guard running, acceptingCommands, generation == current else { return }
     await refreshAdvertisement()
   }
   public func waitForUpdateWindow() async -> Bool {
-    await executor.node.waitForUpdateWindow()
+    await node.waitForUpdateWindow()
   }
 
   public func stop() async {
@@ -402,7 +397,6 @@ public actor HostRuntime {
     state.status = "offline"
     state.hostId = nil
     state.accessState = nil
-    state.retryAt = nil
     await publish()
   }
   private func publishConnectionStatus() async {
@@ -436,7 +430,7 @@ public actor HostRuntime {
         }
         let hostState = try response.decode(ComputerUseHostState.self)
         if let relays = hostState.irohRelays, !relays.isEmpty {
-          await executor.node.setIrohRelays(relays, token: hostState.irohRelayToken)
+          await node.setIrohRelays(relays, token: hostState.irohRelayToken)
         }
         stateDiagnostics.finish(outcome: .recovered, requests: operation.requests, operation: operation)
         await publish()
@@ -460,7 +454,7 @@ public actor HostRuntime {
     stateDiagnostics.finish(outcome: .authorityRejected)
     running = false
     acceptingCommands = false
-    await executor.node.revokeAccess()
+    await node.revokeAccess()
     await stopPresence()
     state.status = "error"
     state.authorityFailure = .authentication
@@ -477,7 +471,7 @@ public actor HostRuntime {
     let upgradeRequired = response.status == 426
     if !upgradeRequired { running = false }
     acceptingCommands = false
-    await executor.node.revokeAccess()
+    await node.revokeAccess()
     await stopPresence()
     if upgradeRequired {
       recordUpgradeRequirement(response)
@@ -503,7 +497,7 @@ public actor HostRuntime {
     presenceReady = false
     presenceTask?.cancel()
     presenceTask = nil
-    await executor.node.stop()
+    await node.stop()
   }
   // Only these fixed routes may be invoked by the child. The Clerk credential stays here.
   private func handlePresenceRequest(
@@ -544,7 +538,7 @@ public actor HostRuntime {
       route, connection: connection, body: body, timeout: 10, generation: current)
     guard generation == current, acceptingCommands, !Task.isCancelled else { return }
     if message["route"].string == "v3-access", let result, await rejectAuthority(result) { return }
-    await executor.node.respondToNode(id, body: result?.status == 200 ? result?.body ?? .null : .null)
+    await node.respondToNode(id, body: result?.status == 200 ? result?.body ?? .null : .null)
   }
 
   private func requestWorkspaceSync(generation current: Int, connection: Connection) {
@@ -581,7 +575,7 @@ public actor HostRuntime {
         for item in targetList.workspaces {
           mapping[item.id] = item.path
         }
-        await executor.node.updateWorkspaces(mapping)
+        await node.updateWorkspaces(mapping)
 
         let scanner = skillScanner
         let personalScan = await Task.detached(priority: .utility) {
