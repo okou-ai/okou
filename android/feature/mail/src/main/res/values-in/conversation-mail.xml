@@ -7,7 +7,6 @@
     <string name="mail_review_draft_status">Draf</string>
     <string name="mail_review_queued">Dalam antrean</string>
     <string name="mail_review_queued_detail">Dalam antrean untuk segera dikirim. Status akan diperbarui otomatis setelah terkirim.</string>
-    <string name="mail_review_sending">Mengirim…</string>
     <string name="mail_review_sent">Terkirim</string>
     <string name="mail_review_bounced">Dikembalikan</string>
     <string name="mail_review_bounce_address_not_found">Alamat tidak ditemukan</string>
@@ -38,7 +37,6 @@
     <string name="mail_review_changed">Draf ini telah berubah. Tinjau versi terbaru sebelum melanjutkan.</string>
     <string name="mail_review_send_unconfirmed">Tidak bisa memastikan apakah email ini sudah dikirim. Periksa status sebelum melanjutkan.</string>
     <string name="mail_review_delete_unconfirmed">Tidak bisa memastikan apakah draf ini sudah dihapus. Periksa status sebelum melanjutkan.</string>
-    <string name="mail_review_reconnect">Sambungkan kembali</string>
     <string name="mail_review_no_recipients">Tidak ada penerima</string>
     <string name="mail_review_to_summary">Kepada %1$s</string>
     <string name="mail_review_to_more">Kepada %1$s dan %2$d lainnya</string>
@@ -50,7 +48,6 @@
     <plurals name="mail_review_progress">
         <item quantity="other">%1$d dari %2$d terkirim</item>
     </plurals>
-    <string name="mail_review_delete">Hapus</string>
     <string name="mail_review_delete_title">Hapus draf email?</string>
     <string name="mail_review_delete_description">Draf akan dihapus dari akun email Anda.</string>
     <string name="mail_review_detail_unavailable">Detail draf tidak tersedia.</string>
@@ -59,7 +56,6 @@
         <item quantity="other">%d email</item>
     </plurals>
     <string name="mail_review_sent_email">Email terkirim</string>
-    <string name="mail_review_deleting">Menghapus…</string>
     <string name="mail_review_sent_detail_unavailable">Detail email tidak tersedia.</string>
     <string name="mail_review_open_provider">Buka di %1$s</string>
     <string name="mail_review_previous_page">Sebelumnya</string>
@@ -72,7 +68,6 @@
     <plurals name="mail_review_queued_count">
         <item quantity="other">%d dalam antrean</item>
     </plurals>
-    <string name="mail_review_filter_all">Semua</string>
     <string name="mail_review_filter_drafts">Draf</string>
     <string name="mail_review_filter_sent">Terkirim</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

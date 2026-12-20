@@ -320,7 +320,7 @@ internal fun AuthenticatedWebScreen(
                         modifier = Modifier.fillMaxSize().testTag("authenticated-web-error"),
                         action = {
                             OkouActionButton(
-                                label = stringResource(UiR.string.retry),
+                                label = stringResource(UiR.string.okou_retry),
                                 onClick = { retryToken++ },
                                 modifier = Modifier.testTag("authenticated-web-retry"),
                             )

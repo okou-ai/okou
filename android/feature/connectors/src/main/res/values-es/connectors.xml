@@ -5,7 +5,6 @@
     <string name="connector_connected">Conectados</string>
     <string name="connector_filter">Filtrar conectores</string>
     <string name="connector_connected_only">Solo conectados</string>
-    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">Cualquier categoría</string>
     <string name="connector_clear_category">Quitar filtro de categoría</string>
     <string name="connector_recommended">Recomendados</string>
@@ -76,7 +75,6 @@
     <string name="connector_account_unavailable">Esta cuenta ya no está disponible.</string>
     <string name="connector_unavailable">No se puede autorizar esta cuenta.</string>
     <string name="connector_no_method">Aquí no se puede configurar una cuenta para este servicio.</string>
-    <string name="connector_authorization">%1$s · %2$s</string>
     <string name="connector_authorize_browser">Elige una cuenta y revisa el acceso en la página del proveedor.</string>
     <string name="connector_authorize_no_auth">Puedes habilitar este servicio sin iniciar sesión con el proveedor.</string>
     <string name="connector_google_warning">Google puede pedirte que revises un aviso de seguridad de la aplicación antes de continuar.</string>
@@ -88,12 +86,10 @@
     <string name="connector_verify_pending">El resultado aún no se ha confirmado.</string>
     <string name="connector_verify_network">El resultado aún no se ha confirmado. Comprueba tu conexión.</string>
     <string name="connector_authorization_unconfirmed">La autorización aún no se ha confirmado. Comprueba las cuentas del servicio antes de volver a intentarlo.</string>
-    <string name="connector_submitting">Enviando…</string>
     <string name="connector_waiting_authorization">Esperando autorización…</string>
     <string name="connector_change_failed">No se pudo completar esta acción. Comprueba la cuenta e inténtalo de nuevo.</string>
     <string name="connector_device_code">Introduce este código en la página del proveedor</string>
     <string name="connector_external_code">Código de autorización</string>
-    <string name="connector_checking_code">Comprobando…</string>
     <string name="connector_external_code_too_long">Longitud máxima del código de %1$d.</string>
     <string name="connector_external_code_failed">No se pudo verificar el código.</string>
     <string name="connector_external_instructions">Completa la autorización con el proveedor y luego introduce aquí el código.</string>
@@ -147,8 +143,6 @@
     <string name="connector_empty_custom">Aún no hay conectores personalizados</string>
     <string name="connector_needs_setup">Configuración incompleta</string>
     <string name="connector_setup_unavailable">Configuración no disponible</string>
-    <string name="connector_reconnect">Volver a conectar</string>
-    <string name="connector_custom_access_private">Solo yo</string>
     <string name="connector_custom_access_viewer">Espacio de trabajo · Puede ver</string>
     <string name="connector_custom_access_editor">Espacio de trabajo · Puede editar</string>
     <string name="connector_basic_auth_toggle">Codificar usuario y contraseña</string>
@@ -156,14 +150,11 @@
     <string name="connector_basic_auth_username">Usuario</string>
     <string name="connector_basic_auth_username_colon_error">El nombre de usuario no puede contener dos puntos (:).</string>
     <string name="connector_custom_share">Compartir</string>
-    <string name="connector_custom_delete">Eliminar</string>
-    <string name="connector_custom_deleting">Eliminando…</string>
     <string name="connector_custom_share_title">Compartir %1$s</string>
     <string name="connector_custom_share_help">Se comparte la configuración. Cada miembro conecta su propia cuenta.</string>
-    <string name="connector_custom_share_who_can_access">Quién tiene acceso</string>
-    <string name="connector_custom_share_private_description">Solo tú puedes ver la configuración o conectar cuentas</string>
-    <string name="connector_custom_share_viewer_description">Ver la configuración y conectar una cuenta</string>
-    <string name="connector_custom_share_editor_description">También editar la configuración</string>
+    <string name="connector_custom_share_private_description">Solo tú puedes ver la configuración o conectar cuentas.</string>
+    <string name="connector_custom_share_viewer_description">Ver la configuración y conectar una cuenta.</string>
+    <string name="connector_custom_share_editor_description">También editar la configuración.</string>
     <string name="connector_custom_share_revoke">Los demás miembros perderán el acceso y sus flujos de trabajo podrían fallar.</string>
     <string name="connector_custom_share_failed">No se pudo guardar. Inténtalo de nuevo.</string>
     <string name="connector_custom_unavailable">Este conector personalizado ya no está disponible.</string>
@@ -171,11 +162,8 @@
     <string name="connector_custom_delete_copy">Eliminar este conector revoca el acceso de inmediato y borra los secretos guardados por todos los miembros del espacio de trabajo. Esta acción es irreversible.</string>
     <string name="connector_custom_delete_failed">No se pudo eliminar este conector personalizado. Inténtalo de nuevo.</string>
     <string name="connector_custom_new">Nuevo</string>
-    <string name="connector_custom_new_content_description">Nuevo conector personalizado</string>
     <string name="connector_custom_create_title">Nuevo conector personalizado</string>
     <string name="connector_custom_edit_title">Editar conector personalizado</string>
-    <string name="connector_custom_create">Crear</string>
-    <string name="connector_custom_creating">Creando…</string>
     <string name="connector_custom_discard_create_detail">Se descartará el borrador de tu nuevo conector personalizado en este dispositivo.</string>
     <string name="connector_custom_type">Tipo de conector</string>
     <string name="connector_custom_display_name">Nombre visible</string>
@@ -245,7 +233,6 @@
     <string name="connector_custom_oauth_disconnect_confirm">Guardar y desconectar</string>
     <string name="connector_custom_create_failed">No se pudo crear este conector personalizado. Se ha conservado tu borrador.</string>
     <string name="connector_custom_edit_forbidden">No tienes permiso para editar este conector personalizado.</string>
-    <string name="connector_custom_field_required">Este campo es obligatorio.</string>
     <string name="connector_custom_field_too_long">Debe tener %1$d caracteres o menos.</string>
     <string name="connector_custom_oauth_scopes_too_many">Introduce %1$d alcances o menos.</string>
     <string name="connector_custom_injection_secret_missing">Incluye {{secret}} en al menos un encabezado o parámetro de consulta.</string>

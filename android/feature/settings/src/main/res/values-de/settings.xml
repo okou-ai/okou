@@ -153,7 +153,6 @@
     <string name="settings_push_diagnostics">Push-Diagnose</string>
     <string name="settings_push_diagnostics_registration">Registrierungsergebnis</string>
     <string name="settings_push_diagnostics_receipt">Push-Verarbeitung</string>
-    <string name="settings_push_diagnostics_checking">Wird geprüft…</string>
     <string name="settings_push_diagnostics_play_services">Google Play-Dienste</string>
     <string name="settings_push_diagnostics_app_permission">App-Benachrichtigungen</string>
     <string name="settings_push_diagnostics_channel">Kanal für Chat-Ausführungen</string>

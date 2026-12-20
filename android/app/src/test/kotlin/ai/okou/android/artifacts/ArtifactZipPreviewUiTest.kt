@@ -273,7 +273,7 @@ class ArtifactZipPreviewUiTest {
                             visit = visit,
                             wide = false,
                             onBack = {},
-                            backLabel = UiR.string.back,
+                            backLabel = UiR.string.okou_back,
                             page = page,
                             saveLauncher = saveLauncher,
                         )

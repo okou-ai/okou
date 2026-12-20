@@ -395,7 +395,7 @@ fun MailReviewCard(
                     horizontalArrangement = Arrangement.Start,
                 ) {
                     OkouActionButton(
-                        label = stringResource(UiR.string.retry),
+                        label = stringResource(UiR.string.okou_retry),
                         onClick = { model.retryTimedOutDraft(timeoutId) },
                         enabled = !retrying && !entry.busy,
                         pending = retrying || entry.busy,
@@ -752,10 +752,10 @@ fun MailReviewPanel(
                 {
                     val deleting = entry.writing == MailDraftModel.Write.Delete
                     val sending = entry.writing == MailDraftModel.Write.Send
-                    val deleteLabel = stringResource(MailR.string.mail_review_delete)
-                    val deletingLabel = stringResource(MailR.string.mail_review_deleting)
+                    val deleteLabel = stringResource(UiR.string.okou_action_delete)
+                    val deletingLabel = stringResource(UiR.string.okou_action_deleting)
                     val sendLabel = stringResource(UiR.string.composer_send)
-                    val sendingLabel = stringResource(MailR.string.mail_review_sending)
+                    val sendingLabel = stringResource(UiR.string.composer_sending)
                     val footerError = mailDraftErrorLabel(entry.error)
                     OkouFormFooter(
                         statusLabels = mailDraftFooterStatusLabels,
@@ -850,8 +850,7 @@ fun MailReviewPanel(
                                                 sendCount,
                                             )
                                         else stringResource(UiR.string.composer_send)
-                                    val sendingLabel =
-                                        stringResource(MailR.string.mail_review_sending)
+                                    val sendingLabel = stringResource(UiR.string.composer_sending)
                                     FlowRow(
                                         Modifier.fillMaxWidth(),
                                         horizontalArrangement =
@@ -1024,7 +1023,7 @@ fun MailReviewPanel(
                         listOf(
                             Triple(
                                 MailBatchFilter.All,
-                                MailR.string.mail_review_filter_all,
+                                UiR.string.chat_search_all,
                                 allCount,
                             ),
                             Triple(
@@ -1275,7 +1274,7 @@ fun MailReviewPanel(
         if (id != null) {
             OkouConfirmationDialog(
                 title = stringResource(MailR.string.mail_review_delete_title),
-                confirm = stringResource(MailR.string.mail_review_delete),
+                confirm = stringResource(UiR.string.okou_action_delete),
                 onDismiss = { model.dismissDeleteConfirmation(id) },
                 onConfirm = { model.delete(id, reviewed) },
                 destructive = true,
@@ -1312,7 +1311,7 @@ fun MailReviewPanel(
                         ),
                     confirm =
                         pluralStringResource(MailR.plurals.mail_review_send_count, count, count),
-                    pendingConfirmLabel = stringResource(MailR.string.mail_review_sending),
+                    pendingConfirmLabel = stringResource(UiR.string.composer_sending),
                     confirmPending = checkingBatchSwitch,
                     confirmEnabled = confirmValid,
                     dismissEnabled = !checkingBatchSwitch,
@@ -1449,7 +1448,7 @@ private fun MailDraftDetails(
             else MailR.string.mail_review_gmail_timeout,
         )
         OkouActionButton(
-            label = stringResource(UiR.string.retry),
+            label = stringResource(UiR.string.okou_retry),
             onClick = { model.retryTimedOutDraft(id) },
             enabled = !retrying && !checking && !entry.busy,
             pending = retrying || checking || entry.busy,
@@ -1486,7 +1485,7 @@ private fun MailDraftDetails(
     if (draft == null || effectiveStatus == MailDraftStatus.DELETED) return
     if (reconnectRequired && model.canReconnect) {
         OkouActionButton(
-            label = stringResource(MailR.string.mail_review_reconnect),
+            label = stringResource(UiR.string.okou_action_reconnect),
             onClick = { reconnect(draft) },
             modifier = Modifier.focusRequester(reconnectFocus),
             enabled = reconnectEnabled,
@@ -1590,8 +1589,8 @@ private fun mailBatchRowStatusLabel(
             (member.bounced == true || !summary?.bounces.isNullOrEmpty())
     return when {
         item?.unavailable == true || !member.isAvailable -> MailR.string.mail_review_unavailable
-        item?.writing == MailDraftModel.Write.Send -> MailR.string.mail_review_sending
-        item?.writing == MailDraftModel.Write.Delete -> MailR.string.mail_review_deleting
+        item?.writing == MailDraftModel.Write.Send -> UiR.string.composer_sending
+        item?.writing == MailDraftModel.Write.Delete -> UiR.string.okou_action_deleting
         item?.failed == true ->
             if (unconfirmed) MailR.string.mail_review_batch_row_unconfirmed
             else MailR.string.mail_review_read_failed
@@ -1615,7 +1614,7 @@ private fun mailBatchRowStatusLabel(
             when (status) {
                 MailDraftStatus.DRAFT -> MailR.string.mail_review_draft_status
                 MailDraftStatus.QUEUED -> MailR.string.mail_review_queued
-                MailDraftStatus.SENDING -> MailR.string.mail_review_sending
+                MailDraftStatus.SENDING -> UiR.string.composer_sending
                 MailDraftStatus.SENT -> MailR.string.mail_review_sent
                 MailDraftStatus.DELETED -> MailR.string.mail_review_deleted
             }
@@ -1732,8 +1731,8 @@ private fun mailDraftStatusLabel(
     return when {
         entry?.unavailable == true || member?.isAvailable == false ->
             MailR.string.mail_review_unavailable
-        entry?.writing == MailDraftModel.Write.Send -> MailR.string.mail_review_sending
-        entry?.writing == MailDraftModel.Write.Delete -> MailR.string.mail_review_deleting
+        entry?.writing == MailDraftModel.Write.Send -> UiR.string.composer_sending
+        entry?.writing == MailDraftModel.Write.Delete -> UiR.string.okou_action_deleting
         status == null ->
             if (entry == null) MailR.string.mail_review_loading
             else MailR.string.mail_review_read_failed
@@ -1746,7 +1745,7 @@ private fun mailDraftStatusLabel(
             when (status) {
                 MailDraftStatus.DRAFT -> MailR.string.mail_review_draft_status
                 MailDraftStatus.QUEUED -> MailR.string.mail_review_queued
-                MailDraftStatus.SENDING -> MailR.string.mail_review_sending
+                MailDraftStatus.SENDING -> UiR.string.composer_sending
                 MailDraftStatus.SENT -> MailR.string.mail_review_sent
                 MailDraftStatus.DELETED -> MailR.string.mail_review_deleted
             }

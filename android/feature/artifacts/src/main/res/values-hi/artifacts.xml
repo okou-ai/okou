@@ -2,7 +2,6 @@
 <resources>
     <string name="artifact_scope_document_media">दस्तावेज़ का मीडिया</string>
     <string name="artifact_type_filter">आर्टिफ़ैक्ट के प्रकार से फ़िल्टर करें</string>
-    <string name="artifact_all">सभी</string>
     <string name="artifact_filter_files">फ़ाइलें</string>
     <string name="artifact_filter_sites">वेबसाइटें</string>
     <string name="artifact_filter_images">चित्र</string>
@@ -42,7 +41,6 @@
     <string name="artifact_link_load_failed">लिंक के ऐक्सेस की जाँच नहीं हो सकी</string>
     <string name="artifact_link_save_failed">ऐक्सेस की पुष्टि नहीं हो पाई।</string>
     <string name="artifact_link_handoff_failed">Android शेयर पैनल नहीं खुल सका</string>
-    <string name="artifact_link_who_can_access">किसे ऐक्सेस है</string>
     <string name="artifact_workspace_link_hint">%1$s के सदस्य और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>
     <string name="artifact_workspace_unnamed_hint">मूल वर्कस्पेस के सदस्य और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>
     <string name="artifact_workspace_role_hint">वर्कस्पेस की पिछली भूमिका बदलने के लिए एक भूमिका चुनें।</string>

@@ -140,7 +140,7 @@ internal fun ElicitationActionCard(
                 }
             }
             if (!entry.isReceipt) {
-                val submittingLabel = stringResource(R.string.elicitation_submitting)
+                val submittingLabel = stringResource(UiR.string.okou_action_submitting)
                 if (savedDecision != null) {
                     val sendingLabel = stringResource(UiR.string.composer_sending)
                     val notifyLabel =
@@ -270,7 +270,7 @@ internal fun ElicitationStatus(
             FollowupState.Sending ->
                 ActionStatusNote(
                     if (savedDecision) UiR.string.composer_sending
-                    else R.string.elicitation_submitting,
+                    else UiR.string.okou_action_submitting,
                 )
             FollowupState.Failed ->
                 ActionStatusNote(

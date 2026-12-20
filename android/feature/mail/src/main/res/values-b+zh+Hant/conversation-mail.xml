@@ -7,7 +7,6 @@
     <string name="mail_review_draft_status">草稿</string>
     <string name="mail_review_queued">排隊中</string>
     <string name="mail_review_queued_detail">已加入傳送佇列，稍後會自動傳送並更新狀態。</string>
-    <string name="mail_review_sending">正在傳送…</string>
     <string name="mail_review_sent">已傳送</string>
     <string name="mail_review_bounced">已退信</string>
     <string name="mail_review_bounce_address_not_found">地址不存在</string>
@@ -38,7 +37,6 @@
     <string name="mail_review_changed">草稿已變更。請先檢閱最新版本。</string>
     <string name="mail_review_send_unconfirmed">無法確認這封郵件是否已傳送。請先檢查狀態，再進行其他操作。</string>
     <string name="mail_review_delete_unconfirmed">無法確認這份草稿是否已刪除。請先檢查狀態，再進行其他操作。</string>
-    <string name="mail_review_reconnect">重新連結</string>
     <string name="mail_review_no_recipients">沒有收件者</string>
     <string name="mail_review_to_summary">收件者 %1$s</string>
     <string name="mail_review_to_more">收件者 %1$s（另有 %2$d 人）</string>
@@ -50,7 +48,6 @@
     <plurals name="mail_review_progress">
         <item quantity="other">已傳送 %1$d / %2$d</item>
     </plurals>
-    <string name="mail_review_delete">刪除</string>
     <string name="mail_review_delete_title">要刪除郵件草稿嗎？</string>
     <string name="mail_review_delete_description">這會從你的郵件帳號移除草稿。</string>
     <string name="mail_review_detail_unavailable">無法查看草稿詳細資料。</string>
@@ -59,7 +56,6 @@
         <item quantity="other">%d 封郵件</item>
     </plurals>
     <string name="mail_review_sent_email">已傳送的郵件</string>
-    <string name="mail_review_deleting">正在刪除…</string>
     <string name="mail_review_sent_detail_unavailable">郵件詳細資料無法使用。</string>
     <string name="mail_review_open_provider">在 %1$s 中開啟</string>
     <string name="mail_review_previous_page">上一頁</string>
@@ -72,7 +68,6 @@
     <plurals name="mail_review_queued_count">
         <item quantity="other">%d 封排隊中</item>
     </plurals>
-    <string name="mail_review_filter_all">全部</string>
     <string name="mail_review_filter_drafts">草稿</string>
     <string name="mail_review_filter_sent">已傳送</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

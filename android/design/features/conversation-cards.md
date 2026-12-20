@@ -228,7 +228,7 @@ confirmation (`confirmation == "member"`) start as `Action required` with
 mount, short-circuiting already-answered transcript receipts). Tapping
 `View details` loads the authoritative form from
 `GET /api/mcp-connectors/tools/form` (`Checking request…` while loading,
-`Could not load this request.` on retryable load failure, `Action unavailable`
+`Couldn’t load this request.` on retryable load failure, `Action unavailable`
 on `404`), shows optional server `toolContext` above the message, requires
 native reverification only for `source == "okou"` accept actions, persists the
 answer via `POST /api/mcp-connectors/tools/answer` before sending the returned

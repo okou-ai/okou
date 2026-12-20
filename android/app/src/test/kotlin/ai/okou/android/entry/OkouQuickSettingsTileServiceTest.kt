@@ -3,6 +3,7 @@ package ai.okou.android.entry
 import ai.okou.android.MainActivity
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.core.ui.R as UiR
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
@@ -28,7 +29,7 @@ class OkouQuickSettingsTileServiceTest {
                 Triple(
                     OkouNewChatTileService::class.java,
                     R.string.qs_tile_new_chat_label,
-                    R.string.qs_tile_new_chat_subtitle,
+                    UiR.string.composer_new,
                 ),
                 Triple(
                     OkouVoiceTileService::class.java,

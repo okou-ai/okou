@@ -5,7 +5,6 @@
     <string name="connector_connected">已連接</string>
     <string name="connector_filter">篩選連接器</string>
     <string name="connector_connected_only">僅已連接</string>
-    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">不限類別</string>
     <string name="connector_clear_category">清除類別篩選</string>
     <string name="connector_recommended">推薦</string>
@@ -76,7 +75,6 @@
     <string name="connector_account_unavailable">此帳號已無法使用。</string>
     <string name="connector_unavailable">此帳號暫時無法授權。</string>
     <string name="connector_no_method">此服務目前沒有提供帳號連接操作。</string>
-    <string name="connector_authorization">%1$s · %2$s</string>
     <string name="connector_authorize_browser">請在服務提供者的頁面選擇帳號並確認授權範圍。</string>
     <string name="connector_authorize_no_auth">此服務無須登入服務提供者即可啟用。</string>
     <string name="connector_google_warning">繼續前，Google 可能要求你查看應用程式安全提示。</string>
@@ -88,12 +86,10 @@
     <string name="connector_verify_pending">結果尚未確認。</string>
     <string name="connector_verify_network">結果尚未確認。請檢查網路連線。</string>
     <string name="connector_authorization_unconfirmed">授權結果尚未確認。請先檢查此服務的帳號。</string>
-    <string name="connector_submitting">正在提交…</string>
     <string name="connector_waiting_authorization">等待完成授權</string>
     <string name="connector_change_failed">操作未完成。請核對帳號後再試一次。</string>
     <string name="connector_device_code">請在服務提供者的頁面輸入此代碼</string>
     <string name="connector_external_code">授權碼</string>
-    <string name="connector_checking_code">正在核對…</string>
     <string name="connector_external_code_too_long">授權碼最多 %1$d 個字元。</string>
     <string name="connector_external_code_failed">授權碼核對失敗。</string>
     <string name="connector_external_instructions">請在服務提供者的頁面完成授權，再於此輸入授權碼。</string>
@@ -139,8 +135,6 @@
     <string name="connector_empty_custom">尚無自訂連接器</string>
     <string name="connector_needs_setup">設定不完整</string>
     <string name="connector_setup_unavailable">設定無法使用</string>
-    <string name="connector_reconnect">重新連接</string>
-    <string name="connector_custom_access_private">僅自己</string>
     <string name="connector_custom_access_viewer">工作區 · 可檢視</string>
     <string name="connector_custom_access_editor">工作區 · 可編輯</string>
     <string name="connector_basic_auth_toggle">編碼使用者名稱與密碼</string>
@@ -148,14 +142,11 @@
     <string name="connector_basic_auth_username">使用者名稱</string>
     <string name="connector_basic_auth_username_colon_error">使用者名稱不可包含冒號 (:)。</string>
     <string name="connector_custom_share">分享</string>
-    <string name="connector_custom_delete">刪除</string>
-    <string name="connector_custom_deleting">正在刪除…</string>
     <string name="connector_custom_share_title">分享 %1$s</string>
     <string name="connector_custom_share_help">僅分享連接器設定，每位成員需自行連接帳號。</string>
-    <string name="connector_custom_share_who_can_access">誰可以存取</string>
-    <string name="connector_custom_share_private_description">僅你可以檢視設定並連接帳號</string>
-    <string name="connector_custom_share_viewer_description">檢視設定並連接自己的帳號</string>
-    <string name="connector_custom_share_editor_description">也可編輯連接器設定</string>
+    <string name="connector_custom_share_private_description">僅你可以檢視設定並連接帳號。</string>
+    <string name="connector_custom_share_viewer_description">檢視設定並連接自己的帳號。</string>
+    <string name="connector_custom_share_editor_description">也可編輯連接器設定。</string>
     <string name="connector_custom_share_revoke">其他成員將失去存取權限，相關工作流程可能無法執行。</string>
     <string name="connector_custom_share_failed">無法儲存權限，請再試一次。</string>
     <string name="connector_custom_unavailable">此自訂連接器已無法使用。</string>
@@ -163,11 +154,8 @@
     <string name="connector_custom_delete_copy">刪除後，工作區成員將立即失去此連接器的存取權，所有成員儲存的密鑰也會移除。此操作無法復原。</string>
     <string name="connector_custom_delete_failed">無法刪除此自訂連接器，請再試一次。</string>
     <string name="connector_custom_new">新增</string>
-    <string name="connector_custom_new_content_description">新增自訂連接器</string>
     <string name="connector_custom_create_title">新增自訂連接器</string>
     <string name="connector_custom_edit_title">編輯自訂連接器</string>
-    <string name="connector_custom_create">建立</string>
-    <string name="connector_custom_creating">正在建立…</string>
     <string name="connector_custom_discard_create_detail">此裝置上新增自訂連接器的草稿將會被捨棄。</string>
     <string name="connector_custom_type">連接器類型</string>
     <string name="connector_custom_display_name">顯示名稱</string>
@@ -237,7 +225,6 @@
     <string name="connector_custom_oauth_disconnect_confirm">儲存並中斷</string>
     <string name="connector_custom_create_failed">未能建立此自訂連接器，草稿已保留。</string>
     <string name="connector_custom_edit_forbidden">您沒有權限編輯此自訂連接器。</string>
-    <string name="connector_custom_field_required">此欄位為必填。</string>
     <string name="connector_custom_field_too_long">最多 %1$d 個字元。</string>
     <string name="connector_custom_oauth_scopes_too_many">最多輸入 %1$d 個權限範圍。</string>
     <string name="connector_custom_injection_secret_missing">至少在一個標頭或查詢參數中包含 {{secret}}。</string>

@@ -283,7 +283,7 @@ private fun ElicitationDateTimeActions(
 private fun elicitationIssueText(issue: ElicitationIssue): String {
     val label =
         when (issue.code) {
-            ElicitationIssueCode.Required -> R.string.elicitation_required
+            ElicitationIssueCode.Required -> UiR.string.okou_field_required
             ElicitationIssueCode.InvalidInteger -> R.string.elicitation_invalid_integer
             ElicitationIssueCode.InvalidNumber -> R.string.elicitation_invalid_number
             ElicitationIssueCode.NumberTooSmall -> R.string.elicitation_min_number

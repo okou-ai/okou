@@ -256,5 +256,5 @@ private val BankingGrantDuration.label
             BankingGrantDuration.VALUE_1H -> UiR.string.access_duration_hour
             BankingGrantDuration.VALUE_24H -> UiR.string.access_duration_day
             BankingGrantDuration.VALUE_7D -> UiR.string.access_duration_week
-            BankingGrantDuration.VALUE_30D -> BankingR.string.banking_month
+            BankingGrantDuration.VALUE_30D -> UiR.string.access_duration_month
         }

@@ -446,7 +446,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val input = tag("message_input")
             input.performTextInput("Keep this unsent draft")
             val continueAction =
-                hasText(draftApp.getString(R.string.recovery_continue)) and hasClickAction()
+                hasText(draftApp.getString(UiR.string.conversation_action_continue)) and
+                    hasClickAction()
             waitExists(continueAction)
             compose.onNode(continueAction).performClick()
             awaitConversation { remote.inputs.isNotEmpty() }

@@ -526,7 +526,7 @@ fun ImageViewerToolbar(
                     add(
                         WorkspaceMenuItem(
                             stringResource(R.string.artifact_view_source),
-                            R.drawable.ic_arrow_forward,
+                            R.drawable.okou_ic_arrow_forward,
                             onClick = onSource,
                         ),
                     )
@@ -575,7 +575,7 @@ fun ViewerOverflowMenu(
             modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         ) {
             Icon(
-                painterResource(R.drawable.ic_more_vert),
+                painterResource(R.drawable.okou_ic_more_vert),
                 stringResource(label),
                 Modifier.size(24.dp),
             )

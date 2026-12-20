@@ -14,7 +14,6 @@
     <string name="chat_remote_service_resources">資源</string>
     <string name="chat_remote_review">審查</string>
     <string name="chat_remote_fortnight">14 天</string>
-    <string name="chat_remote_month">30 天</string>
     <plurals name="chat_remote_devices">
         <item quantity="other">%1$d 部裝置</item>
     </plurals>

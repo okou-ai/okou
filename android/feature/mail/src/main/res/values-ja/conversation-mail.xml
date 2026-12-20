@@ -7,7 +7,6 @@
     <string name="mail_review_draft_status">下書き</string>
     <string name="mail_review_queued">送信待ち</string>
     <string name="mail_review_queued_detail">送信キューに追加されました。送信されると状態が自動的に更新されます。</string>
-    <string name="mail_review_sending">送信中…</string>
     <string name="mail_review_sent">送信済み</string>
     <string name="mail_review_bounced">配信失敗</string>
     <string name="mail_review_bounce_address_not_found">アドレスが見つかりません</string>
@@ -38,7 +37,6 @@
     <string name="mail_review_changed">下書きが変更されました。続行する前に最新版を確認してください。</string>
     <string name="mail_review_send_unconfirmed">このメールが送信されたか確認できませんでした。続行する前に状況を確認してください。</string>
     <string name="mail_review_delete_unconfirmed">この下書きが削除されたか確認できませんでした。続行する前に状況を確認してください。</string>
-    <string name="mail_review_reconnect">再接続</string>
     <string name="mail_review_no_recipients">宛先なし</string>
     <string name="mail_review_to_summary">宛先 %1$s</string>
     <string name="mail_review_to_more">宛先 %1$s ほか %2$d 件</string>
@@ -50,7 +48,6 @@
     <plurals name="mail_review_progress">
         <item quantity="other">%2$d 件中 %1$d 件を送信済み</item>
     </plurals>
-    <string name="mail_review_delete">削除</string>
     <string name="mail_review_delete_title">メールの下書きを削除しますか？</string>
     <string name="mail_review_delete_description">メールアカウントから下書きが削除されます。</string>
     <string name="mail_review_detail_unavailable">下書きの詳細を利用できません。</string>
@@ -59,7 +56,6 @@
         <item quantity="other">メール %d 件</item>
     </plurals>
     <string name="mail_review_sent_email">送信済みメール</string>
-    <string name="mail_review_deleting">削除中…</string>
     <string name="mail_review_sent_detail_unavailable">メールの詳細を表示できません。</string>
     <string name="mail_review_open_provider">%1$s で開く</string>
     <string name="mail_review_previous_page">前へ</string>
@@ -72,7 +68,6 @@
     <plurals name="mail_review_queued_count">
         <item quantity="other">送信待ち %d 通</item>
     </plurals>
-    <string name="mail_review_filter_all">すべて</string>
     <string name="mail_review_filter_drafts">下書き</string>
     <string name="mail_review_filter_sent">送信済み</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

@@ -7,7 +7,6 @@
     <string name="mail_review_draft_status">Entwurf</string>
     <string name="mail_review_queued">In Warteschlange</string>
     <string name="mail_review_queued_detail">In der Versandwarteschlange. Der Status wird nach dem Versand automatisch aktualisiert.</string>
-    <string name="mail_review_sending">Wird gesendet…</string>
     <string name="mail_review_sent">Gesendet</string>
     <string name="mail_review_bounced">Unzustellbar</string>
     <string name="mail_review_bounce_address_not_found">Adresse nicht gefunden</string>
@@ -41,7 +40,6 @@
     <string name="mail_review_changed">Der Entwurf wurde geändert. Prüfe vor dem Fortfahren die neueste Version.</string>
     <string name="mail_review_send_unconfirmed">Wir konnten nicht bestätigen, ob diese E-Mail gesendet wurde. Prüfe zuerst den Status.</string>
     <string name="mail_review_delete_unconfirmed">Wir konnten nicht bestätigen, ob dieser Entwurf gelöscht wurde. Prüfe zuerst den Status.</string>
-    <string name="mail_review_reconnect">Erneut verbinden</string>
     <string name="mail_review_no_recipients">Keine Empfänger</string>
     <string name="mail_review_to_summary">An %1$s</string>
     <string name="mail_review_to_more">An %1$s +%2$d</string>
@@ -54,7 +52,6 @@
         <item quantity="one">%1$d von %2$d gesendet</item>
         <item quantity="other">%1$d von %2$d gesendet</item>
     </plurals>
-    <string name="mail_review_delete">Löschen</string>
     <string name="mail_review_delete_title">E-Mail-Entwurf löschen?</string>
     <string name="mail_review_delete_description">Dadurch wird der Entwurf aus deinem E-Mail-Konto entfernt.</string>
     <string name="mail_review_detail_unavailable">Entwurfsdetails sind nicht verfügbar.</string>
@@ -64,7 +61,6 @@
         <item quantity="other">%d E-Mails</item>
     </plurals>
     <string name="mail_review_sent_email">Gesendete E-Mail</string>
-    <string name="mail_review_deleting">Wird gelöscht…</string>
     <string name="mail_review_sent_detail_unavailable">E-Mail-Details sind nicht verfügbar.</string>
     <string name="mail_review_open_provider">In %1$s öffnen</string>
     <string name="mail_review_previous_page">Zurück</string>
@@ -78,7 +74,6 @@
         <item quantity="one">%d in der Warteschlange</item>
         <item quantity="other">%d in der Warteschlange</item>
     </plurals>
-    <string name="mail_review_filter_all">Alle</string>
     <string name="mail_review_filter_drafts">Entwürfe</string>
     <string name="mail_review_filter_sent">Gesendet</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

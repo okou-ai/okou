@@ -158,7 +158,6 @@
     <string name="settings_push_diagnostics">Push diagnostics</string>
     <string name="settings_push_diagnostics_registration">Registration result</string>
     <string name="settings_push_diagnostics_receipt">Push handling</string>
-    <string name="settings_push_diagnostics_checking">Checking…</string>
     <string name="settings_push_diagnostics_play_services">Google Play services</string>
     <string name="settings_push_diagnostics_app_permission">App notifications</string>
     <string name="settings_push_diagnostics_channel">Chat runs channel</string>
@@ -203,7 +202,6 @@
     <string name="settings_license_website">Project website</string>
     <string name="settings_license_notices">Notices</string>
     <string name="settings_license_text">License text</string>
-    <string name="settings_license_version" translatable="false">%1$s · %2$s</string>
     <string name="appearance">Display mode</string>
     <string name="appearance_dark">Dark</string>
     <string name="appearance_light">Light</string>

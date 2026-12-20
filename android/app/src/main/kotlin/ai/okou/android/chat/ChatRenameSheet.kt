@@ -144,10 +144,10 @@ internal fun CreateProjectSheet(
             when {
                 useNameOnly -> R.string.composer_use_project_name
                 editor.fromThreadId != null -> R.string.chat_project_create_and_move
-                else -> R.string.chat_project_create_confirm
+                else -> UiR.string.okou_action_create
             },
         )
-    val creatingLabel = stringResource(R.string.chat_project_creating)
+    val creatingLabel = stringResource(UiR.string.okou_action_creating)
     val checkingLabel = stringResource(UiR.string.chat_project_checking)
     fun submit() {
         if (!confirmEnabled) return

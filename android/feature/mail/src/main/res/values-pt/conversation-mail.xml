@@ -7,7 +7,6 @@
     <string name="mail_review_draft_status">Rascunho</string>
     <string name="mail_review_queued">Na fila</string>
     <string name="mail_review_queued_detail">Na fila para envio em breve. O status será atualizado automaticamente após o envio.</string>
-    <string name="mail_review_sending">Enviando…</string>
     <string name="mail_review_sent">Enviado</string>
     <string name="mail_review_bounced">Devolvido</string>
     <string name="mail_review_bounce_address_not_found">Endereço não encontrado</string>
@@ -44,7 +43,6 @@
     <string name="mail_review_changed">O rascunho mudou. Confira a versão mais recente antes de continuar.</string>
     <string name="mail_review_send_unconfirmed">Não foi possível confirmar se este e-mail foi enviado. Verifique o status antes de continuar.</string>
     <string name="mail_review_delete_unconfirmed">Não foi possível confirmar se este rascunho foi excluído. Verifique o status antes de continuar.</string>
-    <string name="mail_review_reconnect">Reconectar</string>
     <string name="mail_review_no_recipients">Sem destinatários</string>
     <string name="mail_review_to_summary">Para %1$s</string>
     <string name="mail_review_to_more">Para %1$s e mais %2$d</string>
@@ -58,7 +56,6 @@
         <item quantity="many">%1$d de %2$d enviados</item>
         <item quantity="other">%1$d de %2$d enviados</item>
     </plurals>
-    <string name="mail_review_delete">Excluir</string>
     <string name="mail_review_delete_title">Excluir o rascunho de e-mail?</string>
     <string name="mail_review_delete_description">O rascunho será removido da sua conta de e-mail.</string>
     <string name="mail_review_detail_unavailable">Os detalhes do rascunho não estão disponíveis.</string>
@@ -69,7 +66,6 @@
         <item quantity="other">%d e-mails</item>
     </plurals>
     <string name="mail_review_sent_email">E-mail enviado</string>
-    <string name="mail_review_deleting">Excluindo…</string>
     <string name="mail_review_sent_detail_unavailable">Os detalhes do e-mail não estão disponíveis.</string>
     <string name="mail_review_open_provider">Abrir no %1$s</string>
     <string name="mail_review_previous_page">Anterior</string>
@@ -84,7 +80,6 @@
         <item quantity="many">%d na fila</item>
         <item quantity="other">%d na fila</item>
     </plurals>
-    <string name="mail_review_filter_all">Todos</string>
     <string name="mail_review_filter_drafts">Rascunhos</string>
     <string name="mail_review_filter_sent">Enviados</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

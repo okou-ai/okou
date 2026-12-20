@@ -11,7 +11,6 @@
     <string name="conversation_reset_already_redeemed">This reset request has already been redeemed.</string>
     <string name="options_action_select_option">Option</string>
     <string name="options_action_confirmed">Selection submitted</string>
-    <string name="options_action_confirming">Submitting…</string>
     <string name="options_action_read_failed">Couldn’t check this request. You can still submit.</string>
     <string name="options_action_write_failed">Couldn’t submit your selection. Try again.</string>
     <string name="gmail_attachment_title">Add a Gmail attachment</string>

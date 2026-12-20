@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workflow_add_automation">自動化を追加</string>
-    <string name="workflow_all">すべて</string>
     <string name="workflow_automations">自動化</string>
     <string name="workflow_last_run">前回の実行 · %1$s</string>
     <string name="workflow_view_rule">ルールを表示</string>
@@ -91,7 +90,6 @@
     <string name="workflow_notion_updated">Notion のページを更新</string>
     <string name="workflow_pause">一時停止</string>
     <string name="workflow_paused">自動化は一時停止中</string>
-    <string name="workflow_private">自分のみ</string>
     <string name="workflow_purpose">目的</string>
     <string name="workflow_resume_provider">%1$s を接続すると、このルールが再開されます。</string>
     <string name="workflow_refresh_failed">更新できませんでした。最後に読み込んだデータを表示しています。</string>

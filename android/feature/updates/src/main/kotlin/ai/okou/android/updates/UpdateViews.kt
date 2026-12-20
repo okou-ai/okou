@@ -288,7 +288,7 @@ fun AppUpdateSettings(
 ) {
     val status =
         when (state.check) {
-            UpdateCheck.Checking -> R.string.updates_check_in_progress
+            UpdateCheck.Checking -> UiR.string.chat_project_checking
             UpdateCheck.Waiting,
             UpdateCheck.Failed -> R.string.updates_status_check_failed
             UpdateCheck.Unknown -> R.string.updates_needed.takeIf { state.available }
@@ -667,7 +667,7 @@ private fun UpdateAction(
             transfer is UpdateTransfer.Recovering && transfer.release != null ->
                 stringResource(R.string.updates_preparing)
             state.canInstall && installProgress != null -> stringResource(installProgress)
-            checking -> stringResource(R.string.updates_check_in_progress)
+            checking -> stringResource(UiR.string.chat_project_checking)
             else -> null
         }
     val showingProgress = progress != null
@@ -836,7 +836,7 @@ private fun updateActionSizer(required: Boolean): (Dp) -> UpdateActionSize {
         listOf(
             downloadLabel(null),
             downloadLabel(100),
-            stringResource(R.string.updates_check_in_progress),
+            stringResource(UiR.string.chat_project_checking),
             stringResource(R.string.updates_installing),
             stringResource(R.string.updates_waiting_to_install),
         )

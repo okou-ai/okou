@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workflow_add_automation">添加自动化</string>
-    <string name="workflow_all">全部</string>
     <string name="workflow_automations">自动化</string>
     <string name="workflow_last_run">上次运行 · %1$s</string>
     <string name="workflow_view_rule">查看规则</string>
@@ -91,7 +90,6 @@
     <string name="workflow_notion_updated">Notion 页面内容已更新</string>
     <string name="workflow_pause">暂停</string>
     <string name="workflow_paused">自动化已暂停</string>
-    <string name="workflow_private">仅自己</string>
     <string name="workflow_purpose">用途</string>
     <string name="workflow_resume_provider">连接 %1$s 后恢复触发。</string>
     <string name="workflow_refresh_failed">未能刷新，继续显示已加载内容。</string>

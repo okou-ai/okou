@@ -11,7 +11,6 @@
     <string name="conversation_reset_already_redeemed">Cette demande de réinitialisation a déjà été utilisée.</string>
     <string name="options_action_select_option">Option</string>
     <string name="options_action_confirmed">Sélection envoyée</string>
-    <string name="options_action_confirming">Envoi…</string>
     <string name="options_action_read_failed">Impossible de vérifier cette demande. Vous pouvez tout de même l’envoyer.</string>
     <string name="options_action_write_failed">Impossible d’envoyer votre sélection. Veuillez réessayer.</string>
     <string name="gmail_attachment_title">Ajouter une pièce jointe Gmail</string>

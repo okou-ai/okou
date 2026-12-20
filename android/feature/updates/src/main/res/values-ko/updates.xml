@@ -16,14 +16,13 @@
     <string name="updates_required_incompatible_short">업데이트할 수 없음</string>
     <string name="updates_required_short">업데이트 필요</string>
     <string name="updates_ready">설치 계속</string>
-    <string name="updates_required">Okou 업데이트 필요</string>
+    <string name="updates_required">계속하려면 Okou를 업데이트하세요</string>
     <string name="updates_required_description">이 버전은 더 이상 지원되지 않습니다. 작업을 계속하려면 업데이트하세요.</string>
     <string name="updates_downloading">다운로드 중 · %1$s</string>
     <string name="updates_needed">새 버전 사용 가능</string>
     <string name="updates_not_needed">최신 버전</string>
     <string name="updates_status_check_failed">확인 실패</string>
     <string name="updates_package_size">패키지: %1$s</string>
-    <string name="updates_check_in_progress">확인 중…</string>
     <string name="updates_version">새 버전: %1$s</string>
     <string name="updates_error_check">업데이트를 확인할 수 없습니다.</string>
     <string name="updates_error_download">다운로드를 완료하지 못했습니다.</string>

@@ -173,7 +173,7 @@ class WorkspaceChromeAndSkeletonTest {
                             Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
                         }
                         IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                            Icon(painterResource(MediaR.drawable.ic_more_vert), "Action two")
+                            Icon(painterResource(MediaR.drawable.okou_ic_more_vert), "Action two")
                         }
                     },
                 )

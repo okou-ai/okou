@@ -7,7 +7,6 @@
     <string name="mail_review_draft_status">초안</string>
     <string name="mail_review_queued">대기 중</string>
     <string name="mail_review_queued_detail">발송 대기열에 추가되었습니다. 전송되면 상태가 자동으로 업데이트됩니다.</string>
-    <string name="mail_review_sending">보내는 중…</string>
     <string name="mail_review_sent">보냄</string>
     <string name="mail_review_bounced">반송됨</string>
     <string name="mail_review_bounce_address_not_found">주소를 찾을 수 없음</string>
@@ -38,7 +37,6 @@
     <string name="mail_review_changed">초안이 변경되었습니다. 계속하기 전에 최신 내용을 검토하세요.</string>
     <string name="mail_review_send_unconfirmed">이 이메일이 발송되었는지 확인하지 못했습니다. 계속하기 전에 상태를 확인하세요.</string>
     <string name="mail_review_delete_unconfirmed">이 초안이 삭제되었는지 확인하지 못했습니다. 계속하기 전에 상태를 확인하세요.</string>
-    <string name="mail_review_reconnect">다시 연결</string>
     <string name="mail_review_no_recipients">받는 사람 없음</string>
     <string name="mail_review_to_summary">받는 사람 %1$s</string>
     <string name="mail_review_to_more">받는 사람 %1$s 외 %2$d명</string>
@@ -50,7 +48,6 @@
     <plurals name="mail_review_progress">
         <item quantity="other">%2$d개 중 %1$d개 보냄</item>
     </plurals>
-    <string name="mail_review_delete">삭제</string>
     <string name="mail_review_delete_title">이메일 초안을 삭제할까요?</string>
     <string name="mail_review_delete_description">이메일 계정에서 초안이 삭제됩니다.</string>
     <string name="mail_review_detail_unavailable">초안의 세부 정보를 사용할 수 없습니다.</string>
@@ -59,7 +56,6 @@
         <item quantity="other">이메일 %d개</item>
     </plurals>
     <string name="mail_review_sent_email">보낸 이메일</string>
-    <string name="mail_review_deleting">삭제 중…</string>
     <string name="mail_review_sent_detail_unavailable">이메일 세부정보를 확인할 수 없습니다.</string>
     <string name="mail_review_open_provider">%1$s에서 열기</string>
     <string name="mail_review_previous_page">이전</string>
@@ -72,7 +68,6 @@
     <plurals name="mail_review_queued_count">
         <item quantity="other">대기 중 %d통</item>
     </plurals>
-    <string name="mail_review_filter_all">전체</string>
     <string name="mail_review_filter_drafts">초안</string>
     <string name="mail_review_filter_sent">보냄</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

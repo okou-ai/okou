@@ -314,6 +314,9 @@ suspend fun SnackbarHostState.showFeedbackAction(
         duration = SnackbarDuration.Indefinite,
     )
 
+suspend fun SnackbarHostState.showFeedbackVisuals(visuals: SnackbarVisuals): SnackbarResult =
+    showSnackbar(visuals)
+
 // The workspace timeout owns the deadline once the notice is current.
 private suspend fun SnackbarHostState.showFeedbackMessage(message: String) {
     showSnackbar(message, duration = SnackbarDuration.Indefinite)

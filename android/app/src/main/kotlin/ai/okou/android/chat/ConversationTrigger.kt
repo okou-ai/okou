@@ -196,8 +196,7 @@ private fun TriggerSourceLabel(
 
 @Composable
 private fun namedTrigger(label: String, title: String?): String =
-    if (title.isNullOrBlank()) label
-    else stringResource(R.string.conversation_trigger_named, label, title)
+    if (title.isNullOrBlank()) label else stringResource(UiR.string.artifact_metadata, label, title)
 
 @Composable
 internal fun ConversationTriggerBody(

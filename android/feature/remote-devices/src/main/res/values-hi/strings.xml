@@ -14,7 +14,6 @@
     <string name="chat_remote_service_resources">संसाधन</string>
     <string name="chat_remote_review">समीक्षा करें</string>
     <string name="chat_remote_fortnight">14 दिन</string>
-    <string name="chat_remote_month">30 दिन</string>
     <plurals name="chat_remote_devices">
         <item quantity="one">%1$d डिवाइस</item>
         <item quantity="other">%1$d डिवाइस</item>

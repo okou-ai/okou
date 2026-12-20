@@ -447,7 +447,7 @@ private fun ArtifactAccessChoices(
     val enteringPublic =
         confirmed.audience != ArtifactAudience.PUBLIC && confirmed.audienceRole != null
     ShareLinkScopeChoices(
-        heading = R.string.artifact_link_who_can_access,
+        heading = UiR.string.okou_access_who_can_access,
         choices =
             listOf(
                 ShareLinkChoice(

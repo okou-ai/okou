@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">Okou</string>
-    <string name="back">Back</string>
+    <string name="okou_back">Back</string>
     <string name="settings_cancel">Cancel</string>
     <string name="on_this_device">On this device</string>
     <string name="settings_models">Models</string>
@@ -58,7 +58,7 @@
     <string name="conversation_action_continue" tools:ignore="UnusedResources">Continue</string>
     <string name="composer_sending" tools:ignore="UnusedResources">Sending…</string>
     <string name="access_duration">Access duration</string>
-    <string name="retry" tools:ignore="UnusedResources">Try again</string>
+    <string name="okou_retry" tools:ignore="UnusedResources">Try again</string>
     <string name="composer_send" tools:ignore="UnusedResources">Send</string>
     <string name="conversation_action_check_status" tools:ignore="UnusedResources">Check status</string>
     <string name="chat_project_checking" tools:ignore="UnusedResources">Checking…</string>
@@ -67,6 +67,7 @@
     <string name="access_duration_hour" tools:ignore="UnusedResources">1 hour</string>
     <string name="access_duration_day" tools:ignore="UnusedResources">24 hours</string>
     <string name="access_duration_week" tools:ignore="UnusedResources">7 days</string>
+    <string name="access_duration_month" tools:ignore="UnusedResources">30 days</string>
     <string name="access_duration_always" tools:ignore="UnusedResources">Always</string>
     <string name="access_allow" tools:ignore="UnusedResources">Allow</string>
     <string name="access_deny" tools:ignore="UnusedResources">Deny</string>
@@ -75,4 +76,13 @@
     <string name="okou_action_open" tools:ignore="UnusedResources">Open</string>
     <string name="chat_connector_followup_failed" tools:ignore="UnusedResources">Couldn’t send the follow-up.</string>
     <string name="settings_account" tools:ignore="UnusedResources">Account</string>
+    <string name="okou_field_required" tools:ignore="UnusedResources">This field is required.</string>
+    <string name="okou_action_submitting" tools:ignore="UnusedResources">Submitting…</string>
+    <string name="okou_action_delete" tools:ignore="UnusedResources">Delete</string>
+    <string name="okou_action_deleting" tools:ignore="UnusedResources">Deleting…</string>
+    <string name="okou_action_create" tools:ignore="UnusedResources">Create</string>
+    <string name="okou_action_creating" tools:ignore="UnusedResources">Creating…</string>
+    <string name="okou_access_only_me" tools:ignore="UnusedResources">Only me</string>
+    <string name="okou_access_who_can_access" tools:ignore="UnusedResources">Who can access</string>
+    <string name="okou_action_reconnect" tools:ignore="UnusedResources">Reconnect</string>
 </resources>

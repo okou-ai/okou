@@ -800,7 +800,7 @@ private fun SettingsSheetBackButton(
         focused.size(48.dp),
         enabled = enabled,
     ) {
-        Icon(painterResource(R.drawable.okou_ic_arrow_back), stringResource(R.string.back))
+        Icon(painterResource(R.drawable.okou_ic_arrow_back), stringResource(R.string.okou_back))
     }
 }
 

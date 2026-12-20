@@ -11,7 +11,6 @@
     <string name="conversation_reset_already_redeemed">このリセット要求はすでに使用されています。</string>
     <string name="options_action_select_option">オプション</string>
     <string name="options_action_confirmed">選択を送信しました</string>
-    <string name="options_action_confirming">送信中…</string>
     <string name="options_action_read_failed">このリクエストを確認できませんでした。このまま送信できます。</string>
     <string name="options_action_write_failed">選択を送信できませんでした。もう一度お試しください。</string>
     <string name="gmail_attachment_title">Gmail の添付ファイルを追加</string>

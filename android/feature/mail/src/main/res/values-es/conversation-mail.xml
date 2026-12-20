@@ -7,7 +7,6 @@
     <string name="mail_review_draft_status">Borrador</string>
     <string name="mail_review_queued">En cola</string>
     <string name="mail_review_queued_detail">En cola para enviarse pronto. El estado se actualizará automáticamente al enviarse.</string>
-    <string name="mail_review_sending">Enviando…</string>
     <string name="mail_review_sent">Enviado</string>
     <string name="mail_review_bounced">Devuelto</string>
     <string name="mail_review_bounce_address_not_found">Dirección no encontrada</string>
@@ -44,7 +43,6 @@
     <string name="mail_review_changed">El borrador ha cambiado. Revisa la última versión antes de continuar.</string>
     <string name="mail_review_send_unconfirmed">No hemos podido confirmar si se envió este correo. Comprueba el estado antes de continuar.</string>
     <string name="mail_review_delete_unconfirmed">No hemos podido confirmar si se eliminó este borrador. Comprueba el estado antes de continuar.</string>
-    <string name="mail_review_reconnect">Volver a conectar</string>
     <string name="mail_review_no_recipients">Sin destinatarios</string>
     <string name="mail_review_to_summary">Para %1$s</string>
     <string name="mail_review_to_more">Para %1$s y %2$d más</string>
@@ -58,7 +56,6 @@
         <item quantity="many">%1$d de %2$d enviados</item>
         <item quantity="other">%1$d de %2$d enviados</item>
     </plurals>
-    <string name="mail_review_delete">Eliminar</string>
     <string name="mail_review_delete_title">¿Eliminar el borrador de correo?</string>
     <string name="mail_review_delete_description">El borrador se eliminará de tu cuenta de correo.</string>
     <string name="mail_review_detail_unavailable">Los detalles del borrador no están disponibles.</string>
@@ -69,7 +66,6 @@
         <item quantity="other">%d correos</item>
     </plurals>
     <string name="mail_review_sent_email">Correo enviado</string>
-    <string name="mail_review_deleting">Eliminando…</string>
     <string name="mail_review_sent_detail_unavailable">Los detalles del correo no están disponibles.</string>
     <string name="mail_review_open_provider">Abrir en %1$s</string>
     <string name="mail_review_previous_page">Anterior</string>
@@ -84,7 +80,6 @@
         <item quantity="many">%d en cola</item>
         <item quantity="other">%d en cola</item>
     </plurals>
-    <string name="mail_review_filter_all">Todos</string>
     <string name="mail_review_filter_drafts">Borradores</string>
     <string name="mail_review_filter_sent">Enviados</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

@@ -3,6 +3,7 @@ package ai.okou.android.widget
 import ai.okou.android.LocalActivityDates
 import ai.okou.android.OkouApplication
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.AppEntryAction
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -51,7 +52,7 @@ internal fun formatWidgetBusySummary(
     return when {
         unreadCount > 0 && workingCount > 0 ->
             context.getString(
-                R.string.widget_summary_unread_working,
+                UiR.string.artifact_metadata,
                 resources.getQuantityString(
                     R.plurals.widget_summary_unread,
                     unreadCount,

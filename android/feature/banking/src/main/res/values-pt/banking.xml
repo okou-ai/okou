@@ -25,5 +25,4 @@
     <string name="banking_revoke">Revogar</string>
     <string name="banking_revoke_title">Revogar o acesso bancário?</string>
     <string name="banking_revoke_body">O Okou perderá o acesso às contas selecionadas neste espaço de trabalho. A conexão bancária será mantida.</string>
-    <string name="banking_month">30 dias</string>
 </resources>

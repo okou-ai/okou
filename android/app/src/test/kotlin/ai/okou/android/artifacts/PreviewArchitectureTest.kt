@@ -355,7 +355,7 @@ class PreviewArchitectureTest {
                                 wide = false,
                                 saveLauncher = rememberArtifactSaveLauncher(model, page),
                                 onBack = {},
-                                backLabel = UiR.string.back,
+                                backLabel = UiR.string.okou_back,
                                 openingMode = ArtifactPreviewMode.Standard,
                             )
                         }

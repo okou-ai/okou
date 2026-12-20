@@ -207,7 +207,7 @@ class SavedUiStateTest {
         }
         compose.onNodeWithText("Release notes").assertIsDisplayed()
         unavailableNotice.assertIsDisplayed()
-        val retry = compose.onNodeWithText(compose.activity.getString(UiR.string.retry))
+        val retry = compose.onNodeWithText(compose.activity.getString(UiR.string.okou_retry))
         retry.assertDoesNotExist()
         compose.onNodeWithTag("search_type_Messages").performClick()
         val unavailable = compose.onNodeWithText("Couldn’t load")

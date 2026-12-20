@@ -7,7 +7,6 @@
     <string name="mail_review_draft_status">草稿</string>
     <string name="mail_review_queued">排队中</string>
     <string name="mail_review_queued_detail">已加入发送队列，稍后会自动发送并更新状态。</string>
-    <string name="mail_review_sending">正在发送…</string>
     <string name="mail_review_sent">已发送</string>
     <string name="mail_review_bounced">已退信</string>
     <string name="mail_review_bounce_address_not_found">地址不存在</string>
@@ -38,7 +37,6 @@
     <string name="mail_review_changed">草稿已更改。请审阅最新内容后继续。</string>
     <string name="mail_review_send_unconfirmed">无法确认这封邮件是否已发送。请先检查状态，再进行其他操作。</string>
     <string name="mail_review_delete_unconfirmed">无法确认此草稿是否已删除。请先检查状态，再进行其他操作。</string>
-    <string name="mail_review_reconnect">重新连接</string>
     <string name="mail_review_no_recipients">无收件人</string>
     <string name="mail_review_to_summary">收件人 %1$s</string>
     <string name="mail_review_to_more">收件人 %1$s 等（另有 %2$d 人）</string>
@@ -53,13 +51,11 @@
     <plurals name="mail_review_email_count">
         <item quantity="other">%d 封邮件</item>
     </plurals>
-    <string name="mail_review_delete">删除</string>
     <string name="mail_review_delete_title">删除邮件草稿？</string>
     <string name="mail_review_delete_description">这会从你的邮箱账号中删除该草稿。</string>
     <string name="mail_review_detail_unavailable">草稿详情不可用。</string>
     <string name="mail_review_inline_image">邮件图片</string>
     <string name="mail_review_sent_email">已发送的邮件</string>
-    <string name="mail_review_deleting">正在删除…</string>
     <string name="mail_review_sent_detail_unavailable">邮件详情不可用。</string>
     <string name="mail_review_open_provider">在 %1$s 中打开</string>
     <string name="mail_review_previous_page">上一页</string>
@@ -72,7 +68,6 @@
     <plurals name="mail_review_queued_count">
         <item quantity="other">%d 封排队中</item>
     </plurals>
-    <string name="mail_review_filter_all">全部</string>
     <string name="mail_review_filter_drafts">草稿</string>
     <string name="mail_review_filter_sent">已发送</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

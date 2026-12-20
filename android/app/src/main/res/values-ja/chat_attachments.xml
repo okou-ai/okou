@@ -15,6 +15,5 @@
     <string name="chat_attachment_too_large">ファイルが 512 MiB を超えています</string>
     <string name="chat_attachment_type_image">画像</string>
     <string name="chat_attachment_type_text">テキスト</string>
-    <string name="chat_attachment_type_size">%1$s · %2$s</string>
     <string name="chat_attachment_preview_unavailable">プレビューを表示できません</string>
 </resources>

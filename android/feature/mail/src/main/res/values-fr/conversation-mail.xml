@@ -7,7 +7,6 @@
     <string name="mail_review_draft_status">Brouillon</string>
     <string name="mail_review_queued">En file d’attente</string>
     <string name="mail_review_queued_detail">En file d’attente pour envoi prochain. Le statut se mettra à jour automatiquement une fois envoyé.</string>
-    <string name="mail_review_sending">Envoi en cours…</string>
     <string name="mail_review_sent">Envoyé</string>
     <string name="mail_review_bounced">Non remis</string>
     <string name="mail_review_bounce_address_not_found">Adresse introuvable</string>
@@ -44,7 +43,6 @@
     <string name="mail_review_changed">Ce brouillon a changé. Vérifiez la dernière version avant de continuer.</string>
     <string name="mail_review_send_unconfirmed">Impossible de confirmer si cet e-mail a été envoyé. Vérifiez l’état avant de continuer.</string>
     <string name="mail_review_delete_unconfirmed">Impossible de confirmer si ce brouillon a été supprimé. Vérifiez l’état avant de continuer.</string>
-    <string name="mail_review_reconnect">Reconnecter</string>
     <string name="mail_review_no_recipients">Aucun destinataire</string>
     <string name="mail_review_to_summary">À %1$s</string>
     <string name="mail_review_to_more">À %1$s et %2$d autres</string>
@@ -58,7 +56,6 @@
         <item quantity="many">%1$d sur %2$d envoyés</item>
         <item quantity="other">%1$d sur %2$d envoyés</item>
     </plurals>
-    <string name="mail_review_delete">Supprimer</string>
     <string name="mail_review_delete_title">Supprimer le brouillon d’e-mail ?</string>
     <string name="mail_review_delete_description">Le brouillon sera supprimé de votre compte de messagerie.</string>
     <string name="mail_review_detail_unavailable">Les détails du brouillon sont indisponibles.</string>
@@ -69,7 +66,6 @@
         <item quantity="other">%d e-mails</item>
     </plurals>
     <string name="mail_review_sent_email">E-mail envoyé</string>
-    <string name="mail_review_deleting">Suppression…</string>
     <string name="mail_review_sent_detail_unavailable">Les détails de l’e-mail sont indisponibles.</string>
     <string name="mail_review_open_provider">Ouvrir dans %1$s</string>
     <string name="mail_review_previous_page">Précédent</string>
@@ -84,7 +80,6 @@
         <item quantity="many">%d en file d’attente</item>
         <item quantity="other">%d en file d’attente</item>
     </plurals>
-    <string name="mail_review_filter_all">Tous</string>
     <string name="mail_review_filter_drafts">Brouillons</string>
     <string name="mail_review_filter_sent">Envoyés</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

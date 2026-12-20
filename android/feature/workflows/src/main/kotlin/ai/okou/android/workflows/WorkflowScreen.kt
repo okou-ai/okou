@@ -608,11 +608,11 @@ fun WorkflowCatalogBody(
         }
     val leadingHeading =
         when (scope) {
-            WorkflowScope.Private -> R.string.workflow_private
+            WorkflowScope.Private -> UiR.string.okou_access_only_me
             WorkflowScope.Shared -> R.string.workflow_shared
             WorkflowScope.All ->
                 when {
-                    privateRows.isNotEmpty() -> R.string.workflow_private
+                    privateRows.isNotEmpty() -> UiR.string.okou_access_only_me
                     sharedRows.isNotEmpty() -> R.string.workflow_shared
                     else -> R.string.workspace_workflows
                 }
@@ -929,8 +929,8 @@ fun WorkflowCatalogItem.matches(scope: WorkflowScope, query: String): Boolean {
 private val WorkflowScope.label: Int
     get() =
         when (this) {
-            WorkflowScope.All -> R.string.workflow_all
-            WorkflowScope.Private -> R.string.workflow_private
+            WorkflowScope.All -> UiR.string.chat_search_all
+            WorkflowScope.Private -> UiR.string.okou_access_only_me
             WorkflowScope.Shared -> R.string.workflow_shared
         }
 
@@ -998,7 +998,7 @@ private fun WorkflowRow(
     val glyph = sources.singleOrNull()?.icon ?: UiR.drawable.okou_ic_account_tree
     val scope =
         stringResource(
-            if (item.visibility == WorkflowVisibility.Private) R.string.workflow_private
+            if (item.visibility == WorkflowVisibility.Private) UiR.string.okou_access_only_me
             else R.string.workflow_shared,
         )
     val trigger =
@@ -1388,7 +1388,7 @@ private fun WorkflowDetailHeader(detail: WorkflowDetail) {
                 stringResource(
                     when {
                         detail.visibility == WorkflowDetailVisibility.PRIVATE ->
-                            R.string.workflow_private
+                            UiR.string.okou_access_only_me
                         detail.canManage -> R.string.workflow_shared_manageable
                         else -> R.string.workflow_shared_usable
                     },

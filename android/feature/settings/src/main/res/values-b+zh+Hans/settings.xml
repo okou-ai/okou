@@ -153,7 +153,6 @@
     <string name="settings_push_diagnostics">推送诊断</string>
     <string name="settings_push_diagnostics_registration">注册结果</string>
     <string name="settings_push_diagnostics_receipt">推送处理</string>
-    <string name="settings_push_diagnostics_checking">正在检查…</string>
     <string name="settings_push_diagnostics_play_services">Google Play 服务</string>
     <string name="settings_push_diagnostics_app_permission">应用通知</string>
     <string name="settings_push_diagnostics_channel">聊天运行通知渠道</string>

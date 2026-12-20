@@ -359,12 +359,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 root,
                 "core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt",
                 "fun WorkspaceFeedbackHost(s: SnackbarHostState) { SnackbarHost(s) }\n"
-                "suspend fun SnackbarHostState.showFeedbackAction(m: String) { showSnackbar(m) }\n",
+                "suspend fun SnackbarHostState.showFeedbackAction(m: String) { showSnackbar(m) }\n"
+                "suspend fun SnackbarHostState.showFeedbackVisuals(v: SnackbarVisuals) { showSnackbar(v) }\n",
             )
             self.write_source(
                 root,
                 "app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt",
-                "suspend fun showUndo(s: SnackbarHostState) { s.showSnackbar(v) }\n",
+                "suspend fun showUndo(s: SnackbarHostState) { s.showFeedbackVisuals(v) }\n",
             )
             self.write_source(
                 root,
@@ -623,6 +624,74 @@ class CheckComposeEffectsTest(unittest.TestCase):
             self.assertTrue(any("noBackupFilesDir" in item for item in findings))
             self.assertTrue(any("OkouSwitch" in item for item in findings))
             self.assertTrue(any("RECEIVER_NOT_EXPORTED" in item for item in findings))
+
+    def test_rejects_raw_show_snackbar_in_workspace_feedback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt",
+                "suspend fun showUndo(s: SnackbarHostState) { s.showSnackbar(v) }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(1, len(findings))
+            self.assertIn("showFeedbackVisuals", findings[0])
+
+    def test_rejects_raw_external_intents_and_deprecated_configuration_locale(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/WebLinks.kt",
+                "import androidx.browser.customtabs.CustomTabsIntent\n"
+                "fun open(ctx: Context, uri: Uri) {\n"
+                "    CustomTabsIntent.Builder().build().launchUrl(ctx, uri)\n"
+                "    ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactOriginalShare.kt",
+                "fun share() = Intent(Intent.ACTION_VIEW)\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/MainActivity.kt",
+                "fun install() = Intent(Intent.ACTION_VIEW)\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/StravaNativeAuthorizer.kt",
+                "fun strava(uri: Uri) = Intent(Intent.ACTION_VIEW, uri)\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodIntentsAndLocale.kt",
+                "fun incoming(intent: Intent?): Boolean {\n"
+                "    val locale = LocalConfiguration.current.locales[0]\n"
+                "    return intent != null && intent.action == Intent.ACTION_VIEW && intent.action != Intent.ACTION_VIEW\n"
+                "}\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadIntentsAndLocale.kt",
+                "import androidx.browser.customtabs.CustomTabsIntent\n"
+                "import androidx.browser.customtabs.*\n"
+                "fun bad(uri: Uri) {\n"
+                "    val a = Intent(Intent.ACTION_VIEW, uri)\n"
+                "    val b = Intent(action = ACTION_VIEW)\n"
+                "    val c = Intent().setAction(Intent.ACTION_VIEW)\n"
+                "    val d = Intent().apply { action = Intent.ACTION_VIEW }\n"
+                "    val e = CustomTabsIntent.Builder().build()\n"
+                "    val locale = LocalConfiguration.current.locale\n"
+                "}\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(8, len(findings))
+            self.assertTrue(any("EXTERNAL_INTENT_ALLOWED" in item for item in findings))
+            self.assertTrue(any("LocalConfiguration.current.locales[0]" in item for item in findings))
 
 
 if __name__ == "__main__":

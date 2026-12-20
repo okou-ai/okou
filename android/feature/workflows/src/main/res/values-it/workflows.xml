@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workflow_add_automation">Aggiungi automazione</string>
-    <string name="workflow_all">Tutti</string>
     <string name="workflow_automations">Automazioni</string>
     <string name="workflow_last_run">Ultima esecuzione · %1$s</string>
     <string name="workflow_view_rule">Vedi regola</string>
@@ -91,7 +90,6 @@
     <string name="workflow_notion_updated">Pagina Notion aggiornata</string>
     <string name="workflow_pause">Sospendi</string>
     <string name="workflow_paused">Automazioni in pausa</string>
-    <string name="workflow_private">Solo io</string>
     <string name="workflow_purpose">Scopo</string>
     <string name="workflow_resume_provider">Connetti %1$s per riprendere questa regola.</string>
     <string name="workflow_refresh_failed">Impossibile aggiornare. Vengono mostrati gli ultimi dati caricati.</string>

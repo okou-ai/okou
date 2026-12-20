@@ -342,7 +342,7 @@ internal fun ConversationInlineImage(
                     } else if (!narrow) {
                         Icon(
                             painterResource(
-                                if (isVideo) MediaR.drawable.ic_videocam
+                                if (isVideo) MediaR.drawable.okou_ic_videocam
                                 else UiR.drawable.okou_ic_image,
                             ),
                             null,

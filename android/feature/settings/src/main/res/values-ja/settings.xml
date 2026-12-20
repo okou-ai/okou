@@ -153,7 +153,6 @@
     <string name="settings_push_diagnostics">プッシュ通知の診断</string>
     <string name="settings_push_diagnostics_registration">登録結果</string>
     <string name="settings_push_diagnostics_receipt">プッシュ処理</string>
-    <string name="settings_push_diagnostics_checking">確認中…</string>
     <string name="settings_push_diagnostics_play_services">Google Play 開発者サービス</string>
     <string name="settings_push_diagnostics_app_permission">アプリの通知</string>
     <string name="settings_push_diagnostics_channel">チャット実行の通知チャンネル</string>

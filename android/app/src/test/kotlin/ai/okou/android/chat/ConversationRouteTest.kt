@@ -365,7 +365,7 @@ class ConversationRouteTest {
         waitOnIdle {
             h.readSessionFor(CHAT_IN_PROJECT)?.readState?.value == HistoryReadState.Failed
         }
-        text(str(UiR.string.retry)).assertDoesNotExist()
+        text(str(UiR.string.okou_retry)).assertDoesNotExist()
         text("Native history", substring = true).assertExists()
         assertEquals(5, fixture.readRequests.get())
         fixture.historyMarkRead = successfulRead
@@ -627,7 +627,7 @@ class ConversationRouteTest {
                 }
         }
         openThread(model, CHAT_IN_PROJECT)
-        val retryLabel = str(UiR.string.retry)
+        val retryLabel = str(UiR.string.okou_retry)
         val skeleton = desc(R.string.history_loading)
         waitHistoryPhase(model, HistoryPhase.Failed, 5_000)
         withManualClock {
