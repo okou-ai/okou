@@ -11,7 +11,10 @@ live in [Conversation cards](conversation-cards.md), email review in
 
 Use a small Material 3 `TopAppBar` with Back, title, an optional subtitle, and
 end actions (Queue when non-empty, then More listing `Find messages`,
-`Chat resources`, eligible `Share conversation`, divider, and management
+`Chat resources`, `Open browser` for confirmed chats once workspace access is
+ready—opening `${WEB_ORIGIN}/browsers/<threadId>` via the
+[authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+or Custom Tabs fallback—eligible `Share conversation`, divider, and management
 actions).
 
 - **Title typography exception:** Use `18/24sp` Medium (`500`, `0sp` tracking)

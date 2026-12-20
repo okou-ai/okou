@@ -175,6 +175,7 @@ class OkouAppTest {
         defaultModel: DefaultModelSettings? = null,
         namePresentation: WorkspaceNamePresentation? = null,
         onWorkspaceApplied: (() -> Unit)? = null,
+        workspaceReady: Boolean = true,
     ): MemberPreferencesModel {
         // Before setContent there is no Compose root for runOnIdle to wait for.
         val models = compose.runOnUiThread {
@@ -335,7 +336,7 @@ class OkouAppTest {
                                 host = appHost,
                                 config =
                                     OkouAppConfig(
-                                        workspaceReady = true,
+                                        workspaceReady = workspaceReady,
                                         feedbackInOverlay = feedbackInOverlay,
                                         updateToolbarAction =
                                             updateState()?.let {
@@ -1117,5 +1118,32 @@ class OkouAppTest {
         assertTrue(bounds.bottom - bounds.top >= 48.dp)
         action.performClick()
         compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
+    }
+
+    @Test
+    fun unreadyWorkspaceConversationOmitsOpenBrowserMenuAction() {
+        val service =
+            object : TestChatService() {
+                override suspend fun chatEvents(since: Long?) =
+                    if (since == null)
+                        Json.decodeFromString<ChatEvents>(
+                            """{"events":[${chatEventWire()}],"hasMore":false}""",
+                        )
+                    else ChatEvents(emptyList(), false)
+
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+                override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                    HistoryPage(emptyList(), cursor, false)
+            }
+        render(chatService = service, workspaceReady = false)
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 5_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Chat actions"), 5_000)
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Find messages"), 5_000)
+        compose.onNodeWithText("Find messages").assertIsDisplayed()
+        compose.onNodeWithText("Open browser").assertDoesNotExist()
     }
 }

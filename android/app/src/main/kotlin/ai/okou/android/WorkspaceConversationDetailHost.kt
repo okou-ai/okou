@@ -44,12 +44,14 @@ import ai.okou.android.chat.conversationAttachmentPickerAction
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberConversationQueueFlag
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -412,6 +414,8 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
     val platform = state.platform
     val actions = state.actions
     val actionableThread = session.actionableThread
+    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
+    val browserTitle = stringResource(BrowserR.string.conversation_browser_session_title)
     val queueCount = queue.countState?.value ?: 0
     if (queueCount > 0) {
         val restoreTrigger = queue.restoreTriggerState
@@ -463,6 +467,13 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
                 ?.id
                 ?.takeIf { models.chatArtifacts != null }
                 ?.let { id -> { restore -> actions.openResources(id, restore) } },
+        openBrowser =
+            actionableThread
+                ?.id
+                ?.takeIf { frame.workspaceReady }
+                ?.let { id ->
+                    { actions.openConversationBrowser(id, authenticatedWebOpener, browserTitle) }
+                },
         actionsFocus = chrome.resourcesFocus,
         onFind =
             actionableThread?.let { selected ->

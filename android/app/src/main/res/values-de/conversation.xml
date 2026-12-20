@@ -44,6 +44,7 @@
     <string name="conversation_queue_automation">Workflow-Automatisierung</string>
     <string name="conversation_skip_automation">Diese Automatisierung überspringen</string>
     <string name="conversation_skip_failed">Die Automatisierung konnte nicht übersprungen werden.</string>
+    <string name="conversation_open_browser">Browser öffnen</string>
     <string name="conversation_find">Nachrichten suchen</string>
     <string name="conversation_find_date_unavailable">Datum unbekannt</string>
     <string name="conversation_find_empty">Keine Nachrichten zum Durchsuchen</string>

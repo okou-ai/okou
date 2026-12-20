@@ -43,6 +43,7 @@
     <string name="conversation_queue_automation">Otomatisasi alur kerja</string>
     <string name="conversation_skip_automation">Lewati otomatisasi ini</string>
     <string name="conversation_skip_failed">Otomatisasi tidak dapat dilewati</string>
+    <string name="conversation_open_browser">Buka browser</string>
     <string name="conversation_find">Cari pesan</string>
     <string name="conversation_find_date_unavailable">Tanggal tidak diketahui</string>
     <string name="conversation_find_empty">Tidak ada pesan untuk dicari</string>
