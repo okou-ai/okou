@@ -8,13 +8,20 @@ import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -24,10 +31,18 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -736,5 +751,239 @@ class ArtifactSqlitePreviewTest {
 
         compose.waitUntil(5_000) { consumed }
         assertTrue(consumed)
+    }
+
+    @Test
+    fun tableDetailSortFromTopAndScrolledPositionKeepsViewportAtTop() {
+        val schemaObject =
+            SqliteSchemaObject(
+                name = "tall_metrics",
+                kind = SqliteObjectKind.Table,
+                columns =
+                    listOf(
+                        SqliteColumn("name", "TEXT", false),
+                        SqliteColumn("score", "INTEGER", false),
+                    ),
+            )
+        val rows =
+            List(50) { index ->
+                listOf(
+                    SqliteCellValue.Text("row-${index.toString().padStart(2, '0')}"),
+                    SqliteCellValue.Number(index.toString()),
+                )
+            }
+        val page =
+            SqliteTablePage(
+                columns = schemaObject.columns,
+                rows = rows,
+                truncatedRows = false,
+                truncatedColumns = false,
+            )
+
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme(dark = false) {
+                    SqliteTableDetailScreen(
+                        overlay = sampleOverlay(temporary.newFile("tall.sqlite"), schemaObject),
+                        wide = false,
+                        onBack = {},
+                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_header_1"), 5_000)
+        compose.onNodeWithText("row-00").assertIsDisplayed()
+        compose.onNodeWithText("row-49").assertDoesNotExist()
+
+        // Sort ascending, then descending: row-49 moves to index 0 and viewport stays at the top
+        // instead of chasing old row-00 to the bottom of the LazyColumn.
+        val scoreHeader = compose.onNodeWithTag("artifact_sqlite_header_1")
+        scoreHeader.performClick()
+        compose.waitUntil(5_000) {
+            runCatching {
+                    scoreHeader.assert(
+                        hasStateDescription(
+                            compose.activity.getString(R.string.artifact_table_sorted_ascending),
+                        ),
+                    )
+                    true
+                }
+                .getOrDefault(false)
+        }
+        scoreHeader.performClick()
+        compose.waitUntilExactlyOneExists(hasText("row-49"), 5_000)
+        compose.onNodeWithText("row-49").assertIsDisplayed()
+        compose.onNodeWithText("row-00").assertDoesNotExist()
+
+        // Scroll near the bottom, then clear sort: viewport returns to the top (row-00).
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(45)
+        compose.waitUntilExactlyOneExists(hasText("row-04"), 5_000)
+        compose.onNodeWithText("row-49").assertDoesNotExist()
+
+        scoreHeader.performClick()
+        compose.waitUntilExactlyOneExists(hasText("row-00"), 5_000)
+        compose.onNodeWithText("row-00").assertIsDisplayed()
+        compose.onNodeWithText("row-49").assertDoesNotExist()
+
+        // Scroll down again, then filter: viewport returns to the top matching row (row-00).
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(45)
+        compose.waitUntilExactlyOneExists(hasText("row-45"), 5_000)
+        compose.onNodeWithText("row-00").assertDoesNotExist()
+
+        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("row-0")
+        compose.waitUntilExactlyOneExists(hasText("10 / 50"), 5_000)
+        compose.onNodeWithText("row-00").assertIsDisplayed()
+    }
+
+    @Test
+    fun tableDetailFindDismissalRestoresTriggerFocusInKeyboardMode() {
+        val schemaObject =
+            SqliteSchemaObject(
+                name = "focus_tbl",
+                kind = SqliteObjectKind.Table,
+                columns = listOf(SqliteColumn("name", "TEXT", false)),
+            )
+        val page =
+            SqliteTablePage(
+                columns = schemaObject.columns,
+                rows =
+                    listOf(
+                        listOf(SqliteCellValue.Text("Alpha")),
+                        listOf(SqliteCellValue.Text("Beta")),
+                    ),
+                truncatedRows = false,
+                truncatedColumns = false,
+            )
+        val keyboardInput =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalDestinationInteractive provides true,
+                    LocalInputModeManager provides keyboardInput,
+                ) {
+                    OkouTheme(dark = false) {
+                        SqliteTableDetailScreen(
+                            overlay =
+                                sampleOverlay(temporary.newFile("focus.sqlite"), schemaObject),
+                            wide = false,
+                            onBack = {},
+                            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+                        )
+                    }
+                }
+            }
+
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
+            val findButton = compose.onNodeWithTag("artifact_sqlite_find_button")
+            findButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            findButton.performKeyInput { pressKey(Key.Enter) }
+
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+            val findInput = compose.onNodeWithTag("artifact_find_input")
+            compose.waitUntil(5_000) {
+                runCatching {
+                        findInput.assertIsFocused()
+                        true
+                    }
+                    .getOrDefault(false)
+            }
+            findInput.performKeyInput { pressKey(Key.Escape) }
+
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
+            compose.waitUntil(5_000) {
+                runCatching {
+                        compose.onNodeWithTag("artifact_sqlite_find_button").assertIsFocused()
+                        true
+                    }
+                    .getOrDefault(false)
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi", fontScale = 2f)
+    fun tableDetailHeadersKeepStableAndUniformHeightAt320dp200PercentDark() {
+        val schemaObject =
+            SqliteSchemaObject(
+                name = "revenue_metrics",
+                kind = SqliteObjectKind.Table,
+                columns =
+                    listOf(
+                        SqliteColumn("ID", "INTEGER", true),
+                        SqliteColumn("Monthly recurring revenue total", "REAL", false),
+                    ),
+            )
+        val page =
+            SqliteTablePage(
+                columns = schemaObject.columns,
+                rows =
+                    listOf(
+                        listOf(SqliteCellValue.Number("1"), SqliteCellValue.Number("200")),
+                        listOf(SqliteCellValue.Number("2"), SqliteCellValue.Number("100")),
+                    ),
+                truncatedRows = false,
+                truncatedColumns = false,
+            )
+
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme(dark = true) {
+                    SqliteTableDetailScreen(
+                        overlay = sampleOverlay(temporary.newFile("narrow.sqlite"), schemaObject),
+                        wide = false,
+                        onBack = {},
+                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
+        compose.onNodeWithTag("artifact_sqlite_schema_button").assertIsDisplayed()
+        compose.onNodeWithTag("artifact_sqlite_copy_button").assertIsDisplayed()
+
+        val header0 = compose.onNodeWithTag("artifact_sqlite_header_0")
+        val header1 = compose.onNodeWithTag("artifact_sqlite_header_1")
+        val initial0 = header0.getUnclippedBoundsInRoot()
+        val initial1 = header1.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected >= 48dp header height, got ${initial0.height}",
+            initial0.height >= 48.dp,
+        )
+        assertEquals(initial1.height, initial0.height)
+
+        header1.performClick()
+        compose.waitUntil(5_000) {
+            runCatching {
+                    header1.assert(
+                        hasStateDescription(
+                            compose.activity.getString(R.string.artifact_table_sorted_ascending),
+                        ),
+                    )
+                    true
+                }
+                .getOrDefault(false)
+        }
+        val sorted1 = header1.getUnclippedBoundsInRoot()
+        assertEquals(initial1.width, sorted1.width)
+        assertEquals(initial1.height, sorted1.height)
+        assertEquals(sorted1.height, header0.getUnclippedBoundsInRoot().height)
+
+        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar_two_row"), 5_000)
     }
 }

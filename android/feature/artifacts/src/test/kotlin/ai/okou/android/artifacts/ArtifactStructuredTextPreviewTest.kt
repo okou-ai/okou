@@ -558,18 +558,39 @@ class ArtifactStructuredTextPreviewTest {
     @Test
     @Config(fontScale = 2f)
     fun csvTableSortableHeadersKeep48dpMinimumHeightAt320dp200PercentScale() {
-        val raw = "Owner,Score\nAda,2\nBob,10"
+        val raw = "ID,Monthly recurring revenue total\n1,200\n2,100"
         showPreview(
             title = "large.csv",
             text = raw,
             structured = parseStructured(ArtifactDocumentFormat.Csv, raw),
             dark = true,
         )
-        val headerBounds = compose.onNodeWithTag("artifact_csv_header_0").getUnclippedBoundsInRoot()
+        val header0 = compose.onNodeWithTag("artifact_csv_header_0")
+        val header1 = compose.onNodeWithTag("artifact_csv_header_1")
+        val initial0 = header0.getUnclippedBoundsInRoot()
+        val initial1 = header1.getUnclippedBoundsInRoot()
         assertTrue(
-            "Expected >= 48dp header height, got ${headerBounds.height}",
-            headerBounds.height >= 48.dp,
+            "Expected >= 48dp header height, got ${initial0.height}",
+            initial0.height >= 48.dp,
         )
+        assertEquals(initial1.height, initial0.height)
+
+        header1.performClick()
+        compose.waitUntil(5_000) {
+            runCatching {
+                    header1.assert(
+                        hasStateDescription(
+                            compose.activity.getString(R.string.artifact_table_sorted_ascending),
+                        ),
+                    )
+                    true
+                }
+                .getOrDefault(false)
+        }
+        val sorted1 = header1.getUnclippedBoundsInRoot()
+        assertEquals(initial1.width, sorted1.width)
+        assertEquals(initial1.height, sorted1.height)
+        assertEquals(sorted1.height, header0.getUnclippedBoundsInRoot().height)
     }
 
     @Test

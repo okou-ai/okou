@@ -6,6 +6,8 @@ import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -281,6 +283,7 @@ internal fun TableColumnHeaderCell(
         modifier =
             modifier
                 .width(width)
+                .fillMaxHeight()
                 .then(heightModifier)
                 .then(interactionModifier)
                 .padding(StructuredTableCellPadding)
@@ -308,6 +311,8 @@ internal fun TableColumnHeaderCell(
                 modifier = Modifier.size(TableSortIconWidth),
                 tint = colors.primary,
             )
+        } else if (hasSortableRows) {
+            Spacer(Modifier.size(TableSortIconWidth))
         }
     }
 }

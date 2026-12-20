@@ -15,9 +15,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -219,7 +221,8 @@ private fun ArtifactTablePreview(
                     val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
                     DisableSelection {
                         Row(
-                            Modifier.background(colors.surfaceContainerHigh)
+                            Modifier.height(IntrinsicSize.Min)
+                                .background(colors.surfaceContainerHigh)
                                 .testTag("artifact_csv_table_header"),
                         ) {
                             for ((column, value) in headerRow.withIndex()) {

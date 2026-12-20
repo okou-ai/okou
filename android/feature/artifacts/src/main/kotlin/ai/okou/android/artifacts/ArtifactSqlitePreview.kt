@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -691,12 +692,7 @@ private fun SqliteFullScreenTableBody(
     LaunchedEffect(currentTransformKey) {
         if (lastTransformKey != currentTransformKey) {
             lastTransformKey = currentTransformKey
-            if (
-                verticalScroll.firstVisibleItemIndex > 0 ||
-                    verticalScroll.firstVisibleItemScrollOffset > 0
-            ) {
-                verticalScroll.scrollToItem(0)
-            }
+            verticalScroll.scrollToItem(0)
         }
     }
 
@@ -739,6 +735,7 @@ private fun SqliteFullScreenTableBody(
                         DisableSelection {
                             Row(
                                 Modifier.width(tableWidth)
+                                    .height(IntrinsicSize.Min)
                                     .background(colors.surfaceContainerHigh)
                                     .testTag("artifact_sqlite_table_header"),
                             ) {
@@ -767,10 +764,7 @@ private fun SqliteFullScreenTableBody(
                                 modifier = Modifier.width(tableWidth).weight(1f),
                                 state = verticalScroll,
                             ) {
-                                itemsIndexed(
-                                    items = displayedRows,
-                                    key = { _, row -> row.originalIndex },
-                                ) { rowIndex, row ->
+                                itemsIndexed(displayedRows) { rowIndex, row ->
                                     if (rowIndex != 0) {
                                         HorizontalDivider(
                                             Modifier.width(tableWidth),
