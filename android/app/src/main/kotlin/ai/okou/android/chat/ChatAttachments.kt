@@ -121,7 +121,6 @@ internal class AttachmentSourceUnavailable(cause: Exception? = null) :
 
 internal class AttachmentTooLarge : IOException("The selected attachment exceeds 512 MiB")
 
-private const val FallbackAttachmentMimeType = "application/octet-stream"
 private const val MaxAttachmentFilenameLength = 255
 private const val MaxAttachmentMimeLength = 200
 
@@ -169,11 +168,11 @@ internal fun String?.toConcreteMimeType(): String? {
 }
 
 internal fun String?.toSpecificMimeType(): String? =
-    toConcreteMimeType()?.takeUnless { it == FallbackAttachmentMimeType }
+    toConcreteMimeType()?.takeUnless { it == FALLBACK_BINARY_MIME_TYPE }
 
 internal fun mimeTypeFromFilename(filename: String?): String? {
     val name = filename?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val known = artifactFileTypeForFilename(FallbackAttachmentMimeType, name).toSpecificMimeType()
+    val known = artifactFileTypeForFilename(FALLBACK_BINARY_MIME_TYPE, name).toSpecificMimeType()
     if (known != null) return known
     val dot = name.lastIndexOf('.')
     if (dot < 0 || dot == name.lastIndex) return null
@@ -203,7 +202,7 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
     val resolvedDocumentFormat = artifactDocumentFormat(resolvedMime, base)
     if (
         resolvedDocumentFormat != ArtifactDocumentFormat.PlainText &&
-            resolvedDocumentFormat == artifactDocumentFormat(FallbackAttachmentMimeType, base)
+            resolvedDocumentFormat == artifactDocumentFormat(FALLBACK_BINARY_MIME_TYPE, base)
     ) {
         return base
     }
@@ -236,7 +235,7 @@ internal fun normalizeAttachmentFilename(rawName: String?, resolvedMime: String)
         }
     } else if (
         resolvedMime.equals("text/plain", ignoreCase = true) &&
-            isPreviewableDocument(FallbackAttachmentMimeType, base)
+            isPreviewableDocument(FALLBACK_BINARY_MIME_TYPE, base)
     ) {
         return base
     }
@@ -275,7 +274,7 @@ internal fun finalizeStagedAttachment(
     val currentMime = attachment.contentType.toSpecificMimeType()
     val sniffedMime =
         if (currentMime == null || sniffStagedImage) sniffStagedImageMimeType(file) else null
-    val resolvedMime = sniffedMime ?: currentMime ?: FallbackAttachmentMimeType
+    val resolvedMime = sniffedMime ?: currentMime ?: FALLBACK_BINARY_MIME_TYPE
     val resolvedFilename =
         if (resolvedMime == attachment.contentType) attachment.filename
         else normalizeAttachmentFilename(attachment.filename, resolvedMime)
@@ -344,7 +343,7 @@ internal fun ContentResolver.resolveAttachmentMetadata(
     val specificClipHint = clipMimeHint.toSpecificMimeType()?.takeIf { it.matchesWildcardFamily() }
     val authoritativeMime = resolvedType ?: specificClipHint
     val extensionMime = mimeTypeFromFilename(filename)?.takeIf { it.matchesWildcardFamily() }
-    val contentType = authoritativeMime ?: extensionMime ?: FallbackAttachmentMimeType
+    val contentType = authoritativeMime ?: extensionMime ?: FALLBACK_BINARY_MIME_TYPE
     val normalizedName = normalizeAttachmentFilename(filename, contentType)
     return ResolvedAttachmentMetadata(
         attachment =

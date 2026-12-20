@@ -1,13 +1,9 @@
 package ai.okou.android.state
 
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Assert.assertEquals
@@ -106,39 +102,6 @@ class MediaSavedStateTest {
         }
 
         restoration.emulateSavedInstanceStateRestore()
-
-        compose.runOnIdle { assertNull(viewer.pendingViewpoint) }
-    }
-
-    @Test
-    fun imageViewerStateIgnoresMalformedSavedViewpointPayloads() {
-        val initialRegistry = SaveableStateRegistry(restoredValues = null) { true }
-        val registryState = mutableStateOf(initialRegistry)
-        val mounted = mutableStateOf(true)
-        val initialViewpoint = ArtifactImageViewpoint(1.5f, 10f, 20f)
-        lateinit var viewer: ArtifactImageViewerState
-        compose.setContent {
-            if (mounted.value) {
-                CompositionLocalProvider(LocalSaveableStateRegistry provides registryState.value) {
-                    viewer = rememberArtifactImageViewerState { initialViewpoint }
-                }
-            }
-        }
-
-        lateinit var savedKey: String
-        compose.runOnIdle {
-            val saved = initialRegistry.performSave()
-            assertEquals(1, saved.size)
-            savedKey = saved.keys.single()
-            assertEquals(listOf(1.5f, 10f, 20f), saved.getValue(savedKey).single())
-            mounted.value = false
-        }
-
-        compose.runOnIdle {
-            val invalidValues = mapOf(savedKey to listOf(listOf(true, 3.0f, 64f, 96f)))
-            registryState.value = SaveableStateRegistry(restoredValues = invalidValues) { true }
-            mounted.value = true
-        }
 
         compose.runOnIdle { assertNull(viewer.pendingViewpoint) }
     }

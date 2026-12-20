@@ -446,7 +446,8 @@ private fun ChatResourcesList(
                 rowStillPresent = {
                     when {
                         key.startsWith("workflow:") ->
-                            model.observeCatalog(query).value.workflows.confirmed?.items?.any { item ->
+                            model.observeCatalog(query).value.workflows.confirmed?.items?.any { item
+                                ->
                                 item.id in workflowIds && "workflow:${item.id}" == key
                             } == true
                         key.startsWith("related:") -> {
