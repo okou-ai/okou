@@ -274,10 +274,10 @@ class ChatResourcesRefreshTest {
     fun workflowResources403ClearsMemoryAndPersistedCacheWithoutFabricatingEmptySnapshot() =
         runTest(timeout = 15.seconds) {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val owners = ViewModelStore()
             try {
                 ArtifactsTestApi().use { api ->
                     val savedWorkflows = mutableListOf<ConfirmedWorkflowResources?>()
+                    val savedEvents = Channel<ConfirmedWorkflowResources?>(Channel.UNLIMITED)
                     var storedWorkflows: ConfirmedWorkflowResources? = null
                     val cache =
                         object : ArtifactCatalogCache {
@@ -307,6 +307,7 @@ class ChatResourcesRefreshTest {
                             ) {
                                 savedWorkflows += data
                                 storedWorkflows = data
+                                check(savedEvents.trySend(data).isSuccess)
                             }
 
                             override suspend fun deleteRelatedResources(threadId: String?) = Unit
@@ -315,30 +316,40 @@ class ChatResourcesRefreshTest {
                         ArtifactCatalogModel(api.artifacts, cache = cache) {
                             throw AssertionError("Unexpected session failure", it)
                         }
-                    owners.put("artifactCatalog", model)
-                    val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
-                    model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf("referenced-workflow"))
-                    model.setActive(true, query)
-                    model.awaitConfirmedResources(query)
-                    assertNotNull(storedWorkflows)
-                    assertEquals(1, savedWorkflows.size)
+                    val owners = ViewModelStore().apply { put("artifactCatalog", model) }
+                    try {
+                        val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
+                        model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf("referenced-workflow"))
+                        model.setActive(true, query)
+                        model.awaitConfirmedResources(query)
+                        assertNotNull(savedEvents.receive())
+                        runCurrent()
+                        assertNotNull(storedWorkflows)
+                        assertEquals(1, savedWorkflows.size)
+                        assertTrue(savedEvents.tryReceive().isFailure)
 
-                    api.commandResponse = { request ->
-                        if (request.requestUrl?.encodedPath == "/api/workflows") {
-                            MockResponse().setResponseCode(403)
-                        } else null
+                        api.commandResponse = { request ->
+                            if (request.requestUrl?.encodedPath == "/api/workflows") {
+                                MockResponse().setResponseCode(403)
+                            } else null
+                        }
+                        model.setActive(false)
+                        model.setActive(true, query)
+                        val denied = model.observeCatalog(query).first { it.workflows.denied }
+                        assertNull(savedEvents.receive())
+                        runCurrent()
+                        assertNull(denied.workflows.confirmed)
+                        assertFalse(denied.workflows.failed)
+                        assertNull(storedWorkflows)
+                        assertEquals(2, savedWorkflows.size)
+                        assertNull(savedWorkflows.last())
+                        assertTrue(savedEvents.tryReceive().isFailure)
+                    } finally {
+                        owners.clear()
+                        savedEvents.close()
                     }
-                    model.setActive(false)
-                    model.setActive(true, query)
-                    val denied = model.observeCatalog(query).first { it.workflows.denied }
-                    runCurrent()
-                    assertNull(denied.workflows.confirmed)
-                    assertFalse(denied.workflows.failed)
-                    assertNull(storedWorkflows)
-                    assertNull(savedWorkflows.last())
                 }
             } finally {
-                owners.clear()
                 Dispatchers.resetMain()
             }
         }
