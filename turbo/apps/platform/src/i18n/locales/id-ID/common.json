@@ -5310,9 +5310,11 @@
       "memoryUsage": "Penggunaan memori",
       "memoryUsed": "Memori terpakai",
       "network": "Jaringan",
+      "relay": "Relai",
       "relayRegions": {
         "ap-cn2": "Asia Pasifik CN2",
         "apac": "Asia Pasifik",
+        "cn-beijing": "Beijing",
         "eeur": "Eropa Timur",
         "enam": "Amerika Utara Timur",
         "sam": "Amerika Selatan",

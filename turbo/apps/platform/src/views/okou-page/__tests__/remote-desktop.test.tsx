@@ -703,7 +703,20 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
       target: {
         nodeId,
         endpointId,
-        relayUrls: ["https://candidate.example.org"],
+        relayUrls: [
+          "https://192.0.2.41",
+          "https://node.example.org",
+          "https://eeur.relay.okou.site",
+          "https://edge.example.org",
+          "https://path.example.org",
+        ],
+        relayRegions: {
+          "192.0.2.41": "cn-beijing",
+          "node.example.org": "apac",
+          "eeur.relay.okou.site": "us-cn2",
+          "edge.example.org": "eeur",
+          "path.example.org": "future-region",
+        },
         directAddrs: [],
       },
     });
@@ -716,7 +729,7 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
   let streams = 0;
   let network: IrohNetworkStats = {
     direct: false,
-    homeRelay: "browser.example.org",
+    homeRelay: "192.0.2.41",
     pathRelay: "path.example.org",
     rttMs: 26.8,
   };
@@ -789,17 +802,16 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
     await screen.findByRole("dialog", { name: "Connection stats" }),
   );
   expect(panel.getByText("QUIC")).toBeInTheDocument();
-  expect(panel.getByText("browser.example.org")).toAppearBefore(
-    panel.getByText("path.example.org"),
-  );
+  expect(panel.getByText("Beijing")).toAppearBefore(panel.getByText("Relay"));
+  expect(panel.queryByText("192.0.2.41")).not.toBeInTheDocument();
   await control.peer.sendHeader({
     type: "homeRelay",
-    host: "apac.relay.okou.site",
+    host: "node.example.org",
   });
   network = {
     direct: false,
     homeRelay: undefined,
-    pathRelay: "eeur.relay.okou.site",
+    pathRelay: "edge.example.org",
     rttMs: 51,
   };
   elapsed = 1000;
@@ -815,8 +827,8 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
   );
   network = {
     ...network,
-    homeRelay: "us-cn2.relay.okou.site",
-    pathRelay: "apac.relay.okou.site",
+    homeRelay: "eeur.relay.okou.site",
+    pathRelay: "node.example.org",
     rttMs: 44,
   };
   elapsed = 2000;
@@ -827,7 +839,7 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
   expect(panel.queryByText("Eastern Europe")).not.toBeInTheDocument();
   network = {
     ...network,
-    homeRelay: "apac.relay.okou.site",
+    homeRelay: "node.example.org",
     rttMs: 31,
   };
   elapsed = 3000;

@@ -59,6 +59,7 @@ export interface IrohRelayTokenClaims {
 
 export interface IrohRelaySession {
   readonly relayUrls: readonly string[];
+  readonly relayRegions: Record<string, string>;
   readonly relayToken: string;
 }
 
@@ -221,7 +222,11 @@ export const resolveIrohRelaySession$ = command(
     const home = params.targetRelayUrls?.[0];
     const preferred = home ? parseHttpsOrigin(home)?.host : undefined;
     const selected = await db
-      .select({ hostname: nodes.hostname, scope: nodes.scope })
+      .select({
+        hostname: nodes.hostname,
+        scope: nodes.scope,
+        region: nodes.region,
+      })
       .from(nodes)
       .where(
         and(
@@ -242,9 +247,14 @@ export const resolveIrohRelaySession$ = command(
     if (selected.length === 0) {
       return null;
     }
-    const relayUrls = selected.map(({ hostname }) => {
-      return `https://${hostname}`;
-    });
+    const relayUrls: string[] = [];
+    const relayRegions: Record<string, string> = {};
+    for (const { hostname, region } of selected) {
+      relayUrls.push(`https://${hostname}`);
+      if (region) {
+        relayRegions[hostname] = region;
+      }
+    }
     const relayToken = signIrohRelayToken({
       userId: params.userId,
       orgId: params.orgId,
@@ -252,7 +262,7 @@ export const resolveIrohRelaySession$ = command(
         return scope;
       }),
     });
-    return relayToken ? { relayUrls, relayToken } : null;
+    return relayToken ? { relayUrls, relayRegions, relayToken } : null;
   },
 );
 

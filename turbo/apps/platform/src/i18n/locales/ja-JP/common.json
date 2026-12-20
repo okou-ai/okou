@@ -5310,9 +5310,11 @@
       "memoryUsage": "メモリ使用率",
       "memoryUsed": "メモリ使用量",
       "network": "ネットワーク",
+      "relay": "リレー",
       "relayRegions": {
         "ap-cn2": "アジア太平洋 CN2",
         "apac": "アジア太平洋",
+        "cn-beijing": "北京",
         "eeur": "東欧",
         "enam": "北米東部",
         "sam": "南米",

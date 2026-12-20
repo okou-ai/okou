@@ -207,6 +207,12 @@ and authenticates a new connection for the next command.
 
 ### Optional Tunnel v3 relay updates
 
+On a new device dial, the API may include `target.relayRegions`, a map from
+authorized relay hostnames (including IP literals) to display region codes.
+Clients keep this map for the session across ticket renewals. Match live hosts
+by exact key and localize the code. Use a generic relay label for missing or
+unknown regions. These labels have no effect on routing or authorization.
+
 An iroh browser client may include `"watchRelay": true` in `hello`. After
 `welcome`, a supporting computer sends `{"type":"homeRelay","host":"relay.example.org"}`
 on the control stream for owner Control sessions with the `resources` operation.
