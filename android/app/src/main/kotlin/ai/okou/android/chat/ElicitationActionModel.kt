@@ -4,6 +4,9 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.connectors.MemberConfirmationCallback
+import ai.okou.android.connectors.MemberConfirmationForm
+import ai.okou.android.connectors.MemberConfirmationSource
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -1036,7 +1039,8 @@ internal constructor(
     }
 }
 
-private fun MemberConfirmationForm.toMemberConfirmationState(): MemberConfirmationState =
+private fun MemberConfirmationForm<McpElicitationPayload>.toMemberConfirmationState():
+    MemberConfirmationState =
     when (this) {
         is MemberConfirmationForm.Pending -> MemberConfirmationState.Pending(payload, token, source)
         is MemberConfirmationForm.Answered -> MemberConfirmationState.Answered(payload, callback)

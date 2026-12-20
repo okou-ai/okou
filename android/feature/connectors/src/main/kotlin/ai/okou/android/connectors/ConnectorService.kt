@@ -606,6 +606,7 @@ class ConnectorService(
     private val service = transport.createService<ConnectorsApi>()
     internal val firewall = ConnectorPermissionService(transport, service, reverify)
     val conversation = ConnectorConversationService(transport, service, firewall, reverify)
+    val memberConfirmations = ConnectorMemberConfirmationService(transport, service, reverify)
 
     suspend fun discover(keyword: String?, category: String?): ConnectorBrowse {
         val response = transport.read(service) { connectorDiscovery(it, keyword, category) }

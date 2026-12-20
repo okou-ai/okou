@@ -3,8 +3,13 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.chat.FollowupState.*
+import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.MemberConfirmationCallback
+import ai.okou.android.connectors.MemberConfirmationForm
+import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import androidx.lifecycle.ViewModelStore
@@ -41,13 +46,14 @@ internal class FakeMemberConfirmationBackend {
     val answers = mutableListOf<AnsweredCall>()
     var reverifyCount = 0
 
-    var onRead: suspend (String, String) -> MemberConfirmationForm = { _, _ ->
-        MemberConfirmationForm.Pending(
-            payload = memberPayload(),
-            token = MemberConfirmationTestToken,
-            source = MemberConfirmationSource.Okou,
-        )
-    }
+    var onRead: suspend (String, String) -> MemberConfirmationForm<McpElicitationPayload> =
+        { _, _ ->
+            MemberConfirmationForm.Pending(
+                payload = memberPayload(),
+                token = MemberConfirmationTestToken,
+                source = MemberConfirmationSource.Okou,
+            )
+        }
     var onReverify: suspend () -> Unit = {}
     var onAnswer:
         suspend (String, String, String, ElicitationResponse) -> MemberConfirmationCallback =
@@ -701,7 +707,8 @@ class MemberConfirmationElicitationModelTest {
                     allowLoopbackCleartext = true,
                 )
                 .use { api ->
-                    val service = MemberConfirmationService(api)
+                    val connectors = ConnectorService(api.transport, api::reverify)
+                    val service = MemberConfirmationService(connectors.memberConfirmations)
                     server.enqueue(
                         jsonResponse(
                             """
@@ -820,6 +827,7 @@ class MemberConfirmationElicitationModelTest {
                     val postRequest = server.requireRequest()
                     assertEquals("POST", postRequest.method)
                     assertEquals("/api/mcp-connectors/tools/answer", postRequest.path)
+                    assertEquals("Bearer session-token", postRequest.getHeader("Authorization"))
                     assertEquals(
                         Json.parseToJsonElement(
                             """
@@ -837,6 +845,37 @@ class MemberConfirmationElicitationModelTest {
                         ),
                         Json.parseToJsonElement(postRequest.body.readUtf8()),
                     )
+                }
+        }
+    }
+
+    @Test
+    fun declineAndCancelOmitContentFromTheToolAnswer() = runTest {
+        MockWebServer().use { server ->
+            ApiTransport(
+                    server.url("/"),
+                    { "session-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+                .use { transport ->
+                    val connectors = ConnectorService(transport) { error("Unexpected reverify") }
+                    val service = MemberConfirmationService(connectors.memberConfirmations)
+                    for (response in
+                        listOf(ElicitationResponse.Decline, ElicitationResponse.Cancel)) {
+                        server.enqueue(jsonResponse("""{"message":"Refused.","refused":true}"""))
+                        service.answerForm(
+                            CHAT_PERSONAL,
+                            ElicitationTestId,
+                            MemberConfirmationTestToken,
+                            response,
+                        )
+                        val body = Json.parseToJsonElement(server.requireRequest().body.readUtf8())
+                        assertEquals(
+                            Json.parseToJsonElement("""{"action":"${response.action}"}"""),
+                            body.jsonObject.getValue("answer"),
+                        )
+                    }
                 }
         }
     }
