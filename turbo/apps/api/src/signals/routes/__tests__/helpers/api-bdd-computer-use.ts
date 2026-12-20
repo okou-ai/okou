@@ -174,18 +174,6 @@ export function createComputerUseBddApi(
         );
       });
     },
-    v3Pair(connection: ComputerUseTestConnection, ticketId: string) {
-      const request = hostRequest(connection);
-      return run(() => {
-        return accept(
-          sessionHostsClient().v3Pair({
-            ...request,
-            body: { ...request.body, ticketId },
-          }),
-          [200, 409],
-        );
-      });
-    },
     async registerComputerUseHostRejected(
       actor: ApiTestUser,
       options: ComputerUseHostStartOptions = {},

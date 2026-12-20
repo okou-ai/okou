@@ -313,9 +313,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
     let response = client
         .http(
             "svc:meta",
-            format!(
-                "GET /v1/meta HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {meta_ticket}\r\n\r\n"
-            ),
+            "GET /v1/meta HTTP/1.1\r\nHost: node\r\n\r\n".to_owned(),
         )
         .await;
     assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
@@ -327,7 +325,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
         .http(
             "svc:fs",
             format!(
-                "GET /v1/fs/search?workspace={}&q=cargo.toml HTTP/1.1\r\nAuthorization: Bearer {meta_ticket}\r\n\r\n",
+                "GET /v1/fs/search?workspace={}&q=cargo.toml HTTP/1.1\r\n\r\n",
                 env!("CARGO_MANIFEST_DIR")
             ),
         )
@@ -366,21 +364,16 @@ async fn browser_clients_cannot_open_tcp_or_exec() {
     );
 }
 
-async fn start_exec(client: &mut Client, exec_ticket: &str, body: Value) -> Vec<u8> {
-    start_exec_with_headers(client, exec_ticket, body, "").await
+async fn start_exec(client: &mut Client, body: Value) -> Vec<u8> {
+    start_exec_with_headers(client, body, "").await
 }
 
 /// `headers` are extra request header lines, each ending in CRLF.
-async fn start_exec_with_headers(
-    client: &mut Client,
-    exec_ticket: &str,
-    body: Value,
-    headers: &str,
-) -> Vec<u8> {
+async fn start_exec_with_headers(client: &mut Client, body: Value, headers: &str) -> Vec<u8> {
     assert_eq!(client.open("svc:exec").await, Control::Opened);
     let body = body.to_string();
     let request = format!(
-        "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+        "POST /v1/exec HTTP/1.1\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
         body.len()
     );
     client.stream().write_all(request.as_bytes()).await.unwrap();
@@ -420,7 +413,6 @@ async fn exec_streams_stdio_and_reports_exit() {
     client.hello(&exec_ticket, "cli").await;
     let rest = start_exec(
         &mut client,
-        &exec_ticket,
         json!({ "script": "read line; echo \"got $line\"; echo err >&2; exit 3" }),
     )
     .await;
@@ -456,7 +448,6 @@ async fn exec_with_inherited_pipe(request: Value) -> (exec_codec::ExitPayload, V
     let thread_id = uuid::Uuid::new_v4().to_string();
     let pending = start_exec_with_headers(
         &mut client,
-        &auth,
         request,
         &format!("X-Okou-Thread-Id: {thread_id}\r\n"),
     )
@@ -598,7 +589,6 @@ async fn check_argv_reset(node: &Node, frames: usize) {
     // The shell and its background child share the exec's process group.
     let mut pending = start_exec_with_headers(
         &mut client,
-        &exec_ticket,
         json!({ "argv": ["/bin/sh", "-c", "sleep 30 & echo $$ $!; wait"] }),
         &format!("X-Okou-Thread-Id: {thread_id}\r\n"),
     )
@@ -634,12 +624,7 @@ async fn check_argv_reset(node: &Node, frames: usize) {
     }
     assert!(pids.iter().all(|pid| process_alive(*pid)));
     client.active.take();
-    let pending = start_exec(
-        &mut client,
-        &exec_ticket,
-        json!({ "argv": ["/bin/sh", "-c", "exit 0"] }),
-    )
-    .await;
+    let pending = start_exec(&mut client, json!({ "argv": ["/bin/sh", "-c", "exit 0"] })).await;
     let messages = read_exec_messages(&mut client, pending).await;
     let exit: exec_codec::ExitPayload =
         serde_json::from_slice(&messages.last().unwrap().1).unwrap();
@@ -667,7 +652,6 @@ async fn a_script_keeps_running_after_its_stream_resets_like_a_legacy_remote_exe
     client.hello(&exec_ticket, "cli").await;
     let mut pending = start_exec(
         &mut client,
-        &exec_ticket,
         json!({ "script": "sleep 30 & echo $$ $!; wait" }),
     )
     .await;
@@ -713,7 +697,6 @@ async fn a_signal_message_stops_the_whole_script_and_reports_the_signal() {
     client.hello(&exec_ticket, "cli").await;
     let mut pending = start_exec(
         &mut client,
-        &exec_ticket,
         json!({ "script": "sleep 30 & echo $$ $!; wait" }),
     )
     .await;
@@ -744,7 +727,6 @@ async fn script_output_past_max_transfer_bytes_stays_in_its_file() {
     client.hello(&exec_ticket, "cli").await;
     let pending = start_exec(
         &mut client,
-        &exec_ticket,
         json!({
             "script": "head -c 100000 /dev/zero | tr '\\0' x; printf done >&2",
             "maxTransferBytes": 1000,
@@ -786,7 +768,6 @@ async fn preview_keeps_middle_failure_and_final_result_in_one_bounded_reply() {
     client.hello(&auth, "cli").await;
     let pending = start_exec(
         &mut client,
-        &auth,
         json!({
             "script": r#"awk 'BEGIN {
               for (i=1; i<=15000; i++)
@@ -832,7 +813,6 @@ async fn binary_preview_points_to_original_bytes_without_sending_them() {
     client.hello(&auth, "cli").await;
     let pending = start_exec(
         &mut client,
-        &auth,
         json!({
             "script": "printf 'a\\000b'; printf '检查' >&2", "previewBytes": 16384,
         }),
@@ -883,7 +863,6 @@ async fn activity_records_link_exec_and_forwards_to_their_thread_like_the_legacy
     let cwd = std::env::temp_dir().canonicalize().unwrap();
     let pending = start_exec_with_headers(
         &mut client,
-        &cli_ticket,
         json!({
             "script": "printf hello; head -c 70000 /dev/zero | tr '\\0' x >&2",
             "cwd": cwd,
@@ -978,7 +957,6 @@ async fn rsync_transfers_record_the_remote_path_in_the_field_desktop_logs_reads(
         client.hello(&exec_ticket, "cli").await;
         start_exec(
             &mut client,
-            &exec_ticket,
             json!({ "argv": argv, "env": { "PATH": path_dir } }),
         )
         .await;
@@ -1105,19 +1083,20 @@ async fn fs_write_then_ranged_read_round_trips() {
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("note.txt");
-    let fs_ticket = ticket(&["svc:fs"]);
     let write = service_http(&node, "svc:fs",
         &format!(
-            "PUT /v1/fs/write?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
+            "PUT /v1/fs/write?path={} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
             path.display()
         ),
     )
     .await;
     assert!(write.starts_with("HTTP/1.1 204"), "{write}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "hello world");
-    let read = service_http(&node, "svc:fs",
+    let read = service_http(
+        &node,
+        "svc:fs",
         &format!(
-            "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nRange: bytes=6-\r\n\r\n",
+            "GET /v1/fs/read?path={} HTTP/1.1\r\nRange: bytes=6-\r\n\r\n",
             path.display()
         ),
     )
@@ -1217,7 +1196,11 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
     ));
     assert!(matches!(owner.open("svc:fs").await, Control::Error { .. }));
     assert_eq!(owner.open("svc:resources").await, Control::Opened);
-    owner.stream().write_all(format!("GET /v1/resources HTTP/1.1\r\nAccept: text/event-stream\r\nAuthorization: Bearer {signed}\r\n\r\n").as_bytes()).await.unwrap();
+    owner
+        .stream()
+        .write_all(b"GET /v1/resources HTTP/1.1\r\nAccept: text/event-stream\r\n\r\n")
+        .await
+        .unwrap();
     let mut response = String::new();
     while !response.ends_with("\n\n") {
         response.push_str(&String::from_utf8(owner.read().await).unwrap());
@@ -1241,7 +1224,7 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
     let after = owner
         .http(
             "svc:resources",
-            format!("GET /v1/resources HTTP/1.1\r\nAuthorization: Bearer {signed}\r\n\r\n"),
+            "GET /v1/resources HTTP/1.1\r\n\r\n".to_owned(),
         )
         .await;
     assert!(after.starts_with("HTTP/1.1 200"));
@@ -1258,11 +1241,12 @@ async fn fs_read_flushes_416_and_rejects_fifo_without_hanging() {
     let dir = tempfile::tempdir().unwrap();
     let file_path = dir.path().join("sample.txt");
     std::fs::write(&file_path, b"hello").unwrap();
-    let fs_ticket = ticket(&["svc:fs"]);
 
-    let unsatisfiable = service_http(&node, "svc:fs",
+    let unsatisfiable = service_http(
+        &node,
+        "svc:fs",
         &format!(
-            "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nRange: bytes=99-100\r\n\r\n",
+            "GET /v1/fs/read?path={} HTTP/1.1\r\nRange: bytes=99-100\r\n\r\n",
             file_path.display()
         ),
     )
@@ -1284,7 +1268,7 @@ async fn fs_read_flushes_416_and_rejects_fifo_without_hanging() {
             &node,
             "svc:fs",
             &format!(
-                "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\n\r\n",
+                "GET /v1/fs/read?path={} HTTP/1.1\r\n\r\n",
                 fifo_path.display()
             ),
         ),
@@ -1300,20 +1284,19 @@ async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();
     let write_path = dir.path().join("out.bin");
-    let all_ticket = ticket(&["svc:meta", "svc:fs", "svc:exec"]);
 
-    let bad_len = service_http(&node, "svc:meta",
-        &format!(
-            "PUT /v1/meta/workspaces HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nContent-Length: nope\r\n\r\n"
-        ),
+    let bad_len = service_http(
+        &node,
+        "svc:meta",
+        "PUT /v1/meta/workspaces HTTP/1.1\r\nContent-Length: nope\r\n\r\n",
     )
     .await;
     assert!(bad_len.starts_with("HTTP/1.1 400"), "{bad_len}");
 
-    let too_large_meta = service_http(&node, "svc:meta",
-        &format!(
-            "PUT /v1/meta/workspaces HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nContent-Length: 99999999\r\n\r\n"
-        ),
+    let too_large_meta = service_http(
+        &node,
+        "svc:meta",
+        "PUT /v1/meta/workspaces HTTP/1.1\r\nContent-Length: 99999999\r\n\r\n",
     )
     .await;
     assert!(
@@ -1322,9 +1305,7 @@ async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
     );
 
     let too_large_exec = service_http(&node, "svc:exec",
-        &format!(
-            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 99999999\r\n\r\n"
-        ),
+        "POST /v1/exec HTTP/1.1\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 99999999\r\n\r\n",
     )
     .await;
     assert!(
@@ -1335,7 +1316,7 @@ async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
     for bad_chunked in ["+5\r\nhello\r\n0\r\n\r\n", "5\r\nhelloJUNK\r\n0\r\n\r\n"] {
         let resp = service_http(&node, "svc:fs",
             &format!(
-                "PUT /v1/fs/write?path={} HTTP/1.1\r\nAuthorization: Bearer {all_ticket}\r\nTransfer-Encoding: chunked\r\n\r\n{bad_chunked}",
+                "PUT /v1/fs/write?path={} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n{bad_chunked}",
                 write_path.display()
             ),
         )
@@ -1355,7 +1336,6 @@ async fn argv_exec_timeout_and_backpressured_stdin_complete_cleanly() {
     // 1. Timeout sends SIGTERM and reports timed_out cleanly.
     let pending = start_exec(
         &mut client,
-        &exec_ticket,
         json!({ "argv": ["/bin/sh", "-c", "sleep 10"], "timeoutMs": 150 }),
     )
     .await;
@@ -1375,7 +1355,6 @@ async fn argv_exec_timeout_and_backpressured_stdin_complete_cleanly() {
     let dir = tempfile::tempdir().unwrap();
     let pending = start_exec(
         &mut client,
-        &exec_ticket,
         json!({
             "argv": ["/bin/sh", "-c", "while [ ! -f ready ]; do sleep 0.01; done; exec /bin/cat"],
             "cwd": dir.path()
@@ -1454,7 +1433,7 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     let mut raw_range = Vec::new();
     raw_range.extend_from_slice(
         format!(
-            "GET /v1/fs/read?path={} HTTP/1.1\r\nAuthorization: Bearer {fs_ticket}\r\nRange: bytes=0-",
+            "GET /v1/fs/read?path={} HTTP/1.1\r\nRange: bytes=0-",
             sample_path.display()
         )
         .as_bytes(),
@@ -1475,10 +1454,10 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     );
 
     // POST /v1/exec rejects missing Upgrade, HTTP/1.0, invalid JSON, and ambiguous argv+script.
-    let missing_upgrade = service_http(&node, "svc:exec",
-        &format!(
-            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nContent-Length: 2\r\n\r\n{{}}"
-        ),
+    let missing_upgrade = service_http(
+        &node,
+        "svc:exec",
+        "POST /v1/exec HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}",
     )
     .await;
     assert!(
@@ -1491,9 +1470,7 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     );
 
     let http10_exec = service_http(&node, "svc:exec",
-        &format!(
-            "POST /v1/exec HTTP/1.0\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 2\r\n\r\n{{}}"
-        ),
+        "POST /v1/exec HTTP/1.0\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 2\r\n\r\n{}",
     )
     .await;
     assert!(http10_exec.starts_with("HTTP/1.0 400"), "{http10_exec}");
@@ -1503,9 +1480,7 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     );
 
     let bad_json = service_http(&node, "svc:exec",
-        &format!(
-            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 3\r\n\r\nnot"
-        ),
+        "POST /v1/exec HTTP/1.1\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: 3\r\n\r\nnot",
     )
     .await;
     assert!(bad_json.starts_with("HTTP/1.1 400"), "{bad_json}");
@@ -1514,7 +1489,7 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     let both_modes_body = json!({ "argv": ["/bin/echo", "hi"], "script": "echo hi" }).to_string();
     let both_modes = service_http(&node, "svc:exec",
         &format!(
-            "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: {}\r\n\r\n{both_modes_body}",
+            "POST /v1/exec HTTP/1.1\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Length: {}\r\n\r\n{both_modes_body}",
             both_modes_body.len()
         ),
     )
@@ -1528,7 +1503,7 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     // Chunked POST /v1/exec upgrades and preserves pipelined exec frames.
     let body = json!({ "argv": ["/bin/cat"] }).to_string();
     let mut chunked_request = format!(
-        "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
+        "POST /v1/exec HTTP/1.1\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n",
         body.len()
     )
     .into_bytes();
@@ -1582,7 +1557,7 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     assert_eq!(client.open("svc:exec").await, Control::Opened);
     let tunnel_body = json!({ "argv": ["/bin/sh", "-c", "printf tunnel-ok"] }).to_string();
     let tunnel_chunked = format!(
-        "POST /v1/exec HTTP/1.1\r\nAuthorization: Bearer {exec_ticket}\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{tunnel_body}\r\n0\r\n\r\n",
+        "POST /v1/exec HTTP/1.1\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{tunnel_body}\r\n0\r\n\r\n",
         tunnel_body.len()
     );
     client

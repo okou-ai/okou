@@ -4,7 +4,7 @@ import Darwin
 import Foundation
 import ImageIO
 
-// Dedicated child of the paired screen session. There is only one reader and
+// Dedicated child of the active screen session. There is only one reader and
 // writer. A slow peer can stall this process without stalling capture or input.
 @MainActor
 final class DesktopClipboard {

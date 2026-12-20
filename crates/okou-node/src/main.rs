@@ -202,7 +202,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             println!("{NODE_VERSION}");
             Ok(())
         }
-        Command::Worker => okou_node::node::worker::run()
+        Command::Worker => okou_node::update::answer_worker_probe()
             .await
             .map_err(|e| e.to_string()),
         Command::Sandbox { run_id } => okou_node::node::sandbox::run(run_id).await,

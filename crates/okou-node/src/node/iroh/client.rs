@@ -102,8 +102,6 @@ pub struct IrohSession {
     conn: Connection,
     control: IrohBiStream,
     welcome: WelcomeInfo,
-    // Installed V3 hosts without session HTTP auth require a per-request ticket.
-    http_ticket: Option<String>,
 }
 
 impl IrohSession {
@@ -154,13 +152,11 @@ impl IrohSession {
                 services,
                 session_id,
                 ticket_exp,
-                session_http,
                 ..
             } if endpoint_id.as_deref() == Some(conn.remote_id().to_string().as_str()) => {
                 Ok(Self {
                     conn,
                     control,
-                    http_ticket: (!session_http).then(|| ticket.to_owned()),
                     welcome: WelcomeInfo {
                         node_id,
                         endpoint_id,
@@ -242,20 +238,11 @@ impl IrohSession {
     async fn request(
         &self,
         target: &str,
-        mut request: Request<Full<Bytes>>,
+        request: Request<Full<Bytes>>,
     ) -> Result<Response<Incoming>, String> {
-        if let Some(ticket) = &self.http_ticket {
-            let bearer = format!("Bearer {ticket}")
-                .parse()
-                .map_err(|_| "Invalid node ticket")?;
-            request
-                .headers_mut()
-                .insert(hyper::header::AUTHORIZATION, bearer);
-        }
         let pending = self
             .open_target_pipelined(&OpenPayload {
                 target: "svc:control".into(),
-                pair_id: None,
                 authorization: None,
                 operation: Some(
                     target
@@ -435,9 +422,6 @@ impl IrohSession {
         {
             Control::ReauthOk { ticket_exp } => {
                 self.welcome.ticket_exp = ticket_exp;
-                if self.http_ticket.is_some() {
-                    self.http_ticket = Some(ticket.to_owned());
-                }
                 Ok(ticket_exp)
             }
             Control::Error { code, message } => Err(format!("Reauth rejected ({code}): {message}")),

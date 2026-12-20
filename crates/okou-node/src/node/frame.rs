@@ -43,11 +43,9 @@ pub enum StreamAuthorization {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenPayload {
     pub target: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pair_id: Option<uuid::Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authorization: Option<StreamAuthorization>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

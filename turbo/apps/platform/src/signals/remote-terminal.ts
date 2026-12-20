@@ -100,7 +100,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
             return;
           }
 
-          const { stream, close, access } = response.body;
+          const { stream, close } = response.body;
           signal.addEventListener("abort", close, { once: true });
           const owner = set(resetView$, signal);
           const [outcome] = await Promise.allSettled([
@@ -127,7 +127,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
                   set(client$, { send });
                 },
               },
-              terminalChannel(stream, access),
+              terminalChannel(stream),
               owner,
             ),
           ]);
@@ -158,7 +158,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
 export type TerminalSignals = ReturnType<typeof createTerminalSignals>;
 export const standaloneTerminal = createTerminalSignals();
 
-type Channel = Awaited<ReturnType<typeof terminalChannel>>;
+type Channel = ReturnType<typeof terminalChannel>;
 type Request = Parameters<Channel["send"]>[0];
 
 function serialWriter(
@@ -289,10 +289,9 @@ async function runView(
     sidebar: SidebarSession | undefined;
     ready: (send: (action: TerminalAction) => void) => void;
   },
-  handshake: Promise<Channel>,
+  channel: Channel,
   signal: AbortSignal,
 ) {
-  const channel = await handshake;
   signal.throwIfAborted();
   const send = serialWriter(channel, element, signal, close);
   let id: string | undefined;

@@ -1,12 +1,12 @@
 //! Node 1.33.0 starts a candidate as `worker` and checks its version before
 //! installing it. Only answer that single challenge on the inherited socket.
-use super::frame::{read_json, write_json};
 use crate::config::NODE_VERSION;
+use crate::node::frame::{read_json, write_json};
 use std::{future::poll_fn, io, os::fd::AsFd, os::unix::net::UnixStream as Socket};
 use tokio::net::UnixStream;
 use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
 
-pub async fn run() -> io::Result<()> {
+pub async fn answer_worker_probe() -> io::Result<()> {
     let socket = Socket::from(std::io::stdin().as_fd().try_clone_to_owned()?);
     socket.set_nonblocking(true)?;
     let mut io = UnixStream::from_std(socket)?;

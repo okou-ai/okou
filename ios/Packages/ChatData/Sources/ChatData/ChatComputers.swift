@@ -24,7 +24,7 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
     device.supportsTunnelV3 == false || device.serviceSessions == false
   }
 
-  private var canPair: Bool {
+  private var supportsControl: Bool {
     reachable && device.supportsTunnelV3 == true && device.serviceSessions == true
   }
 
@@ -32,10 +32,10 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
   /// endpoint checks live presence and membership when opening the connection.
   public var reachable: Bool { shared || host?.status == "online" }
   public var canOpenDesktop: Bool {
-    canPair && connection?.supportsRemoteDesktop == true
+    supportsControl && connection?.supportsRemoteDesktop == true
   }
   public var canOpenTerminal: Bool {
-    canPair && connection?.supportsTerminal == true
+    supportsControl && connection?.supportsTerminal == true
   }
 
   public enum Access: Sendable, Equatable {
@@ -132,27 +132,18 @@ extension ChatRemoteDevices {
   }
 
   public func authorizeStream(
-    _ session: ChatComputer.Session, sessionID: UUID, streamGrants: Bool
+    _ session: ChatComputer.Session, sessionID: UUID
   ) async throws -> Data {
     struct Request: Encodable {
       let connectionId: String
       let sessionId: String
       let operation: String
-      let transport: String?
     }
     let request = Request(
       connectionId: session.connectionID.uuidString.lowercased(),
-      sessionId: sessionID.uuidString.lowercased(), operation: session.mode.rawValue,
-      transport: streamGrants ? nil : "iroh")
-    let body = try JSONEncoder().encode(request)
-    // Negotiate once from the authenticated welcome. A refusal ends the attempt.
-    if streamGrants {
-      return try await client.data(
-        "/api/node-tunnel/v3/authorize-stream", method: "POST", body: body
-      ).data
-    }
+      sessionId: sessionID.uuidString.lowercased(), operation: session.mode.rawValue)
     return try await client.data(
-      "/api/node-tunnel/pair-stream", method: "POST", body: body
+      "/api/node-tunnel/v3/authorize-stream", method: "POST", body: JSONEncoder().encode(request)
     ).data
   }
 }

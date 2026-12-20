@@ -36,13 +36,6 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/v3-access")
   }
 
-  /// Redeem a one-time interactive stream pairing
-  public static func computerUseHostV3Pair(hostId: String) -> ApiRoute {
-    ApiRoute(
-      method: "POST",
-      path: "/api/computer-use/hosts/\(pathSegment(hostId))/v3-pair")
-  }
-
   /// Issue realtime credentials for this authorized host generation
   public static func computerUseHostRealtimeToken(hostId: String) -> ApiRoute {
     ApiRoute(

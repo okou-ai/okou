@@ -57,15 +57,10 @@ interface NodeOptions {
   readonly ticketTtlSeconds?: number;
 }
 
-interface NodeConnection {
-  /** The session's ticket: the hello ticket, then the newest `reauth` one. */
-  ticket: string;
-}
-
 export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   const tickets = new Map<string, number>();
   const encoder = new TextEncoder();
-  const requestBearers: string[] = [];
+  const fsSessionTickets: string[] = [];
   const active = new Set<TestNode>();
 
   const target = {
@@ -158,7 +153,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   }
 
   function createNode() {
-    const connection: NodeConnection = { ticket: "" };
+    let sessionTicket: string | undefined;
     return new TestNode(
       {
         onClose(closed) {
@@ -171,7 +166,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             if (ticketExp === undefined) {
               throw new Error("hello carried a ticket the API did not issue");
             }
-            connection.ticket = ticket;
+            sessionTicket = ticket;
             return {
               type: "welcome",
               version: 3,
@@ -180,6 +175,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
               nodeId: options.nodeId,
               kind: options.diagnostics ? "sandbox" : "desktop",
               nodeVersion: "1.8.0",
+              sessionHttp: true,
               services: options.diagnostics ? [agentTarget] : ["svc:control"],
               limits: { maxStreams: MAX_STREAMS },
               sessionId: crypto.randomUUID(),
@@ -194,7 +190,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
               message: "Ticket is invalid or expired",
             };
           }
-          connection.ticket = ticket;
+          sessionTicket = ticket;
           return { type: "reauthOk", ticketExp: tickets.get(ticket) };
         },
         async open(stream, header) {
@@ -254,10 +250,20 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             });
             return;
           }
+          // The node authorizes the stream at open using Hello or the latest Reauth.
+          if (sessionTicket === undefined || !unexpired(sessionTicket)) {
+            await stream.sendHeader({
+              type: "error",
+              code: "unauthorized",
+              message: "Ticket is invalid or expired",
+            });
+            return;
+          }
+          fsSessionTickets.push(sessionTicket);
           await stream.accept();
           const { readable, writable } = stream.body();
           const request = await new Response(readable).text();
-          const response = serve(connection, request);
+          const response = serve(request);
           await answer(response).pipeTo(writable);
         },
       },
@@ -265,36 +271,10 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     );
   }
 
-  /**
-   * Runs one request head through `fs`, unless its bearer is not the
-   * session's current ticket or that ticket has expired.
-   */
-  function serve(connection: NodeConnection, head: string): NodeFsResponse {
+  function serve(head: string): NodeFsResponse {
     const target = /^GET (\S+) HTTP\/1\.1\r\n/u.exec(head)?.[1];
     if (target === undefined) {
       throw new Error(`The fake node only serves GET, got "${head}"`);
-    }
-    const ticket = head
-      .split("\r\n")
-      .map((line) => {
-        return /^authorization: Bearer (\S+)$/iu.exec(line)?.[1];
-      })
-      .find((value) => {
-        return value !== undefined;
-      });
-    if (ticket !== undefined) {
-      requestBearers.push(ticket);
-    }
-    if (ticket !== connection.ticket || !unexpired(ticket)) {
-      return {
-        status: 401,
-        body: {
-          error: {
-            code: "unauthorized",
-            message: "Ticket is invalid or expired",
-          },
-        },
-      };
     }
     const url = new URL(target, "http://okou-node");
     return options.fs({ path: url.pathname, query: url.searchParams });
@@ -328,9 +308,9 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         node.close("Node offline");
       }
     },
-    /** Bearer tickets of the `svc:fs` requests the node received, in order. */
-    requestBearers(): readonly string[] {
-      return [...requestBearers];
+    /** Session tickets that authorized the file streams, in order. */
+    fsSessionTickets(): readonly string[] {
+      return [...fsSessionTickets];
     },
   };
 }

@@ -24,7 +24,7 @@ pub(super) async fn probe(report: &mut Report) {
         return;
     };
     report.line("OK", "Session", session);
-    // Use the same logind owner and active-session checks as a real pairing.
+    // Use the same logind owner and active-session checks as an interactive stream.
     // Import helper definitions without calling its capture entry point.
     let script = if seat {
         concat!(

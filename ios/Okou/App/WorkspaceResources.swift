@@ -275,7 +275,7 @@ final class RemoteDeviceResources {
 
   enum Authorization: Sendable {
     case connect
-    case stream(sessionID: UUID, streamGrants: Bool)
+    case stream(sessionID: UUID)
   }
 
   func authorize(_ session: ChatComputer.Session, request: Authorization) async throws -> Data {
@@ -287,9 +287,8 @@ final class RemoteDeviceResources {
     else { throw CancellationError() }
     switch request {
     case .connect: return try await service.open(session)
-    case .stream(let sessionID, let streamGrants):
-      return try await service.authorizeStream(
-        session, sessionID: sessionID, streamGrants: streamGrants)
+    case .stream(let sessionID):
+      return try await service.authorizeStream(session, sessionID: sessionID)
     }
   }
 

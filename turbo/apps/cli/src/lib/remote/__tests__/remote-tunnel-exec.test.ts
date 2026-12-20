@@ -399,7 +399,6 @@ describe("okou remote exec over the node tunnel", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.head).toContain("POST /v1/exec HTTP/1.1");
     expect(calls[0]?.head).toContain("Upgrade: okou-exec/1");
-    expect(calls[0]?.head).toContain("Authorization: Bearer ticket");
     expect(calls[0]?.head).toContain("X-Okou-Reason: Check exit codes");
     // The run's chat thread labels the command in the Desktop activity log.
     expect(calls[0]?.head).toContain("X-Okou-Thread-Id: thread-1");
@@ -412,7 +411,7 @@ describe("okou remote exec over the node tunnel", () => {
     });
   });
 
-  it("renews the ticket before it expires and sends the renewed ticket with the next command", async () => {
+  it("renews the session before expiry and runs the next command on it", async () => {
     const issued = [
       // Expires in 61 s, so renewal is due almost at once.
       { ticket: "first-ticket", ttlSeconds: 61 },
@@ -462,7 +461,7 @@ describe("okou remote exec over the node tunnel", () => {
     });
 
     expect(outcome.exitCode).toBe(3);
-    expect(calls[0]?.head).toContain("Authorization: Bearer renewed-ticket");
+    expect(calls).toHaveLength(1);
   });
 
   it("stops the daemon when the node closes the session, so the next command opens a new tunnel", async () => {

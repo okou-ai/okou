@@ -127,18 +127,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut preparing = false;
     let mut update_ready = false;
     let mut retry = tokio::time::interval(Duration::from_secs(1));
-    let mut proof_refresh = tokio::time::interval(Duration::from_secs(120));
-    proof_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    // Skip the immediate tick; initial transport is emitted above once installation_id is set.
-    proof_refresh.tick().await;
     loop {
         let line = tokio::select! {
-            Some(event) = async {
-                tokio::select! {
-                    _ = proof_refresh.tick(), if installation_id.is_some() => Some(HostEvent::AddressChanged),
-                    event = iroh_runtime.next_event() => event,
-                }
-            } => {
+            Some(event) = iroh_runtime.next_event() => {
                 match event {
                     HostEvent::RefreshCredentials => {
                         stdout.write_all(b"{\"type\":\"irohRelayRefresh\"}\n").await.map_err(|e| e.to_string())?;
@@ -163,7 +154,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     "type": "v3Request",
                     "id": id,
                     "route": request.route,
-                    "ticketId": request.ticket,
                 });
                 pending.insert(id, request.reply);
                 pending.retain(|_, reply| !reply.is_closed());

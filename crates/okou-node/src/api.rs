@@ -451,19 +451,14 @@ impl ApiClient {
         generation: i64,
         request: crate::node::v3_presence::Request,
     ) -> Result<(), ApiError> {
-        if !matches!(request.route, "realtime-token" | "v3-access" | "v3-pair") {
+        if !matches!(request.route, "realtime-token" | "v3-access") {
             return Ok(());
         }
         let url = format!(
             "{}/api/computer-use/hosts/{id}/{}",
             self.base_url, request.route
         );
-        let body = match request.ticket {
-            Some(ticket) => {
-                serde_json::json!({"connectionGeneration":generation,"ticketId":ticket})
-            }
-            None => serde_json::json!({"connectionGeneration":generation}),
-        };
+        let body = serde_json::json!({"connectionGeneration":generation});
         let response = self
             .authed_post_json(&url, &body, Duration::from_secs(10))
             .await?;

@@ -279,22 +279,6 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.stop()
   }
 
-  func testV3PairingUsesTheHostRequestStream() async throws {
-    let recorder = NodeLaunchRecorder()
-    let manager = makeManager(recorder)
-    _ = await manager.start()
-    let node = try XCTUnwrap(recorder.processes.first)
-    let requests = await manager.startPresence("generation-channel")
-    var iterator = requests.makeAsyncIterator()
-    node.output(#"{"type":"v3Request","id":"request","route":"v3-pair","ticketId":"ticket"}"#)
-    let request = await iterator.next()
-    XCTAssertEqual(request?["ticketId"].string, "ticket")
-    await manager.respondToNode("request", body: .object(["pairingKey": .string("secret")]))
-    XCTAssertEqual(node.messages.last?["type"].string, "v3Response")
-    XCTAssertEqual(node.messages.last?["body"]["pairingKey"].string, "secret")
-    await manager.stop()
-  }
-
   func testNodeAdvertisesTunnelOnceTheNodeIsReady() async throws {
     let recorder = NodeLaunchRecorder()
     let manager = makeManager(recorder)

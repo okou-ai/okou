@@ -1,5 +1,3 @@
-import type { InteractiveAccess } from "@okouai/core/node-tunnel/browser";
-import type { NodeTunnelStream } from "@okouai/core/node-tunnel/session";
 import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
 import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
 import { runDesktopClient } from "../../../turbo/apps/platform/src/signals/remote-desktop-client";
@@ -93,38 +91,28 @@ async function openStream(config: Config) {
   if (
     welcome.version !== 3 ||
     welcome.services.length !== 1 ||
-    welcome.services[0] !== "svc:control"
+    welcome.services[0] !== "svc:control" ||
+    !welcome.streamGrants
   ) {
     throw new Error("Unexpected control negotiation");
   }
-  const streamGrants = welcome.streamGrants === true;
   const grant: unknown = JSON.parse(
-    await bridge.postMessage({ sessionId: welcome.sessionId, streamGrants }),
+    await bridge.postMessage({ sessionId: welcome.sessionId }),
   );
   signal.throwIfAborted();
   if (!grant || typeof grant !== "object") {
     throw new Error("Missing stream authorization");
   }
   const target = config.mode === "terminal" ? "svc:terminal" : "svc:screen";
-  let access: InteractiveAccess;
-  let stream: NodeTunnelStream;
-  if (streamGrants) {
-    access = { kind: "quic", id: credential(grant, "id") };
-    stream = await session.openStream(target, {
-      signal,
-      authorization: { ticket: credential(grant, "ticket") },
-    });
-  } else {
-    access = { kind: "paired", key: credential(grant, "pairingKey") };
-    stream = await session.openStream(target, {
-      signal,
-      pairId: credential(grant, "pairId"),
-    });
-  }
+  const grantId = credential(grant, "id");
+  const stream = await session.openStream(target, {
+    signal,
+    authorization: { ticket: credential(grant, "ticket") },
+  });
   return {
     session,
     stream,
-    access,
+    grantId,
     close,
     // The viewer owns a single stream. A side stream cannot silently obtain
     // a new ticket or extend the authorization of this document.
@@ -164,7 +152,6 @@ async function run(config: Config) {
   }
   await runTerminal({
     stream: opened.stream,
-    access: opened.access,
     viewport,
     signal,
     resume: config.resume,

@@ -225,7 +225,7 @@ export async function openNodeExec(
       encodeRequestHead(
         "POST",
         "/v1/exec",
-        requestHeaders(session, request, {
+        requestHeaders(request, {
           Upgrade: "okou-exec/1",
           Connection: "Upgrade",
           "Content-Type": "application/json",

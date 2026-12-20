@@ -434,6 +434,17 @@ export async function requestComputerUpdate(target: ComputerUseHostTarget) {
   return true;
 }
 
+export function publishRequiredComputerUpdateSafely(
+  target: ComputerUseHostTarget,
+): void {
+  publishComputerUseHostEventSafely(
+    target,
+    computerUseUpdateRequestedEvent,
+    null,
+    "Unable to notify a computer of a required update",
+  );
+}
+
 /** Notify an online host immediately when its active workspaces change. */
 export function publishComputerUseWorkspacesChangedSafely(
   target: ComputerUseHostTarget,

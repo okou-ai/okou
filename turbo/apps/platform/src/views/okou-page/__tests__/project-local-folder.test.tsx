@@ -339,7 +339,7 @@ test("a new folder request gets a fresh ticket after the previous session closes
   await expect(
     findFastControl("button", "okou", dialog),
   ).resolves.toBeInTheDocument();
-  expect(node.requestBearers()).toStrictEqual([
+  expect(node.fsSessionTickets()).toStrictEqual([
     "node-ticket-1",
     "node-ticket-2",
   ]);

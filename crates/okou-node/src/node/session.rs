@@ -15,7 +15,6 @@ use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
 };
 use crate::node::context::NodeContext;
-use crate::node::desktop::InteractiveAuth;
 use crate::node::frame::{
     Control, Limits, OpenPayload, StreamAuthorization, read_json, write_json,
 };
@@ -89,7 +88,7 @@ pub(super) type TunnelStream = IrohBiStream;
 #[derive(Default)]
 struct InteractiveState {
     consumed: HashMap<uuid::Uuid, u64>,
-    desktop: Option<(Option<uuid::Uuid>, mpsc::Sender<TunnelStream>)>,
+    desktop: Option<(uuid::Uuid, mpsc::Sender<TunnelStream>)>,
 }
 
 #[derive(Clone)]
@@ -100,7 +99,7 @@ struct Interactive {
 }
 
 impl Interactive {
-    fn clipboard(&self, id: Option<uuid::Uuid>) -> Option<mpsc::Sender<TunnelStream>> {
+    fn clipboard(&self, id: uuid::Uuid) -> Option<mpsc::Sender<TunnelStream>> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let (active, sender) = state.desktop.as_ref()?;
         (*active == id && !sender.is_closed()).then(|| sender.clone())
@@ -112,30 +111,23 @@ impl Interactive {
         policy: &SessionPolicy,
         scope: &str,
         open: &OpenPayload,
-    ) -> Option<InteractiveAuth> {
+    ) -> Option<uuid::Uuid> {
+        let StreamAuthorization::Ticket(ticket) = open.authorization.as_ref()? else {
+            return None;
+        };
         let claims = policy.claims();
-        match (&open.authorization, open.pair_id) {
-            (Some(StreamAuthorization::Ticket(ticket)), None) => {
-                let grant = ctx.keys.verify_stream(ticket).await.ok()?;
-                if !grant.matches(&ctx.node_id()?, self.session_id, claims, scope) {
-                    return None;
-                }
-                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                let now = ctx.now_unix();
-                state.consumed.retain(|_, exp| *exp > now);
-                if grant.exp <= now || claims.exp <= now || state.consumed.contains_key(&grant.jti)
-                {
-                    return None;
-                }
-                state.consumed.insert(grant.jti, grant.exp);
-                Some(InteractiveAuth::Quic(grant.jti))
-            }
-            (None, Some(pair)) => {
-                let id = format!("{}/{}/{scope}/{pair}", claims.sub, self.session_id);
-                ctx.v3()?.pair(id).await.map(InteractiveAuth::Paired)
-            }
-            _ => None,
+        let grant = ctx.keys.verify_stream(ticket).await.ok()?;
+        if !grant.matches(&ctx.node_id()?, self.session_id, claims, scope) {
+            return None;
         }
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let now = ctx.now_unix();
+        state.consumed.retain(|_, exp| *exp > now);
+        if grant.exp <= now || claims.exp <= now || state.consumed.contains_key(&grant.jti) {
+            return None;
+        }
+        state.consumed.insert(grant.jti, grant.exp);
+        Some(grant.jti)
     }
 }
 
@@ -551,13 +543,9 @@ async fn serve_stream(
             tokio::io::copy_bidirectional(&mut stream, &mut socket).await?;
         }
         Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
-            let clipboard = match &open.authorization {
-                Some(StreamAuthorization::Desktop(id)) => interactive.clipboard(Some(*id)),
-                None if open.pair_id.is_none() => interactive.clipboard(None),
-                _ => None,
-            };
             if scope == super::ticket::SCOPE_SCREEN
-                && let Some(sender) = clipboard
+                && let Some(StreamAuthorization::Desktop(id)) = &open.authorization
+                && let Some(sender) = interactive.clipboard(*id)
             {
                 let Ok(slot) = sender.try_reserve() else {
                     reject(&mut stream, "refused", "No available clipboard stream").await;
@@ -567,13 +555,13 @@ async fn serve_stream(
                 slot.send(stream);
                 return Ok(());
             }
-            let Some(auth) = interactive.authorize(&ctx, &policy, scope, &open).await else {
+            let Some(id) = interactive.authorize(&ctx, &policy, scope, &open).await else {
                 reject(&mut stream, "unauthorized", "Invalid interactive grant").await;
                 return Ok(());
             };
             if scope == super::ticket::SCOPE_TERMINAL {
                 write_json(&mut stream, &Control::Opened).await?;
-                return super::terminal::serve(stream, auth, &ctx.terminals).await;
+                return super::terminal::serve(stream, &ctx.terminals).await;
             }
             let mut enabled = ctx.native_screen.subscribe();
             if !*enabled.borrow_and_update() {
@@ -584,25 +572,21 @@ async fn serve_stream(
             let connection = interactive.connection;
             // A peer can cancel while the capture helper is waiting for permission.
             let stopped = stream.writer().stopped();
-            let capture = super::desktop::serve(stream, auth, connection, |sender| {
-                let id = match auth {
-                    InteractiveAuth::Quic(id) => Some(id),
-                    InteractiveAuth::Paired(_) => None,
-                };
-                interactive
-                    .state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .desktop = Some((id, sender));
-                forwards
-                    .lock()
-                    .unwrap_or_else(|err| err.into_inner())
-                    .opened(
-                        "native-screen",
-                        None,
-                        ActivityLabels::new(Some("Native desktop"), None, None),
-                    );
-            });
+            let (sender, streams) = mpsc::channel(1);
+            interactive
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .desktop = Some((id, sender));
+            forwards
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .opened(
+                    "native-screen",
+                    None,
+                    ActivityLabels::new(Some("Native desktop"), None, None),
+                );
+            let capture = super::screen::serve(stream, streams, connection);
             tokio::select! {
                 result = capture => result?,
                 _ = stopped => {},

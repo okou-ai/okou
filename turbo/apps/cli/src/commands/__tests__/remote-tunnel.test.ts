@@ -50,7 +50,8 @@ async function echoNode(connectionId: string, resources = false) {
     }),
   );
   const node = guestStreams(runId, {
-    control: () => {
+    control: (request) => {
+      expect(request.ticket).toBe("studio-ticket");
       return {
         type: "welcome",
         version: 3,
@@ -72,7 +73,6 @@ async function echoNode(connectionId: string, resources = false) {
       if (resources) {
         const text = await payload.text();
         expect(text).toContain("GET /v1/resources HTTP/1.1");
-        expect(text).toContain("Bearer studio-ticket");
         const reply = new Blob([
           'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"cores":16}',
         ]);

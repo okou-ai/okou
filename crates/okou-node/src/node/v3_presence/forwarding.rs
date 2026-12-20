@@ -15,6 +15,7 @@ use crate::node::{
     ticket::{TICKET_TYPE, TicketKeys, now_unix},
 };
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
@@ -226,7 +227,6 @@ async fn missed_notification_closes_only_revoked_tcp_and_rejects_old_ticket() {
         target: "svc:network".into(),
         operation: Some("tcp".into()),
         address: Some(listener.local_addr().unwrap().to_string()),
-        pair_id: None,
         authorization: None,
         reason: None,
         thread_id: None,

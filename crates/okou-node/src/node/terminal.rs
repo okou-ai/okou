@@ -385,7 +385,7 @@ async fn next_event(view: &mut Option<View>) -> Option<Event> {
     }
 }
 
-async fn interact(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) -> io::Result<()> {
+pub(super) async fn serve(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) -> io::Result<()> {
     let viewer = Uuid::new_v4();
     let (mut reader, mut out) = tokio::io::split(io);
     let mut view: Option<View> = None;
@@ -469,21 +469,6 @@ async fn interact(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) -> io::Res
     }
 }
 
-pub(super) async fn serve(
-    stream: impl AsyncRead + AsyncWrite + Unpin,
-    auth: super::desktop::InteractiveAuth,
-    hub: &Hub,
-) -> io::Result<()> {
-    let super::desktop::InteractiveAuth::Paired(secret) = auth else {
-        return interact(stream, hub).await;
-    };
-    let (link, io) = tokio::io::duplex(65536);
-    tokio::select! {
-        result=super::desktop::terminal_link(stream,secret,link)=>result,
-        result=interact(io,hub)=>result,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,7 +505,7 @@ mod tests {
             }
         };
         tokio::select! {
-            result = interact(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            result = serve(server, &hub) => panic!("unexpected disconnect: {result:?}"),
             result = tokio::time::timeout(Duration::from_secs(5), request) => result.unwrap(),
         }
     }
@@ -567,7 +552,7 @@ mod tests {
             );
         };
         tokio::select! {
-            result = interact(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            result = serve(server, &hub) => panic!("unexpected disconnect: {result:?}"),
             result = tokio::time::timeout(Duration::from_secs(5), request) => result.unwrap(),
         }
     }
@@ -607,7 +592,7 @@ mod tests {
             assert_eq!(list["titles"][&id], "worker");
         };
         tokio::select! {
-            result = interact(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            result = serve(server, &hub) => panic!("unexpected disconnect: {result:?}"),
             () = request => {}
         }
     }
@@ -617,7 +602,7 @@ mod tests {
         let hub = Arc::new(Hub::default());
         let (server_io, mut client_io) = tokio::io::duplex(65536);
         let hub_task = hub.clone();
-        let server = tokio::spawn(async move { interact(server_io, &hub_task).await });
+        let server = tokio::spawn(async move { serve(server_io, &hub_task).await });
 
         // 1. Final output before shell exit must be delivered before `detached`,
         //    and the dead session must be eagerly removed from Hub.
@@ -729,7 +714,7 @@ mod tests {
         let hub = Arc::new(Hub::default());
         let (server_io, mut client_io) = tokio::io::duplex(65536);
         let hub_task = hub.clone();
-        let server = tokio::spawn(async move { interact(server_io, &hub_task).await });
+        let server = tokio::spawn(async move { serve(server_io, &hub_task).await });
 
         write_json(&mut client_io, &json!({"type": "create"}))
             .await

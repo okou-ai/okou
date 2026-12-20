@@ -1,5 +1,4 @@
 import type { NodeAccessVersion } from "../services/node-access-versions";
-import { issueStreamPairing$ } from "../services/node-stream-pairing";
 import { checkReverification$ } from "../auth/reverification";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -9,7 +8,6 @@ import type {
   ComputerService,
   RemoteService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
-import { randomUUID } from "node:crypto";
 import { union } from "zod";
 import { threadNodeRoutes, connectThreadNode$ } from "./thread-node";
 import { sandboxNodeRoutes } from "./sandbox-node";
@@ -126,7 +124,7 @@ const resolveNodeAccess$ = command(
     services: readonly RemoteService[],
     options:
       | { kind: "dial" | "renew"; service: ComputerService }
-      | { kind: "grant" | "pair"; terminal: boolean },
+      | { kind: "grant"; terminal: boolean },
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
     const runId = auth.tokenType === "agent" ? auth.runId : null;
@@ -452,76 +450,6 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const authorizeInteractive$ = command(
-  async (
-    { get, set },
-    connectionId: string,
-    terminal: boolean,
-    kind: "grant" | "pair",
-    signal: AbortSignal,
-  ) => {
-    const auth = get(organizationAuthContext$);
-    // Audit each interactive grant at issuance.
-    const recordAccess = async (status: number) => {
-      if (auth.tokenType !== "session") {
-        return;
-      }
-      const event = auditEventSql({
-        orgId: auth.orgId,
-        userId: auth.userId,
-        type: "remote_device",
-        action: "connection.accessed",
-        outcome:
-          status === 200
-            ? "success"
-            : status === 403 || status === 404
-              ? "denied"
-              : "failure",
-        deviceId: connectionId,
-        connectionId: connectionId,
-        connectionKind: "desktop",
-        details: auditDetailsSql({
-          operation: terminal ? "terminal" : "remote_desktop",
-          status,
-        }),
-      });
-      await set(writeDb$).execute(sql`SELECT ${event}`);
-      signal.throwIfAborted();
-    };
-    if (auth.tokenType === "session") {
-      const denied = await set(
-        checkReverification$,
-        terminal ? "terminal" : "remoteDesktop",
-      );
-      signal.throwIfAborted();
-      if (denied) {
-        await recordAccess(denied.status);
-        signal.throwIfAborted();
-        return { error: denied };
-      }
-    }
-    const access = await set(
-      resolveNodeAccess$,
-      connectionId,
-      signal,
-      [terminal ? "exec" : "desktop"],
-      { kind, terminal },
-    );
-    signal.throwIfAborted();
-    if (access.status === "denied") {
-      await recordAccess(access.response.status);
-      signal.throwIfAborted();
-      return { error: access.response };
-    }
-
-    if (!access.serviceSessions || !access.ownerSession) {
-      await recordAccess(409);
-      signal.throwIfAborted();
-      return { error: hostUnsupported };
-    }
-    return { access, auth, recordAccess };
-  },
-);
 const authorizeStreamBody$ = bodyResultOf(nodeTunnelContract.authorizeStream);
 const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
@@ -531,19 +459,62 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   const { connectionId, operation, sessionId } = body.data;
-  const result = await set(
-    authorizeInteractive$,
-    connectionId,
-    operation === "terminal",
-    "grant",
-    signal,
+  const terminal = operation === "terminal";
+  const auth = get(organizationAuthContext$);
+  // Audit each interactive grant at issuance.
+  const recordAccess = async (status: number) => {
+    const event = auditEventSql({
+      orgId: auth.orgId,
+      userId: auth.userId,
+      type: "remote_device",
+      action: "connection.accessed",
+      outcome:
+        status === 200
+          ? "success"
+          : status === 403 || status === 404
+            ? "denied"
+            : "failure",
+      deviceId: connectionId,
+      connectionId,
+      connectionKind: "desktop",
+      details: auditDetailsSql({
+        operation: terminal ? "terminal" : "remote_desktop",
+        status,
+      }),
+    });
+    await set(writeDb$).execute(sql`SELECT ${event}`);
+    signal.throwIfAborted();
+  };
+  const denied = await set(
+    checkReverification$,
+    terminal ? "terminal" : "remoteDesktop",
   );
   signal.throwIfAborted();
-  if (result.error) {
-    return result.error;
+  if (denied) {
+    await recordAccess(denied.status);
+    signal.throwIfAborted();
+    return denied;
   }
-  const { auth, access, recordAccess } = result;
-  if (!access.irohTransport || !access.accessVersion) {
+  const access = await set(
+    resolveNodeAccess$,
+    connectionId,
+    signal,
+    [terminal ? "exec" : "desktop"],
+    { kind: "grant", terminal },
+  );
+  signal.throwIfAborted();
+  if (access.status === "denied") {
+    await recordAccess(access.response.status);
+    signal.throwIfAborted();
+    return access.response;
+  }
+
+  if (
+    !access.serviceSessions ||
+    !access.ownerSession ||
+    !access.irohTransport ||
+    !access.accessVersion
+  ) {
     await recordAccess(409);
     signal.throwIfAborted();
     return hostUnsupported;
@@ -562,36 +533,13 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: grant };
 });
 
-// Installed V3 hosts without stream grants require the paired record protocol.
-const pairBody$ = bodyResultOf(nodeTunnelContract.pairStream);
-const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
+// Installed iOS releases register this path. Retire the route with the iOS
+// floor. Paired streams are unsupported and no pairing keys are issued.
+const retiredPairStream$ = command(({ set }, _signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
-  const body = await get(pairBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const terminal = body.data.operation === "terminal";
-  const result = await set(
-    authorizeInteractive$,
-    body.data.connectionId,
-    terminal,
-    "pair",
-    signal,
-  );
-  signal.throwIfAborted();
-  if (result.error) {
-    return result.error;
-  }
-  const { auth, access, recordAccess } = result;
-  const pairId = randomUUID();
-  const target = terminal ? "svc:terminal" : "svc:screen";
-  const ticketId = `${auth.orgId}:${auth.userId}:owner/${body.data.sessionId}/${target}/${pairId}`;
-  const pairingKey = await set(issueStreamPairing$, access, ticketId, signal);
-  await recordAccess(200);
-  signal.throwIfAborted();
-  return { status: 200 as const, body: { pairId, pairingKey } };
+  return hostUnsupported;
 });
+
 // The shell capability applies only to agent tokens.
 const nodeTunnelAuth = {
   requireOrganization: true,
@@ -643,7 +591,7 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
   },
   {
     route: nodeTunnelContract.pairStream,
-    handler: authRoute(sessionTunnelAuth, pairStream$),
+    handler: authRoute(sessionTunnelAuth, retiredPairStream$),
   },
   {
     route: connectV3,

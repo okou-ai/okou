@@ -1,4 +1,4 @@
-import { interactiveChannel, type InteractiveAccess } from "./browser";
+import { interactiveChannel } from "./browser";
 import type { NodeTunnelStream } from "./session";
 import { parseTerminalEvent } from "./terminal-event";
 
@@ -11,11 +11,8 @@ type Request =
   | { type: "input"; id: string; data: string }
   | { type: "resize"; id: string; cols: number; rows: number };
 
-export async function terminalChannel(
-  stream: NodeTunnelStream,
-  access: InteractiveAccess,
-) {
-  const channel = await interactiveChannel(stream, access, "okou-terminal-v1");
+export function terminalChannel(stream: NodeTunnelStream) {
+  const channel = interactiveChannel(stream);
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   return {
