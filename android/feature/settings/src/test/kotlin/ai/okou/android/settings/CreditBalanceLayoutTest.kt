@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,12 +29,14 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlin.time.Instant
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -142,6 +145,45 @@ class CreditBalanceLayoutTest {
         compose.runOnIdle { unavailable.value = true }
         compose.onNodeWithText("Couldn’t load", substring = true).assertIsDisplayed()
         compose.onNodeWithText("No active usage pack credits").assertDoesNotExist()
+    }
+
+    @Test
+    fun creditBalanceAndMemberBalancesShareOneSystemTimeFormatReceiver() {
+        val showMembers = mutableStateOf(false)
+        renderContent {
+            if (showMembers.value) {
+                MemberCreditBalancesPage(
+                    workspace = "Acme",
+                    state = sampleState(pausedAutoRecharge = false),
+                    waitingForWorkspace = false,
+                    nowMillis = { fixedNow },
+                )
+            } else {
+                CreditBalance(
+                    workspace = "Acme",
+                    state = sampleState(pausedAutoRecharge = false),
+                    waitingForWorkspace = false,
+                    onOpenMemberBalances = {},
+                    onOpenCreditUsage = {},
+                    nowMillis = { fixedNow },
+                )
+            }
+        }
+        compose.waitForIdle()
+        val timeReceiversOnBalance =
+            Shadows.shadowOf(compose.activity.application).registeredReceivers.count {
+                it.intentFilter.hasAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+        assertEquals(1, timeReceiversOnBalance)
+
+        compose.runOnIdle { showMembers.value = true }
+        compose.onNodeWithText("Credit additions (1)").performScrollTo().performClick()
+        compose.waitForIdle()
+        val timeReceiversOnMembers =
+            Shadows.shadowOf(compose.activity.application).registeredReceivers.count {
+                it.intentFilter.hasAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+        assertEquals(1, timeReceiversOnMembers)
     }
 
     @Test

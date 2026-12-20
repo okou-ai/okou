@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouCategoricalPalette
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
@@ -12,6 +13,7 @@ import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.state.SettingsDestination
@@ -39,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +86,19 @@ private data class CreditAdditionRowData(
 )
 
 @Composable
+private fun ProvideSystemTimeFormatRevision(content: @Composable () -> Unit) {
+    if (LocalSystemTimeFormatRevision.current != null) {
+        content()
+    } else {
+        val timeFormatRevision = rememberSystemTimeFormatRevisionState()
+        CompositionLocalProvider(
+            LocalSystemTimeFormatRevision provides timeFormatRevision,
+            content = content,
+        )
+    }
+}
+
+@Composable
 internal fun CreditBalance(
     workspace: String,
     state: CreditBalanceState,
@@ -97,44 +113,46 @@ internal fun CreditBalance(
     val dark = LocalOkouDarkMode.current
     val currentTime = nowMillis()
 
-    SettingsDetailStatus(stringResource(R.string.settings_credit_scope, workspace))
+    ProvideSystemTimeFormatRevision {
+        SettingsDetailStatus(stringResource(R.string.settings_credit_scope, workspace))
 
-    SettingsSection(stringResource(R.string.settings_credit_member)) {
-        if (member != null) {
-            PersonalUsagePackCard(
-                member = member,
-                dark = dark,
-                nowMillis = currentTime,
-                showMemberBalances = state.showMemberCreditBalances,
-                onOpenMemberBalances = onOpenMemberBalances,
-                rowFocusModifier = rowFocusModifier,
-            )
-        } else {
-            CreditReadState(state.usagePack, waitingForWorkspace)
-        }
-    }
-
-    if (state.showWorkspaceCredits) {
-        SettingsSection(stringResource(R.string.settings_credit_workspace)) {
-            if (shared != null) {
-                WorkspaceBalanceCard(
-                    summary = shared,
+        SettingsSection(stringResource(R.string.settings_credit_member)) {
+            if (member != null) {
+                PersonalUsagePackCard(
+                    member = member,
                     dark = dark,
                     nowMillis = currentTime,
+                    showMemberBalances = state.showMemberCreditBalances,
+                    onOpenMemberBalances = onOpenMemberBalances,
+                    rowFocusModifier = rowFocusModifier,
                 )
             } else {
-                CreditReadState(state.workspaceCredits, waitingForWorkspace)
+                CreditReadState(state.usagePack, waitingForWorkspace)
             }
         }
-    }
 
-    SettingsGroup {
-        SettingsRow(
-            title = stringResource(R.string.settings_credit_usage),
-            leading = { SettingsIcon(UiR.drawable.okou_ic_history) },
-            modifier = rowFocusModifier(SettingsDestination.CreditUsage),
-            onClick = onOpenCreditUsage,
-        )
+        if (state.showWorkspaceCredits) {
+            SettingsSection(stringResource(R.string.settings_credit_workspace)) {
+                if (shared != null) {
+                    WorkspaceBalanceCard(
+                        summary = shared,
+                        dark = dark,
+                        nowMillis = currentTime,
+                    )
+                } else {
+                    CreditReadState(state.workspaceCredits, waitingForWorkspace)
+                }
+            }
+        }
+
+        SettingsGroup {
+            SettingsRow(
+                title = stringResource(R.string.settings_credit_usage),
+                leading = { SettingsIcon(UiR.drawable.okou_ic_history) },
+                modifier = rowFocusModifier(SettingsDestination.CreditUsage),
+                onClick = onOpenCreditUsage,
+            )
+        }
     }
 }
 
@@ -150,42 +168,48 @@ internal fun MemberCreditBalancesPage(
     val dark = LocalOkouDarkMode.current
     val currentTime = nowMillis()
 
-    SettingsDetailStatus(stringResource(R.string.settings_credit_member_balances_scope, workspace))
+    ProvideSystemTimeFormatRevision {
+        SettingsDetailStatus(
+            stringResource(R.string.settings_credit_member_balances_scope, workspace),
+        )
 
-    when {
-        state.orgMembers.initialFailure || state.memberCredits.initialFailure -> SettingsReadError()
-        members == null || memberCredits == null -> {
-            val startedAt =
-                state.orgMembers.initialReadStartedAt ?: state.memberCredits.initialReadStartedAt
-            val showSkeleton =
-                rememberContentPresentationSkeleton(
-                    startedAt,
-                    preparing = waitingForWorkspace || startedAt == null,
-                )
-            repeat(2) { SettingsPlaceholder(visible = showSkeleton) }
-        }
-        else -> {
-            val entries =
-                remember(members, memberCredits) {
-                    mergeMemberCreditBalances(members, memberCredits)
-                }
-            var expandedMembers by remember { mutableStateOf(emptySet<String>()) }
-            entries.forEach { entry ->
-                key(entry.memberId) {
-                    MemberCreditBalanceCard(
-                        entry = entry,
-                        dark = dark,
-                        nowMillis = currentTime,
-                        expanded = entry.memberId in expandedMembers,
-                        onToggleExpanded = {
-                            expandedMembers =
-                                if (entry.memberId in expandedMembers) {
-                                    expandedMembers - entry.memberId
-                                } else {
-                                    expandedMembers + entry.memberId
-                                }
-                        },
+        when {
+            state.orgMembers.initialFailure || state.memberCredits.initialFailure ->
+                SettingsReadError()
+            members == null || memberCredits == null -> {
+                val startedAt =
+                    state.orgMembers.initialReadStartedAt
+                        ?: state.memberCredits.initialReadStartedAt
+                val showSkeleton =
+                    rememberContentPresentationSkeleton(
+                        startedAt,
+                        preparing = waitingForWorkspace || startedAt == null,
                     )
+                repeat(2) { SettingsPlaceholder(visible = showSkeleton) }
+            }
+            else -> {
+                val entries =
+                    remember(members, memberCredits) {
+                        mergeMemberCreditBalances(members, memberCredits)
+                    }
+                var expandedMembers by remember { mutableStateOf(emptySet<String>()) }
+                entries.forEach { entry ->
+                    key(entry.memberId) {
+                        MemberCreditBalanceCard(
+                            entry = entry,
+                            dark = dark,
+                            nowMillis = currentTime,
+                            expanded = entry.memberId in expandedMembers,
+                            onToggleExpanded = {
+                                expandedMembers =
+                                    if (entry.memberId in expandedMembers) {
+                                        expandedMembers - entry.memberId
+                                    } else {
+                                        expandedMembers + entry.memberId
+                                    }
+                            },
+                        )
+                    }
                 }
             }
         }
