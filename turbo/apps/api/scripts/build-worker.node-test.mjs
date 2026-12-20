@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, resolve } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 
 import { build } from "esbuild";
+import { bundleWorker } from "./worker-modules.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
 import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
@@ -71,6 +74,51 @@ test("Worker require interop initializes real Node builtins when import.meta.url
   });
   emitter.emit("probe", "worker-native-require");
   assert.equal(observed, "worker-native-require");
+});
+
+test("Worker SDK imports load each real module on first synchronous use", async (t) => {
+  const { outputFiles: files } = await bundleWorker(apiRoot, [
+    {
+      name: "sdk-consumer",
+      setup(builder) {
+        builder.onLoad({ filter: /\/src\/worker\.ts$/ }, () => {
+          return {
+            resolveDir: apiRoot,
+            contents: `
+              import { WebClient } from "@slack/web-api";
+              import { ZipArchive } from "archiver";
+              export { emptyDraft } from "@okouai/core/realtime-draft";
+              export function slack() { return new WebClient(); }
+              export function zip() { return new ZipArchive(); }
+            `,
+          };
+        });
+      },
+    },
+  ]);
+  const dir = await mkdtemp(resolve(tmpdir(), "worker-sdk-"));
+  t.after(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  await writeFile(resolve(dir, "package.json"), '{"type":"module"}');
+  async function emit(name) {
+    const file = files.find((output) => {
+      return basename(output.path) === name;
+    });
+    const path = resolve(dir, name);
+    await writeFile(path, file.contents);
+    return path;
+  }
+  // No SDK file is available until the corresponding first call.
+  const worker = runtimeRequire(await emit("worker.js"));
+  await emit("slack.js");
+  const slack = worker.slack();
+  assert.equal(typeof slack.chat.postMessage, "function");
+  assert.equal(worker.slack().constructor, slack.constructor);
+  await emit("archiver.js");
+  assert.equal(typeof worker.zip().append, "function");
+  await emit("yjs.js");
+  assert.ok(worker.emptyDraft() instanceof Uint8Array);
 });
 
 test("Worker pg shim preserves real JS client initialization without connecting", () => {

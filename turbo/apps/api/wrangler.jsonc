@@ -3,7 +3,7 @@
   "name": "okou-api",
   "main": "dist-worker/worker.js",
   "compatibility_date": "2026-09-02",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "new_module_registry"],
   "no_bundle": true,
   "find_additional_modules": true,
   "rules": [
