@@ -354,7 +354,6 @@ fun WorkspaceSettingsDataPage(
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
     onOpenMemberBalances: () -> Unit = {},
-    onOpenCreditUsage: () -> Unit = {},
     rowFocusModifier: (SettingsDestination) -> Modifier = { Modifier },
 ) {
     when (destination) {
@@ -395,7 +394,6 @@ fun WorkspaceSettingsDataPage(
                     state = state,
                     waitingForWorkspace = model == null,
                     onOpenMemberBalances = onOpenMemberBalances,
-                    onOpenCreditUsage = onOpenCreditUsage,
                     rowFocusModifier = rowFocusModifier,
                 )
             } else {

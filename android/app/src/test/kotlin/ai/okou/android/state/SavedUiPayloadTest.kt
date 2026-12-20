@@ -153,7 +153,7 @@ class SavedUiPayloadTest {
         val nav =
             WorkspaceNavigation(
                 target = WorkspaceTarget.Chat("thread"),
-                settings = SettingsDestination.Account,
+                settings = SettingsDestination.CreditBalance,
                 search = SearchRoute.OpenBeforeLink,
                 artifacts =
                     ArtifactsDestination("source", "result", ArtifactPreviewMode.Presentation),
@@ -163,7 +163,6 @@ class SavedUiPayloadTest {
                 searchMessageAnchor = SearchMessageAnchor(41, 3..7),
                 forYouReturnThread = "feed-thread",
                 settingsReturnDirectly = true,
-                creditUsageFromBalance = true,
             )
         val expected = nav.copy(chatArtifactLink = RetainedExternalImagePreview)
         val src = ConversationLinkSource("message", ConversationAnchor("anchor", 17.5f))
@@ -199,6 +198,19 @@ class SavedUiPayloadTest {
                 assertEquals(listOf(WorkflowChatReturn(expected, route)), workflows.value)
                 assertEquals(route, workflowRoute.value)
             }
+        }
+    }
+
+    @Test
+    fun restoredCreditUsageDropsTheDirectReturnInheritedFromBalance() {
+        val usage =
+            WorkspaceNavigation(
+                target = WorkspaceTarget.Chat("thread"),
+                settings = SettingsDestination.CreditUsage,
+            )
+        withParcel({ rememberWorkspaceNavigation() }) {
+            mutate { it.value = usage.copy(settingsReturnDirectly = true) }
+            restore { assertEquals(usage, it.value) }
         }
     }
 

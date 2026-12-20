@@ -53,14 +53,12 @@ class CreditBalanceLayoutTest {
     @Config(qualifiers = "en-rUS-w400dp-h800dp-420dpi")
     fun creditBalanceRendersTierBreakdownNeverExpiresOverdraftAndPausedAutoRecharge() {
         var openedMemberBalances = false
-        var openedCreditUsage = false
         renderContent {
             CreditBalance(
                 workspace = "Acme",
                 state = sampleState(pausedAutoRecharge = true),
                 waitingForWorkspace = false,
                 onOpenMemberBalances = { openedMemberBalances = true },
-                onOpenCreditUsage = { openedCreditUsage = true },
                 nowMillis = { fixedNow },
             )
         }
@@ -92,8 +90,7 @@ class CreditBalanceLayoutTest {
 
         compose.onNodeWithText("Member balances").performScrollTo().performClick()
         assertTrue(openedMemberBalances)
-        compose.onNodeWithText("Credit usage").performScrollTo().performClick()
-        assertTrue(openedCreditUsage)
+        compose.onNodeWithText("Credit usage").assertDoesNotExist()
     }
 
     @Test
@@ -191,7 +188,6 @@ class CreditBalanceLayoutTest {
                     state = sampleState(pausedAutoRecharge = false),
                     waitingForWorkspace = false,
                     onOpenMemberBalances = {},
-                    onOpenCreditUsage = {},
                     nowMillis = { fixedNow },
                 )
             }
@@ -235,7 +231,6 @@ class CreditBalanceLayoutTest {
                 state = sampleState(pausedAutoRecharge = false),
                 waitingForWorkspace = false,
                 onOpenMemberBalances = {},
-                onOpenCreditUsage = {},
                 nowMillis = { fixedNow },
             )
         }
@@ -244,7 +239,6 @@ class CreditBalanceLayoutTest {
             compose.runOnIdle { dark.value = isDark }
             assertTeamPlanRow(stacked = true, dark = isDark)
             assertNavigationTitleFits("Member balances")
-            assertNavigationTitleFits("Credit usage")
             for (text in listOf("Team plan", "Pro plan", "Auto-recharge")) {
                 for ((index, layout) in textLayouts(text).withIndex()) {
                     val detail =

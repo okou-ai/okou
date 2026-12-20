@@ -147,7 +147,6 @@ internal sealed interface WorkspaceScreen {
     data class Settings(
         val page: SettingsDestination,
         val baseDepth: Int,
-        val creditUsageFromBalance: Boolean = false,
     ) : WorkspaceScreen {
         override val depth: Int
             get() =
@@ -158,7 +157,6 @@ internal sealed interface WorkspaceScreen {
                         SettingsDestination.FeatureSwitches,
                         SettingsDestination.OpenSourceLicenseDetail,
                         SettingsDestination.MemberCreditBalances -> 3
-                        SettingsDestination.CreditUsage -> if (creditUsageFromBalance) 3 else 2
                         else -> 2
                     }
     }
