@@ -251,6 +251,7 @@ internal fun conversationTurns(
                             results,
                             work,
                             firstMessageId = replies.first().id,
+                            replyAnchorId = replies.first().replyAnchorId,
                             summary = summary.takeIf { runId != null },
                         ),
                     )

@@ -105,6 +105,7 @@ internal data class ConversationMessage(
     val results: List<HistoryMessage>,
     val work: List<HistoryMessage> = emptyList(),
     val firstMessageId: String = results.first().id,
+    private val replyAnchorId: String? = null,
     val preview: ComposerMessagePreview? = null,
     val summary: ReplySummary? = null,
     val feedbackHeaderPhase: ReplyPhase? = null,
@@ -116,7 +117,11 @@ internal data class ConversationMessage(
     val message = results.last()
 
     override val key: String
-        get() = failureEventIds.firstOrNull() ?: message.inputOriginId ?: firstMessageId
+        get() =
+            failureEventIds.firstOrNull()
+                ?: message.inputOriginId
+                ?: replyAnchorId
+                ?: firstMessageId
 
     fun includes(id: String?) =
         id != null &&

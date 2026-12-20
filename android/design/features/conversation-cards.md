@@ -77,7 +77,8 @@ workflows, unidentified recaps and earlier runs intact.
   visible block. A recap counts as a framed card. When a user selects text
   inside a card, [Quote and Fork](conversation.md#selection-quote-and-fork)
   target that saved message. Keep the selection or keyboard focus on the
-  same card when another card or a confirmation arrives. If a user taps
+  same card when another card or a confirmation arrives, including when
+  a new save replaces the first card in the reply. If a user taps
   an attachment as it moves below the reply, open the preview at the
   tapped item in the original gallery.
 - Show each connector once in a wrapping row of chips. Follow with numbered

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
@@ -135,6 +136,39 @@ class WorkflowRecapCardTest {
         row.value = reply(card, recapEvent(2, "Saved"))
         compose.onNodeWithText("Saved").assertIsDisplayed()
         header.assertIsFocused()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w420dp-h1220dp")
+    fun replacingTheFirstSaveKeepsFocusOnTheOtherWorkflow() = compose.withKeyboardInput {
+        val first = recapEvent(1)
+        val content = checkNotNull(first.content)
+        val second =
+            recapEvent(
+                2,
+                content
+                    .replace(WORKFLOW_RELEASE, WORKFLOW_SHARED)
+                    .replace("Morning digest", "Second workflow"),
+            )
+        val updated = recapEvent(3, content.replace("Morning digest", "Revised digest"))
+        val row = mutableStateOf(reply(first, second))
+        val links = ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {})
+        compose.setContent {
+            OkouTheme {
+                LazyColumn(reverseLayout = true) {
+                    val entry = row.value
+                    item(key = entry.key) { ConversationMessageRow(entry, links = links) }
+                }
+            }
+        }
+        val header = compose.onNodeWithText("Second workflow")
+        header.performSemanticsAction(SemanticsActions.RequestFocus)
+        header.assertIsFocused()
+
+        row.value = reply(first, second, updated)
+        compose.onNodeWithText("Morning digest").assertDoesNotExist()
+        compose.onNodeWithText("Revised digest").assertIsDisplayed()
+        header.assertIsDisplayed().assertIsFocused()
     }
 
     @Test

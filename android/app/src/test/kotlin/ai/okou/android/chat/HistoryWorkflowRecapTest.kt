@@ -191,6 +191,26 @@ class HistoryWorkflowRecapTest {
     }
 
     @Test
+    fun aSupersededSaveAnchorsTheReplyWithoutRemainingAVisibleMessage() {
+        val first = recapEvent(1)
+        val revised = recapEvent(2)
+        val text = recapEvent(3, "Preparing")
+        val latest = recapEvent(4)
+        val done =
+            HistoryEvent.decode(
+                historyEventWire("end", 5, type = "run.completed", payload = "null"),
+            )
+        val history = recapHistory(first, revised, text, latest, done)
+        val row = conversationTurns(history.messages, emptySet()).messages.single()
+        assertEquals(first.id, row.key)
+        assertFalse(row.includes(first.id))
+        assertFalse(row.includes(revised.id))
+        assertEquals(listOf(text.id), row.work.map { it.id })
+        assertEquals(listOf(latest.id), row.results.map { it.id })
+        assertEquals(listOf(latest.id), conversationShareRows(history).map { it.message.id })
+    }
+
+    @Test
     fun copyReplyIncludesTheSavedCardAndConfirmationButNotWorkHistory() = runTest {
         val history =
             recapHistory(

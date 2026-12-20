@@ -122,6 +122,7 @@ data class HistoryMessage(
     val modelChange: HistoryModelChange? = null,
     internal val inputOriginId: String? = null,
     val streaming: Boolean = false,
+    internal val replyAnchorId: String? = null,
 )
 
 data class QueuedWorkflow(val name: String?, val triggerBrief: String?)
@@ -299,6 +300,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     var previousModelRun: String? = null
     var previousModel: HistoryModelSelection? = null
     var runStartedAt: Long? = null
+    var skippedSave: HistoryEvent? = null
     val messages = ordered.mapNotNull { row ->
         val blocks = mutableListOf<HistoryBlock>()
         var trigger: HistoryTrigger? = null
@@ -363,8 +365,10 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                             runId != null &&
                                 recap.workflowId != null &&
                                 latestRecaps[runId to recap.workflowId] != row.id
-                        )
+                        ) {
+                            if (skippedSave?.runId != runId) skippedSave = row
                             return@mapNotNull null
+                        }
                         blocks.add(
                             HistoryBlock(
                                 HistoryBlockKind.WorkflowRecap,
@@ -403,26 +407,35 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 }
                 else -> return@mapNotNull null
             }
-        HistoryMessage(
-            row.id,
-            row.runId,
-            role,
-            blocks,
-            row.id in queued,
-            row.type == "input.rejected",
-            if (row.type == "control.interrupt") "run.cancelled"
-            else row.type.takeIf { row.terminal || it == "output.error" },
-            if (row.type == "run.failed") row.failureReason else legacyReason?.wireValue,
-            queuedWorkflow = queuedWorkflow,
-            sourceSeqId = row.seqId,
-            occurredAtMillis =
-                if (row.terminal || row.type == "control.interrupt") row.timeMillis()
-                else occurredAtMillis,
-            trigger = trigger,
-            runModel = runModel,
-            modelChange = modelChange,
-            inputOriginId = origin?.id,
-        )
+        val message =
+            HistoryMessage(
+                row.id,
+                row.runId,
+                role,
+                blocks,
+                row.id in queued,
+                row.type == "input.rejected",
+                if (row.type == "control.interrupt") "run.cancelled"
+                else row.type.takeIf { row.terminal || it == "output.error" },
+                if (row.type == "run.failed") row.failureReason else legacyReason?.wireValue,
+                queuedWorkflow = queuedWorkflow,
+                sourceSeqId = row.seqId,
+                occurredAtMillis =
+                    if (row.terminal || row.type == "control.interrupt") row.timeMillis()
+                    else occurredAtMillis,
+                trigger = trigger,
+                runModel = runModel,
+                modelChange = modelChange,
+                inputOriginId = origin?.id,
+            )
+        // Keep the original list anchor when the first save disappears, only within its turn.
+        val skipped = skippedSave ?: return@mapNotNull message
+        if (!message.continuesDisplayTurn(skipped.runId)) skippedSave = null
+        else if (message.hasReplyBody()) {
+            skippedSave = null
+            return@mapNotNull message.copy(replyAnchorId = skipped.id)
+        }
+        message
     }
     val endedRuns = terminals + interrupted
     val running = historyIsRunning(rows, endedRuns)

@@ -564,7 +564,8 @@ internal fun ConversationRoute(
                     remember(restoredAnchor, timeline) {
                         restoredAnchor?.let { anchor ->
                             timeline.indexOfFirst {
-                                it is ConversationMessage && it.includes(anchor.eventId)
+                                it is ConversationMessage &&
+                                    (it.key == anchor.eventId || it.includes(anchor.eventId))
                             }
                         } ?: -1
                     }
@@ -997,16 +998,18 @@ internal fun ConversationRoute(
                 val sourceFocus = artifactActions?.restoreKey ?: restoringLink
                 val imageReply = imageFocusReply(sourceFocus)
                 val attachmentMessage = attachmentFocusMessage(sourceFocus)
+                val artifactTurn = artifactCardFocusTurn(sourceFocus)
                 val returnMessage =
                     imageReply
                         ?: attachmentMessage
-                        ?: artifactCardFocusTurn(sourceFocus)
+                        ?: artifactTurn
                         ?: triggerFocusMessage(restoringLink)
                         ?: markdownLinkFocusReply(restoringLink)
                 if (destinationResumed && returnMessage != null && readingReady) {
                     LaunchedEffect(sourceFocus, visibleTimeline) {
                         val index = visibleTimeline.indexOfFirst {
-                            it is ConversationMessage && it.includes(returnMessage)
+                            it is ConversationMessage &&
+                                (it.key == artifactTurn || it.includes(returnMessage))
                         }
                         val keyboardMode = inputMode.inputMode == InputMode.Keyboard
                         if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
