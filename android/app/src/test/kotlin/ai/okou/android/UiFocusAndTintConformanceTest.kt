@@ -1,53 +1,67 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatDraftAttachmentSummary
+import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.ForYouEntry
 import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.connectors.CustomConnectorMark
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.updates.UpdateToolbarButton
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -57,6 +71,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+private const val ACTION_COLOR_DATE = "2026-12-06T00:00:00.000Z"
+private const val ACTION_COLOR_PROJECT = "33333333-3333-4333-8333-333333333333"
+private const val ACTION_COLOR_CHAT_A = "11111111-1111-4111-8111-111111111111"
+private const val ACTION_COLOR_CHAT_B = "22222222-2222-4222-8222-222222222222"
+private const val EXACT_CHANNEL_TOLERANCE = 1.01f / 255f
+
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
@@ -65,7 +85,11 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class UiFocusAndTintConformanceTest {
-    @get:Rule val compose = createComposeRule(ComposeUiTestConfig(inputMode = InputMode.Keyboard))
+    @get:Rule
+    val compose =
+        createAndroidComposeRule<ComponentActivity>(
+            ComposeUiTestConfig(inputMode = InputMode.Keyboard),
+        )
 
     @Test
     fun updateToolbarButtonDrawsPairedOnPrimaryFocusOutlineInsteadOfOnBackground() {
@@ -88,11 +112,13 @@ class UiFocusAndTintConformanceTest {
         val after = host.captureToImage().toPixelMap()
         assertTrue(
             "Enabled UpdateToolbarButton should draw an onPrimary inset keyboard focus outline",
-            hasAddedColorPixels(before, after, colors.onPrimary.toArgb()),
+            after.countColor(colors.onPrimary, tolerance = 0f) >
+                before.countColor(colors.onPrimary, tolerance = 0f),
         )
         assertFalse(
             "Enabled UpdateToolbarButton must not draw a low-contrast onBackground focus outline",
-            hasAddedColorPixels(before, after, colors.onBackground.toArgb()),
+            after.countColor(colors.onBackground, tolerance = 0f) >
+                before.countColor(colors.onBackground, tolerance = 0f),
         )
     }
 
@@ -109,84 +135,47 @@ class UiFocusAndTintConformanceTest {
                 secondaryContainer = Color(0xFFFFF8E1),
                 onSecondaryContainer = selectedRed,
             )
-        compose.setContent {
-            MaterialTheme(colorScheme = scheme) {
-                CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                    Box(Modifier.fillMaxSize().background(Color.White)) {
-                        ChatListScreen(
-                            state =
-                                ChatListUiState(
-                                    listPhase = ChatReadPhase.Ready,
-                                    confirmedAt = 1L,
-                                    source = ChatListSource.Network,
-                                    projectList =
-                                        ProjectListUiState(
-                                            phase = ChatReadPhase.Ready,
-                                            source = ChatListSource.Network,
-                                        ),
-                                ),
-                            composer = null,
-                            open = {},
-                            provisionalChats = emptyList(),
-                            openProvisional = {},
-                            performRowAction = { _, _ -> false },
-                            requestMove = {},
-                            moveFocus = null,
-                            onMoveFocusFinished = {},
-                            renameThread = { _, _ -> },
-                            renameProject = { _, _ -> },
-                            setProjectArchived = { _, _ -> false },
-                            stepProject = { _, _ -> false },
-                            renameFocus = null,
-                            onRenameFocusFinished = {},
-                            requestDeleteProject = {},
-                            confirmingProjectDelete = null,
-                            projectExpansion = null,
-                            listState = remember { LazyListState() },
-                            undoReturnFocus = remember { DirectoryReturnFocus() },
-                            newChat = {},
-                            showInbox = {},
-                            selectedChatId = null,
-                            wide = true,
-                            newChatEnabled = true,
-                            chatActionsEnabled = true,
-                            cachedRowsOpen = false,
-                            startupSyncStale = false,
-                            startupPending = false,
-                            startupRecovery = null,
-                            forYou = ForYouEntry(unread = 0L, selected = selected.value, open = {}),
-                            feedback = {},
-                        )
-                    }
-                }
-            }
-        }
+        renderChatListScreen(
+            colorScheme = scheme,
+            state = {
+                ChatListUiState(
+                    listPhase = ChatReadPhase.Ready,
+                    confirmedAt = 1L,
+                    source = ChatListSource.Network,
+                    projectList =
+                        ProjectListUiState(
+                            phase = ChatReadPhase.Ready,
+                            source = ChatListSource.Network,
+                        ),
+                )
+            },
+            wide = true,
+            forYou = { ForYouEntry(unread = 0L, selected = selected.value, open = {}) },
+        )
 
         val row = compose.onNodeWithTag("for_you_entry").assertIsDisplayed()
         val label = compose.onNodeWithText("For You", useUnmergedTree = true).assertIsDisplayed()
-        val rowBounds = row.getUnclippedBoundsInRoot()
-        val labelBounds = label.getUnclippedBoundsInRoot()
-        val leadingIconRight = (labelBounds.left - rowBounds.left).value.roundToInt()
+        val leadingIconRange = leadingIconRange(row, label)
 
         val unselectedPixels = row.captureToImage().toPixelMap()
         assertTrue(
             "Unselected ForYouRow icon should use onSurfaceVariant",
-            hasColorNear(unselectedPixels, variantBlue, xRange = 0 until leadingIconRight),
+            unselectedPixels.containsColorIn(variantBlue, xRange = leadingIconRange),
         )
         assertFalse(
             "Unselected ForYouRow icon should not use onSecondaryContainer",
-            hasColorNear(unselectedPixels, selectedRed, xRange = 0 until leadingIconRight),
+            unselectedPixels.containsColorIn(selectedRed, xRange = leadingIconRange),
         )
 
         compose.runOnIdle { selected.value = true }
         val selectedPixels = row.captureToImage().toPixelMap()
         assertTrue(
             "Selected ForYouRow icon should use onSecondaryContainer",
-            hasColorNear(selectedPixels, selectedRed, xRange = 0 until leadingIconRight),
+            selectedPixels.containsColorIn(selectedRed, xRange = leadingIconRange),
         )
         assertFalse(
             "Selected ForYouRow icon must not stay hardcoded onSurfaceVariant",
-            hasColorNear(selectedPixels, variantBlue, xRange = 0 until leadingIconRight),
+            selectedPixels.containsColorIn(variantBlue, xRange = leadingIconRange),
         )
     }
 
@@ -217,55 +206,21 @@ class UiFocusAndTintConformanceTest {
                 muted = true,
                 renamedAt = null,
             )
-        compose.setContent {
-            MaterialTheme(colorScheme = scheme) {
-                CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                    Box(Modifier.fillMaxSize().background(Color.White)) {
-                        ChatListScreen(
-                            state =
-                                ChatListUiState(
-                                    threads = listOf(thread),
-                                    listPhase = ChatReadPhase.Ready,
-                                    confirmedAt = 1L,
-                                    source = ChatListSource.Network,
-                                    draftThreadIds = setOf(threadId),
-                                ),
-                            composer = null,
-                            open = {},
-                            provisionalChats = emptyList(),
-                            openProvisional = {},
-                            performRowAction = { _, _ -> false },
-                            requestMove = {},
-                            moveFocus = null,
-                            onMoveFocusFinished = {},
-                            renameThread = { _, _ -> },
-                            renameProject = { _, _ -> },
-                            setProjectArchived = { _, _ -> false },
-                            stepProject = { _, _ -> false },
-                            renameFocus = null,
-                            onRenameFocusFinished = {},
-                            requestDeleteProject = {},
-                            confirmingProjectDelete = null,
-                            projectExpansion = null,
-                            listState = remember { LazyListState() },
-                            undoReturnFocus = remember { DirectoryReturnFocus() },
-                            newChat = {},
-                            showInbox = {},
-                            selectedChatId = selectedId.value,
-                            wide = true,
-                            newChatEnabled = true,
-                            chatActionsEnabled = actionsEnabled.value,
-                            cachedRowsOpen = false,
-                            startupSyncStale = false,
-                            startupPending = false,
-                            startupRecovery = null,
-                            forYou = null,
-                            feedback = {},
-                        )
-                    }
-                }
-            }
-        }
+        renderChatListScreen(
+            colorScheme = scheme,
+            state = {
+                ChatListUiState(
+                    threads = listOf(thread),
+                    listPhase = ChatReadPhase.Ready,
+                    confirmedAt = 1L,
+                    source = ChatListSource.Network,
+                    draftThreadIds = setOf(threadId),
+                )
+            },
+            selectedChatId = { selectedId.value },
+            wide = true,
+            chatActionsEnabled = { actionsEnabled.value },
+        )
 
         val rowTag = hasTestTag("chat_$threadId")
         val row = compose.onNode(rowTag).assertIsDisplayed()
@@ -283,11 +238,11 @@ class UiFocusAndTintConformanceTest {
             (restingRowPixels.width - 44).coerceAtLeast(0) until restingRowPixels.width
         assertTrue(
             "Resting ChatRow draft icon should use onSurfaceVariant",
-            hasColorNear(restingDraftPixels, variantBlue),
+            restingDraftPixels.containsColor(variantBlue, tolerance = 0.04f),
         )
         assertTrue(
             "Resting ChatRow muted icon should use onSurfaceVariant",
-            hasColorNear(restingRowPixels, variantBlue, xRange = mutedRegion),
+            restingRowPixels.containsColorIn(variantBlue, xRange = mutedRegion),
         )
 
         compose.runOnIdle { selectedId.value = threadId }
@@ -295,15 +250,15 @@ class UiFocusAndTintConformanceTest {
         val selectedRowPixels = row.captureToImage().toPixelMap()
         assertTrue(
             "Selected ChatRow draft icon should switch to onSecondaryContainer",
-            hasColorNear(selectedDraftPixels, selectedRed),
+            selectedDraftPixels.containsColor(selectedRed, tolerance = 0.04f),
         )
         assertTrue(
             "Selected ChatRow muted icon should switch to onSecondaryContainer",
-            hasColorNear(selectedRowPixels, selectedRed, xRange = mutedRegion),
+            selectedRowPixels.containsColorIn(selectedRed, xRange = mutedRegion),
         )
         assertFalse(
             "Selected ChatRow icons must not retain hardcoded onSurfaceVariant",
-            hasColorNear(selectedRowPixels, variantBlue),
+            selectedRowPixels.containsColor(variantBlue, tolerance = 0.04f),
         )
 
         compose.runOnIdle {
@@ -316,15 +271,15 @@ class UiFocusAndTintConformanceTest {
         val expectedDisabled = Color.Black.copy(alpha = 0.38f).compositeOver(Color.White)
         assertFalse(
             "Disabled ChatRow icons must not retain full-opacity onSurfaceVariant",
-            hasColorNear(disabledRowPixels, variantBlue),
+            disabledRowPixels.containsColor(variantBlue, tolerance = 0.04f),
         )
         assertTrue(
             "Disabled ChatRow draft icon should use 38% onSurface opacity",
-            hasColorNear(disabledDraftPixels, expectedDisabled),
+            disabledDraftPixels.containsColor(expectedDisabled, tolerance = 0.04f),
         )
         assertTrue(
             "Disabled ChatRow muted icon should use 38% onSurface opacity",
-            hasColorNear(disabledRowPixels, expectedDisabled, xRange = mutedRegion),
+            disabledRowPixels.containsColorIn(expectedDisabled, xRange = mutedRegion),
         )
     }
 
@@ -354,30 +309,30 @@ class UiFocusAndTintConformanceTest {
         val lightPixels = monogram.captureToImage().toPixelMap()
         assertTrue(
             "Light-mode monogram should fill with light categorical swatch",
-            hasColorNear(lightPixels, lightContainer),
+            lightPixels.containsColor(lightContainer, tolerance = 0.04f),
         )
         assertTrue(
             "Light-mode monogram glyph should render in white",
-            hasColorNear(lightPixels, Color.White),
+            lightPixels.containsColor(Color.White, tolerance = 0.04f),
         )
         assertFalse(
             "Light-mode monogram should not use dark categorical swatch",
-            hasColorNear(lightPixels, darkContainer),
+            lightPixels.containsColor(darkContainer, tolerance = 0.04f),
         )
 
         compose.runOnIdle { dark.value = true }
         val darkPixels = monogram.captureToImage().toPixelMap()
         assertTrue(
             "Dark-mode monogram should fill with dark categorical swatch",
-            hasColorNear(darkPixels, darkContainer),
+            darkPixels.containsColor(darkContainer, tolerance = 0.04f),
         )
         assertTrue(
             "Dark-mode monogram glyph should render in dark theme surface ink",
-            hasColorNear(darkPixels, darkSurface),
+            darkPixels.containsColor(darkSurface, tolerance = 0.04f),
         )
         assertFalse(
             "Dark-mode monogram must not render white ink over bright pastel swatch",
-            hasColorNear(darkPixels, Color.White),
+            darkPixels.containsColor(Color.White, tolerance = 0.04f),
         )
     }
 
@@ -414,54 +369,384 @@ class UiFocusAndTintConformanceTest {
         val before = host.captureToImage().toPixelMap()
         assertFalse(
             "Unfocused summary corner arc should not already contain onSurface pixels",
-            hasColorNear(before, colors.onSurface, xRange = cornerArcX, yRange = cornerArcY),
+            before.containsColorIn(colors.onSurface, xRange = cornerArcX, yRange = cornerArcY),
         )
         summary.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val after = host.captureToImage().toPixelMap()
         assertTrue(
             "Focused ChatDraftAttachmentSummary should draw its onSurface focus outline along the 16dp rounded corner",
-            hasColorNear(after, colors.onSurface, xRange = cornerArcX, yRange = cornerArcY),
+            after.containsColorIn(colors.onSurface, xRange = cornerArcX, yRange = cornerArcY),
         )
     }
 
-    private fun hasColorNear(
-        pixels: PixelMap,
-        expected: Color,
-        tolerance: Float = 0.04f,
-        xRange: IntRange = 0 until pixels.width,
-        yRange: IntRange = 0 until pixels.height,
-    ): Boolean {
-        val startX = xRange.first.coerceIn(0, pixels.width)
-        val endExclusive = (xRange.last + 1).coerceIn(startX, pixels.width)
-        val startY = yRange.first.coerceIn(0, pixels.height)
-        val endYExclusive = (yRange.last + 1).coerceIn(startY, pixels.height)
-        for (x in startX until endExclusive) {
-            for (y in startY until endYExclusive) {
-                val c = pixels[x, y]
+    @Test
+    fun enabledRowUsesPrimaryContentAndHoverWithOnSurfaceKeyboardFocusInBothModes() =
+        withTouchModeDisabled {
+            compose.activityRule.scenario.recreate()
+            val dark = mutableStateOf(false)
+            val uiState = mutableStateOf(projectList())
+            renderChatListScreen(
+                dark = { dark.value },
+                state = { uiState.value },
+                expandProjects = setOf(ACTION_COLOR_PROJECT),
+            )
+
+            val action = compose.onNodeWithText("New chat in this Project")
+            val label = compose.onNodeWithText("New chat in this Project", useUnmergedTree = true)
+            for (isDark in listOf(false, true)) {
+                compose.runOnIdle { dark.value = isDark }
+                val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
+                action.assertIsDisplayed().assertIsEnabled()
+                assertEquals(colors.primary, label.textLayoutResult().layoutInput.style.color)
+
+                val rowPixels = action.captureToImage().toPixelMap()
+                val iconRange = leadingIconRange(action, label)
+                assertTrue(
+                    "Expected primary icon pixels in dark=$isDark",
+                    rowPixels.containsColorIn(
+                        colors.primary,
+                        xRange = iconRange,
+                        tolerance = EXACT_CHANNEL_TOLERANCE,
+                    ),
+                )
+                assertFalse(
+                    "Unexpected supporting-color icon pixels in dark=$isDark",
+                    rowPixels.containsColorIn(
+                        colors.onSurfaceVariant,
+                        xRange = iconRange,
+                        tolerance = EXACT_CHANNEL_TOLERANCE,
+                    ),
+                )
+
+                action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                assertFocusOutline(action, colors.surface, colors.onSurface)
+
+                val primaryHover = colors.primary.copy(alpha = 0.08f).compositeOver(colors.surface)
+                action.performMouseInput { moveTo(center) }
+                assertFocusOutline(action, primaryHover, colors.onSurface)
+                action.performMouseInput { exit() }
+            }
+        }
+
+    @Test
+    fun disabledRowUsesListItemDisabledContentColorInBothModes() {
+        val dark = mutableStateOf(false)
+        val uiState = mutableStateOf(projectList())
+        val clicks = mutableListOf<String?>()
+        renderChatListScreen(
+            dark = { dark.value },
+            state = { uiState.value },
+            newChat = { clicks += it },
+            newChatEnabled = { false },
+            expandProjects = setOf(ACTION_COLOR_PROJECT),
+        )
+
+        val action = compose.onNodeWithText("New chat in this Project")
+        val label = compose.onNodeWithText("New chat in this Project", useUnmergedTree = true)
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle { dark.value = isDark }
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
+            val disabled = colors.onSurface.copy(alpha = 0.38f)
+            val disabledOnSurface = disabled.compositeOver(colors.surface)
+
+            compose.onNodeWithText("No chats in this Project.").assertIsDisplayed()
+            action.assertIsDisplayed().assertIsNotEnabled()
+            action.performTouchInput { click() }
+            assertTrue(clicks.isEmpty())
+            assertEquals(disabled, label.textLayoutResult().layoutInput.style.color)
+
+            val rowPixels = action.captureToImage().toPixelMap()
+            val iconRange = leadingIconRange(action, label)
+            assertTrue(
+                "Expected disabled icon pixels in dark=$isDark",
+                rowPixels.containsColorIn(
+                    disabledOnSurface,
+                    xRange = iconRange,
+                    tolerance = EXACT_CHANNEL_TOLERANCE,
+                ),
+            )
+            assertFalse(
+                "Unexpected primary icon pixels when disabled in dark=$isDark",
+                rowPixels.containsColorIn(
+                    colors.primary,
+                    xRange = iconRange,
+                    tolerance = EXACT_CHANNEL_TOLERANCE,
+                ),
+            )
+            assertFalse(
+                "Unexpected full-opacity onSurface icon pixels when disabled in dark=$isDark",
+                rowPixels.containsColorIn(
+                    colors.onSurface,
+                    xRange = iconRange,
+                    tolerance = EXACT_CHANNEL_TOLERANCE,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun swipeHandoffPreviewMatchesSettledRowColorsWhenEnabledAndDisabled() {
+        assertSwipeHandoffPreviewColor(newChatEnabled = true)
+        compose.activityRule.scenario.recreate()
+        assertSwipeHandoffPreviewColor(newChatEnabled = false)
+    }
+
+    private fun assertSwipeHandoffPreviewColor(newChatEnabled: Boolean) {
+        val child = chat(ACTION_COLOR_CHAT_A, "Child").copy(projectId = ACTION_COLOR_PROJECT)
+        val following = chat(ACTION_COLOR_CHAT_B, "Next")
+        val uiState = mutableStateOf(projectList(child, following))
+        val enabledState = mutableStateOf(newChatEnabled)
+        var archived = false
+        renderChatListScreen(
+            state = { uiState.value },
+            newChatEnabled = { enabledState.value },
+            expandProjects = setOf(ACTION_COLOR_PROJECT),
+            performRowAction = { id, action ->
+                assertEquals(ACTION_COLOR_CHAT_A, id)
+                assertEquals(ChatRowAction.Archive, action)
+                archived = true
+                uiState.value =
+                    uiState.value.copy(threads = listOf(child.copy(archived = true), following))
+                true
+            },
+        )
+        val list = compose.onNodeWithTag("chat_list")
+        val listBounds = list.getUnclippedBoundsInRoot()
+        val slotBounds =
+            compose.onNodeWithTag("chat_$ACTION_COLOR_CHAT_A").getUnclippedBoundsInRoot()
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val disabledOnSurface = colors.onSurface.copy(alpha = 0.38f).compositeOver(colors.surface)
+
+        var lastPreviewPixels: PixelMap? = null
+        compose.runWithManualClock {
+            compose.onNodeWithTag("chat_$ACTION_COLOR_CHAT_A").performTouchInput {
+                swipe(center, center - Offset(96.dp.toPx(), 0f))
+            }
+            assertTrue("Expected swipe gesture to commit Archive action", archived)
+            // Step across the Short4 (200ms) handoff and inspect the last frame before the
+            // interactive row replaces the inert preview, after Short3 (150ms) has faded ChatRow
+            // out completely and brought replacingChat to full opacity.
+            repeat(25) {
+                compose.mainClock.advanceTimeByFrame()
                 if (
-                    abs(c.red - expected.red) <= tolerance &&
-                        abs(c.green - expected.green) <= tolerance &&
-                        abs(c.blue - expected.blue) <= tolerance
+                    compose
+                        .onAllNodesWithText("New chat in this Project")
+                        .fetchSemanticsNodes()
+                        .isEmpty()
                 ) {
-                    return true
+                    lastPreviewPixels = list.captureToImage().toPixelMap()
                 }
+            }
+        }
+
+        val previewPixels =
+            checkNotNull(lastPreviewPixels) { "Expected a pre-settlement swipe-handoff preview" }
+        val slotX =
+            ((slotBounds.left - listBounds.left).value.roundToInt() + 10) until
+                ((slotBounds.right - listBounds.left).value.roundToInt() - 10)
+        val slotY =
+            ((slotBounds.top - listBounds.top).value.roundToInt() + 4) until
+                ((slotBounds.bottom - listBounds.top).value.roundToInt() - 4)
+        if (newChatEnabled) {
+            assertTrue(
+                "Expected primary pixels in enabled swipe-handoff preview",
+                previewPixels.containsColorIn(
+                    colors.primary,
+                    xRange = slotX,
+                    yRange = slotY,
+                    tolerance = EXACT_CHANNEL_TOLERANCE,
+                ),
+            )
+            assertFalse(
+                "Unexpected neutral onSurfaceVariant pixels in enabled swipe-handoff preview",
+                previewPixels.containsColorIn(
+                    colors.onSurfaceVariant,
+                    xRange = slotX,
+                    yRange = slotY,
+                    tolerance = EXACT_CHANNEL_TOLERANCE,
+                ),
+            )
+        } else {
+            assertTrue(
+                "Expected disabled content pixels in disabled swipe-handoff preview",
+                previewPixels.containsColorIn(
+                    disabledOnSurface,
+                    xRange = slotX,
+                    yRange = slotY,
+                    tolerance = EXACT_CHANNEL_TOLERANCE,
+                ),
+            )
+            assertFalse(
+                "Unexpected primary pixels in disabled swipe-handoff preview",
+                previewPixels.containsColorIn(
+                    colors.primary,
+                    xRange = slotX,
+                    yRange = slotY,
+                    tolerance = EXACT_CHANNEL_TOLERANCE,
+                ),
+            )
+            assertFalse(
+                "Unexpected full-opacity onSurface pixels in disabled swipe-handoff preview",
+                previewPixels.containsColorIn(
+                    colors.onSurface,
+                    xRange = slotX,
+                    yRange = slotY,
+                    tolerance = EXACT_CHANNEL_TOLERANCE,
+                ),
+            )
+        }
+
+        val settled = compose.onNodeWithText("New chat in this Project").assertIsDisplayed()
+        if (newChatEnabled) settled.assertIsEnabled() else settled.assertIsNotEnabled()
+    }
+
+    private fun renderChatListScreen(
+        colorScheme: ColorScheme? = null,
+        dark: () -> Boolean = { false },
+        state: () -> ChatListUiState,
+        performRowAction: (String, ChatRowAction) -> Boolean = { _, _ -> false },
+        newChat: (String?) -> Unit = {},
+        selectedChatId: () -> String? = { null },
+        wide: Boolean = false,
+        newChatEnabled: () -> Boolean = { true },
+        chatActionsEnabled: () -> Boolean = { true },
+        forYou: () -> ForYouEntry? = { null },
+        expandProjects: Set<String> = emptySet(),
+    ) {
+        compose.setContent {
+            val content: @Composable () -> Unit = {
+                val currentState = state()
+                ChatListScreen(
+                    state = currentState,
+                    composer = null,
+                    open = {},
+                    provisionalChats = currentState.acceptedNewChats,
+                    openProvisional = {},
+                    performRowAction = performRowAction,
+                    requestMove = {},
+                    moveFocus = null,
+                    onMoveFocusFinished = {},
+                    renameThread = { _, _ -> },
+                    renameProject = { _, _ -> },
+                    setProjectArchived = { _, _ -> false },
+                    stepProject = { _, _ -> false },
+                    renameFocus = null,
+                    onRenameFocusFinished = {},
+                    requestDeleteProject = {},
+                    confirmingProjectDelete = null,
+                    projectExpansion = null,
+                    listState = rememberLazyListState(),
+                    undoReturnFocus = remember { DirectoryReturnFocus() },
+                    newChat = newChat,
+                    showInbox = {},
+                    selectedChatId = selectedChatId(),
+                    wide = wide,
+                    newChatEnabled = newChatEnabled(),
+                    chatActionsEnabled = chatActionsEnabled(),
+                    cachedRowsOpen = false,
+                    startupSyncStale = false,
+                    startupPending = false,
+                    startupRecovery = null,
+                    forYou = forYou(),
+                    expandProjects = expandProjects,
+                    feedback = {},
+                )
+            }
+            if (colorScheme != null) {
+                MaterialTheme(colorScheme = colorScheme) {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        Box(Modifier.fillMaxSize().background(Color.White)) { content() }
+                    }
+                }
+            } else {
+                OkouTheme(dark = dark()) { content() }
+            }
+        }
+    }
+
+    private fun projectList(vararg threads: ConfirmedChat) =
+        ChatListUiState(
+            filter = ChatListFilter.Inbox,
+            threads = threads.toList(),
+            confirmedAt = 100L,
+            source = ChatListSource.Network,
+            projectList =
+                ProjectListUiState(
+                    rows =
+                        listOf(
+                            ConfirmedProject(
+                                ACTION_COLOR_PROJECT,
+                                "Research",
+                                ACTION_COLOR_DATE,
+                                ACTION_COLOR_DATE,
+                            ),
+                        ),
+                    phase = ChatReadPhase.Ready,
+                    source = ChatListSource.Network,
+                    hasArchiveMetadata = true,
+                ),
+        )
+
+    private fun chat(id: String, title: String) =
+        ConfirmedChat(
+            id = id,
+            projectId = null,
+            title = title,
+            createdAt = ACTION_COLOR_DATE,
+            updatedAt = ACTION_COLOR_DATE,
+            sortAt = ACTION_COLOR_DATE,
+            pinnedAt = null,
+            archived = false,
+            renamedAt = null,
+            pinOrder = null,
+        )
+
+    private fun leadingIconRange(
+        row: SemanticsNodeInteraction,
+        label: SemanticsNodeInteraction,
+    ): IntRange {
+        val rowBounds = row.getUnclippedBoundsInRoot()
+        val labelBounds = label.getUnclippedBoundsInRoot()
+        return 0 until (labelBounds.left - rowBounds.left).value.roundToInt()
+    }
+
+    private fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, outline: Color) {
+        val pixels = row.captureToImage().toPixelMap()
+        val x = pixels.width / 2
+        assertSameColor(pixels[x, 0], surface)
+        assertSameColor(pixels[x, 2], surface)
+        assertSameColor(pixels[x, 3], outline)
+        assertSameColor(pixels[x, 4], outline)
+        assertSameColor(pixels[x, 5], surface)
+    }
+
+    private fun assertSameColor(actual: Color, expected: Color) {
+        assertTrue(
+            "Pixel expected $expected but was $actual",
+            isColorNear(actual, expected, EXACT_CHANNEL_TOLERANCE),
+        )
+    }
+
+    private fun PixelMap.containsColorIn(
+        expected: Color,
+        xRange: IntRange = 0 until width,
+        yRange: IntRange = 0 until height,
+        tolerance: Float = 0.04f,
+    ): Boolean {
+        val startX = xRange.first.coerceIn(0, width)
+        val endX = (xRange.last + 1).coerceIn(startX, width)
+        val startY = yRange.first.coerceIn(0, height)
+        val endY = (yRange.last + 1).coerceIn(startY, height)
+        for (y in startY until endY) {
+            for (x in startX until endX) {
+                if (isColorNear(this[x, y], expected, tolerance)) return true
             }
         }
         return false
     }
 
-    private fun hasAddedColorPixels(
-        before: PixelMap,
-        after: PixelMap,
-        targetArgb: Int,
-    ): Boolean {
-        for (x in 0 until minOf(before.width, after.width)) {
-            for (y in 0 until minOf(before.height, after.height)) {
-                if (after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb) {
-                    return true
-                }
-            }
-        }
-        return false
-    }
+    private fun isColorNear(actual: Color, expected: Color, tolerance: Float): Boolean =
+        abs(expected.red - actual.red) <= tolerance &&
+            abs(expected.green - actual.green) <= tolerance &&
+            abs(expected.blue - actual.blue) <= tolerance
 }

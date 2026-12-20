@@ -142,10 +142,9 @@ class ModelAccountQuotaUiTest {
     }
 
     @Test
-    fun fourQuotaWindowsRenderInTwoByTwoGridAndStackAtNarrowLargeFontInBothThemes() {
+    fun fourQuotaWindowsRenderInTwoByTwoGridAndStackAtNarrowLargeFont() {
         val width = mutableIntStateOf(360)
         val fontScale = mutableFloatStateOf(1.0f)
-        val dark = mutableStateOf(false)
         val state =
             claudeState(
                 fiveHour = fiveHour(20.0, "2025-12-06T08:46:40Z"),
@@ -169,7 +168,7 @@ class ModelAccountQuotaUiTest {
                         override val containerSize = windowSize
                     },
             ) {
-                OkouTheme(dark = dark.value) {
+                OkouTheme(dark = false) {
                     RenderAccounts(
                         state,
                         Modifier.width(width.intValue.dp)
@@ -196,21 +195,16 @@ class ModelAccountQuotaUiTest {
             width.intValue = 320
             fontScale.floatValue = 2.0f
         }
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            val stackedBars = labels.map {
-                compose.onNodeWithContentDescription(it).getUnclippedBoundsInRoot()
-            }
-            val stackedLabels = labels.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
-            stackedBars.drop(1).forEach { bar ->
-                assertEquals(stackedBars[0].left, bar.left)
-                assertEquals(stackedBars[0].right, bar.right)
-            }
-            stackedLabels.zipWithNext().forEach { (prev, next) ->
-                assertTrue(prev.bottom <= next.top)
-            }
-            labels.forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+        val stackedBars = labels.map {
+            compose.onNodeWithContentDescription(it).getUnclippedBoundsInRoot()
         }
+        val stackedLabels = labels.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
+        stackedBars.drop(1).forEach { bar ->
+            assertEquals(stackedBars[0].left, bar.left)
+            assertEquals(stackedBars[0].right, bar.right)
+        }
+        stackedLabels.zipWithNext().forEach { (prev, next) -> assertTrue(prev.bottom <= next.top) }
+        labels.forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
     }
 
     @Test

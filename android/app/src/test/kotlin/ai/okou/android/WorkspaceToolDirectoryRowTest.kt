@@ -67,14 +67,17 @@ class WorkspaceToolDirectoryRowTest {
             val density = Density(LocalDensity.current.density, fontScale = 2f)
             CompositionLocalProvider(LocalDensity provides density) {
                 OkouTheme(false) {
-                    WorkspaceToolDirectoryRow(
-                        title = title,
-                        selected = true,
-                        onClick = {},
-                        modifier = Modifier.testTag("directory_row"),
-                        leading = {},
-                    ) {
-                        Text(description)
+                    Column {
+                        WorkspaceToolDirectoryRow(
+                            title = title,
+                            selected = true,
+                            onClick = {},
+                            modifier = Modifier.testTag("directory_row"),
+                            leading = {},
+                        ) {
+                            Text(description)
+                        }
+                        ArtifactRowPlaceholder(SegmentedRowPosition(0, 1))
                     }
                 }
             }
@@ -106,6 +109,15 @@ class WorkspaceToolDirectoryRowTest {
         assertEquals(24.sp, headlineStyle.lineHeight)
         assertEquals(14.sp, supportingStyle.fontSize)
         assertEquals(20.sp, supportingStyle.lineHeight)
+        val skeleton =
+            compose
+                .onNodeWithTag("artifact_row_skeleton")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Large-font skeleton height was ${skeleton.bottom - skeleton.top}",
+            skeleton.bottom - skeleton.top > 80.dp,
+        )
     }
 
     @Test

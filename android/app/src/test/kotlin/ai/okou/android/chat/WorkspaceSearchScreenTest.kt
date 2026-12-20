@@ -6,6 +6,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.connectors.ConnectorEntry
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ChatSearchState
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -46,6 +48,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -549,6 +552,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         text("GitHub").assertIsDisplayed().performClick()
         text("Connector").assertIsDisplayed()
         text("Personal Git").assertIsDisplayed()
+        desc("View all Artifacts").performScrollTo().assertIsDisplayed()
         typeTab("Artifacts")
             .assert(
                 SemanticsMatcher.expectValue(
@@ -700,6 +704,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun aKeyboardFocusedFilterStaysVisibleWhenThePaneNarrows() = compose.withKeyboardInput {
         val search = ChatSearchState()
         var width by mutableStateOf(280.dp)
@@ -710,6 +715,12 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         all.requestFocus()
         artifactTab.requestFocus().assertIsFocused()
         assertTrue(artifactTab.bounds().right <= 264.dp)
+        typeTab("Connectors").performScrollTo().assertIsDisplayed()
+        val connectorLayout = text("Connectors", useUnmergedTree = true).textLayoutResult()
+        assertEquals(1, connectorLayout.lineCount)
+        assertEquals("Connectors".length, connectorLayout.getLineEnd(0, visibleEnd = true))
+        assertTrue(connectorLayout.size.width >= connectorLayout.multiParagraph.maxIntrinsicWidth)
+        artifactTab.requestFocus().assertIsFocused()
         compose.runOnIdle { width = 256.dp }
         all.assertIsSelected()
         artifactTab.assertIsFocused()
@@ -793,6 +804,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         )
 
         val failure = text("Couldn’t load")
+        val retry = text(compose.activity.getString(UiR.string.okou_retry))
         val partial = tag("chat_search_feedback")
         val all = typeTab("All")
         val query = tag("chat_search_query")
@@ -803,7 +815,12 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         compose.runOnIdle {
             chats = ChatListUiState(listReadFailure = ChatListReadFailure.NeedsRetry)
         }
-        failure.assertIsDisplayed()
+        failure
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+            )
+        retry.assertDoesNotExist()
         desc("Loading chats…").assertDoesNotExist()
         partial.assertDoesNotExist()
 
@@ -846,7 +863,9 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         }
         emptyMessages.assertDoesNotExist()
         advance(280)
-        skeleton.assertIsDisplayed()
+        skeleton
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ProgressBarRangeInfo))
         compose.runOnIdle {
             remote = remote.copy(messages = ready(refresh = SearchRefresh.Failed))
         }
@@ -864,12 +883,19 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         emptyMessages.assertIsDisplayed()
         emptyArt.assertIsDisplayed()
         partial.assertDoesNotExist()
+        val progress =
+            compose.onNode(
+                hasContentDescription("Searching…") and
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
+            )
         compose.runOnIdle {
             remote = remote.copy(messages = ready(refresh = SearchRefresh.Reading))
         }
+        progress.assertDoesNotExist()
         advance(280)
         emptyMessages.assertIsDisplayed()
         emptyArt.assertIsDisplayed()
+        progress.assertIsDisplayed()
         failure.assertDoesNotExist()
         compose.runOnIdle {
             remote = remote.copy(messages = ready(refresh = SearchRefresh.Failed))

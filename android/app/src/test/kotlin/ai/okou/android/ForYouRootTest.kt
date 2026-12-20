@@ -54,7 +54,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -254,7 +253,7 @@ abstract class ForYouRootFixture {
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ChatListFilterHeaderParityRootTest : ForYouRootFixture() {
+class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     @Test
     fun switchingFiltersKeepsHeaderHeightAndFirstRowPositionUnchanged() {
         application.releaseSummary.countDown()
@@ -290,74 +289,33 @@ class ChatListFilterHeaderParityRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w720dp-h800dp")
-    fun singleLineScaledFilterHeaderMatchesForYouHeightAtLargeFontScale() {
-        val fontScale = RuntimeEnvironment.getFontScale()
-        try {
-            RuntimeEnvironment.setFontScale(2f)
-            compose.activityRule.scenario.recreate()
-            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
-            application.releaseSummary.countDown()
-            val forYou = awaitForYouEntry()
-            val inboxProject = awaitProjectBounds()
-            assertTrue(
-                "Expected a scaled For You row at 2x font scale: $forYou",
-                forYou.bottom - forYou.top > 56.dp,
-            )
-            assertEquals(0.dp, inboxProject.top - forYou.bottom)
+    fun singleLineScaledFilterHeaderMatchesForYouHeightAtLargeFontScale() = withLargeText {
+        application.releaseSummary.countDown()
+        val forYou = awaitForYouEntry()
+        val inboxProject = awaitProjectBounds()
+        assertTrue(
+            "Expected a scaled For You row at 2x font scale: $forYou",
+            forYou.bottom - forYou.top > 56.dp,
+        )
+        assertEquals(0.dp, inboxProject.top - forYou.bottom)
 
-            selectFilter(R.string.chat_unread)
-            val unreadHeader = filterHeadingRowBounds()
-            val unreadProject = awaitProjectBounds()
-            val actionLayouts = mutableListOf<TextLayoutResult>()
-            val backLabel = label(R.string.chat_back_to_inbox)
-            val backToInbox = compose.onNodeWithText(backLabel, useUnmergedTree = true)
-            backToInbox.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(actionLayouts))
-            }
-            assertEquals(1, actionLayouts.single().lineCount)
-            assertEquals(forYou.top, unreadHeader.top)
-            assertEquals(forYou.bottom, unreadHeader.bottom)
-            assertEquals(inboxProject.top, unreadProject.top)
-        } finally {
-            RuntimeEnvironment.setFontScale(fontScale)
-        }
+        selectFilter(R.string.chat_unread)
+        val unreadHeader = filterHeadingRowBounds()
+        val unreadProject = awaitProjectBounds()
+        val backToInbox =
+            compose.onNodeWithText(label(R.string.chat_back_to_inbox), useUnmergedTree = true)
+        assertEquals(1, backToInbox.textLayoutResult().lineCount)
+        assertEquals(forYou.top, unreadHeader.top)
+        assertEquals(forYou.bottom, unreadHeader.bottom)
+        assertEquals(inboxProject.top, unreadProject.top)
     }
 
-    private fun awaitForYouEntry(): DpRect {
-        val entry = compose.onNodeWithTag("for_you_entry")
-        compose.waitUntil(10_000) { entry.fetchSemanticsNodeOrNull() != null }
-        return entry.assertIsDisplayed().getUnclippedBoundsInRoot()
-    }
-
-    private fun awaitProjectBounds(): DpRect {
-        awaitText("Research")
-        return compose.onNodeWithText("Research").assertIsDisplayed().getUnclippedBoundsInRoot()
-    }
-
-    private fun selectFilter(labelId: Int) {
-        compose.onNodeWithContentDescription(label(R.string.chat_filter)).performClick()
-        compose.onNodeWithText(label(labelId)).performClick()
-    }
-
-    private fun filterHeadingRowBounds(): DpRect {
-        val row = compose.onNodeWithTag("chat_filter_heading_row")
-        return row.assertIsDisplayed().getUnclippedBoundsInRoot()
-    }
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ForYouSourceRefreshTest : ForYouRootFixture() {
     @Test
     fun savingSystemUpdatesRefreshesUnreadAndKeepsTheDeliveredCard() {
-        val transport = feed.composer.chats
         val proactive = application.proactive
-        val previous = transport.commandResponse
-        transport.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/api/feed/summary" && !proactive.systemUpdates)
-                jsonResponse("""{"unreadCount":2,"hasUnread":true}""")
-            else previous(request)
+        feed.composer.chats.interceptCommandPath("/api/feed/summary") {
+            if (!proactive.systemUpdates) jsonResponse("""{"unreadCount":2,"hasUnread":true}""")
+            else null
         }
         application.releaseSummary.countDown()
         compose.onNodeWithTag("for_you_entry").awaitStateDescription("3 unread cards")
@@ -380,27 +338,6 @@ class ForYouSourceRefreshTest : ForYouRootFixture() {
         }
         awaitText(label(R.string.for_you_automation_paused, "Interview summary"))
     }
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ForYouPredictiveBackRootTest : ForYouRootFixture() {
-    @Test
-    fun sourceConversationReturnsToTheForYouCardBeforeTheList() {
-        openFeed()
-        compose
-            .onNodeWithText(label(R.string.for_you_source), substring = true)
-            .performScrollTo()
-            .performClick()
-        val conversation = compose.onNodeWithTag("conversation")
-        compose.waitUntil(10_000) { conversation.fetchSemanticsNodeOrNull() != null }
-        val back = PredictiveBackGesture(compose)
-        back.assertSlides(conversation)
-        back.commit()
-        awaitText(FIRST_SUGGESTION_TITLE)
-        conversation.assertDoesNotExist()
-    }
 
     @Test
     fun sourceReturnRestoresSourceButtonFocusAfterPredictiveBackCommit() = withHardwareKeyboard {
@@ -416,9 +353,10 @@ class ForYouPredictiveBackRootTest : ForYouRootFixture() {
         back.cancel()
         conversation.assertIsDisplayed()
 
-        back.start()
+        back.assertSlides(conversation)
         back.commit()
         awaitText(FIRST_SUGGESTION_TITLE)
+        conversation.assertDoesNotExist()
         compose.onNodeWithText(label(R.string.for_you_source), substring = true).assertIsFocused()
     }
 
@@ -434,6 +372,27 @@ class ForYouPredictiveBackRootTest : ForYouRootFixture() {
         back.commit()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
         title.assertDoesNotExist()
+    }
+
+    private fun awaitForYouEntry(): DpRect {
+        val entry = compose.onNodeWithTag("for_you_entry")
+        compose.waitUntil(10_000) { entry.fetchSemanticsNodeOrNull() != null }
+        return entry.assertIsDisplayed().getUnclippedBoundsInRoot()
+    }
+
+    private fun awaitProjectBounds(): DpRect {
+        awaitText("Research")
+        return compose.onNodeWithText("Research").assertIsDisplayed().getUnclippedBoundsInRoot()
+    }
+
+    private fun selectFilter(labelId: Int) {
+        compose.onNodeWithContentDescription(label(R.string.chat_filter)).performClick()
+        compose.onNodeWithText(label(labelId)).performClick()
+    }
+
+    private fun filterHeadingRowBounds(): DpRect {
+        val row = compose.onNodeWithTag("chat_filter_heading_row")
+        return row.assertIsDisplayed().getUnclippedBoundsInRoot()
     }
 }
 
@@ -492,7 +451,7 @@ class ForYouPagerContainmentRootTest : ForYouRootFixture() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ForYouRootTest : ForYouRootFixture() {
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h480dp")
+    @Config(qualifiers = "en-rUS-w400dp-h480dp-mdpi")
     fun inboxOpensWhileSummaryIsPendingAndCountFollowsVisibleCards() {
         val fixture = feed
         compose.waitUntil(10_000) { application.summaryRequested.count == 0L }
@@ -513,6 +472,39 @@ class ForYouRootTest : ForYouRootFixture() {
         val entryBounds = entryNode.getUnclippedBoundsInRoot()
         entryNode.performClick()
         awaitText(FIRST_SUGGESTION_TITLE)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val pager = compose.onNodeWithTag("for_you_pager").assertIsDisplayed()
+        pager.assertHeightIsAtLeast(57.dp)
+        val pagerPixels = pager.captureToImage().toPixelMap()
+        val topDivider = pagerPixels[pagerPixels.width / 2, 0]
+        assertTrue(
+            "Expected outlineVariant ${colors.outlineVariant} top divider, got $topDivider",
+            kotlin.math.abs(topDivider.red - colors.outlineVariant.red) <= 1.5f / 255 &&
+                kotlin.math.abs(topDivider.green - colors.outlineVariant.green) <= 1.5f / 255 &&
+                kotlin.math.abs(topDivider.blue - colors.outlineVariant.blue) <= 1.5f / 255,
+        )
+        val position =
+            compose
+                .onNodeWithTag("for_you_pager_position", useUnmergedTree = true)
+                .assertIsDisplayed()
+        val positionStyle = position.textLayoutResult().layoutInput.style
+        assertEquals(OkouTypography.labelLarge.fontSize, positionStyle.fontSize)
+        assertEquals(OkouTypography.labelLarge.lineHeight, positionStyle.lineHeight)
+        assertEquals(OkouTypography.labelLarge.fontWeight, positionStyle.fontWeight)
+        assertEquals(colors.onSurfaceVariant, positionStyle.color)
+        val positionPixels = position.captureToImage().toPixelMap()
+        val positionEdge = positionPixels[0, 0]
+        assertTrue(
+            "Expected surface ${colors.surface} behind pager position text, got $positionEdge",
+            kotlin.math.abs(positionEdge.red - colors.surface.red) <= 1.5f / 255 &&
+                kotlin.math.abs(positionEdge.green - colors.surface.green) <= 1.5f / 255 &&
+                kotlin.math.abs(positionEdge.blue - colors.surface.blue) <= 1.5f / 255,
+        )
+        compose
+            .onNodeWithContentDescription(label(R.string.for_you_position_description, 1, 3))
+            .assertIsDisplayed()
+        compose.onNodeWithContentDescription(label(R.string.for_you_previous)).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(label(R.string.for_you_next)).assertIsEnabled()
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION) }
         val cards = compose.onNodeWithTag("for_you_card_pager")
         cards.performTouchInput {
@@ -533,7 +525,10 @@ class ForYouRootTest : ForYouRootFixture() {
         cards.performTouchInput { swipeLeft() }
         awaitText(NEXT_SUGGESTION_TITLE)
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
-        compose.onNodeWithContentDescription(label(R.string.for_you_previous)).performClick()
+        compose
+            .onNodeWithContentDescription(label(R.string.for_you_previous))
+            .assertIsEnabled()
+            .performClick()
         feedback.assertIsDisplayed()
         assertEquals(feedbackTop, feedback.getUnclippedBoundsInRoot().top)
         compose.onNodeWithContentDescription(label(R.string.for_you_next)).performClick()
@@ -1035,35 +1030,26 @@ class ForYouRootTest : ForYouRootFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun retryingAnAcceptedPresetDoesNotSwitchItToACurrentChatDraft() {
-        val fixture = feed
-        fixture.firstPresetThread = null
-        fixture.failConsume = true
-        openFeed()
-        val option = compose.onNodeWithText("Continue in the original chat")
-        option.performScrollTo().performClick()
-        awaitText(label(R.string.for_you_action_failed))
-        assertEquals(1, fixture.consumes.size)
-        val input = fixture.composer.inputs.values.single()
-
-        fixture.firstPresetThread = CHAT_PERSONAL
-        fixture.firstSuggestionTitle = "Updated interview follow-up"
-        fixture.failConsume = false
-        reloadFeed()
-        awaitText("Updated interview follow-up")
-        option.performScrollTo().performClick()
-
-        awaitText(NEXT_SUGGESTION_TITLE)
-        assertNoSnackbar()
-        assertEquals(listOf(input), fixture.composer.inputs.values.toList())
-        assertEquals(1, fixture.composer.created.size)
-        assertEquals(2, fixture.consumes.size)
-        assertTrue(fixture.composer.drafts.isEmpty())
-    }
+    fun retryingAnAcceptedPresetDoesNotSwitchItToACurrentChatDraft() =
+        assertRetryingAcceptedPresetKeepsOriginalSend {
+            reloadFeed()
+            awaitText("Updated interview follow-up")
+        }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun retryingAnAcceptedPresetSettlesWhenRefreshedSourceChatIsGone() {
+    fun retryingAnAcceptedPresetSettlesWhenRefreshedSourceChatIsGone() =
+        assertRetryingAcceptedPresetKeepsOriginalSend { fixture ->
+            fixture.missingSource = true
+            compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
+            openFeed("Updated interview follow-up")
+            awaitUnavailableSource(CHAT_PERSONAL)
+            compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
+        }
+
+    private fun assertRetryingAcceptedPresetKeepsOriginalSend(
+        beforeRetry: (ForYouApiFixture) -> Unit,
+    ) {
         val fixture = feed
         fixture.firstPresetThread = null
         fixture.failConsume = true
@@ -1076,12 +1062,8 @@ class ForYouRootTest : ForYouRootFixture() {
 
         fixture.firstPresetThread = CHAT_PERSONAL
         fixture.firstSuggestionTitle = "Updated interview follow-up"
-        fixture.missingSource = true
         fixture.failConsume = false
-        compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
-        openFeed("Updated interview follow-up")
-        awaitUnavailableSource(CHAT_PERSONAL)
-        compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
+        beforeRetry(fixture)
         option.performScrollTo().performClick()
 
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -1198,51 +1180,6 @@ class ForYouRootTest : ForYouRootFixture() {
         compose.waitUntil(10_000) { fixture.composer.inputs.isNotEmpty() }
         val sent = fixture.composer.inputs.values.single()
         assertReferencedText(sent.getValue("userMessage").jsonObject.getValue("parts").jsonArray)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-    fun pagerBarUsesTopDividerLabelLargeTextAndBoundaryChevrons() {
-        openFeed()
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val pager = compose.onNodeWithTag("for_you_pager").assertIsDisplayed()
-        pager.assertHeightIsAtLeast(57.dp)
-        val pagerPixels = pager.captureToImage().toPixelMap()
-        val topDivider = pagerPixels[pagerPixels.width / 2, 0]
-        assertTrue(
-            "Expected outlineVariant ${colors.outlineVariant} top divider, got $topDivider",
-            kotlin.math.abs(topDivider.red - colors.outlineVariant.red) <= 1.5f / 255 &&
-                kotlin.math.abs(topDivider.green - colors.outlineVariant.green) <= 1.5f / 255 &&
-                kotlin.math.abs(topDivider.blue - colors.outlineVariant.blue) <= 1.5f / 255,
-        )
-
-        val position =
-            compose
-                .onNodeWithTag("for_you_pager_position", useUnmergedTree = true)
-                .assertIsDisplayed()
-        compose
-            .onNodeWithContentDescription(label(R.string.for_you_position_description, 1, 3))
-            .assertIsDisplayed()
-        val style = position.textLayoutResult().layoutInput.style
-        assertEquals(OkouTypography.labelLarge.fontSize, style.fontSize)
-        assertEquals(OkouTypography.labelLarge.lineHeight, style.lineHeight)
-        assertEquals(OkouTypography.labelLarge.fontWeight, style.fontWeight)
-        assertEquals(colors.onSurfaceVariant, style.color)
-        val positionPixels = position.captureToImage().toPixelMap()
-        val edge = positionPixels[0, 0]
-        assertTrue(
-            "Expected surface ${colors.surface} behind pager position text, got $edge",
-            kotlin.math.abs(edge.red - colors.surface.red) <= 1.5f / 255 &&
-                kotlin.math.abs(edge.green - colors.surface.green) <= 1.5f / 255 &&
-                kotlin.math.abs(edge.blue - colors.surface.blue) <= 1.5f / 255,
-        )
-
-        val previous = compose.onNodeWithContentDescription(label(R.string.for_you_previous))
-        val next = compose.onNodeWithContentDescription(label(R.string.for_you_next))
-        previous.assertIsNotEnabled()
-        next.assertIsEnabled().performClick()
-        awaitText(NEXT_SUGGESTION_TITLE)
-        previous.assertIsEnabled()
     }
 
     private fun reloadFeed() = compose.runOnIdle { forYouModel().also { it.load() } }

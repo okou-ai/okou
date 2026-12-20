@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.FixtureHttpsServer
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
@@ -10,7 +11,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.text.TextStyle
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import java.io.Closeable
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.Dispatcher
@@ -30,6 +50,65 @@ internal const val TEST_CHAT_IN_PROJECT = "55555555-5555-4555-8555-555555555555"
 
 internal fun artifactJsonResponse(body: String): MockResponse =
     MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+
+internal fun singleArtifactCatalogJson(id: String): String =
+    """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun withArtifactCatalogModel(
+    wallMillis: () -> Long = System::currentTimeMillis,
+    catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
+    unavailableThreads: Flow<Set<String>> = emptyFlow(),
+    snapshotClock: TimeSource = MemorySnapshotClock,
+    cache: ArtifactCatalogCache? = null,
+    authorized: () -> Boolean = { true },
+    configureApi: (ArtifactsTestApi) -> Unit = {},
+    block: suspend TestScope.(ArtifactsTestApi, ArtifactCatalogModel, ViewModelStore) -> Unit,
+) =
+    runTest(timeout = 15.seconds) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        var scopeJob: Job? = null
+        try {
+            ArtifactsTestApi().use { api ->
+                configureApi(api)
+                val model =
+                    ArtifactCatalogModel(
+                        service = api.artifacts,
+                        catalogChanges = catalogChanges,
+                        unavailableThreads = unavailableThreads,
+                        wallMillis = wallMillis,
+                        snapshotClock = snapshotClock,
+                        cache = cache,
+                        authorized = authorized,
+                        sessionFailure = { throw AssertionError("Unexpected session failure", it) },
+                    )
+                owners.put("artifactCatalog", model)
+                scopeJob = model.viewModelScope.coroutineContext[Job]
+                try {
+                    block(api, model, owners)
+                } finally {
+                    model.setActive(false)
+                    owners.clear()
+                }
+            }
+        } finally {
+            try {
+                scopeJob?.let { job ->
+                    withContext(NonCancellable) {
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                        while (!job.isCompleted && System.nanoTime() < deadline) {
+                            runCurrent()
+                            if (!job.isCompleted) withContext(Dispatchers.Default) { delay(10) }
+                        }
+                        runCurrent()
+                    }
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
 
 internal fun ArtifactsTestApi.onPath(path: String, handler: (RecordedRequest) -> MockResponse) {
     val previous = commandResponse

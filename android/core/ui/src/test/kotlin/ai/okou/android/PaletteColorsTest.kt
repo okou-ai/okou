@@ -16,9 +16,7 @@ class PaletteColorsTest {
                 OkouColorPalette.entries.map { palette ->
                     val colors = resolvePalette(palette, dark)
                     fun check(role: String, foreground: Color, background: Color, minimum: Float) {
-                        val brighter = maxOf(foreground.luminance(), background.luminance())
-                        val darker = minOf(foreground.luminance(), background.luminance())
-                        val ratio = (brighter + 0.05f) / (darker + 0.05f)
+                        val ratio = contrastRatio(foreground, background)
                         assertTrue("$palette/$dark $role contrast $ratio", ratio >= minimum)
                     }
 
@@ -98,19 +96,9 @@ class PaletteColorsTest {
 
     @Test
     fun categoricalPaletteAndDisabledFocusContainersMeetWcagContrastFloorsAcrossAllPalettes() {
-        fun contrast(foreground: Color, background: Color): Float {
-            val brighter = maxOf(foreground.luminance(), background.luminance())
-            val darker = minOf(foreground.luminance(), background.luminance())
-            return (brighter + 0.05f) / (darker + 0.05f)
-        }
-
         for (dark in listOf(false, true)) {
             for (palette in OkouColorPalette.entries) {
                 val colors = resolvePalette(palette, dark)
-                assertTrue(
-                    "$palette/$dark onPrimary vs primary",
-                    contrast(colors.onPrimary, colors.primary) >= 4.5f,
-                )
                 for (surface in
                     listOf(
                         colors.surface,
@@ -121,13 +109,13 @@ class PaletteColorsTest {
                         colors.onSurface.copy(alpha = 0.12f).compositeOver(surface)
                     assertTrue(
                         "$palette/$dark onSurface vs disabled container",
-                        contrast(colors.onSurface, disabledContainer) >= 4.5f,
+                        contrastRatio(colors.onSurface, disabledContainer) >= 4.5f,
                     )
                 }
                 val foreground = OkouCategoricalPalette.foregroundColor(dark, colors)
                 for (index in 0 until OkouCategoricalPalette.size) {
                     val container = OkouCategoricalPalette.colorForIndex(index, dark)
-                    val textRatio = contrast(foreground, container)
+                    val textRatio = contrastRatio(foreground, container)
                     assertTrue(
                         "$palette/$dark categorical[$index] text contrast $textRatio",
                         textRatio >= 4.5f,
@@ -140,7 +128,7 @@ class PaletteColorsTest {
                             colors.surfaceVariant,
                             colors.secondaryContainer,
                         )) {
-                        val containerRatio = contrast(container, surface)
+                        val containerRatio = contrastRatio(container, surface)
                         assertTrue(
                             "$palette/$dark categorical[$index] container contrast $containerRatio",
                             containerRatio >= 3.0f,
@@ -149,5 +137,11 @@ class PaletteColorsTest {
                 }
             }
         }
+    }
+
+    private fun contrastRatio(foreground: Color, background: Color): Float {
+        val brighter = maxOf(foreground.luminance(), background.luminance())
+        val darker = minOf(foreground.luminance(), background.luminance())
+        return (brighter + 0.05f) / (darker + 0.05f)
     }
 }
