@@ -866,7 +866,10 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             // blanking and resets per-visit credit refresh notices.
             fixture.usagePackStatus = 400
             fixture.orgMembersStatus = 400
-            m.reopen(Dest.CreditBalance)
+            m.visible(Dest.Overview)
+            assertNull(m.ui.orgMembers.value)
+            m.visible(Dest.CreditBalance)
+            assertEquals(2, m.ui.orgMembers.value?.size)
             val balanceFailure =
                 m.await { it.creditRefreshFailure != null && it.orgMembers.unavailable }
                     .creditRefreshFailure
@@ -878,9 +881,24 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             }
             assertNotNull(memberFailure.creditRefreshFailure)
             assertEquals(2, m.ui.orgMembers.value?.size)
-            fixture.orgMembersStatus = 200
 
-            // Revoking admin clears workspace credits, org members, and hides member balances.
+            // Re-entering after the 10-minute memory cache expires treats orgMembers as a cold
+            // first read rather than keeping the expired member list.
+            m.leaveSettings()
+            assertNull(m.ui.orgMembers.value)
+            nowMonotonic += 660_000L
+            m.visible(Dest.MemberCreditBalances)
+            val expiredFailure = m.await { it.orgMembers.initialFailure }
+            assertNull(expiredFailure.orgMembers.value)
+            assertFalse(expiredFailure.showMemberCreditBalances)
+            assertNull(expiredFailure.creditRefreshFailure)
+
+            // Recover fresh orgMembers, then verify revoking admin clears workspace credits, org
+            // members, and hides member balances.
+            fixture.orgMembersStatus = 200
+            m.reopen(Dest.MemberCreditBalances)
+            val recovered = m.await { it.orgMembers.value?.size == 2 }
+            assertTrue(recovered.showMemberCreditBalances)
             isAdmin = false
             nowMonotonic += 660_000L
             m.reopen(Dest.MemberCreditBalances)

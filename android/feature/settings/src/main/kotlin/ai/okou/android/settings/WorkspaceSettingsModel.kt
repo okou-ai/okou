@@ -460,12 +460,19 @@ class WorkspaceSettingsModel(
             orgMembersRead?.cancel()
             orgMembersRead = null
             mutable.update {
-                if (it.orgMembers.refreshing || it.orgMembers.initialReadStartedAt != null) {
+                if (destination != null) {
+                    if (it.orgMembers == SettingsRead<List<WorkspaceMemberProfile>>()) it
+                    else it.copy(orgMembers = SettingsRead())
+                } else if (it.orgMembers.refreshing || it.orgMembers.initialReadStartedAt != null) {
                     it.copy(
                         orgMembers =
                             it.orgMembers.copy(refreshing = false, initialReadStartedAt = null),
                     )
                 } else it
+            }
+        } else if (mutable.value.orgMembers.value == null && mutable.value.showWorkspaceCredits) {
+            orgMembersSnapshots.getFresh(Unit)?.let { fresh ->
+                mutable.update { it.copy(orgMembers = SettingsRead(fresh)) }
             }
         }
         if (
@@ -533,6 +540,17 @@ class WorkspaceSettingsModel(
                 destination == SettingsDestination.CreditUsage) && authorized()
         ) {
             refreshOrgMembers(skipAdminCheck = false)
+        }
+    }
+
+    fun leaveSettings() {
+        visible(null)
+        orgMembersRevision++
+        orgMembersRead?.cancel()
+        orgMembersRead = null
+        mutable.update {
+            if (it.orgMembers == SettingsRead<List<WorkspaceMemberProfile>>()) it
+            else it.copy(orgMembers = SettingsRead())
         }
     }
 
@@ -1378,7 +1396,7 @@ class WorkspaceSettingsModel(
             val accounts = current.accounts.withoutActiveRead()
             val usagePack = current.usagePack.withoutActiveRead()
             val workspaceCredits = current.workspaceCredits.withoutActiveRead()
-            val orgMembers = current.orgMembers.withoutActiveRead()
+            val orgMembers = SettingsRead<List<WorkspaceMemberProfile>>()
             val conversationOptions = current.conversationOptions.withoutActiveRead()
             if (
                 accounts == current.accounts &&
