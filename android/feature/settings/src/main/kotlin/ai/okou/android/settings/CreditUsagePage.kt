@@ -17,12 +17,10 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.settingsDetailsStacked
-import ai.okou.android.settingsRowRipple
-import ai.okou.android.updateFocusOutline
+import ai.okou.android.settingsRowClickable
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -623,21 +621,13 @@ private fun CreditUsageRow(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val stacked = settingsDetailsStacked()
-    val shape = RoundedCornerShape(12.dp)
     val creditsText = formatBalance(credits)
 
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 72.dp)
-                .clip(shape)
-                .updateFocusOutline(shape, colors.onSurface)
-                .clickable(
-                    interactionSource = null,
-                    indication = settingsRowRipple,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
+                .settingsRowClickable(enabled = true, onClick = onClick)
                 .semantics(mergeDescendants = true) {}
                 .padding(16.dp),
         verticalAlignment = Alignment.Top,

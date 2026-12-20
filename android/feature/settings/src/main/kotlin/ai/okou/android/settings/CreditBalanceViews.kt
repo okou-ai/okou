@@ -15,14 +15,12 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.settingsDetailsStacked
-import ai.okou.android.settingsRowRipple
+import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.updateFocusOutline
 import android.text.format.DateFormat as AndroidDateFormat
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,13 +46,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -470,7 +466,6 @@ private fun MemberCreditBalanceCard(
                     targetValue = if (expanded) 180f else 0f,
                     label = "MemberCreditAdditionsChevron",
                 )
-            val shape = RoundedCornerShape(12.dp)
             val expansionState =
                 stringResource(
                     if (expanded) R.string.settings_credit_additions_expanded
@@ -480,14 +475,7 @@ private fun MemberCreditBalanceCard(
                 modifier =
                     Modifier.fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clip(shape)
-                        .updateFocusOutline(shape, colors.onSurface)
-                        .clickable(
-                            interactionSource = null,
-                            indication = settingsRowRipple,
-                            role = Role.Button,
-                            onClick = onToggleExpanded,
-                        )
+                        .settingsRowClickable(enabled = true, onClick = onToggleExpanded)
                         .semantics { stateDescription = expansionState }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
