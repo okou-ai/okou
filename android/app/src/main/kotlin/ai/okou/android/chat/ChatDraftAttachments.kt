@@ -63,6 +63,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -250,10 +251,16 @@ internal fun ChatDraftAttachmentCount(
     val color =
         if (attachments.any { it.failure != null }) MaterialTheme.colorScheme.error
         else MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier.size(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = open)
+            .clip(shape)
+            .clickable(
+                interactionSource = null,
+                indication = ripple(focusRingShape = shape),
+                role = Role.Button,
+                onClick = open,
+            )
             .semantics { contentDescription = label },
         horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
@@ -283,13 +290,19 @@ internal fun ChatDraftAttachmentSummary(
             .joinToString(", ")
     val foreground =
         if (attachments.any { it.failure != null }) colors.error else colors.onSurfaceVariant
+    val shape = MaterialTheme.shapes.large
     Row(
         Modifier.fillMaxWidth()
             .padding(horizontal = 8.dp)
             .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.large)
+            .clip(shape)
             .background(colors.surfaceContainerHigh)
-            .clickable(role = Role.Button, onClick = open)
+            .clickable(
+                interactionSource = null,
+                indication = ripple(focusRingShape = shape),
+                role = Role.Button,
+                onClick = open,
+            )
             .clearAndSetSemantics { contentDescription = label }
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -395,8 +408,11 @@ private fun ChatDraftAttachmentCard(
         }
     val summaryColor = if (attachment.failure == null) colors.onSurfaceVariant else colors.error
     val removeLabel = stringResource(R.string.chat_attachment_remove, attachment.filename)
+    val actionShape = RoundedCornerShape(8.dp)
     val primaryAction =
         Modifier.clickable(
+                interactionSource = null,
+                indication = ripple(focusRingShape = actionShape),
                 enabled = !recoverable || editAvailable,
                 role = Role.Button,
                 onClickLabel = if (retryable) retry else reselect.takeIf { recoverable },
@@ -423,7 +439,7 @@ private fun ChatDraftAttachmentCard(
                 Modifier.fillMaxWidth()
                     .padding(thumbnailInset)
                     .heightIn(min = maxOf(72.dp, base * 2 + 32.dp))
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(actionShape)
                     .background(colors.surfaceContainerHigh)
                     .then(imageFocus)
                     .then(primaryAction),
@@ -555,6 +571,7 @@ private fun ChatDraftAttachmentCard(
                 Row(
                     Modifier.weight(1f)
                         .heightIn(min = 48.dp)
+                        .clip(actionShape)
                         .then(cardFocus)
                         .then(primaryAction)
                         .padding(start = 8.dp),

@@ -484,6 +484,7 @@ private fun WorkflowCatalogHeaderRow(
             enabled = actionEnabled,
             treatment = OkouActionTreatment.Text,
             pending = pending,
+            announcePending = false,
             leadingIcon = {
                 Icon(
                     painterResource(UiR.drawable.okou_ic_add),

@@ -489,6 +489,7 @@ fun OkouActionButton(
     treatment: OkouActionTreatment = OkouActionTreatment.Primary,
     layoutLabels: List<String> = emptyList(),
     pending: Boolean = false,
+    announcePending: Boolean = pending,
     contentPadding: PaddingValues? = null,
     destructive: Boolean = false,
     leadingIcon: (@Composable () -> Unit)? = null,
@@ -524,7 +525,7 @@ fun OkouActionButton(
         enabled = enabled,
         treatment = treatment,
         pending = pending,
-        announcePending = pending,
+        announcePending = announcePending,
         contentPadding = resolvedContentPadding,
         destructive = destructive,
     ) {

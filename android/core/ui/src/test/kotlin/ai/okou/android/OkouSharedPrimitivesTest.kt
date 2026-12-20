@@ -494,6 +494,10 @@ class OkouSharedPrimitivesTest {
             pending.value = true
         }
         primaryButton.assertIsFocused().assertIsNotEnabled()
+        assertTrue(
+            "Pending Primary OkouActionButton should announce its pending label by default",
+            SemanticsProperties.LiveRegion in primaryButton.fetchSemanticsNode().config,
+        )
         val pendingImage = primaryHost.captureToImage()
         assertTrue(
             "Pending Primary OkouActionButton should retain an onSurface keyboard focus outline",
@@ -666,6 +670,7 @@ class OkouSharedPrimitivesTest {
                                 enabled = !pending.value,
                                 treatment = OkouActionTreatment.Text,
                                 pending = pending.value,
+                                announcePending = false,
                                 leadingIcon = {
                                     Icon(
                                         painterResource(UiR.drawable.okou_ic_add),
@@ -700,6 +705,10 @@ class OkouSharedPrimitivesTest {
             pending.value = true
         }
         button.assertIsFocused().assertIsNotEnabled()
+        assertFalse(
+            "Pending OkouActionButton with announcePending = false must not attach a live region",
+            SemanticsProperties.LiveRegion in button.fetchSemanticsNode().config,
+        )
         val pendingImage = host.captureToImage()
         assertTrue(
             "Pending icon OkouActionButton should retain an onSurface keyboard focus outline",

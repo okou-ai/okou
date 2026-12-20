@@ -502,6 +502,7 @@ private fun SessionPrimaryAction(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         enabled = enabled,
         pending = !enabled,
+        announcePending = false,
     )
 }
 
@@ -519,5 +520,6 @@ private fun SessionTextAction(
         enabled = enabled,
         treatment = OkouActionTreatment.Text,
         pending = !enabled,
+        announcePending = false,
     )
 }
