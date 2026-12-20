@@ -34,6 +34,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -52,6 +53,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -345,16 +347,71 @@ class ConnectorAccountNamingUiTest {
             compose.onNodeWithTag("connector-name-preset-customer").performClick()
             compose.onNodeWithTag("connector-name-preset-customer").assertIsSelected()
 
-            restoration.emulateSavedInstanceStateRestore()
+            val restoreAccountsGate = CountDownLatch(1)
+            fixture.accountsReplyGate = restoreAccountsGate
+            try {
+                restoration.emulateSavedInstanceStateRestore()
 
-            waitText("Name your Gmail account")
-            sheetText("gmail@example.com").assertIsDisplayed()
-            compose.onNodeWithTag("connector-name-preset-customer").assertIsSelected()
-            namingInput().assertTextContains("Customer")
-            sheetButton("Save").assertIsEnabled().performClick()
+                waitText("Name your Gmail account")
+                sheetText("gmail@example.com").assertIsDisplayed()
+                compose.onNodeWithTag("connector-name-preset-customer").assertIsSelected()
+                namingInput().assertTextContains("Customer")
+                sheetButton("Save").assertIsNotEnabled()
+            } finally {
+                fixture.accountsReplyGate = null
+                restoreAccountsGate.countDown()
+            }
+
+            val save = hasText("Save") and hasClickAction() and onSheet
+            compose.waitUntilAtLeastOneExists(save and isEnabled(), 10_000)
+            compose.onNode(save).performClick()
 
             waitGoneTag(NAMING_UI_SHEET_TAG)
             waitText("Customer")
+            assertEquals(1, fixture.renameRequests.get())
+        }
+    }
+
+    @Test
+    fun stateRestorationPreservesRemoteRenameBaselineAcrossClearedDraft() {
+        val restoration = StateRestorationTester(compose)
+        withHub(restoration = restoration) { fixture, model ->
+            connectGmailToNaming(fixture)
+            compose.onNodeWithTag("connector-name-preset-customer").performClick()
+            sheetButton("Save").assertIsEnabled()
+
+            fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox")
+            pauseAndResume(model)
+            waitAccountDisplayName(model, "Remote Inbox")
+
+            namingInput().performTextReplacement("")
+            sheetButton("Save").assertIsNotEnabled()
+
+            val restoreAccountsGate = CountDownLatch(1)
+            fixture.accountsReplyGate = restoreAccountsGate
+            try {
+                restoration.emulateSavedInstanceStateRestore()
+
+                waitText("Name your Gmail account")
+                sheetText("gmail@example.com").assertIsDisplayed()
+                sheetButton("Save").assertIsNotEnabled()
+            } finally {
+                fixture.accountsReplyGate = null
+                restoreAccountsGate.countDown()
+            }
+
+            waitAccountDisplayName(model, "Remote Inbox")
+            sheetText("Name your Gmail account").assertIsDisplayed()
+            sheetText("gmail@example.com").assertIsDisplayed()
+
+            namingInput().performTextReplacement("Remote Inbox")
+            sheetButton("Save").assertIsNotEnabled()
+
+            namingInput().performTextReplacement("Team Inbox")
+            sheetButton("Save").assertIsEnabled().performClick()
+
+            waitGoneTag(NAMING_UI_SHEET_TAG)
+            waitText("Team Inbox")
             assertEquals(1, fixture.renameRequests.get())
         }
     }
@@ -483,6 +540,14 @@ class ConnectorAccountNamingUiTest {
     private fun waitTag(tag: String) = compose.waitUntilAtLeastOneExists(hasTestTag(tag), 10_000)
 
     private fun waitGoneTag(tag: String) = compose.waitUntilDoesNotExist(hasTestTag(tag), 10_000)
+
+    private fun waitAccountDisplayName(model: ConnectorModel, expected: String) {
+        compose.waitUntil(10_000) {
+            compose.runOnIdle {
+                model.uiState.value.accounts.data?.singleOrNull()?.displayName == expected
+            }
+        }
+    }
 
     private fun pauseAndResume(model: ConnectorModel) {
         compose.runOnIdle {

@@ -350,11 +350,12 @@ fun ConnectorDetails(
 
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
     val confirmedAccountLabel = confirmedAccount?.label()
+    val confirmedAccountDisplayName = confirmedAccount?.let { it.displayName.orEmpty() }
     LaunchedWhenInteractive(
         action?.result,
         action?.busy,
         confirmedAccountLabel,
-        confirmedAccount?.displayName,
+        confirmedAccountDisplayName,
     ) {
         if (action == null || action.busy) return@LaunchedWhenInteractive
         when (action.result) {
@@ -379,7 +380,7 @@ fun ConnectorDetails(
                         // A newer edit typed during the write can match the prior baseline.
                         val baseline =
                             if (renameEditor.postConnect) {
-                                confirmedAccount?.let { it.displayName.orEmpty() }
+                                confirmedAccountDisplayName
                             } else {
                                 confirmedAccountLabel
                             }
@@ -841,8 +842,8 @@ fun ConnectorDetails(
                                     rememberConnectorAccountNamingSheetSpec(
                                         editor = editor,
                                         connectorName = entry.name,
-                                        identity = confirmedAccount?.identity,
-                                        confirmedDisplayName = confirmedAccount?.displayName,
+                                        identity = account?.identity,
+                                        confirmedDisplayName = confirmedAccountDisplayName,
                                         canModify = canModify && confirmedAccount != null,
                                         action = action?.takeIf { it.target == editor.target },
                                         save = { model.submitRename(editor, it) },
