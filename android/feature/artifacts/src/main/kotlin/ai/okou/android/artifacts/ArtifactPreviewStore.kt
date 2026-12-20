@@ -948,19 +948,33 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
-    suspend fun prepareOriginalShare(
+    internal suspend fun prepareOriginalHandoff(
         id: String,
         original: ArtifactSave,
-        destination: () -> OutputStream,
+        copy: File,
+        kind: PreviewHandoffKind,
     ): ArtifactSaveResult {
-        fun isCurrent() =
-            catalog.isAuthorized() &&
+        val opening = kind == PreviewHandoffKind.Open
+        fun isCurrent(): Boolean {
+            val state = activePreviews[id]?.state ?: return false
+            return catalog.isAuthorized() &&
                 isSelected(id) &&
-                activePreviews[id]?.state?.access?.save == original
+                state.access?.save == original &&
+                (!opening || state.content.allowsExternalOpen(archive = state.isZip))
+        }
         if (!isCurrent()) return ArtifactSaveResult.Denied
         return try {
             // The private temporary destination can be replaced on a recoverable retry.
-            retryArtifactOperation(canRetry = ::isCurrent) { service.save(original, destination) }
+            retryArtifactOperation(canRetry = ::isCurrent) {
+                service.save(original) { copy.outputStream() }
+            }
+            // A live reference can deliver a new revision under the same filename and MIME type.
+            val format =
+                if (opening) detectArchiveFormat(original.contentType, original.filename) else null
+            if (format != null) {
+                val inspected = PreviewFileFormat.Archive(format).inspect(copy, original.filename)
+                if (!inspected.allowsExternalOpen()) return ArtifactSaveResult.Denied
+            }
             if (isCurrent()) ArtifactSaveResult.Saved else ArtifactSaveResult.Denied
         } catch (cancelled: CancellationException) {
             throw cancelled
