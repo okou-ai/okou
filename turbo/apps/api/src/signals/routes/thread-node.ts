@@ -1,5 +1,15 @@
 import { command, computed } from "ccstate";
-import { and, eq, exists, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  gt,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import {
   type ThreadNodeConnectRequest,
   threadNodeBrowserConnectSchema,
@@ -8,6 +18,7 @@ import {
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
+import { sandboxNodes } from "@okouai/db/schema/sandbox-node";
 import { notFound } from "../../lib/error";
 import { now } from "../../lib/time";
 import type { NodeAssignment } from "../../types/auth";
@@ -16,7 +27,7 @@ import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { createNodePresenceToken, isNodePresent } from "../external/realtime";
+import { createNodePresenceToken, threadNodeEpoch } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
@@ -186,6 +197,50 @@ const realtimeToken$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: token };
 });
 
+const legacyContext$ = command(
+  async ({ get }, threadId: string, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const db = get(db$);
+    // During activation only an actual outgoing Context publisher can
+    // direct the Web client to its Run-scoped claim. Never downgrade an
+    // offline Thread endpoint or a rejected authorization.
+    // Remove with the Web 409 branch after legacy Runners finish finalization,
+    // captured CLI clients drain and Web and rollback floors exclude lease users.
+    const [legacy] = await db
+      .select({ runId: runs.runId })
+      .from(runs)
+      .innerJoin(
+        sandboxNodes,
+        and(
+          eq(sandboxNodes.runId, runs.runId),
+          eq(sandboxNodes.runnerId, runs.runnerId),
+          eq(sandboxNodes.runnerGeneration, runs.runnerHeartbeatGeneration),
+        ),
+      )
+      .where(
+        and(
+          ownedRun(auth, { threadId }),
+          isNull(runs.irohTransport),
+          gt(sandboxNodes.leaseUntil, new Date(now())),
+          eq(sandboxNodes.targets, ["svc:agent:context"]),
+        ),
+      );
+    signal.throwIfAborted();
+    if (legacy) {
+      return {
+        status: 409,
+        body: {
+          error: {
+            code: "LEGACY_CONTEXT",
+            message: "Use the Run's Context publication",
+          },
+        },
+      } as const;
+    }
+    return missing;
+  },
+);
+
 export const connectThreadNode$ = command(
   async (
     { get, set },
@@ -237,10 +292,10 @@ export const connectThreadNode$ = command(
       .where(eligible);
     signal.throwIfAborted();
     if (!node?.transport || !node.runnerId || node.generation === null) {
-      return missing;
+      return browser ? set(legacyContext$, threadId, signal) : missing;
     }
     const { endpointId, relayUrls, directAddrs } = node.transport;
-    const online = await isNodePresent(
+    const epoch = await threadNodeEpoch(
       channel(node.runId, endpointId, {
         runnerId: node.runnerId,
         heartbeatGeneration: node.generation,
@@ -249,7 +304,7 @@ export const connectThreadNode$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (!online) {
+    if (!epoch) {
       return missing;
     }
     const { orgId, userId } = auth;
@@ -286,6 +341,7 @@ export const connectThreadNode$ = command(
       orgId,
       userId,
       endpointId,
+      epoch,
       scope: [request.target],
       maxTtlSeconds: 60,
     });

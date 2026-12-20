@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { threadNodeContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  threadNodeContract,
+  nodeTunnelContract,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -15,6 +18,8 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
 import { createRouteMocks } from "./helpers/route-test";
+
+const epoch = randomUUID().replaceAll("-", "");
 
 describe("Thread node admission", () => {
   const context = testContext();
@@ -86,6 +91,7 @@ describe("Thread node admission", () => {
     return {
       runId,
       threadId,
+      mode: executionContext.platformEnvironment.OKOU_THREAD_NODE,
       headers,
       binding,
       endpointId,
@@ -109,9 +115,40 @@ describe("Thread node admission", () => {
     };
   }
 
+  it("identifies an outgoing Context publisher to the browser during activation", async () => {
+    const actor = await workspace();
+    const node = await start(actor);
+    const legacy = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const nodeId = randomUUID();
+    const irohTransport = makeIrohTransport(
+      `sandbox:${node.runId}:${nodeId}`,
+    ).transport;
+    await accept(
+      legacy.offerSandbox({
+        headers: node.headers,
+        body: { nodeId, irohTransport, targets: ["svc:agent:context"] },
+      }),
+      [200],
+    );
+    await enable(actor);
+    const response = await accept(node.dial(), [409]);
+    expect(response.body.error.code).toBe("LEGACY_CONTEXT");
+    await accept(
+      legacy.openAgentContext({
+        headers: session,
+        body: { runId: node.runId },
+      }),
+      [200],
+    );
+    await accept(node.dial(), [404]);
+  });
+
   it("matches proof, presence, browser rights and assignment before issuing a ticket", async () => {
     const actor = await workspace();
     const node = await start(actor);
+    expect(node.mode).toBeUndefined();
     await accept(node.register(), [404]);
     await enable(actor);
     await accept(
@@ -141,9 +178,16 @@ describe("Thread node admission", () => {
     );
     context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
     await accept(node.dial(), [404]);
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: actor.userId }],
+    });
+    await accept(node.dial(), [404]);
     context.mocks.ably.presenceGet.mockImplementation((name: unknown) => {
       return Promise.resolve({
-        items: name === v3Channel ? [{ clientId: actor.userId }] : [],
+        items:
+          name === v3Channel
+            ? [{ clientId: actor.userId, data: { epoch } }]
+            : [],
       });
     });
     await accept(node.dial(session, "svc:agent"), [404]);
@@ -162,6 +206,7 @@ describe("Thread node admission", () => {
     );
     expect(claims).toMatchObject({
       aud: node.threadId,
+      epoch,
       runId: node.runId,
       eid: node.endpointId,
       scope: ["svc:agent:context"],
@@ -183,7 +228,7 @@ describe("Thread node admission", () => {
     await enable(actor);
     const first = await start(actor);
     context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: actor.userId }],
+      items: [{ clientId: actor.userId, data: { epoch } }],
     });
     await accept(first.register(), [200]);
     const replacement = makeIrohTransport(first.binding);
@@ -214,10 +259,11 @@ describe("Thread node admission", () => {
     const actor = await workspace();
     await enable(actor);
     const node = await start(actor);
+    expect(node.mode).toBe("1");
     const peer = await start(actor);
     await accept(node.register(), [200]);
     context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: actor.userId }],
+      items: [{ clientId: actor.userId, data: { epoch } }],
     });
     for (const target of ["svc:agent", "tcp://127.0.0.1:3000"]) {
       const grant = await accept(node.dial(peer.headers, target), [200]);
@@ -235,7 +281,7 @@ describe("Thread node admission", () => {
     }
     context.mocks.ably.presenceGet.mockImplementationOnce(async () => {
       await peer.finish();
-      return { items: [{ clientId: actor.userId }] };
+      return { items: [{ clientId: actor.userId, data: { epoch } }] };
     });
     await accept(node.dial(peer.headers, "svc:agent"), [404]);
     await accept(node.dial(), [200]);

@@ -21,10 +21,9 @@ a unique 32-bit big-endian stream ID. A zero-length record signals FIN.
 To cancel even under backpressure, the CLI writes the ID to the existing
 control socket or child stdin. IDs and records stay on the local machine.
 
-A V3 Sandbox advertises its own iroh endpoint. The API returns an opaque
-lease ID, subject and relay credentials. Rotation names the previous lease.
-A claim must match the published transport and returns an endpoint-bound
-ticket and iroh addresses.
+A Thread-addressed Sandbox uses one iroh endpoint for the Run. A legacy
+Run-addressed Sandbox advertises an endpoint per publication and rotates
+its opaque lease ID. Both protocols require an endpoint-bound ticket.
 
 ### Browser loopback adapter
 
@@ -660,13 +659,13 @@ proxy resolves it only for the bound API origin. No interactive login or
 long-lived node credential is involved. Only the Run's `OKOU_TOKEN` with `sandbox-node:publish`
 can register, rotate or release that node. No Desktop enrollment or device approval is needed.
 
-Manual publications register a lease. Neither browser sessions nor
+Only legacy Run publications register a lease. Neither browser sessions nor
 personal API tokens can connect to a registered loopback port, including
 `--agent-port`, even for the Run owner.
 
 ### Read-only agent context
 
-A turn-scoped publisher owns the agent lease. Independent TCP publishers
+On the legacy path a turn-scoped publisher owns the agent lease. Independent TCP publishers
 can run alongside it. An explicit `--agent-port` competes for the agent slot. The exact offer marker `svc:agent:context` identifies
 the built-in producer. It opens no port. Browser sessions can claim only
 this marker. `POST /api/node-tunnel/sandbox/context` consumes it once after checking
@@ -729,7 +728,8 @@ of the runtime's token usage. They exclude hidden reasoning and images.
 ### Connect two active Sandboxes
 
 Two active Runs of the same user in the same organization can connect
-by Run ID using iroh.
+using iroh. Use the identity reported by the publisher. The following
+examples describe legacy Run publications.
 
 1. In Run A, start a TCP service on `127.0.0.1:3000`. Keep
    `okou remote publish --port 3000 --json` running. Its output identifies
@@ -791,7 +791,38 @@ isolate built-in Context from custom agent publishers and enforce the current
 local publication before opening a stream. A ticket alone cannot publish
 a service or authorize a replacement publisher.
 
-### Assignment and lifecycle
+The API captures the mode at admission. With `OKOU_THREAD_NODE=1`, the
+Guest's existing child owns one in-memory key and the device host's relay
+and address watchers. It never starts a device loopback adapter. Only
+registration, changed hints or a relay credential rejection require a
+transport write. Local publish and withdrawal never call the lease API.
+
+The local control socket owns all targets in one atomic publication.
+A new publication rotates a random, endpoint-wide `epoch` in Ably presence.
+The value is a UUID encoded as 32 lowercase hex digits. Presence carries
+no target names, ports or access rules. Reattach publishes the current
+value. The API copies that value into the signed ticket. Until the update
+arrives, new handshakes with a stale epoch fail closed, including unused
+tickets for a previous publisher at the same port. Established sessions
+stay bound to the original control socket. Closing it cancels those
+sessions and their forwarded streams. Reauthentication requires the
+current epoch and the original instance, principal and target.
+
+Use `okou remote publish --port 3000 --json` and then
+`okou remote pipe 4000 --thread-id <thread-id> --remote-port 3000 --reason "Preview"`.
+New TCP connections share the session. A new stream near ticket expiry
+requests a fresh ticket on demand. A different Run or endpoint requires
+a new pipe. With `--thread-id`, `--service svc:agent` addresses only a
+custom agent port. `--service svc:agent:context` selects the built-in
+Unix socket and permits only the single optional diagnostics selector
+in the viewer-to-publisher direction.
+
+Web rejects a response for a different Thread or displayed Run. During
+mixed operation a browser gets `409 LEGACY_CONTEXT` only when the active
+assignment still has an unclaimed built-in Context lease and no Thread
+transport. Only that response selects the Run claim on an enabled page.
+
+### Legacy assignment and lifecycle
 
 - `POST /api/node-tunnel/sandbox/offer` derives the Run and owner from the
   agent token and checks that the Run is active and has a Runner. Each TCP port and the agent

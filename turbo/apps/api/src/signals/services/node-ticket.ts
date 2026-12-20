@@ -138,6 +138,7 @@ export function signNodeTicket(
     | {
         readonly service?: never;
         readonly runId: string;
+        readonly epoch: string;
         readonly scope: readonly [ThreadNodeConnectRequest["target"]];
       }
   ),
@@ -179,7 +180,7 @@ export function signNodeTicket(
     ...(params.ownerSession ? { owner: true } : {}),
     bridge: params.bridge,
     eid: params.endpointId,
-    ...("runId" in params ? { runId: params.runId } : {}),
+    ...("runId" in params ? { runId: params.runId, epoch: params.epoch } : {}),
     iat,
     exp,
     access_exp: params.accessDeadline,
