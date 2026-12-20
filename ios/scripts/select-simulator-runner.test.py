@@ -577,6 +577,10 @@ class SelectionTests(unittest.TestCase):
         self.queue("turbo/Package.swift")
         self.assert_hosted_and_guard_rejected()
 
+    def test_a_queue_changing_executable_lint_fixtures_stays_hosted(self):
+        self.queue(extra_paths=("ios/Tools/SwiftLint/Tests/new_cases.py",))
+        self.assert_hosted_and_guard_rejected()
+
     def test_rejects_a_third_predecessor(self):
         self.queue("turbo/a", "android/b", "turbo/c")
         self.assert_hosted_and_guard_rejected()
@@ -642,6 +646,13 @@ class SelectionTests(unittest.TestCase):
                 "ios/Packages/ChatData/Package@swift-6.0.swift",
                 "ios/Config/Local.xcconfig",
                 "ios/Scripts/tool.sh",
+                "ios/.swiftlint-version",
+                "ios/.swift-format",
+                "ios/OkouTests/.SwiftLint.yml",
+                "ios/Tools/SwiftLint/Rules/Example.swift",
+                "ios/tools/swiftlint/Tests/rules.test.py",
+                "ios/.tools",
+                "ios/.tools/swiftlint/source/build.sh",
             ):
                 with (
                     self.subTest(path=path, field=field),
@@ -1267,7 +1278,12 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("vars.IOS_MINI_NATIVE == 'true'", native["if"])
         self.assertIn("vars.IOS_MINI_NATIVE != 'true'", controller["if"])
         self.assertEqual(native["needs"], "detect")
-        for name in ("test-packages", "build-archive", "prepare-package-sources"):
+        for name in (
+            "swiftlint",
+            "test-packages",
+            "build-archive",
+            "prepare-package-sources",
+        ):
             self.assertIn("select-native", parent[name]["needs"])
             self.assertIn("needs.select-native.result == 'skipped'", parent[name]["if"])
             self.assertIn(

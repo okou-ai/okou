@@ -28,12 +28,13 @@ GitHub normally runs Swift package tests, simulator validation and device
 compilation in separate parallel jobs. Eligible team PRs on main may
 dispatch the [Mac worker](../ops/ios-simulator-runner/README.md).
 The default offloads only simulator tests for a single PR. Full native mode
-also accepts up to two verified preceding team PRs confined to `turbo/` and
-`android/`. The worker builds test products, runs both packages and creates
-the unsigned archive for the exact queue commit.
+also accepts up to two verified predecessors under the
+[queue policy](../ops/ios-simulator-runner/README.md#queue-verification).
+The worker runs SwiftLint, builds test products, runs both packages and
+creates the unsigned archive for the exact queue commit.
 The parent grants one matching child on runner 21 up to 20 seconds to accept.
 Missing pickup or verified infrastructure failure permits one hosted attempt.
-Compiler and test failures block publication. Release evidence resolution,
+Compiler, lint and test failures block publication. Release evidence resolution,
 signing and release delivery stay on GitHub.
 Hosted simulator build/tests retain a 30-minute limit. Package tests and device
 compilation retain 15-minute limits. Measure the complete required iOS path,
@@ -56,8 +57,9 @@ locked dependencies and compiles before booting the explicit simulator, waits
 for `simctl bootstatus`, and then runs the built tests.
 
 The Ubuntu publisher requires either a verified `build-native-mini` receipt
-for all three results or the separate hosted producers, including exactly one
-simulator result. It verifies job and step success, exact producer attempts,
+for lint, both test suites and the archive or successful Linux lint and the
+separate native producers, including exactly one simulator result.
+It verifies job and step success, exact producer attempts,
 complete source and toolchain fingerprints, and the archive checksum.
 The full worker importer also validates the unsigned archive in isolation
 before exposing it to the publisher. The same provenance checks apply when

@@ -306,7 +306,7 @@ python3 ios/Tools/SwiftLint/Tests/rules.test.py
 ```
 
 A first installation requires Python 3.9+, Git, and a compatible Swift toolchain
-(Xcode 27.1 on macOS; CI uses Swift 6.4.2 on Ubuntu 24.04). It fetches the exact
+(Xcode 27.1 on macOS or Swift 6.4.2 on Ubuntu 24.04). It fetches the exact
 commit in `.swiftlint-version`, uses upstream's locked SwiftPM dependencies,
 and overlays only the native rule module. No App build is required. The default
 `statement_position` check uses SourceKit from that same installed toolchain;
@@ -335,10 +335,11 @@ directory-specific overrides. Strict mode and configuration-warning checks
 reject unknown rules. CI emits GitHub annotations; local output uses Xcode
 diagnostics.
 
-The Linux SwiftLint job restores or builds the pinned binary, runs the CLI rule
-fixtures, checks lint scope and failure handling, and scans the owned Swift
-sources in one digest-pinned container. `main` and pull requests save the tool
-cache; a merge group does not, because nothing reads its queue ref again.
+Both CI paths verify the pinned tool, check rule formatting, run the CLI rule
+fixtures, test lint scope and failure handling, and scan the owned Swift sources.
+The Linux job uses one digest-pinned container. Only `main` and pull requests
+save the Actions tool cache because queue refs are single-use. The full Mac
+worker keeps a separate [local tool cache](../ops/ios-simulator-runner/README.md#full-native-mode).
 Update the source revision, version and relevant toolchain pins together.
 Validate with the commands above, `bash ios/scripts/test-lint.sh`, and
 `python3 ios/scripts/install-swiftlint.test.py`.
@@ -366,8 +367,8 @@ Add account and reconnect on a signed device when changing this integration.
 and manual dispatch. Lightweight Linux jobs detect changes and test CI contracts
 on every run. Native jobs start after change detection while script checks run
 in parallel; archive publication and the required gate both require those checks.
-An independent Linux SwiftLint job runs for selected iOS changes on PRs, merge
-groups, main pushes and manual dispatch. On the native path, `ci-gate-ios`
+Linux runs SwiftLint for selected iOS changes on PRs, main pushes, manual
+dispatch and merge groups without a full native worker. On the native path, `ci-gate-ios`
 and archive publication require successful lint, including when only test
 evidence is reused. A release merge group skips lint when `resolve-release`
 verifies both the published archive and matching test evidence.
@@ -395,9 +396,9 @@ every restored revision and tracked worktree before resolving the graph once
 in `build-for-testing`. Incomplete or mismatched checkouts require a separate
 locked resolution before compilation.
 
-With `IOS_MINI_NATIVE=true` the same trusted worker can take all three native
-tasks. It builds the App, runs both test suites and produces an unsigned
-Release archive. Linux and the Mac independently verify the full Git tree
+With `IOS_MINI_NATIVE=true` the same trusted worker runs SwiftLint alongside
+the App build and simulator tests, package tests and unsigned Release archive.
+Linux and the Mac independently verify the full Git tree
 for the PR and up to two preceding PRs outside `ios/`. Earlier authors must
 be team members, with one exception for verified release-please metadata.
 Unrelated CI files can accompany the change.

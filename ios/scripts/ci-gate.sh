@@ -25,10 +25,12 @@ case "${EVENT_NAME:?EVENT_NAME is required}:${IOS_NEEDED:-}:${RELEASE_RESULT:?RE
     ;;
 esac
 
-case "${IOS_NEEDED:-}:$release_reuse:${LINT_RESULT:-}" in
-  true:false:success | true:true:skipped | false:false:skipped) ;;
+# A selected check needs exactly one producer. Only the full importer verifies lint.
+case "${IOS_NEEDED:-}:$release_reuse:${NATIVE_MINI_RESULT:-}:${LINT_RESULT:-}" in
+  true:false:skipped:success | true:false:success:skipped) ;;
+  true:true:skipped:skipped | false:false:skipped:skipped) ;;
   *)
-    echo "::error::Unexpected SwiftLint result: needed=${IOS_NEEDED:-missing}, lint=${LINT_RESULT:-missing}"
+    echo "::error::Unexpected SwiftLint result: needed=${IOS_NEEDED:-missing}, native=${NATIVE_MINI_RESULT:-missing}, lint=${LINT_RESULT:-missing}"
     exit 1
     ;;
 esac
@@ -41,14 +43,14 @@ case "$EVENT_NAME:${IOS_NEEDED:-}:${PREVIEW_RESULT:-}" in
     ;;
 esac
 
-# A full worker receipt covers all three producers together, never a subset.
+# A full worker receipt covers lint, both test suites and the archive together.
 case "${NATIVE_MINI_RESULT:?NATIVE_MINI_RESULT is required}" in
   success)
     if [[ "$EVENT_NAME:$IOS_NEEDED:$RELEASE_RESULT:$PACKAGES_RESULT:$BUILD_RESULT:$MINI_RESULT:$ARCHIVE_RESULT:$PUBLISH_RESULT" != merge_group:true:skipped:skipped:skipped:skipped:skipped:success ]]; then
       echo "::error::Unexpected producers or missing publication with native worker"
       exit 1
     fi
-    echo 'Verified native worker tests, device archive and immutable publication passed.'
+    echo 'Verified native worker lint, tests, device archive and immutable publication passed.'
     exit 0
     ;;
   skipped) ;;

@@ -95,7 +95,8 @@ jobs:
           status=0
           if [[ "$FULL_NATIVE" == true ]]; then
             python3 ios/scripts/archive-promotion.py toolchain "$RUNNER_TEMP/toolchain.json"
-            python3 -I ios/scripts/ci-native.py "$HOME/Library/Caches/okou-ios-native" || status=$?
+            python3 -I ios/scripts/ci-native.py "$HOME/Library/Caches/okou-ios-native" \
+              "$HOME/Library/Caches/okou-ios-swiftlint" || status=$?
           else
             bash ios/scripts/ci-test.sh run || status=$?
           fi
@@ -120,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           mv "$RUNNER_TEMP/okou-ios-promotion"/{inputs.json,archive.tar.gz,archive-sha256.txt} "$RUNNER_TEMP/mini/"
-          mv "$RUNNER_TEMP/package-inputs.json" "$RUNNER_TEMP/mini/"
+          mv "$RUNNER_TEMP"/{package,lint}-inputs.json "$RUNNER_TEMP/mini/"
       - name: Transfer simulator inputs and evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
