@@ -486,11 +486,9 @@ private fun MemberCreditBalanceCard(
                     painterResource(UiR.drawable.okou_ic_expand_more),
                     contentDescription = null,
                     modifier =
-                        Modifier.size(20.dp)
-                            .rotate(
-                                if (reducedMotion) (if (expanded) 180f else 0f)
-                                else chevronRotation,
-                            ),
+                        Modifier.rotate(
+                            if (reducedMotion) (if (expanded) 180f else 0f) else chevronRotation,
+                        ),
                     tint = colors.onSurfaceVariant,
                 )
             }

@@ -106,7 +106,7 @@ private data class CreditUsageDetailSelection(
 @Composable
 fun CreditUsagePage(
     workspaceName: String,
-    model: CreditUsageSettings,
+    model: CreditUsageSettings?,
     timezone: String,
     showTeamTab: Boolean,
     orgMembers: List<WorkspaceMemberProfile>,
@@ -114,9 +114,11 @@ fun CreditUsagePage(
     onOpenChat: (String) -> Unit,
     startupReadFailed: Boolean = false,
 ) {
+    val modelState = model?.state?.collectAsStateWithLifecycle()
+    val state = modelState?.value ?: remember { CreditUsageState() }
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
-    if (activated) {
+    if (activated && model != null) {
         DisposableEffect(model) {
             model.show(timezone = timezone, isAdmin = showTeamTab, foreground = active)
             onDispose { model.hide() }
@@ -128,9 +130,8 @@ fun CreditUsagePage(
         LaunchedEffect(model, timezone) { model.setTimezone(timezone) }
         LaunchedEffect(model, showTeamTab) { model.setAdmin(showTeamTab) }
     }
-    val state by model.state.collectAsStateWithLifecycle()
     val tailThresholdPx = with(LocalDensity.current) { CreditUsageTailThreshold.roundToPx() }
-    if (activated && active) {
+    if (activated && active && model != null) {
         LaunchedEffect(
             model,
             scroll,
@@ -167,9 +168,10 @@ fun CreditUsagePage(
         state = state,
         showTeamTab = showTeamTab,
         orgMembers = orgMembers,
+        waitingForWorkspace = model == null,
         startupReadFailed = startupReadFailed,
-        onSelectTab = model::selectTab,
-        onSelectRange = model::selectRange,
+        onSelectTab = { model?.selectTab(it) },
+        onSelectRange = { model?.selectRange(it) },
         onOpenChat = onOpenChat,
     )
 }
@@ -180,14 +182,20 @@ internal fun CreditUsageContent(
     state: CreditUsageState,
     showTeamTab: Boolean,
     orgMembers: List<WorkspaceMemberProfile>,
+    waitingForWorkspace: Boolean = false,
     startupReadFailed: Boolean = false,
     onSelectTab: (CreditUsageTab) -> Unit,
     onSelectRange: (ModelUsageRange) -> Unit,
     onOpenChat: (String) -> Unit,
 ) {
     val activeTab = if (showTeamTab) state.selectedTab else CreditUsageTab.Mine
+    val activeRange =
+        when (activeTab) {
+            CreditUsageTab.Mine -> state.myRange
+            CreditUsageTab.Team -> state.teamRange
+        }
     var selectedDetail by
-        remember(activeTab, state.selectedRange, state.timezone) {
+        remember(activeTab, activeRange, state.timezone) {
             mutableStateOf<CreditUsageDetailSelection?>(null)
         }
 
@@ -199,7 +207,7 @@ internal fun CreditUsageContent(
 
     WorkspaceFilterRow(
         options = ModelUsageRange.entries,
-        selected = state.selectedRange,
+        selected = activeRange,
         role = Role.RadioButton,
         label = { stringResource(it.labelRes) },
         modifier = Modifier.fillMaxWidth(),
@@ -213,6 +221,7 @@ internal fun CreditUsageContent(
                 read = state.myData,
                 loadingMore = state.loadingMore,
                 loadMoreFailed = state.loadMoreFailed,
+                waitingForWorkspace = waitingForWorkspace,
                 startupReadFailed = startupReadFailed,
                 onSelectDetail = { selectedDetail = it },
             )
@@ -221,6 +230,7 @@ internal fun CreditUsageContent(
                 range = state.teamRange,
                 read = state.teamData,
                 orgMembers = orgMembers,
+                waitingForWorkspace = waitingForWorkspace,
                 startupReadFailed = startupReadFailed,
                 onSelectDetail = { selectedDetail = it },
             )
@@ -319,6 +329,7 @@ private fun MyCreditUsageBody(
     read: SettingsRead<CreditUsageRecordPage>,
     loadingMore: Boolean,
     loadMoreFailed: Boolean,
+    waitingForWorkspace: Boolean,
     startupReadFailed: Boolean,
     onSelectDetail: (CreditUsageDetailSelection) -> Unit,
 ) {
@@ -326,7 +337,11 @@ private fun MyCreditUsageBody(
     when {
         page == null && (startupReadFailed || read.unavailable) -> SettingsReadError()
         page == null -> {
-            val showSkeleton = rememberContentPresentationSkeleton(read.initialReadStartedAt)
+            val showSkeleton =
+                rememberContentPresentationSkeleton(
+                    read.initialReadStartedAt,
+                    preparing = waitingForWorkspace,
+                )
             CreditUsageSkeleton(visible = showSkeleton)
         }
         page.rows.isEmpty() -> {
@@ -361,7 +376,7 @@ private fun MyCreditUsageBody(
                 CreditUsageSummaryHeader(totalCredits = page.totalCredits, countLabel = countText)
                 HorizontalDivider()
                 page.rows.forEachIndexed { index, row ->
-                    val rowKey = row.threadId ?: "unavailable:$index:${row.lastActivityAt}"
+                    val rowKey = row.threadId ?: "unavailable"
                     key(rowKey) {
                         if (index > 0) HorizontalDivider()
                         val segments =
@@ -369,14 +384,12 @@ private fun MyCreditUsageBody(
                                 buildCreditUsageDisplaySegments(row.breakdown)
                             }
                         val displayTitle =
-                            row.title?.trim()?.takeIf(String::isNotEmpty)
-                                ?: stringResource(
-                                    if (row.threadId == null) {
-                                        R.string.settings_credit_usage_unavailable_thread
-                                    } else {
-                                        R.string.settings_credit_usage_untitled
-                                    },
-                                )
+                            if (row.threadId == null) {
+                                stringResource(R.string.settings_credit_usage_unavailable_thread)
+                            } else {
+                                row.title?.trim()?.takeIf(String::isNotEmpty)
+                                    ?: stringResource(R.string.settings_credit_usage_untitled)
+                            }
                         val timestamp =
                             remember(row.lastActivityAt, dates) {
                                 parseIsoInstantOrNull(row.lastActivityAt)?.let {
@@ -443,6 +456,7 @@ private fun TeamCreditUsageBody(
     range: ModelUsageRange,
     read: SettingsRead<TeamUsageSnapshot>,
     orgMembers: List<WorkspaceMemberProfile>,
+    waitingForWorkspace: Boolean,
     startupReadFailed: Boolean,
     onSelectDetail: (CreditUsageDetailSelection) -> Unit,
 ) {
@@ -450,7 +464,11 @@ private fun TeamCreditUsageBody(
     when {
         snapshot == null && (startupReadFailed || read.unavailable) -> SettingsReadError()
         snapshot == null -> {
-            val showSkeleton = rememberContentPresentationSkeleton(read.initialReadStartedAt)
+            val showSkeleton =
+                rememberContentPresentationSkeleton(
+                    read.initialReadStartedAt,
+                    preparing = waitingForWorkspace,
+                )
             CreditUsageSkeleton(visible = showSkeleton)
         }
         range == ModelUsageRange.BillingPeriod && snapshot.period == null -> {

@@ -290,9 +290,21 @@ class CreditUsageSettings(
                         return@launch
                     }
                     val latest = mutable.value.myData.value ?: return@launch
+                    var hasThreadlessRow = latest.rows.any { it.threadId == null }
                     val seenThreadIds = latest.rows.mapNotNullTo(HashSet()) { it.threadId }
                     val appended =
-                        next.rows.filter { it.threadId == null || seenThreadIds.add(it.threadId) }
+                        next.rows.filter { row ->
+                            val id = row.threadId
+                            if (id == null) {
+                                if (hasThreadlessRow) false
+                                else {
+                                    hasThreadlessRow = true
+                                    true
+                                }
+                            } else {
+                                seenThreadIds.add(id)
+                            }
+                        }
                     val mergedRows = latest.rows + appended
                     val hasMore =
                         next.rows.isNotEmpty() &&

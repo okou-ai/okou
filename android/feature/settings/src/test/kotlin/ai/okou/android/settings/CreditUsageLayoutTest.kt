@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -93,6 +95,75 @@ class CreditUsageLayoutTest {
         compose
             .onNodeWithText("Team usage appears once a billing period starts.")
             .assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "de-w400dp-h800dp-mdpi")
+    fun unavailableThreadUsesLocalizedCopyEvenWhenServerSendsEnglishLiteral() {
+        val state =
+            sampleMineState(loadMoreFailed = false).let { current ->
+                val page = current.myData.value!!
+                current.copy(
+                    myData =
+                        SettingsRead(
+                            page.copy(
+                                rows =
+                                    page.rows.map { row ->
+                                        if (row.threadId == null) {
+                                            row.copy(title = "Unavailable thread")
+                                        } else row
+                                    },
+                            ),
+                        ),
+                )
+            }
+        renderUsage(state = state, showTeamTab = false)
+
+        compose
+            .onNodeWithText("Nicht verfügbarer Thread", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithText("Unavailable thread", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun clampedMemberTabSelectsMyRange() {
+        renderUsage(
+            state =
+                CreditUsageState(
+                    selectedTab = CreditUsageTab.Team,
+                    myRange = ModelUsageRange.Today,
+                    teamRange = ModelUsageRange.BillingPeriod,
+                    timezone = "UTC",
+                    myData = SettingsRead(),
+                ),
+            showTeamTab = false,
+        )
+
+        compose.onNodeWithText("Today").assertIsSelected()
+        compose.onNodeWithText("Billing period").assertIsNotSelected()
+    }
+
+    @Test
+    fun nullModelCreditUsagePageShowsWaitingChrome() {
+        compose.setContent {
+            OkouTheme {
+                val scroll = rememberScrollState()
+                Column(Modifier.verticalScroll(scroll).padding(24.dp)) {
+                    CreditUsagePage(
+                        workspaceName = "Acme",
+                        model = null,
+                        timezone = "UTC",
+                        showTeamTab = false,
+                        orgMembers = emptyList(),
+                        scroll = scroll,
+                        onOpenChat = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Credit usage in “Acme”").assertIsDisplayed()
+        compose.onNodeWithText("Today").assertIsSelected()
     }
 
     @Test

@@ -480,7 +480,7 @@ class WorkspaceSettingsModel(
                     try {
                         val accounts =
                             restore(WorkspaceSettingsResource.Accounts, accountsSerializer)
-                        val usagePack =
+                        val restoredUsagePack =
                             restore(
                                 WorkspaceSettingsResource.UsagePack,
                                 UsagePackCredits.serializer(),
@@ -493,11 +493,25 @@ class WorkspaceSettingsModel(
                                 )
                             else SettingsRead()
                         if (!authorized()) return@launch
+                        val showAdmin = mutable.value.showWorkspaceCredits
+                        val usagePack =
+                            if (!showAdmin && restoredUsagePack.value?.memberCredits != null) {
+                                val sanitized = restoredUsagePack.value.copy(memberCredits = null)
+                                restoredUsagePack.readAt?.let { readAt ->
+                                    cache?.save(
+                                        identity,
+                                        WorkspaceSettingsResource.UsagePack.cacheKey,
+                                        UsagePackCredits.serializer(),
+                                        ConfirmedSetting(sanitized, readAt),
+                                    )
+                                }
+                                restoredUsagePack.copy(value = sanitized)
+                            } else restoredUsagePack
                         mutable.update {
                             it.copy(
                                 accounts = accounts,
                                 usagePack = usagePack,
-                                workspaceCredits = credits,
+                                workspaceCredits = if (showAdmin) credits else SettingsRead(),
                             )
                         }
                         restored = true

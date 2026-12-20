@@ -793,26 +793,23 @@ private fun WorkspaceSettingsContent(
                 onOpenCreditUsage = { openPage(SettingsDestination.CreditUsage) },
                 rowFocusModifier = ::focusFor,
             )
-        SettingsDestination.CreditUsage -> {
-            if (settings != null) {
-                CreditUsagePage(
-                    workspaceName = workspaceName,
-                    model = settings.creditUsage,
-                    timezone = confirmedTimezone,
-                    showTeamTab = settingsState?.showWorkspaceCredits == true,
-                    orgMembers = settingsState?.orgMembers?.value.orEmpty(),
-                    scroll = scroll,
-                    onOpenChat = { threadId ->
-                        if (!openChat(threadId)) {
-                            feedbackScope.launch {
-                                snackbar.showFeedbackFailure(unavailableChatMessage)
-                            }
+        SettingsDestination.CreditUsage ->
+            CreditUsagePage(
+                workspaceName = workspaceName,
+                model = settings?.creditUsage,
+                timezone = confirmedTimezone,
+                showTeamTab = settingsState?.showWorkspaceCredits == true,
+                orgMembers = settingsState?.orgMembers?.value.orEmpty(),
+                scroll = scroll,
+                onOpenChat = { threadId ->
+                    if (!openChat(threadId)) {
+                        feedbackScope.launch {
+                            snackbar.showFeedbackFailure(unavailableChatMessage)
                         }
-                    },
-                    startupReadFailed = startupReadFailed,
-                )
-            }
-        }
+                    }
+                },
+                startupReadFailed = startupReadFailed,
+            )
         SettingsDestination.ModelUsage -> {
             if (showModelUsage) {
                 ModelUsagePage(

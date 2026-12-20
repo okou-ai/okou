@@ -113,22 +113,25 @@ class CreditUsageSettingsTest {
 
     @Test
     fun loadMoreAppendsDeduplicatedRowsAndFailsPassivelyOnError() = runTest {
-        withCreditUsage(onSessionFailure = {}, pageSize = 2) { fixture, model, _ ->
+        withCreditUsage(onSessionFailure = {}, pageSize = 3) { fixture, model, _ ->
             fixture.creditUsageRecordResponse = { _, _, page, _ ->
                 when (page) {
                     1 ->
-                        """{"period":null,"rows":[{"threadId":"t1","title":"One","credits":10,"tokens":100,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"},{"threadId":"t2","title":"Two","credits":8,"tokens":80,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T09:00:00Z"}],"totalCredits":25,"pagination":{"page":1,"pageSize":2,"total":3}}"""
+                        """{"period":null,"rows":[{"threadId":"t1","title":"One","credits":10,"tokens":100,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"},{"threadId":"t2","title":"Two","credits":8,"tokens":80,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T09:00:00Z"},{"threadId":null,"title":"Unavailable thread","credits":5,"tokens":50,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T08:30:00Z"}],"totalCredits":30,"pagination":{"page":1,"pageSize":3,"total":4}}"""
                     else ->
-                        """{"period":null,"rows":[{"threadId":"t2","title":"Two","credits":8,"tokens":80,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T09:00:00Z"},{"threadId":"t3","title":"Three","credits":7,"tokens":70,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T08:00:00Z"}],"totalCredits":25,"pagination":{"page":2,"pageSize":2,"total":3}}"""
+                        """{"period":null,"rows":[{"threadId":"t2","title":"Two","credits":8,"tokens":80,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T09:00:00Z"},{"threadId":null,"title":"Unavailable thread","credits":5,"tokens":50,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T08:30:00Z"},{"threadId":"t3","title":"Three","credits":7,"tokens":70,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T08:00:00Z"}],"totalCredits":30,"pagination":{"page":2,"pageSize":3,"total":4}}"""
                 }
             }
             model.show(timezone = "UTC", isAdmin = false)
-            val page1 = model.state.first { it.myData.value?.rows?.size == 2 }
+            val page1 = model.state.first { it.myData.value?.rows?.size == 3 }
             assertTrue(page1.myData.value!!.hasMore)
 
             model.loadMore()
-            val page2 = model.state.first { it.myData.value?.rows?.size == 3 }
-            assertEquals(listOf("t1", "t2", "t3"), page2.myData.value!!.rows.map { it.threadId })
+            val page2 = model.state.first { it.myData.value?.rows?.size == 4 }
+            assertEquals(
+                listOf("t1", "t2", null, "t3"),
+                page2.myData.value!!.rows.map { it.threadId },
+            )
             assertFalse(page2.myData.value!!.hasMore)
             assertFalse(page2.loadMoreFailed)
 

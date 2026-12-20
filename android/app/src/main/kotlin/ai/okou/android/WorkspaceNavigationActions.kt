@@ -1417,6 +1417,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     }
 
     fun openUsageChat(threadId: String): Boolean {
+        if (models.listOwner == null) return false
         val chat = models.threadsState.value.visibleChat(threadId) ?: return false
         val leftWorkflowChat = leaveWorkflowChat()
         openChat(chat, leftWorkflowChat = leftWorkflowChat)

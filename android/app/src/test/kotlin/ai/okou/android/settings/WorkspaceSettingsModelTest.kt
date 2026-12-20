@@ -888,6 +888,51 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertFalse(revoked.showMemberCreditBalances)
             assertNull(revoked.orgMembers.value)
             assertNull(revoked.usagePack.value?.memberCredits)
+
+            // Restoring a previously cached admin usage-pack snapshot as a non-admin strips
+            // memberCredits before publishing and updates disk cache.
+            val cache = settingsCache()
+            val adminPack =
+                UsagePackCredits(
+                    totalCredits = 860,
+                    purchasedCredits = 800,
+                    bonusCredits = 60,
+                    memberCredits =
+                        listOf(
+                            UsagePackMemberCredits(
+                                memberId = "user-2",
+                                totalCredits = 200,
+                                purchasedCredits = 200,
+                                bonusCredits = 0,
+                            ),
+                        ),
+                )
+            cache.save(
+                api.identity,
+                "usage-pack-v2",
+                UsagePackCredits.serializer(),
+                ConfirmedSetting(adminPack, 1_000L),
+            )
+            fixture.usagePackStatus = 400
+            val memberModel =
+                settings(
+                    api,
+                    admin = false,
+                    readWorkspaceAdmin = { false },
+                    cache = cache,
+                    monotonicMillis = { nowMonotonic },
+                )
+            memberModel.visible(Dest.CreditBalance)
+            val restored = memberModel.await {
+                it.usagePack.value != null && it.usagePack.unavailable
+            }
+            assertNull(restored.usagePack.value?.memberCredits)
+            assertNull(
+                cache
+                    .load(api.identity, "usage-pack-v2", UsagePackCredits.serializer())
+                    ?.value
+                    ?.memberCredits,
+            )
         }
 }
 
