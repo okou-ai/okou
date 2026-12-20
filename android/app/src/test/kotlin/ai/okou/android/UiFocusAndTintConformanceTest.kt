@@ -18,6 +18,7 @@ import ai.okou.android.updates.UpdateToolbarButton
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -58,6 +60,8 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -281,6 +285,49 @@ class UiFocusAndTintConformanceTest {
             "Disabled ChatRow muted icon should use 38% onSurface opacity",
             disabledRowPixels.containsColorIn(expectedDisabled, xRange = mutedRegion),
         )
+    }
+
+    @Test
+    fun smallConnectorInitialsStayInsideTheCircleAndOutOfTheAccessibilityTreeAtLargeFontScale() {
+        val dark = mutableStateOf(false)
+        val initials = listOf("W", "飞")
+        val size = 20.dp
+        compose.setContent {
+            val scaled = Density(LocalDensity.current.density, fontScale = 2f)
+            CompositionLocalProvider(LocalDensity provides scaled) {
+                OkouTheme(dark = dark.value) {
+                    Row {
+                        initials.forEach { initial ->
+                            CustomConnectorMark(
+                                id = initial,
+                                displayName = initial,
+                                iconDataUrl = null,
+                                size = size,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val diameter = with(compose.density) { size.toPx() }
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle { dark.value = isDark }
+            for (initial in initials) {
+                compose.onNodeWithText(initial).assertDoesNotExist()
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose
+                    .onNodeWithText(initial, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                        assertTrue(it(layouts))
+                    }
+                val layout = layouts.single()
+                assertFalse(layout.didOverflowHeight)
+                assertTrue(layout.size.height < diameter)
+                assertTrue(layout.getLineRight(0) - layout.getLineLeft(0) < diameter)
+            }
+        }
     }
 
     @Test

@@ -15,9 +15,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -66,6 +70,7 @@ class CreditUsageLayoutTest {
             .onNodeWithText("Quarterly forecast", substring = true)
             .performScrollTo()
             .performClick()
+        assertModelsBreakdown(stacked = false)
         compose.onNodeWithText("Claude Sonnet 4", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Data Search", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Open chat").performClick()
@@ -79,6 +84,35 @@ class CreditUsageLayoutTest {
         compose.onNodeWithText("GPT Image 2", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Open chat").assertDoesNotExist()
         compose.onNodeWithText("Close").performClick()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-392dpi")
+    fun stackedBreakdownAmountAlignsWithItsLabelAtFractionalDensity() {
+        renderUsage(state = sampleMineState(loadMoreFailed = false), showTeamTab = false)
+        compose.onNodeWithText("Quarterly forecast").performScrollTo().performClick()
+
+        assertModelsBreakdown(stacked = true)
+    }
+
+    private fun assertModelsBreakdown(stacked: Boolean) {
+        compose.onNode(hasText("Models") and hasText("100.5")).assertTextEquals("Models", "100.5")
+
+        // The legend repeats the label and the provider row repeats the amount.
+        fun bounds(text: String, sibling: String) =
+            compose
+                .onNode(hasText(text) and hasAnySibling(hasText(sibling)), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+
+        val label = bounds("Models", "100.5")
+        val amount = bounds("100.5", "Models")
+        if (stacked) {
+            assertTrue(amount.top >= label.bottom)
+            assertEquals(label.left, amount.left)
+        } else {
+            assertTrue(amount.left >= label.right)
+            assertEquals(label.top, amount.top)
+        }
     }
 
     @Test
@@ -291,6 +325,10 @@ class CreditUsageLayoutTest {
         val maxAvatarPx = (40f * compose.activity.resources.displayMetrics.density).toInt()
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
+            compose
+                .onNodeWithText("Alex Chen")
+                .assertHasClickAction()
+                .assertTextEquals("Alex Chen", "alex@okou.ai", "120.5")
             for (text in listOf("Total credits", "Alex Chen", "alex@okou.ai", "A")) {
                 val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
                 val count = nodes.fetchSemanticsNodes().size
