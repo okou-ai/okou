@@ -1,6 +1,6 @@
 [package]
 name = "guest-agent-tests"
-version = "0.12.5"
+version = "0.13.0"
 edition.workspace = true
 description = "Isolated guest-agent integration tests with compiled shared fixtures"
 publish = false

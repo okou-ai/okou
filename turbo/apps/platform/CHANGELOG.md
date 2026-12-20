@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1331.8](https://github.com/okou-ai/okou/compare/app-v0.1331.7...app-v0.1331.8) (2026-12-20)
+
+
+### Bug Fixes
+
+* **app:** retry failed drive picker loads when the add menu reopens ([#57925](https://github.com/okou-ai/okou/issues/57925)) ([ceb1f4f](https://github.com/okou-ai/okou/commit/ceb1f4ffdb8586c44b4429683b0b0170218e9161))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.82.0
+    * @okouai/connectors bumped to 3.35.0
+    * @okouai/core bumped to 8.1007.0
+    * @okouai/ui bumped to 1.32.26
+
 ## [0.1331.7](https://github.com/okou-ai/okou/compare/app-v0.1331.6...app-v0.1331.7) (2026-12-20)
 
 

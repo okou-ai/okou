@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.140.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.139.0...guest-agent-v0.140.0) (2026-12-20)
+
+
+### Features
+
+* keep for you suggestions current with passive inner voice ([#57924](https://github.com/okou-ai/okou/issues/57924)) ([1c37c14](https://github.com/okou-ai/okou/commit/1c37c14d5df627f8deb041bcca8e20d164f0d574))
+
 ## [0.139.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.138.3...guest-agent-v0.139.0) (2026-12-20)
 
 
