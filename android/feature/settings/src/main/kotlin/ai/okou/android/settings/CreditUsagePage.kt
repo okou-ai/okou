@@ -297,7 +297,6 @@ private fun CreditUsageTabBar(
                     modifier =
                         Modifier.widthIn(max = tabWidth)
                             .focusRequester(tabFocus[index])
-                            .updateFocusOutline(RoundedCornerShape(8.dp), colors.onBackground)
                             .onPreviewKeyEvent { event ->
                                 val next =
                                     when (event.key) {
