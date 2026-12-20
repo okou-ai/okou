@@ -322,7 +322,6 @@ export class DiscordGateway {
     const response = await fetch(`https://discord.com/api/v10${path}`, {
       headers: { Authorization: `Bot ${this.env.DISCORD_BOT_TOKEN}` },
       signal: AbortSignal.timeout(10_000),
-      redirect: "manual",
     });
     this.connectionDiagnostics.response(response.status);
     if (response.status === 401 || response.status === 403) {
@@ -426,7 +425,6 @@ export class DiscordGateway {
       response = await fetch(gatewayUrl(url), {
         headers: { Upgrade: "websocket" },
         signal: handshakeAbort.signal,
-        redirect: "manual",
       });
     } finally {
       // An upgrade keeps its fetch signal: aborting it closes the live socket.
@@ -781,7 +779,6 @@ export class DiscordGateway {
         const response = await fetch(apiUrl(this.env), {
           method: "POST",
           body,
-          redirect: "manual",
           signal: AbortSignal.any([
             this.deliveryAbort.signal,
             AbortSignal.timeout(10_000),
