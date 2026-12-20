@@ -1,13 +1,14 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.api.generated.remotedevices.ComputerStreamRequestOperation
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -16,9 +17,9 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-internal enum class ComputerMode(val operation: String, val purpose: String) {
-    Desktop("desktop", "okou-screen-v2"),
-    Terminal("terminal", "okou-terminal-v1");
+internal enum class ComputerMode(val operation: ComputerStreamRequestOperation) {
+    Desktop(ComputerStreamRequestOperation.DESKTOP),
+    Terminal(ComputerStreamRequestOperation.TERMINAL);
 
     fun supportedBy(device: RemoteDeviceItem) =
         device.supportsTunnelV3 && device.serviceSessions && device.connections.any(::supportedBy)
@@ -80,7 +81,6 @@ internal fun JsonObject.string(key: String): String =
 
 internal data class ComputerWelcome(
     val sessionId: String,
-    val grants: Boolean,
     val pixelScroll: Boolean,
 )
 
@@ -128,37 +128,22 @@ internal suspend fun ComputerStream.hello(
     require(welcome.string("nodeId") == nodeId && welcome.string("endpointId") == endpointId)
     require(welcome.string("kind") in setOf("desktop", "standalone"))
     require(welcome.getValue("services").jsonArray.single() == JsonPrimitive("svc:control"))
+    if (welcome["streamGrants"] != JsonPrimitive(true)) {
+        throw SessionException(ViewerFailure.Unsupported)
+    }
     return ComputerWelcome(
         welcome.string("sessionId").also { require(it.isNotEmpty()) },
-        welcome["streamGrants"]?.jsonPrimitive?.boolean ?: false,
         welcome["screenFeatures"]?.jsonArray?.contains(JsonPrimitive("pixelScroll")) == true,
     )
 }
 
-internal sealed interface StreamAccess {
-    class Grant(val ticket: String) : StreamAccess
-
-    class Pairing(val id: String, val key: String) : StreamAccess
-}
-
-internal suspend fun ComputerStream.openOperation(
-    mode: ComputerMode,
-    access: StreamAccess,
-): ComputerStream {
+internal suspend fun ComputerStream.openOperation(mode: ComputerMode, ticket: String) {
     writeFrame(
         buildJsonObject {
             put("target", "svc:control")
-            put("operation", mode.operation)
-            when (access) {
-                is StreamAccess.Grant ->
-                    putJsonObject("authorization") { put("ticket", access.ticket) }
-                is StreamAccess.Pairing -> put("pairId", access.id)
-            }
+            put("operation", Json.encodeToJsonElement(mode.operation))
+            putJsonObject("authorization") { put("ticket", ticket) }
         },
     )
     expect("opened")
-    return when (access) {
-        is StreamAccess.Grant -> this
-        is StreamAccess.Pairing -> pairRecords(access.key, mode.purpose)
-    }
 }

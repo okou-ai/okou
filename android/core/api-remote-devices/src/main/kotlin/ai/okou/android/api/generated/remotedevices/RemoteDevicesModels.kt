@@ -86,31 +86,6 @@ data class ComputerStreamGrant(
 )
 
 @Serializable
-enum class PairComputerStreamRequestOperation {
-    @SerialName("terminal") TERMINAL,
-    @SerialName("desktop") DESKTOP,
-}
-
-@Serializable
-enum class PairComputerStreamRequestTransport {
-    @SerialName("iroh") IROH,
-}
-
-@Serializable
-data class PairComputerStreamRequest(
-    val `connectionId`: String,
-    val `sessionId`: String,
-    val `operation`: PairComputerStreamRequestOperation,
-    val `transport`: PairComputerStreamRequestTransport,
-)
-
-@Serializable
-data class ComputerStreamPair(
-    val `pairId`: String,
-    val `pairingKey`: String,
-)
-
-@Serializable
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
 }

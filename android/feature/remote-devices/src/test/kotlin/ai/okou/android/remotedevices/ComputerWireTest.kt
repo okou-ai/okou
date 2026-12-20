@@ -17,7 +17,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,10 +63,9 @@ internal class ComputerWireTest {
     }
 
     @Test
-    fun workspaceCallsBindHostOperationAndNegotiatedAuthorization() = runTest {
+    fun workspaceCallsBindEachGrantToHostSessionAndOperation() = runTest {
         val host = "11111111-1111-4111-8111-111111111111"
         val sessionId = "22222222-2222-4222-8222-222222222222"
-        val welcome = ComputerWelcome(sessionId, true, true)
         MockWebServer().use { server ->
             ApiTransport(
                     server.url("/"),
@@ -93,37 +91,30 @@ internal class ComputerWireTest {
                         json(connect.body.readUtf8()),
                     )
 
-                    server.enqueue(jsonResponse("""{"id":"grant","ticket":"signed"}"""))
-                    val grant = access.authorize(host, ComputerMode.Desktop, welcome)
-                    assertEquals("signed", (grant as StreamAccess.Grant).ticket)
-                    val authorize = server.requireRequest()
-                    assertEquals("/api/node-tunnel/v3/authorize-stream", authorize.path)
-                    assertEquals(
-                        json(
-                            """{"connectionId":"$host","sessionId":"$sessionId","operation":"desktop"}""",
-                        ),
-                        json(authorize.body.readUtf8()),
-                    )
-
-                    server.enqueue(jsonResponse("""{"pairId":"pair","pairingKey":"key"}"""))
-                    val pair =
-                        access.authorize(host, ComputerMode.Terminal, welcome.copy(grants = false))
-                    assertEquals("pair", (pair as StreamAccess.Pairing).id)
-                    val request = server.requireRequest()
-                    assertEquals("/api/node-tunnel/pair-stream", request.path)
-                    assertEquals(
-                        json(
-                            """{"connectionId":"$host","sessionId":"$sessionId","operation":"terminal","transport":"iroh"}""",
-                        ),
-                        json(request.body.readUtf8()),
-                    )
+                    for ((mode, operation) in
+                        listOf(
+                            ComputerMode.Desktop to "desktop",
+                            ComputerMode.Terminal to "terminal",
+                        )) {
+                        server.enqueue(jsonResponse("""{"id":"grant","ticket":"signed"}"""))
+                        val grant = access.authorize(host, mode, sessionId)
+                        assertEquals("signed", grant.ticket)
+                        val request = server.requireRequest()
+                        assertEquals("/api/node-tunnel/v3/authorize-stream", request.path)
+                        assertEquals(
+                            json(
+                                """{"connectionId":"$host","sessionId":"$sessionId","operation":"$operation"}""",
+                            ),
+                            json(request.body.readUtf8()),
+                        )
+                    }
 
                     server.enqueue(
                         jsonResponse("""{"error":{"code":"FORBIDDEN","message":"Denied"}}""")
                             .setResponseCode(403),
                     )
                     val rejection = runCatching {
-                        access.authorize(host, ComputerMode.Terminal, welcome)
+                        access.authorize(host, ComputerMode.Terminal, sessionId)
                     }
                         .exceptionOrNull()
                     assertEquals(403, (rejection as ApiFailure.Http).status)
@@ -144,8 +135,8 @@ internal class ComputerWireTest {
         wire.write("OKS2".encodeToByteArray())
         val stream = WireFixture(wire.sent)
         val welcome = stream.hello("host", "peer", "ticket", "1.2.3")
-        assertEquals(ComputerWelcome("id", true, true), welcome)
-        assertSame(stream, stream.openOperation(ComputerMode.Desktop, StreamAccess.Grant("once")))
+        assertEquals(ComputerWelcome("id", true), welcome)
+        stream.openOperation(ComputerMode.Desktop, "once")
         assertEquals("OKS2", stream.read(4).decodeToString())
         val sent = WireFixture(stream.sent)
         assertEquals(
@@ -171,6 +162,23 @@ internal class ComputerWireTest {
         assertTrue(
             runCatching { WireFixture(wrong.sent).hello("host", "peer", "t", "v") }.isFailure,
         )
+    }
+
+    @Test
+    fun refusesHostsWithoutExplicitStreamGrants() = runTest {
+        for (capability in listOf("", ",\"streamGrants\":false", ",\"streamGrants\":\"true\"")) {
+            val wire = WireFixture()
+            wire.writeFrame(
+                json(
+                    """{"type":"welcome","version":3,"nodeId":"host","endpointId":"peer","kind":"desktop","sessionId":"id","services":["svc:control"]$capability}""",
+                ),
+            )
+            val failure = runCatching {
+                WireFixture(wire.sent).hello("host", "peer", "t", "v")
+            }
+                .exceptionOrNull()
+            assertEquals(ViewerFailure.Unsupported, (failure as? SessionException)?.failure)
+        }
     }
 
     @Test

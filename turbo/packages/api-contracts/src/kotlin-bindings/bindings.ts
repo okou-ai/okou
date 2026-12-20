@@ -1085,13 +1085,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: nodeTunnelContract.authorizeStream,
   },
   {
-    name: "pairComputerStream",
-    domain: "remote-devices",
-    request: "PairComputerStreamRequest",
-    response: "ComputerStreamPair",
-    route: nodeTunnelContract.pairStream,
-  },
-  {
     name: "remoteDeviceDirectory",
     domain: "remote-devices",
     response: "RemoteDeviceDirectory",
@@ -2735,18 +2728,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "ComputerStreamGrant",
     domain: "remote-devices",
     schema: nodeTunnelContract.authorizeStream.responses[200],
-    direction: "output",
-  },
-  {
-    name: "PairComputerStreamRequest",
-    domain: "remote-devices",
-    schema: nodeTunnelContract.pairStream.body,
-    direction: "input",
-  },
-  {
-    name: "ComputerStreamPair",
-    domain: "remote-devices",
-    schema: nodeTunnelContract.pairStream.responses[200],
     direction: "output",
   },
   {

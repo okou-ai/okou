@@ -4,14 +4,10 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.remotedevices.ComputerConnectionService
 import ai.okou.android.api.generated.remotedevices.ComputerConnectionTarget
 import ai.okou.android.api.generated.remotedevices.ComputerStreamRequest
-import ai.okou.android.api.generated.remotedevices.ComputerStreamRequestOperation
 import ai.okou.android.api.generated.remotedevices.ConnectComputerQuery
 import ai.okou.android.api.generated.remotedevices.ConnectComputerQueryService
 import ai.okou.android.api.generated.remotedevices.ConnectComputerRequest
 import ai.okou.android.api.generated.remotedevices.ConnectComputerRequestServicesItem
-import ai.okou.android.api.generated.remotedevices.PairComputerStreamRequest
-import ai.okou.android.api.generated.remotedevices.PairComputerStreamRequestOperation
-import ai.okou.android.api.generated.remotedevices.PairComputerStreamRequestTransport
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import ai.okou.android.api.generated.remotedevices.connectComputer
 import computer.iroh.BiStream
@@ -54,45 +50,10 @@ internal constructor(
             )
         }
 
-    internal suspend fun authorize(
-        host: String,
-        mode: ComputerMode,
-        welcome: ComputerWelcome,
-    ): StreamAccess {
-        if (welcome.grants) {
-            val grant =
-                transport.write(service) {
-                    authorizeComputerStream(
-                        it,
-                        ComputerStreamRequest(
-                            host,
-                            welcome.sessionId,
-                            when (mode) {
-                                ComputerMode.Terminal -> ComputerStreamRequestOperation.TERMINAL
-                                ComputerMode.Desktop -> ComputerStreamRequestOperation.DESKTOP
-                            },
-                        ),
-                    )
-                }
-            return StreamAccess.Grant(grant.ticket)
+    internal suspend fun authorize(host: String, mode: ComputerMode, sessionId: String) =
+        transport.write(service) {
+            authorizeComputerStream(it, ComputerStreamRequest(host, sessionId, mode.operation))
         }
-        val pair =
-            transport.write(service) {
-                pairComputerStream(
-                    it,
-                    PairComputerStreamRequest(
-                        host,
-                        welcome.sessionId,
-                        when (mode) {
-                            ComputerMode.Terminal -> PairComputerStreamRequestOperation.TERMINAL
-                            ComputerMode.Desktop -> PairComputerStreamRequestOperation.DESKTOP
-                        },
-                        PairComputerStreamRequestTransport.IROH,
-                    ),
-                )
-            }
-        return StreamAccess.Pairing(pair.pairId, pair.pairingKey)
-    }
 
     internal suspend fun run(
         host: String,
@@ -116,12 +77,12 @@ internal constructor(
                         )
                     }
                     checkOwner()
-                    val access = authorize(host, mode, welcome)
+                    val grant = authorize(host, mode, welcome.sessionId)
                     checkOwner()
                     connection.openBi().useStream { stream ->
-                        val channel = handshake { stream.openOperation(mode, access) }
+                        handshake { stream.openOperation(mode, grant.ticket) }
                         checkOwner()
-                        interact(channel, welcome)
+                        interact(stream, welcome)
                     }
                 }
             }

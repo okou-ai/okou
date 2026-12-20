@@ -30,12 +30,6 @@ interface RemoteDevicesApi {
         @Body body: ComputerStreamRequest,
     ): Response<ComputerStreamGrant>
 
-    @POST("/api/node-tunnel/pair-stream")
-    suspend fun `pairComputerStream`(
-        @Header("Authorization") token: String,
-        @Body body: PairComputerStreamRequest,
-    ): Response<ComputerStreamPair>
-
     @GET("/api/remote-devices/directory")
     suspend fun `remoteDeviceDirectory`(
         @Header("Authorization") token: String,
