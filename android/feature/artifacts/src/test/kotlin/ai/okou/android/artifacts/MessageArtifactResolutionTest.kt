@@ -1,25 +1,15 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.conversationLink
-import ai.okou.android.jsonResponse
 import android.graphics.Bitmap
 import android.graphics.Color
-import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
@@ -33,37 +23,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35], application = ArtifactsTestApplication::class)
 class MessageArtifactResolutionTest {
     private val fileApi = "/api/web/file-url?file_id="
 
-    private fun withApi(block: suspend TestScope.(ChatListApiFixture) -> Unit) = runTest {
-        ChatListApiFixture().use { block(it) }
+    private fun withApi(block: suspend TestScope.(ArtifactsTestApi) -> Unit) = runTest {
+        ArtifactsTestApi().use { block(it) }
     }
-
-    private suspend fun TestScope.withCatalogModel(
-        service: ArtifactService,
-        activate: Boolean = true,
-        block: suspend (ArtifactCatalogModel) -> Unit,
-    ) {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val owners = ViewModelStore()
-        try {
-            val model = ArtifactCatalogModel(service) { throw it }
-            owners.put("catalog", model)
-            if (activate) model.setActive(true, showCatalog = false)
-            block(model)
-        } finally {
-            owners.clear()
-            Dispatchers.resetMain()
-        }
-    }
-
-    private fun withApiModel(
-        block: suspend TestScope.(ChatListApiFixture, ArtifactCatalogModel) -> Unit,
-    ) = withApi { api -> withCatalogModel(api.service.artifacts) { block(api, it) } }
 
     private fun pngBytes(size: Int = 16, color: Int? = null): ByteArray {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -77,11 +44,11 @@ class MessageArtifactResolutionTest {
         MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(bytes))
 
     private fun fileUrlJson(url: String, dl: String = url) =
-        jsonResponse(
+        artifactJsonResponse(
             """{"url":"$url","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$dl","publicUrl":null,"previewImageUrl":null}""",
         )
 
-    private fun recordPaths(api: ChatListApiFixture, encoded: Boolean = false): List<String> {
+    private fun recordPaths(api: ArtifactsTestApi, encoded: Boolean = false): List<String> {
         val seen = CopyOnWriteArrayList<String>()
         api.commandResponse = { req ->
             seen += if (encoded) req.requestUrl?.encodedPath.orEmpty() else req.path.orEmpty()
@@ -118,7 +85,7 @@ class MessageArtifactResolutionTest {
                     val url = if (isCover) coverUrl else origUrl
                     val name = if (isCover) cover else ref
                     val preview = if (isCover) "null" else "\"$coverRef\""
-                    jsonResponse(
+                    artifactJsonResponse(
                         """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","downloadAllowed":true,"filename":"$name","contentType":"image/png","previewImageUrl":$preview,"target":{"kind":"file","id":"11111111-1111-4111-8111-111111111111"}}""",
                     )
                 }
@@ -130,7 +97,7 @@ class MessageArtifactResolutionTest {
                 else -> null
             }
         }
-        val svc = api.service.artifacts
+        val svc = api.artifacts
         val apiOrigin = api.server.url("/").toString().removeSuffix("/")
         for (origin in listOf("", apiOrigin, "https://www.okou.ai", "https://pr-42-app.vm7.ai")) {
             val link = "$origin/artifacts/$ref#page=2"
@@ -176,7 +143,7 @@ class MessageArtifactResolutionTest {
                 .url("/artifacts/j0cekeay38.png?signature=a%2Bb&to=you@example.org")
                 .toString() + "#page=2"
         val badUuid = api.server.url("/artifacts/01937f5e1a2b0c3d0e4f5a6b7c8d9e0f.png").toString()
-        val svc = api.service.artifacts
+        val svc = api.artifacts
         for (link in
             listOf(
                 signed,
@@ -203,9 +170,15 @@ class MessageArtifactResolutionTest {
                 r2.inlineThumbnail(120, "image/png")?.toString(),
             )
         }
-        withCatalogModel(svc, activate = false) { model ->
+    }
+
+    @Test
+    fun conversationLinksKeepConfiguredOriginsAndFragmentsAndRejectTraversal() =
+        withArtifactCatalogModel { api, model, _ ->
             fun parse(raw: String) =
-                model.parseArtifactLink(conversationLink(raw) as ConversationLink.Web)
+                model.parseArtifact(conversationLink(raw) as ConversationLink.Web)?.previewLink
+            val apiOrigin = api.server.url("/").toString().removeSuffix("/")
+            assertEquals("${fileApi}file-1", parse("$apiOrigin${fileApi}file-1"))
             assertEquals(
                 "/artifacts/j0cekeay38.png#page=2",
                 parse("https://pr-42-app.vm7.ai/artifacts/j0cekeay38.png#page=2"),
@@ -219,10 +192,10 @@ class MessageArtifactResolutionTest {
                     "https://app.okou.ai/parent/%2e%2E${fileApi}file-1",
                     "https://www.okou.ai${fileApi}file-1",
                 )) {
+                assertNull(bad, model.parseArtifact(bad))
                 assertNull(bad, parse(bad))
             }
         }
-    }
 
     @Test
     fun authenticatedWebFileResolvesAndSavesViaExistingFileUrlEndpoint() = withApi { api ->
@@ -242,7 +215,7 @@ class MessageArtifactResolutionTest {
                 else -> null
             }
         }
-        val svc = api.service.artifacts
+        val svc = api.artifacts
         suspend fun check(
             link: String,
             title: String,
@@ -288,7 +261,7 @@ class MessageArtifactResolutionTest {
     fun publishedFileResolvesDirectlyWithoutArtifactDetailOrSitePreviewCalls() = withApi { api ->
         val seen = recordPaths(api)
         val url = "https://a.okou.io/j0cekeay38.png"
-        val svc = api.service.artifacts
+        val svc = api.artifacts
         val info = svc.info(url)
         assertEquals("j0cekeay38.png", info.item.title)
         assertEquals(ArtifactKind.Image, info.item.kind)
@@ -312,7 +285,7 @@ class MessageArtifactResolutionTest {
     @Test
     fun publishedSiteResolvesAsResolvedHtmlWhileProdWelcomeSiteUsesSitePreview() = withApi { api ->
         val seen = recordPaths(api)
-        val svc = api.service.artifacts
+        val svc = api.artifacts
         for (url in
             listOf(
                 "https://pv-demo.okou.app/",
@@ -332,7 +305,7 @@ class MessageArtifactResolutionTest {
 
     @Test
     fun hostedSiteContinuesToReturnSiteResourceForSitePreview() = withApi { api ->
-        val svc = api.service.artifacts
+        val svc = api.artifacts
         val info = svc.info("https://launch.okou.app/")
         assertEquals(ArtifactKind.Website, info.item.kind)
         assertEquals(ArtifactResource.Site("https://launch.okou.app/".toHttpUrl()), info.resource)
@@ -340,7 +313,7 @@ class MessageArtifactResolutionTest {
 
         api.commandResponse = { req ->
             if (req.requestUrl?.encodedPath == "/api/artifact-references/slidesdeck.html") {
-                jsonResponse(
+                artifactJsonResponse(
                     """{"url":"https://pv-slides.okou.app/index.html","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"https://pv-slides.okou.app/index.html","downloadAllowed":false,"filename":"slidesdeck.html","contentType":"text/html","target":{"kind":"html","id":"11111111-1111-4111-8111-111111111111"}}""",
                 )
             } else null
@@ -363,15 +336,16 @@ class MessageArtifactResolutionTest {
 
     @Test
     fun privateHostedSiteUsesSignedPreviewUrlForBrowserActionWhilePublicKeepsSiteUrl() =
-        withApiModel { api, model ->
+        withArtifactCatalogModel { api, model, _ ->
+            model.setActive(true, showCatalog = false)
             api.commandResponse = { req ->
                 when (req.requestUrl?.encodedPath) {
                     "/api/host/sites/private-deck/preview" ->
-                        jsonResponse(
+                        artifactJsonResponse(
                             """{"url":"https://pv-signed-grant.okou.app/","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}""",
                         )
                     "/api/host/sites/public-deck/preview" ->
-                        jsonResponse(
+                        artifactJsonResponse(
                             """{"url":"https://public-deck.okou.app/","expiresAt":null,"previewImageUrl":null}""",
                         )
                     else -> null
@@ -397,7 +371,8 @@ class MessageArtifactResolutionTest {
 
     @Test
     fun missingPublishedFilePreviewClearsUnverifiedMetadataAndRevokesInlineImage() =
-        withApiModel { api, model ->
+        withArtifactCatalogModel { api, model, _ ->
+            model.setActive(true, showCatalog = false)
             val missing = api.server.url("/artifacts/j0cekeay38.v1.md").toString()
             model.select(missing)
             val failed =
@@ -407,7 +382,7 @@ class MessageArtifactResolutionTest {
             assertNull(failed?.access)
             assertEquals(
                 setOf("$ExternalImagePreviewPrefix$missing"),
-                model.inlineImages.unavailableSources(CHAT_PERSONAL),
+                model.inlineImages.unavailableSources(TEST_CHAT_PERSONAL),
             )
             assertEquals(
                 ArtifactKind.Image,
@@ -428,13 +403,13 @@ class MessageArtifactResolutionTest {
                     externalMediaPreviewId("https://cdn.example.org/clip.ogv"),
                     externalMediaPreviewId("https://cdn.example.org/capture.m2ts"),
                 )) {
-                assertTrue(vid, model.inlineImages.isKnownVideo(CHAT_PERSONAL, vid))
+                assertTrue(vid, model.inlineImages.isKnownVideo(TEST_CHAT_PERSONAL, vid))
             }
             assertNull(externalVideoMimeType("https://cdn.example.org/app.ts".toHttpUrl()))
             assertNull(externalVideoMimeType("https://cdn.example.org/photo.avif".toHttpUrl()))
             assertEquals(
                 ArtifactKind.File,
-                model.knownArtifactKind("${fileApi}file-unknown", CHAT_PERSONAL),
+                model.knownArtifactKind("${fileApi}file-unknown", TEST_CHAT_PERSONAL),
             )
 
             val imgBytes = pngBytes()
@@ -451,22 +426,25 @@ class MessageArtifactResolutionTest {
             }
             val upload = "${fileApi}file-labeled&filename=Blueprint"
             val ready =
-                model.inlineImages.observe(InlineImageRequest(CHAT_PERSONAL, upload, 120)).first {
-                    it?.status == InlineImageStatus.Ready
-                }
+                model.inlineImages
+                    .observe(InlineImageRequest(TEST_CHAT_PERSONAL, upload, 120))
+                    .first {
+                        it?.status == InlineImageStatus.Ready
+                    }
             assertEquals("Blueprint", ready?.grant?.filename)
-            assertEquals(ArtifactKind.Image, model.knownArtifactKind(upload, CHAT_PERSONAL))
+            assertEquals(ArtifactKind.Image, model.knownArtifactKind(upload, TEST_CHAT_PERSONAL))
             assertEquals(ArtifactKind.Image, model.knownArtifactKind(upload))
 
             revoke.set(true)
             model.select(upload)
             model.observePreview(upload).first { it?.problem == ArtifactProblem.Denied }
-            assertTrue(upload in model.inlineImages.unavailableSources(CHAT_PERSONAL))
+            assertTrue(upload in model.inlineImages.unavailableSources(TEST_CHAT_PERSONAL))
         }
 
     @Test
     fun svgArtifactsDecodeInPreviewWithoutCoverAndPublishedInlineThumbnailsUseResizeTransforms() =
-        withApiModel { api, model ->
+        withArtifactCatalogModel { api, model, _ ->
+            model.setActive(true, showCatalog = false)
             val svgBody =
                 """<svg xmlns="http://www.w3.org/2000/svg" width="48" height="36" viewBox="0 0 48 36"><rect width="48" height="36" fill="#2563eb"/></svg>"""
             val svgUrl = api.server.url("/artifacts/j0cekeay38.v1.svg").toString()
@@ -480,7 +458,7 @@ class MessageArtifactResolutionTest {
                 }
             }
 
-            val svc = api.service.artifacts
+            val svc = api.artifacts
             model.select(svgUrl)
             val resolved =
                 checkNotNull(

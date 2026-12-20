@@ -118,6 +118,7 @@ class ArtifactZipPreviewStoreTest {
         unavailable: Flow<Set<String>> = emptyFlow(),
         query: ArtifactQuery? = null,
         setup: ZipRoutes.() -> Unit,
+        seedCache: suspend (ArtifactService) -> Unit = {},
         block: suspend TestScope.(ArtifactCatalogModel) -> Unit,
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -138,6 +139,7 @@ class ArtifactZipPreviewStoreTest {
                 owners.put("catalog", model)
                 if (query != null) model.setActive(true, query)
                 else model.setActive(true, showCatalog = false)
+                seedCache(api.service.artifacts)
                 block(model)
             }
         } finally {
@@ -552,16 +554,15 @@ class ArtifactZipPreviewStoreTest {
                     zipResponse(validRemoteBytes)
                 }
             },
+            seedCache = { service ->
+                val info = service.info(corruptId)
+                val access = service.fileAccess(info.resource as ArtifactResource.File, info.item)
+                val cache = (testImageContext().applicationContext as OkouApplication).zipDiskCache
+                val file = temporary.newFile("cached-corrupt.zip")
+                file.writeText("not-a-valid-zip")
+                checkNotNull(retainDiskCacheFile(cache, checkNotNull(access.version), file)).close()
+            },
         ) { model ->
-            val corruptInfo = model.service.info(corruptId)
-            val corruptResource = corruptInfo.resource as ArtifactResource.File
-            val corruptAccess = model.service.fileAccess(corruptResource, corruptInfo.item)
-            val corruptCacheKey = checkNotNull(corruptAccess.version)
-            val cache = (testImageContext().applicationContext as OkouApplication).zipDiskCache
-            val corruptDiskFile = temporary.newFile("cached-corrupt.zip")
-            corruptDiskFile.writeText("not-a-valid-zip")
-            checkNotNull(retainDiskCacheFile(cache, corruptCacheKey, corruptDiskFile)).close()
-
             val localItem = ArtifactItem(localId, "Local Neighbor", ArtifactKind.Zip, null)
             val firstItem = ArtifactItem(firstId, "First Archive", ArtifactKind.File, null)
             val corruptItem = ArtifactItem(corruptId, "Corrupt Cached", ArtifactKind.File, null)

@@ -8,7 +8,6 @@ import ai.okou.android.artifacts.ArtifactPreviewEdge
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.parseArtifactLink
 import ai.okou.android.artifacts.previewMode
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerPrefillResult
@@ -949,7 +948,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                             state.navigation.chatResourcesId == null &&
                             triggerFocusMessage(source.key) == null
                     ) {
-                        models.chatArtifacts?.parseArtifactLink(link)
+                        models.chatArtifacts?.parseArtifact(link)?.previewLink
                     } else null
                 if (artifactLink != null) {
                     openChatArtifact(artifactLink, "link/${source.key}")

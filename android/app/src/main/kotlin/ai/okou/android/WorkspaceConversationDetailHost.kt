@@ -638,7 +638,7 @@ internal fun WorkspaceConversationSubpageHost(
                             link = page.link,
                             visit = page.visit,
                             focusKey = frame.navigation.chatArtifactFocusKey,
-                            parseArtifact = chatArtifacts.service::parseArtifact,
+                            parseArtifact = chatArtifacts::parseArtifact,
                         )
                 val quoteHandler =
                     rememberChatArtifactQuoteHandler(
@@ -646,7 +646,7 @@ internal fun WorkspaceConversationSubpageHost(
                         chatId = inlineChatId,
                         composer = models.composer,
                         composerInput = models.composerInput,
-                        parseArtifact = chatArtifacts.service::parseArtifact,
+                        parseArtifact = chatArtifacts::parseArtifact,
                         onQuoteAccepted = {
                             state.platform.cancelNotificationRouting()
                             actions.closeResources(returnToActions = false, returnToCard = false)
@@ -748,7 +748,7 @@ internal fun WorkspaceConversationSubpageHost(
                     chatId = resourcesChatId,
                     composer = models.composer,
                     composerInput = models.composerInput,
-                    parseArtifact = chatArtifacts.service::parseArtifact,
+                    parseArtifact = chatArtifacts::parseArtifact,
                     onQuoteAccepted = {
                         state.platform.cancelNotificationRouting()
                         actions.closeResources(returnToActions = false, returnToCard = false)
