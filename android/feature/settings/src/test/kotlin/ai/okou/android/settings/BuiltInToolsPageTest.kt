@@ -408,10 +408,8 @@ class BuiltInToolsPageTest {
         return model
     }
 
-    private class ToolFixture(
-        private val currentImage: String = "gpt-image-2.5-flare",
-        private val paidModels: Boolean = true,
-    ) : BuiltInToolsService {
+    private class ToolFixture(private val currentImage: String = "gpt-image-2.5-flare") :
+        BuiltInToolsService {
         var imageEnabled = true
 
         override suspend fun catalog(): List<DataToolFamily> = emptyList()
@@ -428,6 +426,6 @@ class BuiltInToolsPageTest {
 
         override suspend fun selectImageModel(id: String) = id
 
-        override suspend fun paidImageModelsAvailable() = paidModels
+        override suspend fun paidImageModelsAvailable() = true
     }
 }

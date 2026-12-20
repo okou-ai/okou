@@ -70,33 +70,28 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
     }
 
     private fun httpConnector(
-        id: String = CUSTOM_HTTP_ID,
-        slug: String = "_billing",
-        displayName: String = "Billing API",
         prefixTemplates: List<String> = listOf("https://billing.internal/v1"),
         authMode: String = "manual",
         accessMode: String = "private",
         accessOwner: Boolean = true,
-        fields: List<FixtureCustomField> =
-            if (authMode == "manual") listOf(FixtureCustomField("api_key", "API Key"))
-            else emptyList(),
         headerInjections: List<FixtureCustomHeaderInjection> = emptyList(),
     ) =
         FixtureCustomConnector(
-            id = id,
-            slug = slug,
-            displayName = displayName,
+            id = CUSTOM_HTTP_ID,
+            slug = "_billing",
+            displayName = "Billing API",
             kind = "http",
             prefixTemplates = prefixTemplates,
             authMode = authMode,
             accessMode = accessMode,
             accessOwner = accessOwner,
-            fields = fields,
+            fields =
+                if (authMode == "manual") listOf(FixtureCustomField("api_key", "API Key"))
+                else emptyList(),
             headerInjections = headerInjections,
         )
 
     private fun mcpConnector(
-        id: String = CUSTOM_MCP_ID,
         slug: String = "_docs_mcp",
         displayName: String = "Docs MCP",
         endpoint: String = "https://mcp.internal/sse",
@@ -106,7 +101,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
         fields: List<FixtureCustomField> = emptyList(),
     ) =
         FixtureCustomConnector(
-            id = id,
+            id = CUSTOM_MCP_ID,
             slug = slug,
             displayName = displayName,
             kind = "mcp",
