@@ -586,8 +586,8 @@ function productionFixture(t, { existing = false, ...environment } = {}) {
       GH_TOKEN: undefined,
       GITHUB_REPOSITORY: undefined,
       EXPECTED_PR_HEAD_SHA: undefined,
-      CF_API_LOGS_DESTINATION: "okou-api-prod-axiom-logs",
-      CF_API_TRACES_DESTINATION: "okou-api-prod-axiom-traces",
+      CF_API_LOGS_DESTINATION: "okou-api-prod-logs",
+      CF_API_TRACES_DESTINATION: "okou-api-prod-traces",
       GCP_MTLS_CERTIFICATE_ID: "d".repeat(32),
       GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
       GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
@@ -698,7 +698,7 @@ test("production updates a paginated database binding and publishes the tagged r
   assert.equal(config.workers_dev, true);
   assert.deepEqual(config.routes, []);
   assert.deepEqual(config.triggers.crons, []);
-  assertExports(config.observability, "okou-api-prod-axiom", 0.1);
+  assertExports(config.observability, "okou-api-prod", 0.1);
   assert.deepEqual(config.hyperdrive, [
     { binding: "HYPERDRIVE", id: hyperdrive.id },
   ]);
@@ -730,7 +730,7 @@ async function assertRejectedBeforeBuild(t, mode, mutations, reason) {
 
 for (const [target, key, slug] of [
   ["pr-123", "CF_API_LOGS_DESTINATION", undefined],
-  ["staging", "CF_API_LOGS_DESTINATION", "okou-api-prod-axiom-logs"],
+  ["staging", "CF_API_LOGS_DESTINATION", "okou-api-prod-logs"],
   ["staging", "CF_API_TRACES_DESTINATION", "okou-api-dev-logs"],
   ["production", "CF_API_LOGS_DESTINATION", "okou-api-dev-logs"],
 ]) {

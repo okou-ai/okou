@@ -535,13 +535,10 @@ async function main(mode) {
       `Native telemetry requires an Axiom ${suffix} configuration`,
     );
   const destinations = {};
-  // Existing production releases still refer to their original destinations.
-  // Bind the direct exports only on versions with source-side redaction.
-  const destinationPrefix = production ? "okou-api-prod-axiom" : "okou-api-dev";
   for (const kind of ["logs", "traces"]) {
     const key = `CF_API_${kind.toUpperCase()}_DESTINATION`;
     const slug = process.env[key];
-    if (slug !== `${destinationPrefix}-${kind}`)
+    if (slug !== `okou-api-${suffix}-${kind}`)
       throw new Error(
         `Native telemetry requires a valid ${key} slug for ${suffix} ${kind}`,
       );

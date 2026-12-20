@@ -159,12 +159,12 @@ Vercel retains its SDK transport. Provision the managed destinations outside CI.
 Use Axiom's OTLP `/v1/logs` and `/v1/traces` endpoints with a separate ingest-only
 credential and `X-Axiom-Dataset` for each destination.
 
-| Worker         | GitHub Actions variable                | Cloudflare destination slug  | Axiom dataset         |
-| -------------- | -------------------------------------- | ---------------------------- | --------------------- |
-| PR and staging | `CF_API_LOGS_DESTINATION`              | `okou-api-dev-logs`          | `okou-cf-logs-dev`    |
-| PR and staging | `CF_API_TRACES_DESTINATION`            | `okou-api-dev-traces`        | `okou-cf-traces-dev`  |
-| Production     | `CF_API_LOGS_DESTINATION_PRODUCTION`   | `okou-api-prod-axiom-logs`   | `okou-cf-logs-prod`   |
-| Production     | `CF_API_TRACES_DESTINATION_PRODUCTION` | `okou-api-prod-axiom-traces` | `okou-cf-traces-prod` |
+| Worker         | GitHub Actions variable                | Cloudflare destination slug | Axiom dataset         |
+| -------------- | -------------------------------------- | --------------------------- | --------------------- |
+| PR and staging | `CF_API_LOGS_DESTINATION`              | `okou-api-dev-logs`         | `okou-cf-logs-dev`    |
+| PR and staging | `CF_API_TRACES_DESTINATION`            | `okou-api-dev-traces`       | `okou-cf-traces-dev`  |
+| Production     | `CF_API_LOGS_DESTINATION_PRODUCTION`   | `okou-api-prod-logs`        | `okou-cf-logs-prod`   |
+| Production     | `CF_API_TRACES_DESTINATION_PRODUCTION` | `okou-api-prod-traces`      | `okou-cf-traces-prod` |
 
 CI checks the slugs and environment suffix before build or Hyperdrive changes.
 Verify the destination URLs, signal types and datasets separately. Keep each
