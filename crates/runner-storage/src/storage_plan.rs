@@ -88,7 +88,6 @@ pub struct PlannedMountInventory {
 
 #[derive(Debug, Clone)]
 struct StoragePlanEntry {
-    template_guidance: Option<wire::TemplateGuidanceReference>,
     name: String,
     mount_path: String,
     vas_storage_name: String,
@@ -99,9 +98,7 @@ struct StoragePlanEntry {
 
 impl StoragePlanEntry {
     fn is_decoded_download(&self) -> bool {
-        // Templates retain their compressed source so Guest can verify the
-        // complete hash and template-specific modes/limits on cache hits too.
-        self.template_guidance.is_none() && matches!(self.action, StorageAction::Download { .. })
+        matches!(self.action, StorageAction::Download { .. })
     }
 
     fn into_guest_entry(self) -> wire::StorageEntry {
@@ -110,7 +107,6 @@ impl StoragePlanEntry {
             StorageAction::ReuseExisting => (None, true),
         };
         wire::StorageEntry {
-            template_guidance: self.template_guidance,
             mount_path: self.mount_path,
             archive_url,
             cached,
@@ -291,7 +287,6 @@ pub fn build_storage_plan(
             };
 
             StoragePlanEntry {
-                template_guidance: storage.template_guidance.clone(),
                 name: storage.name.clone(),
                 mount_path: storage.mount_path.clone(),
                 vas_storage_name: storage.vas_storage_name.clone(),

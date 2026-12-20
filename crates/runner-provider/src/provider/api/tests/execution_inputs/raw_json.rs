@@ -93,7 +93,7 @@ fn raw_publication_preserves_missing_and_null_semantics() {
     let mut body = fixture.clone();
     body["startupInputs"] = Value::Null;
     reject(&body.to_string(), "Invalid startup inputs");
-    for key in ["instructions", "skills", "templates"] {
+    for key in ["instructions", "skills"] {
         let mut body = fixture.clone();
         body["startupInputs"]["contentBundles"][key] = Value::Null;
         reject(&body.to_string(), "Invalid startup inputs");

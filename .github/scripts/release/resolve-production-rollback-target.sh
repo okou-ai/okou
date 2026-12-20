@@ -1452,8 +1452,8 @@ if ! git merge-base --is-ancestor "$startup_inputs_commit" "$TARGET_COMMIT"; the
   fail "Rollback API target predates startup inputs: ${startup_inputs_commit}."
 fi
 
-# Runner is restored first and must accept template startup references without
-# ordering anchors. Require this release floor in both rollback roles.
+# Runner is restored first. Its embedded CLI must support template pull, and
+# the API must serve it without sending template mounts to newer Runners.
 if ! template_guidance_bundle_reader_commit=$(git show "origin/main:${TEMPLATE_GUIDANCE_BUNDLE_READER_PATH}"); then
   fail "Cannot read the template guidance bundle reader rollback floor from main."
 fi
@@ -1464,11 +1464,10 @@ if ! git merge-base --is-ancestor "$template_guidance_bundle_reader_commit" orig
   fail "Template guidance bundle reader rollback floor is not on main."
 fi
 if ! git merge-base --is-ancestor "$template_guidance_bundle_reader_commit" "$TARGET_COMMIT"; then
-  fail "Rollback target predates anchor-free template startup readers: ${template_guidance_bundle_reader_commit}."
+  fail "Rollback target predates on-demand template resolution: ${template_guidance_bundle_reader_commit}."
 fi
 
 # API rollback must read diagnostic snapshots that omit template ordering anchors.
-# The compatible diagnostic reader was released after the Runner startup reader.
 if ! template_guidance_bundle_writer_commit=$(git show "origin/main:${TEMPLATE_GUIDANCE_BUNDLE_WRITER_PATH}"); then
   fail "Cannot read the template guidance bundle writer rollback floor from main."
 fi
@@ -2112,7 +2111,7 @@ if ! git merge-base --is-ancestor "$startup_inputs_commit" "$runner_tag_commit";
 fi
 
 if ! git merge-base --is-ancestor "$template_guidance_bundle_reader_commit" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates anchor-free template startup readers: ${template_guidance_bundle_reader_commit}."
+  fail "Runner release ${runner_tag} predates on-demand template resolution: ${template_guidance_bundle_reader_commit}."
 fi
 
 if ! git merge-base --is-ancestor "$single_character_skill_runner_commit" "$runner_tag_commit"; then

@@ -127,19 +127,16 @@ fn append_storage_download_tasks(tasks: &mut Vec<DownloadTask<'_>>, entries: &[S
         let Some(url) = entry.archive_url.as_ref() else {
             continue;
         };
-        tasks.push(
-            DownloadTask::storage(
-                format_entry_label(
-                    ManifestEntryKind::Storage,
-                    idx + 1,
-                    EntryLabel::storage(entry, url),
-                ),
-                url.clone(),
-                entry.mount_path.clone(),
-                false,
-            )
-            .with_template_guidance(entry.template_guidance.clone()),
-        );
+        tasks.push(DownloadTask::storage(
+            format_entry_label(
+                ManifestEntryKind::Storage,
+                idx + 1,
+                EntryLabel::storage(entry, url),
+            ),
+            url.clone(),
+            entry.mount_path.clone(),
+            false,
+        ));
     }
 }
 

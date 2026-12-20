@@ -48,18 +48,9 @@ pub(crate) struct DownloadTask<'input> {
     telemetry: DownloadTaskTelemetry,
     files: Option<Vec<guest_contracts::storage_files::StorageFile<&'input [u8]>>>,
     inline_archive: Option<&'input [u8]>,
-    template_guidance: Option<guest_contracts::storage_manifest::TemplateGuidanceReference>,
 }
 
 impl<'input> DownloadTask<'input> {
-    pub(crate) fn with_template_guidance(
-        mut self,
-        reference: Option<guest_contracts::storage_manifest::TemplateGuidanceReference>,
-    ) -> Self {
-        self.template_guidance = reference;
-        self
-    }
-
     pub(crate) fn mount_path(&self) -> &str {
         &self.mount_path
     }
@@ -113,7 +104,6 @@ impl<'input> DownloadTask<'input> {
             telemetry,
             files: None,
             inline_archive: None,
-            template_guidance: None,
         }
     }
 
@@ -128,7 +118,6 @@ impl<'input> DownloadTask<'input> {
             telemetry,
             files: None,
             inline_archive: None,
-            template_guidance: None,
         }
     }
 
@@ -612,7 +601,7 @@ fn single_inline_artifact<'input>(tasks: &[PreparedDownloadTask<'input>]) -> Opt
         if !task.telemetry.is_artifact() {
             continue;
         }
-        if artifact.is_some() || task.template_guidance.is_some() {
+        if artifact.is_some() {
             return None;
         }
         artifact = Some(archive);
@@ -912,11 +901,6 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
 /// Download and extract one archive. Files written before an error remain in place.
 fn run_download_attempt(download: &mut StartedDownload<'_>) -> Result<(), DownloadError> {
     if let Some(files) = &download.task.task.files {
-        if download.task.task.template_guidance.is_some() {
-            return Err(DownloadError::new(
-                "Template guidance requires a verified archive",
-            ));
-        }
         return crate::files::materialize(
             files,
             download.task.effective_mount_path(),
@@ -948,7 +932,6 @@ fn download_and_extract(download: &mut StartedDownload<'_>) -> Result<(), Downlo
     #[cfg(target_os = "linux")]
     if let Some(load) = download.inflate_load
         && task.telemetry.is_artifact()
-        && task.template_guidance.is_none()
         && let Some(path) = task.url.strip_prefix("file://")
     {
         let metrics = local_attempt_metrics.as_ref();
@@ -1005,12 +988,7 @@ fn download_and_extract(download: &mut StartedDownload<'_>) -> Result<(), Downlo
     };
     download.opened_file_compressed_bytes = reader.compressed_bytes();
     let extract_start = Instant::now();
-    let result = match &task.template_guidance {
-        Some(reference) => {
-            crate::template_guidance::extract(reader, target_path, download.concurrency, reference)
-        }
-        None => archive::extract_tar_gz(reader, target_path, download.concurrency),
-    };
+    let result = archive::extract_tar_gz(reader, target_path, download.concurrency);
     let extract_wall = extract_start.elapsed();
     if let (Some(metrics), Some(attempt_metrics)) = (&mut download.remote_metrics, &attempt_metrics)
     {

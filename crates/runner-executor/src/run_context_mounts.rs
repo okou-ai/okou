@@ -10,9 +10,8 @@ use std::time::Duration;
 use api_contracts::generated::constants::runners::paths::CANONICAL_GUEST_HOME_DIR;
 use chrono::{SecondsFormat, Utc};
 use guest_contracts::{
-    agent_instructions::instruction_paths,
-    env::CliAgentTypeSelection,
-    storage_manifest::{MEMORY_STORAGE_NAME, TEMPLATE_GUIDANCE_STORAGE_NAME},
+    agent_instructions::instruction_paths, env::CliAgentTypeSelection,
+    storage_manifest::MEMORY_STORAGE_NAME,
 };
 use runner_network::axiom_ingest::{AxiomIngest, IngestFailure, IngestItem};
 use runner_storage::storage_plan::{PlannedMountAction, PlannedMountInventory};
@@ -40,7 +39,6 @@ pub enum MountKind {
     Memory,
     Instructions,
     Skill,
-    Template,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -225,8 +223,6 @@ fn classify_mount_kind(writeback: bool, vas_storage_name: &str) -> MountKind {
         MountKind::Memory
     } else if vas_storage_name == INSTRUCTION_STORAGE_NAME {
         MountKind::Instructions
-    } else if vas_storage_name == TEMPLATE_GUIDANCE_STORAGE_NAME {
-        MountKind::Template
     } else {
         MountKind::Skill
     }
@@ -423,15 +419,6 @@ mod tests {
                     archive_bytes: Some(512),
                     action: PlannedMountAction::ReuseExisting,
                 },
-                PlannedMountEntry {
-                    name: "presentation-template/859550cb-28ad-47ef-8728-f6b3849f8c55".into(),
-                    vas_storage_name: "template-guidance".into(),
-                    mount_path: "/home/user/workspace/generated/presentation-template/859550cb-28ad-47ef-8728-f6b3849f8c55".into(),
-                    version: "c".repeat(64),
-                    writeback: false,
-                    archive_bytes: Some(2048),
-                    action: PlannedMountAction::Download,
-                },
             ],
             cleanup_paths: vec!["/home/user/.gemini/skills/old-skill".into()],
         };
@@ -453,7 +440,7 @@ mod tests {
             serde_json::json!(["/home/user/.gemini/skills/old-skill"])
         );
         let mounts = value["storageMounts"].as_array().unwrap();
-        assert_eq!(mounts.len(), 4);
+        assert_eq!(mounts.len(), 3);
         assert_eq!(mounts[0]["kind"], "memory");
         assert_eq!(mounts[0]["mountPath"], "/home/user/.gemini/memory");
         assert_eq!(mounts[0]["writeback"], true);
@@ -468,13 +455,6 @@ mod tests {
         assert_eq!(mounts[2]["kind"], "skill");
         assert_eq!(mounts[2]["name"], "github");
         assert_eq!(mounts[2]["outcome"], "reused");
-
-        assert_eq!(mounts[3]["kind"], "template");
-        assert_eq!(
-            mounts[3]["name"],
-            "presentation-template/859550cb-28ad-47ef-8728-f6b3849f8c55"
-        );
-        assert_eq!(mounts[3]["outcome"], "applied");
     }
 
     #[test]
