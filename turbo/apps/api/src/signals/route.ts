@@ -102,7 +102,6 @@ import { cronRenewGoogleWorkspaceEventSubscriptionsRoutes } from "./routes/cron-
 import { cronRetainChatEventsRoutes } from "./routes/cron-retain-chat-events";
 import { cronSnapshotChatEventsRoutes } from "./routes/cron-snapshot-chat-events";
 import { cronSteerRunTimeBudgetRoutes } from "./routes/cron-steer-run-time-budget";
-import { cronSyncSkillsRoutes } from "./routes/cron-sync-skills";
 import { cronTelegramCleanupRoutes } from "./routes/cron-telegram-cleanup";
 import { customConnectorsRoutes } from "./routes/custom-connectors";
 import { desktopUpdateRoutes } from "./routes/desktop-updates";
@@ -336,7 +335,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronPruneMemoryVersionsRoutes,
   ...cronBrowserReconcileRoutes,
   ...cronSteerRunTimeBudgetRoutes,
-  ...cronSyncSkillsRoutes,
   ...cronTelegramCleanupRoutes,
   ...emailUnsubscribeRoutes,
   ...composerDraftRoutes,

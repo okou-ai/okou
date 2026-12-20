@@ -85,7 +85,7 @@
     <string name="chat_options_title">聊天选项</string>
     <string name="chat_options_settings">聊天设置</string>
     <string name="chat_options_model">模型</string>
-    <string name="workflow_creation_prompt">帮我创建一个私有工作流。请使用 workflow-setup 技能，先问我想重复执行什么任务，并在保存前让我确认说明。只有我明确要求时才创建自动化。</string>
+    <string name="workflow_creation_prompt">帮我创建一个私有工作流。先运行 okou workflow guide 阅读指南，再问我想重复执行什么任务，并在保存前让我确认说明。只有我明确要求时才创建自动化。</string>
     <string name="workflow_draft_unavailable">未能打开新聊天草稿。已有草稿已保留。</string>
     <string name="workflow_search">搜索工作流</string>
     <string name="workflow_history_scheduled">定时触发</string>

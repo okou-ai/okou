@@ -394,19 +394,22 @@ describe("POST /api/skill-import/skills", () => {
     });
   });
 
-  it("skill-import.bdd-008 reports a name taken by a built-in workflow", async () => {
-    useObjectStorage();
-    const session = await openSession(newMember());
+  it.each(["gen", "computer-use", "workflow-setup"])(
+    "skill-import.bdd-008 rejects the reserved workflow name %s",
+    async (name) => {
+      useObjectStorage();
+      const session = await openSession(newMember());
 
-    const response = await accept(
-      skills().upload({
-        headers: bearer(session.token),
-        body: skill("workflow-setup"),
-      }),
-      [409],
-    );
-    expect(response.body.error.code).toBe("SKILL_NAME_TAKEN");
-  });
+      const response = await accept(
+        skills().upload({
+          headers: bearer(session.token),
+          body: skill(name),
+        }),
+        [409],
+      );
+      expect(response.body.error.code).toBe("SKILL_NAME_TAKEN");
+    },
+  );
 
   it("skill-import.bdd-010 rejects an instruction over the instruction limit", async () => {
     useObjectStorage();

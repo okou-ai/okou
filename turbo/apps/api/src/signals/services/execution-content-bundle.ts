@@ -28,7 +28,7 @@ export function selectExecutionContentBundles(
     }),
   );
   const instructions = packages.instructionsBundle;
-  const preparedSkills = context.seedSkillBundles.filter(({ name }) => {
+  const preparedSkills = context.connectorSkillBundles.filter(({ name }) => {
     return !workflowNames.has(name);
   });
   const skills = [...packages.workflows, ...preparedSkills];

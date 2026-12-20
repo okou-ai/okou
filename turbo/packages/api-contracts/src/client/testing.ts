@@ -263,7 +263,6 @@ import {
   cronRunEstimatesContract as OriginalCronRunEstimatesContract,
   cronSnapshotChatEventsContract as OriginalCronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
-  cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
 } from "../contracts/cron";
 import {
@@ -298,7 +297,6 @@ import {
   cronRunEstimatesContract,
   cronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract,
-  cronSyncSkillsContract,
   cronTelegramCleanupContract,
 } from "./cron";
 import {
@@ -1033,7 +1031,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cronRunEstimatesContract, OriginalCronRunEstimatesContract],
   [cronSnapshotChatEventsContract, OriginalCronSnapshotChatEventsContract],
   [cronSteerRunTimeBudgetContract, OriginalCronSteerRunTimeBudgetContract],
-  [cronSyncSkillsContract, OriginalCronSyncSkillsContract],
   [cronTelegramCleanupContract, OriginalCronTelegramCleanupContract],
   [customConnectorByIdContract, OriginalCustomConnectorByIdContract],
   [customConnectorOAuth2Contract, OriginalCustomConnectorOAuth2Contract],

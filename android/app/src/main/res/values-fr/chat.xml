@@ -85,7 +85,7 @@
     <string name="chat_options_title">Options du chat</string>
     <string name="chat_options_settings">Paramètres du chat</string>
     <string name="chat_options_model">Modèle</string>
-    <string name="workflow_creation_prompt">Aidez-moi à créer un workflow privé. Utilisez la compétence workflow-setup. Demandez-moi quelle tâche je veux répéter et présentez-moi les instructions pour validation avant de les enregistrer. Créez une automatisation uniquement si je vous le demande.</string>
+    <string name="workflow_creation_prompt">Aidez-moi à créer un workflow privé. Consultez d’abord le guide avec okou workflow guide. Demandez-moi quelle tâche je veux répéter et présentez-moi les instructions pour validation avant de les enregistrer. Créez une automatisation uniquement si je vous le demande.</string>
     <string name="workflow_draft_unavailable">Impossible d’ouvrir le brouillon du nouveau chat. Votre brouillon actuel est conservé.</string>
     <string name="workflow_search">Rechercher des workflows</string>
     <string name="workflow_history_scheduled">Déclenchement planifié</string>

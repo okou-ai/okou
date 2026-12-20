@@ -23,6 +23,8 @@ Choose the target
   The CLI supplies SKILL.md. Verify with okou workflow view <workflow>.
 
 Manage automations
+- A triggered run executes the existing instructions. Do not recreate the
+  automation or change its scope unless explicitly requested.
 - Only automate on request. Check okou workflow automation list <workflow>
   first to avoid duplicates. Inspect one with okou workflow automation show <id>.
   Update the automation for timing or filter changes. Edit the workflow for

@@ -332,8 +332,6 @@ export {
   cronProcessUsageEventsResponseSchema,
   cronReconcileBillingEntitlementsContract,
   cronReconcileBillingEntitlementsResponseSchema,
-  cronSyncSkillsContract,
-  cronSyncSkillsResponseSchema,
   cronTelegramCleanupContract,
   cronTelegramCleanupResponseSchema,
   cronCheckMailBouncesContract,
@@ -349,7 +347,6 @@ export {
   type CronRenewGoogleFormsWatchesContract,
   type CronRenewGoogleCalendarWatchesContract,
   type CronRenewGoogleWorkspaceEventSubscriptionsContract,
-  type CronSyncSkillsContract,
   type CronTelegramCleanupContract,
 } from "./cron";
 export {
