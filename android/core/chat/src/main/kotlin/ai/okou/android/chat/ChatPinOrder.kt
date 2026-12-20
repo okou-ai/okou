@@ -8,10 +8,10 @@ internal fun ConfirmedChat.effectivePinOrder(): String {
     return "a0${reversed.toString().padStart(17, '0')}1"
 }
 
-internal data class ChatPinOrderUpdate(val threadId: String, val pinOrder: String)
+data class ChatPinOrderUpdate(val threadId: String, val pinOrder: String)
 
 /** Matches the base-62 fractional indexing used by the chat API and other clients. */
-internal object ChatPinOrder {
+object ChatPinOrder {
     private const val digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     private const val maxKeyLength = 2048
     private val smallestInteger = "A" + "0".repeat(26)

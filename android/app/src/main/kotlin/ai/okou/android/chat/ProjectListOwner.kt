@@ -27,8 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal const val ProjectNameLimit = 120
-
 internal enum class ProjectCreatePhase {
     Creating,
     Checking,
@@ -905,7 +903,7 @@ internal class ProjectListOwner(
                     val acknowledgedRenames =
                         if (renameReceipts.isEmpty()) emptySet()
                         else renameReceipts.values.mapTo(hashSetOf()) { it.eventId }
-                    suspend fun fetch(): MetadataSyncResult<ProjectCheckpoint> {
+                    suspend fun fetch(): ProjectSync.Result {
                         projectsInvalidated = false
                         return projectSync.synchronize(checkpoint)
                     }
