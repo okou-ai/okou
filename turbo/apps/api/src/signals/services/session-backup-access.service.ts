@@ -1,4 +1,4 @@
-import type { HomeBackupRequest } from "@okouai/api-contracts/contracts/runner-home-backups";
+import type { SessionBackupRequest } from "@okouai/api-contracts/contracts/runner-session-backups";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { runnerState } from "@okouai/db/runtime/runner-state";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -14,24 +14,24 @@ import {
 } from "./runner-reuse-preference";
 
 const ownerId = string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-const homeBackupTargetSchema = object({
+const sessionBackupTargetSchema = object({
   orgId: ownerId,
   userId: ownerId,
   threadId: uuid(),
   sourceRunId: uuid(),
 }).strict();
 
-export type HomeBackupTarget = zInfer<typeof homeBackupTargetSchema>;
+export type SessionBackupTarget = zInfer<typeof sessionBackupTargetSchema>;
 
 // A Run owns its generation, but the host's shared disk survives a restart or
 // upgrade. Authorize uploads for a live collector on the recorded producer host
 // (running or draining), and authorize reads only for the assigned active Run.
-export const resolveHomeBackupTarget$ = command(
+export const resolveSessionBackupTarget$ = command(
   async (
     { get },
-    input: HomeBackupRequest,
+    input: SessionBackupRequest,
     signal: AbortSignal,
-  ): Promise<HomeBackupTarget | null> => {
+  ): Promise<SessionBackupTarget | null> => {
     const db = get(db$);
     const producer = lastThreadRunMeta;
     const freshAfter = runnerReuseStateFreshAfter(nowDate());
@@ -103,7 +103,7 @@ export const resolveHomeBackupTarget$ = command(
     if (!row || !row.runnerGroup || !isOfficialRunnerGroup(row.runnerGroup)) {
       return null;
     }
-    const target = homeBackupTargetSchema.safeParse({
+    const target = sessionBackupTargetSchema.safeParse({
       orgId: row.orgId,
       userId: row.userId,
       threadId: row.threadId,

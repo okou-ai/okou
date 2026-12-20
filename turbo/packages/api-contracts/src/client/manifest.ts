@@ -694,8 +694,8 @@ export const clientDescriptorManifest = [
     contracts: ["runnerBrowserContract"],
   },
   {
-    module: "runner-home-backups",
-    contracts: ["runnerHomeBackupsContract"],
+    module: "runner-session-backups",
+    contracts: ["runnerSessionBackupsContract"],
   },
   {
     module: "runner-startup",

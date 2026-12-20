@@ -1,7 +1,4 @@
-import {
-  homeBackupKindSchema,
-  type HomeBackupRequest,
-} from "@okouai/api-contracts/contracts/runner-home-backups";
+import type { SessionBackupRequest } from "@okouai/api-contracts/contracts/runner-session-backups";
 import { command } from "ccstate";
 import { env } from "../../lib/env";
 import { notFound } from "../../lib/error";
@@ -10,49 +7,34 @@ import {
   s3MetadataHeaders,
   s3ObjectHead,
   signPresignedGetUrl$,
-  type S3ObjectHead,
 } from "../external/s3";
 import {
-  resolveHomeBackupTarget$,
-  type HomeBackupTarget,
-} from "./home-backup-access.service";
+  resolveSessionBackupTarget$,
+  type SessionBackupTarget,
+} from "./session-backup-access.service";
 
 const GRANT_SECONDS = 60;
 const CONTENT_TYPE = "application/zstd";
-const unavailable = notFound("Home backup unavailable");
+const unavailable = notFound("Session backup unavailable");
 const exists = { status: 200, body: { action: "exists" } } as const;
 
 // DB cascade revokes new grants on Thread deletion; R2 lifecycle expires
 // orphaned objects and recreated Threads overwrite them via If-Match.
-function homeKey(target: HomeBackupTarget) {
-  return `home-backups/${target.orgId}/${target.userId}/${target.threadId.toLowerCase()}.tar.zst`;
+function sessionBackupKey(target: SessionBackupTarget) {
+  return `session-backups/${target.orgId}/${target.userId}/${target.threadId.toLowerCase()}.tar.zst`;
 }
 
-type Upload = Extract<HomeBackupRequest, { action: "upload" }>;
-
-// A full backup strictly satisfies a session-only fallback for the same Run.
-// Upgrading an existing session-only backup to full is allowed via If-Match.
-function backupSatisfied(
-  head: S3ObjectHead,
-  sourceRunId: string,
-  kind: Upload["kind"],
-): boolean {
-  if (head.kind !== "found" || head.metadata["source-run-id"] !== sourceRunId) {
-    return false;
-  }
-  const stored = head.metadata["backup-kind"];
-  return stored === kind || stored === "full";
-}
+type Upload = Extract<SessionBackupRequest, { action: "upload" }>;
 
 const upload$ = command(
   async (
     { get },
     input: Upload,
-    target: HomeBackupTarget,
+    target: SessionBackupTarget,
     signal: AbortSignal,
   ) => {
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-    const key = homeKey(target);
+    const key = sessionBackupKey(target);
     const head = await get(s3ObjectHead(bucket, key, undefined, signal));
     signal.throwIfAborted();
     const expectedEtag =
@@ -60,13 +42,15 @@ const upload$ = command(
     if (expectedEtag === undefined) {
       return unavailable;
     }
-    if (backupSatisfied(head, target.sourceRunId, input.kind)) {
+    if (
+      head.kind === "found" &&
+      head.metadata["source-run-id"] === target.sourceRunId
+    ) {
       return exists;
     }
     const checksumSha256 = Buffer.from(input.sha256, "hex").toString("base64");
     const metadata = {
       "source-run-id": target.sourceRunId,
-      "backup-kind": input.kind,
     };
     // Pin the observed ETag (or absence) into the presigned PutObject URL.
     // R2 evaluates If-Match / If-None-Match atomically on write.
@@ -105,9 +89,9 @@ const upload$ = command(
   },
 );
 
-export const accessHomeBackup$ = command(
-  async ({ get, set }, input: HomeBackupRequest, signal: AbortSignal) => {
-    const target = await set(resolveHomeBackupTarget$, input, signal);
+export const accessSessionBackup$ = command(
+  async ({ get, set }, input: SessionBackupRequest, signal: AbortSignal) => {
+    const target = await set(resolveSessionBackupTarget$, input, signal);
     if (!target) {
       return unavailable;
     }
@@ -116,20 +100,19 @@ export const accessHomeBackup$ = command(
     }
 
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-    const key = homeKey(target);
+    const key = sessionBackupKey(target);
     const head = await get(s3ObjectHead(bucket, key, undefined, signal));
     signal.throwIfAborted();
     if (
       head.kind === "missing" ||
       !head.etag ||
-      head.metadata["source-run-id"] !== target.sourceRunId ||
-      !homeBackupKindSchema.safeParse(head.metadata["backup-kind"]).success
+      head.metadata["source-run-id"] !== target.sourceRunId
     ) {
       return unavailable;
     }
     const etag = head.etag;
     // Bind If-Match into the signature. A grant cannot follow the fixed
-    // key to a different Home if the object changes before download.
+    // key to a different Session backup if the object changes before download.
     const url = await set(signPresignedGetUrl$, {
       bucket,
       key,

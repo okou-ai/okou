@@ -1,6 +1,5 @@
 import {
   discriminatedUnion,
-  enum as zEnum,
   literal,
   number,
   object,
@@ -22,9 +21,6 @@ const runner = {
   heartbeatGeneration: runnerHeartbeatGenerationSchema,
 };
 
-// A Session-only fallback cannot attest that a full Home was preserved.
-export const homeBackupKindSchema = zEnum(["full", "session"]);
-
 // R2's per-request limit for a single PutObject upload (5 GiB - 5 MiB).
 // https://developers.cloudflare.com/r2/platform/limits/
 const maxObjectBytes = 5 * 1024 ** 3 - 5 * 1024 ** 2;
@@ -38,7 +34,6 @@ const body = discriminatedUnion("action", [
     ...runner,
     threadId: uuid(),
     sourceRunId,
-    kind: homeBackupKindSchema,
     bytes: number().int().positive().max(maxObjectBytes),
     sha256,
   }).strict(),
@@ -49,12 +44,12 @@ const body = discriminatedUnion("action", [
   }).strict(),
 ]);
 
-export type HomeBackupRequest = zInfer<typeof body>;
+export type SessionBackupRequest = zInfer<typeof body>;
 
-export const runnerHomeBackupsContract = initContract().router({
+export const runnerSessionBackupsContract = initContract().router({
   access: {
     method: "POST",
-    path: "/api/runners/home-backups",
+    path: "/api/runners/session-backups",
     headers: authHeadersSchema,
     body,
     responses: {
@@ -63,7 +58,7 @@ export const runnerHomeBackupsContract = initContract().router({
           action: literal("upload"),
           ...grant.shape,
         }),
-        // An identical or stronger backup for the same source Run already exists.
+        // A backup for the same source Run already exists.
         object({ action: literal("exists") }),
         object({
           action: literal("read"),
@@ -76,6 +71,6 @@ export const runnerHomeBackupsContract = initContract().router({
       404: apiErrorSchema,
       500: apiErrorSchema,
     },
-    summary: "Publish or read the single private Home backup for a Thread",
+    summary: "Publish or read the single private Session backup for a Thread",
   },
 });
