@@ -1831,7 +1831,30 @@ describe("okou mcp command", () => {
     ).toHaveLength(0);
   });
 
-  it("refuses MCP endpoint redirects", async () => {
+  it("lists tools through a same-origin 307 from the MCP server", async () => {
+    stubConnectorList();
+    const endpoint = `${MCP_ENDPOINT}/v2`;
+    stubMcpServer({ era: "modern", endpoint });
+    server.use(
+      http.post(MCP_ENDPOINT, () => {
+        return HttpResponse.redirect(endpoint, 307);
+      }),
+    );
+
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "list-tools",
+      "_acme-mcp",
+      "--json",
+    ]);
+
+    expect(consoleLog).toHaveBeenCalledWith(
+      JSON.stringify({ connectorSlug: "_acme-mcp", tools: [] }),
+    );
+  });
+
+  it("reports a cross-origin redirect rejected by the MCP transport", async () => {
     stubConnectorList();
     server.use(
       http.post(MCP_ENDPOINT, () => {

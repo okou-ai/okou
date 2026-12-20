@@ -85,7 +85,6 @@ async function readMarkdownSource(
       cache: "no-store",
       mode: "cors",
       referrerPolicy: "no-referrer",
-      redirect: "error",
     },
     signal,
   );
