@@ -378,19 +378,13 @@ test("usage-subscription-tokens-007 rejects an invalid timezone with 400", async
 
 test("usage-subscription-tokens-008 scopes CLI usage to the Run member and workspace", async () => {
   const actor = { ...createActor(), orgRole: "org:member" } as const;
-  const { token, sandboxToken } = await credentials.forActor(actor);
-  const query = { range: "7d", tz: "UTC" } as const;
-  const agentHeaders = { authorization: `Bearer ${token}` };
-  const disabled = await accept(
-    client().get({ headers: agentHeaders, query }),
-    [404],
-  );
-  expect(disabled.body.error.code).toBe("NOT_FOUND");
-
   await updateFeatureSwitchesForUser(context, actor, {
     [FeatureSwitchKey.UsageSubscriptionTokens]: true,
   });
 
+  const { token, sandboxToken } = await credentials.forActor(actor);
+  const query = { range: "7d", tz: "UTC" } as const;
+  const agentHeaders = { authorization: `Bearer ${token}` };
   let queryText = "";
   server.use(
     http.post(AXIOM_APL_URL, async ({ request }) => {
@@ -405,7 +399,7 @@ test("usage-subscription-tokens-008 scopes CLI usage to the Run member and works
     }),
     [403],
   );
-  expect(denied.body.error.message).toContain("subscription:read");
+  expect(denied.body.error.message).toContain("subscription-usage:read");
 
   const response = await accept(
     client().get({ headers: agentHeaders, query }),
@@ -415,4 +409,29 @@ test("usage-subscription-tokens-008 scopes CLI usage to the Run member and works
   expect(queryText).toContain(actor.userId);
   expect(queryText).toContain(actor.orgId);
   expect(response.body.granularity).toBe("day");
+
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.UsageSubscriptionTokens]: false,
+  });
+  const disabled = await accept(
+    client().get({ headers: agentHeaders, query }),
+    [404],
+  );
+  expect(disabled.body.error.code).toBe("NOT_FOUND");
+});
+
+test("usage-subscription-tokens-009 a Run started outside the rollout cannot read usage after opt-in", async () => {
+  const actor = { ...createActor(), orgRole: "org:member" } as const;
+  const { token } = await credentials.forActor(actor);
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.UsageSubscriptionTokens]: true,
+  });
+  const denied = await accept(
+    client().get({
+      headers: { authorization: `Bearer ${token}` },
+      query: { range: "today", tz: "UTC" },
+    }),
+    [403],
+  );
+  expect(denied.body.error.message).toContain("subscription-usage:read");
 });

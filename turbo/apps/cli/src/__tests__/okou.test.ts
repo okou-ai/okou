@@ -132,7 +132,8 @@ describe("Okou CLI lazy command loading", () => {
   });
 
   it.each([
-    ["subscription:read", true],
+    ["subscription-usage:read", true],
+    ["subscription:read", false],
     ["subscription:switch", false],
     ["run-usage:read", false],
   ] as const)(

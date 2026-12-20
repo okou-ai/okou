@@ -61,7 +61,7 @@ const COMMAND_CAPABILITY_MAP: Record<
   credit: ["billing:read", "billing:write"],
   upgrade: null,
   model: null,
-  usage: "subscription:read",
+  usage: "subscription-usage:read",
   subscription: ["subscription:read", "subscription:switch"],
   search: null,
   project: ["project:read", "project:write"],
