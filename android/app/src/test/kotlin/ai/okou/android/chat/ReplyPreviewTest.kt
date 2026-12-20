@@ -221,6 +221,15 @@ internal class ReplyPreviewTest {
         }
     }
 
+    private fun tapClipAndAppend(next: HistoryMessage) {
+        val card = compose.onNodeWithText("Clip").fetchSemanticsNode()
+        val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
+        compose.runOnIdle {
+            assertTrue(tap())
+            replies += next
+        }
+    }
+
     @Test
     fun tappingJustAsTheNextReplyArrivesKeepsTheOriginalPagesAndOpener() {
         val chart = "/artifacts/frames0001.png"
@@ -228,18 +237,32 @@ internal class ReplyPreviewTest {
         val archive = "/artifacts/bundle0001.zip"
         ChatListApiFixture().use { api ->
             showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
-            val card = compose.onNodeWithText("Clip").fetchSemanticsNode()
-            val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
-            compose.runOnIdle {
-                assertTrue(tap())
-                replies += reply("final", "[Download]($archive)")
-            }
+            tapClipAndAppend(reply("final", "[Download]($archive)"))
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("latest", imageFocusReply(key))
 
             compose.onNodeWithText("Download").assertIsDisplayed()
             compose.onNodeWithText("Clip").performClick()
             awaitVisit(listOf(archive, chart, clip), 2)
+        }
+    }
+
+    @Test
+    fun tapsOnTheClipSurviveBothTheWorkflowSaveAndItsConfirmation() {
+        val chart = "/artifacts/frames0001.png"
+        val clip = "/artifacts/recording1.mp4"
+        val saved = recapHistory(recapEvent(3, run = "run")).messages.single()
+        ChatListApiFixture().use { api ->
+            showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
+            tapClipAndAppend(saved)
+            compose.onNodeWithText("Morning digest").assertIsDisplayed()
+            val (_, bodyKey) = awaitVisit(listOf(chart, clip), 1)
+            assertEquals("latest", imageFocusReply(bodyKey))
+
+            tapClipAndAppend(reply("final", "Saved"))
+            compose.onNodeWithText("Saved").assertIsDisplayed()
+            val (_, footerKey) = awaitVisit(listOf(chart, clip), 1)
+            assertEquals("earlier", artifactCardFocusTurn(footerKey))
         }
     }
 

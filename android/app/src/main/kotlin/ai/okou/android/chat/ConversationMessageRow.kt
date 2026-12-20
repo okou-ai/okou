@@ -46,6 +46,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -233,15 +234,17 @@ internal fun ConversationMessageRow(
                 }
                 val entrance =
                     belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody)
+                // A tap belongs to the reply even if a new result moves the artifact to the footer.
+                val pendingMedia = rememberPendingInteraction<ReplyMediaOpen>(entry.key)
                 for ((index, result) in entry.results.withIndex()) {
                     val last = result === message
-                    // Keep the final body's pending media interaction when another output arrives.
-                    key(if (last) null else result.id) {
+                    key(result.id) {
                         MessageBody(
                             result,
                             followsCard = index > 0,
                             artifactActions = if (last) replyActions else null,
                             artifactTurnKey = entry.key,
+                            pendingMedia = pendingMedia,
                             earlier = if (last) entry.work else emptyList(),
                             findHighlight = findHighlight?.takeIf { it.messageId == result.id },
                             links = links,
@@ -498,6 +501,7 @@ private fun MessageBody(
     followsCard: Boolean = false,
     artifactActions: ChatArtifactActions? = null,
     artifactTurnKey: String = message.id,
+    pendingMedia: MutableState<ReplyMediaOpen?> = rememberPendingInteraction(artifactTurnKey),
     earlier: List<HistoryMessage> = emptyList(),
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
@@ -614,8 +618,7 @@ private fun MessageBody(
                 returnActions.restoreReply()
         }
     }
-    // A later reply can replace the body in this turn before the tap is dispatched.
-    var request by rememberPendingInteraction<ReplyMediaOpen>(artifactTurnKey)
+    var request by pendingMedia
     val openPreview = returnActions?.openPreview
     val images = returnActions?.images
     val replyArtifacts =

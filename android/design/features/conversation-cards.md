@@ -76,7 +76,10 @@ workflows, unidentified recaps and earlier runs intact.
 - Apply [reply action spacing](conversation.md#reply-actions) to the last
   visible block. A recap counts as a framed card. When a user selects text
   inside a card, [Quote and Fork](conversation.md#selection-quote-and-fork)
-  target that saved message even if a confirmation follows it.
+  target that saved message. Keep the selection or keyboard focus on the
+  same card when another card or a confirmation arrives. If a user taps
+  an attachment as it moves below the reply, open the preview at the
+  tapped item in the original gallery.
 - Show each connector once in a wrapping row of chips. Follow with numbered
   steps, their connector badges and optional descriptions. Separate distinct
   outputs with a divider and show each with a check mark. Wrap long labels and

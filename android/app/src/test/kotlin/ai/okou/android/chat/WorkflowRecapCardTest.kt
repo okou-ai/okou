@@ -17,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -32,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -118,6 +120,21 @@ class WorkflowRecapCardTest {
         val header = compose.onNodeWithText("Morning digest").assertIsDisplayed()
         assertNull(pending.value)
         return header
+    }
+
+    @Test
+    fun appendingAConfirmationKeepsKeyboardFocusOnTheCard() = compose.withKeyboardInput {
+        val card = recapEvent(1)
+        val row = mutableStateOf(reply(card))
+        val links = ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {})
+        compose.setContent { OkouTheme { ConversationMessageRow(row.value, links = links) } }
+        val header = compose.onNodeWithText("Morning digest")
+        header.performSemanticsAction(SemanticsActions.RequestFocus)
+        header.assertIsFocused()
+
+        row.value = reply(card, recapEvent(2, "Saved"))
+        compose.onNodeWithText("Saved").assertIsDisplayed()
+        header.assertIsFocused()
     }
 
     @Test

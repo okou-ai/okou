@@ -509,14 +509,14 @@ internal class ComposerFeedbackUiTest {
     }
 
     @Test
-    fun selectingASavedWorkflowStepTargetsTheCardEvenAfterAConfirmation() {
-        val history = recapHistory(recapEvent(1), recapEvent(2, "Saved"))
-        val row = conversationTurns(history.messages, emptySet()).messages.single()
+    fun aSelectedWorkflowStepKeepsItsActionsWhenAConfirmationArrives() {
+        val card = recapEvent(1)
+        var history by mutableStateOf(recapHistory(card))
         var quoted: ComposerFeedbackSelection? = null
         var forked: HistoryMessage? = null
         val provider = renderWithContextMenu {
             ConversationMessageRow(
-                row,
+                conversationTurns(history.messages, emptySet()).messages.single(),
                 onQuoteSelection = {
                     quoted = it
                     true
@@ -528,7 +528,11 @@ internal class ComposerFeedbackUiTest {
             )
         }
         val items = longClickMenu(provider, "Notify")
-        val quote = items.single { it.key == ConversationTextContextMenuKeys.Quote }
+        assertTrue(items.any { it.key == ConversationTextContextMenuKeys.Quote })
+        history = recapHistory(card, recapEvent(2, "Saved"))
+        compose.onNodeWithText("Saved").assertIsDisplayed()
+        val quote =
+            readMenuItems(provider).single { it.key == ConversationTextContextMenuKeys.Quote }
         invokeMenuItem(provider, quote)
         assertEquals("Notify", quoted?.quote)
         assertEquals("save-1", quoted?.eventId)
