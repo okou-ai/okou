@@ -260,7 +260,7 @@ class RemoteDeviceApprovalApiTest {
                 val batchRecorded =
                     server.assertAuthorizedRequest(
                         "POST",
-                        "/api/remote-devices/permission-batches/approve",
+                        "/api/remote-devices/batch-approval",
                     )
                 val batchBody = Json.parseToJsonElement(batchRecorded.body.readUtf8()).jsonObject
                 assertEquals(
