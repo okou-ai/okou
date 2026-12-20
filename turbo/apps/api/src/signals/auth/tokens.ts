@@ -51,6 +51,7 @@ const RUN_CONTROL_TOKEN_TTL_SECONDS = 3 * 60 * 60;
 
 const CONDITIONAL_CAPABILITIES = [
   ["banking:read", FeatureSwitchKey.Banking],
+  ["subscription-usage:read", FeatureSwitchKey.UsageSubscriptionTokens],
   ["lark:write", FeatureSwitchKey.LarkIntegration],
   ["lark:read", FeatureSwitchKey.LarkOfficialBot],
   ["wechat:read", FeatureSwitchKey.WechatIntegration],

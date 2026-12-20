@@ -1,3 +1,5 @@
+import type { UsageRecordRange } from "@okouai/api-contracts/contracts/usage-record";
+import { usageSubscriptionTokensContract } from "@okouai/api-contracts/contracts/usage-subscription-tokens";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   personalModelProvidersMainContract,
@@ -44,4 +46,24 @@ export async function switchSubscription(id: string) {
     return result.body;
   }
   handleError(result, "Failed to switch personal subscription");
+}
+
+export async function getSubscriptionTokenUsage(
+  range: UsageRecordRange,
+  tz: string,
+) {
+  const client = initClient(usageSubscriptionTokensContract, {
+    ...(await getClientConfig()),
+    validateResponse: true,
+  });
+  const result = await client.get({ headers: {}, query: { range, tz } });
+  if (result.status === 200) {
+    return result.body;
+  }
+  if (result.status === 404) {
+    throw new Error(
+      "Personal subscription token usage is unavailable in this workspace.",
+    );
+  }
+  handleError(result, "Failed to read subscription token usage");
 }
