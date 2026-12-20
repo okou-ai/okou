@@ -738,6 +738,63 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
 
 internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture() {
     @Test
+    fun returnFromAccountsRefreshesAChoiceSavedBeforeTheFirstSync() =
+        withDefaultModel { api, fixture ->
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store)
+            m.openOverview()
+            assertNull(m.await { it.options != null }.selectedModel)
+            m.select(GPT)
+            val saved = m.awaitSettled()
+            assertEquals(GPT, saved.selectedModel)
+            assertNull(saved.record?.lastRefreshMillis)
+
+            m.showSettings(Dest.ModelAccounts)
+            fixture.onlyAuto = true
+            fixture.selectAutoElsewhere()
+            m.showSettings(Dest.Overview)
+            val refreshed = m.await { it.options?.choices?.isEmpty() == true }
+            assertEquals("auto", refreshed.selectedModel)
+            assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
+        }
+
+    @Test
+    fun aFailedReadCannotConsumeANewerAccountNotice() = withDefaultModel { api, fixture ->
+        val connected = api.service.userModels()
+        fixture.onlyAuto = true
+        fixture.selectAutoElsewhere()
+        val disconnected = api.service.userModels()
+        val release = gate()
+        var reads = 0
+        val remote =
+            api.service.onModels {
+                when (++reads) {
+                    1 -> connected
+                    in 2..3 -> throw http(503)
+                    4 -> {
+                        release.await()
+                        throw http(503)
+                    }
+                    else -> disconnected
+                }
+            }
+        val m = model(api, service = remote, onFailure = {})
+        m.showSettings(null)
+        m.foreground(true)
+        assertEquals(GPT, m.await { it.record?.lastRefreshMillis != null }.selectedModel)
+        m.showSettings(Dest.Overview)
+        advance(6_000)
+        assertEquals(4, reads)
+        repeat(3) { m.invalidateRealtime() }
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(5, reads)
+        assertFalse(m.ui.catalogUnavailable)
+        assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
+        assertEquals("auto", m.ui.selectedModel)
+    }
+
+    @Test
     fun reopenedCatalogUpdatesAPreviouslySyncedDefaultWithoutAnotherNotice() =
         withDefaultModel { api, fixture ->
             val store = temporary.modelStore(backgroundScope)

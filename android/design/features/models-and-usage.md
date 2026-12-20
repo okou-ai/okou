@@ -64,10 +64,11 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   on open, foreground return and confirmed changes. After a confirmed change,
   refresh the available models and default selection together. When returning
   from Model accounts, reflect changes made on another device in both the
-  list of choices and the previously synced default. Keep the last authorized
-  selection through a failed refresh, even after reopening the app, until a
-  successful refresh updates it. On first load, showing choices alone does
-  not establish a default.
+  list of choices and the confirmed default, including a choice saved before
+  the first periodic sync. Keep the last authorized selection through a
+  failed refresh, even after reopening the app, until a successful refresh
+  updates it. A newer account change still triggers a refresh if an earlier
+  read fails. On first load, showing choices alone does not establish a default.
   In the illustrated empty state, offer `Connect account` with a provider picker.
   In a populated list, show a provider action below its accounts (`Connect account`
   when empty, `Add account` otherwise) when adding is allowed.

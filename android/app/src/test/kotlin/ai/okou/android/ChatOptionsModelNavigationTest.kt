@@ -98,7 +98,7 @@ class CachedAutoModelApplication : DraftModelRootApplication() {
 internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     @Test
     @Config(application = CachedAutoModelApplication::class)
-    fun failedCatalogAnnouncesTheErrorBesideCachedAutoAndRecoversOnReopen() {
+    fun failedCatalogShowsCachedAutoUntilReopenConfirmsTheNewServerSelection() {
         val app = startApp<CachedAutoModelApplication>()
         text("New chat").performClick()
         val trigger = hasTestTag("chat-model-selector") and hasContentDescription("Model, Okou")
@@ -120,8 +120,12 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         app.failModels = false
         tag("chat-options-button").performClick()
         waitExists(row and isEnabled())
-        compose.onNode(row).assertTextContains("Okou")
-        compose.onNode(trigger).assertIsEnabled()
+        compose.onNode(row).assertTextContains("GPT 5.6 Sol")
+        compose
+            .onNode(
+                hasTestTag("chat-model-selector") and hasContentDescription("Model, GPT 5.6 Sol"),
+            )
+            .assertIsEnabled()
     }
 
     @Test

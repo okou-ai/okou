@@ -99,6 +99,10 @@ data class DefaultModelState(
     val selectedModel: String?
         get() = if (save == null) record?.confirmed?.selectedModel else save.request.selectedModel
 
+    // A settings write can confirm a selection before the first periodic sync.
+    val confirmedSelectionKnown: Boolean
+        get() = record?.confirmed?.selectedModel != null || record?.lastRefreshMillis != null
+
     val selected: DefaultModelChoice?
         get() {
             val id = options?.resolve(selectedModel)
@@ -413,52 +417,60 @@ class DefaultModelSettings(
         } while (authorized() && requestedRefresh != null)
     }
 
-    private suspend fun readModels(catalog: Boolean, scheduledFrom: Long? = null): Exception? =
-        retryBoundedRead(canRead = authorized) {
-            val current = mutable.value
-            if (
-                !catalog &&
-                    (current.save != null || current.record?.lastRefreshMillis != scheduledFrom)
-            )
-                return@retryBoundedRead null
-            val request = ++sequence
-            try {
-                val response = service.userModels()
-                // Start the network read independently, but decide whether the default is
-                // already known only after the authorized cache has loaded.
-                if (!storeLoaded) restore.join()
-                currentCoroutineContext().ensureActive()
-                if (authorized()) {
-                    applyModels(response, request, catalog)
-                } else {
-                    synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
-                }
-                null
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                val job = currentCoroutineContext()[Job]
-                if (error.isAccessDeniedFailure()) {
-                    evictCatalogOptions(
-                        unavailable = !catalog && error is ApiFailure.Http && error.status == 403,
-                        callerJob = job,
-                        evictRecord = true,
-                    )
-                }
-                onFailure(error)
-                if (!authorized()) {
-                    synchronizeAfterSessionFailure(job)
+    private suspend fun readModels(catalog: Boolean, scheduledFrom: Long? = null): Exception? {
+        var request = 0L
+        val failure =
+            retryBoundedRead(canRead = authorized) {
+                val current = mutable.value
+                if (
+                    !catalog &&
+                        (current.save != null || current.record?.lastRefreshMillis != scheduledFrom)
+                )
                     return@retryBoundedRead null
+                request = ++sequence
+                try {
+                    val response = service.userModels()
+                    // Start the network read independently, but decide whether the default is
+                    // already known only after the authorized cache has loaded.
+                    if (!storeLoaded) restore.join()
+                    currentCoroutineContext().ensureActive()
+                    if (authorized()) {
+                        applyModels(response, request, catalog)
+                    } else {
+                        synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
+                    }
+                    null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    val job = currentCoroutineContext()[Job]
+                    if (error.isAccessDeniedFailure()) {
+                        evictCatalogOptions(
+                            unavailable =
+                                !catalog && error is ApiFailure.Http && error.status == 403,
+                            callerJob = job,
+                            evictRecord = true,
+                        )
+                    }
+                    onFailure(error)
+                    if (!authorized()) {
+                        synchronizeAfterSessionFailure(job)
+                        return@retryBoundedRead null
+                    }
+                    error
                 }
-                error
             }
-        }
+        // A notice arriving after the final attempt started still needs its own read.
+        return failure?.takeUnless { catalog && supersededByRefresh(request) }
+    }
+
+    private fun supersededByRefresh(request: Long) = request < (requestedRefresh ?: 0L)
 
     private fun applyModels(response: UserModelCatalog, request: Long, catalog: Boolean) {
+        if (supersededByRefresh(request)) return
         val current = mutable.value
         val refresh = requestedRefresh
-        if (refresh != null && request < refresh) return
         if (catalog) requestedRefresh = null
 
         // Both reads have the same payload. A picker may show choices before the
@@ -468,7 +480,7 @@ class DefaultModelSettings(
             latestRead?.takeIf { it.revision > request } ?: ModelsRead(request, response.preference)
         val existing = current.record
         val sync = !catalog || refresh != null
-        val cold = !sync && existing != null && existing.lastRefreshMillis == null
+        val cold = !sync && existing != null && !current.confirmedSelectionKnown
         val preference =
             if (read.revision > confirmedRevision && !cold) {
                 confirmedRevision = read.revision
