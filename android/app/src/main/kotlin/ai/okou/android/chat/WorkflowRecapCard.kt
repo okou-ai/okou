@@ -24,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -43,8 +45,9 @@ internal fun WorkflowRecapCard(
         } else null
     val focus = remember(key) { FocusRequester() }
     if (links?.restoreKey == key) {
+        val input = LocalInputModeManager.current
         LaunchedWhenInteractive(key) {
-            if (focus.requestFocus()) links.restored()
+            if (input.inputMode == InputMode.Touch || focus.requestFocus()) links.restored()
         }
     }
     ConversationResourceCard(

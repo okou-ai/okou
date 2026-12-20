@@ -5,6 +5,8 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WORKFLOW_SHARED
 import ai.okou.android.textLayoutResult
+import ai.okou.android.withKeyboardInput
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -15,12 +17,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,6 +36,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,7 +49,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WorkflowRecapCardTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
     fun onlyTheAvailableWorkflowHeaderOpensDetailAndShareIsReadOnly() {
@@ -81,6 +87,38 @@ class WorkflowRecapCardTest {
 
     private fun reply(vararg events: HistoryEvent) =
         conversationTurns(recapHistory(*events).messages, emptySet()).messages.single()
+
+    @Test
+    fun touchReturnKeepsTheWorkflowHeaderUnfocused() {
+        returningHeader().assertIsNotFocused()
+    }
+
+    @Test
+    fun keyboardReturnFocusesTheWorkflowHeaderBeforeItsConfirmation() = compose.withKeyboardInput {
+        returningHeader().assertIsFocused()
+    }
+
+    private fun returningHeader(): SemanticsNodeInteraction {
+        val card = recapEvent(1)
+        val row = reply(card, recapEvent(2, "Saved"))
+        val pending = mutableStateOf<String?>(triggerFocusKey(card.id))
+        compose.setContent {
+            OkouTheme {
+                ConversationMessageRow(
+                    row,
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> },
+                            restoreKey = pending.value,
+                            restored = { pending.value = null },
+                        ),
+                )
+            }
+        }
+        val header = compose.onNodeWithText("Morning digest").assertIsDisplayed()
+        assertNull(pending.value)
+        return header
+    }
 
     @Test
     fun consecutiveRecapsUseTheCardGapUntilTheConfirmationText() {

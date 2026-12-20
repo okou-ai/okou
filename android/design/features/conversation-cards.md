@@ -67,8 +67,10 @@ replaces its previous recap, including across follow-up prompts. Keep other
 workflows, unidentified recaps and earlier runs intact.
 
 - Use the resource card surface. Only the header opens the workflow, using
-  the same detail and Back behavior as a workflow trigger. Show a workflow
-  symbol, the saved title and, when different, the short name in monospace.
+  the same detail and Back behavior as a workflow trigger. Back restores
+  the reading position. Restore focus to the header only for keyboard or
+  D-pad navigation. Show a workflow symbol, the saved title and, when
+  different, the short name in monospace.
   Omit the chevron and action when the workflow is unavailable or unidentified
   and in share selection and review.
 - Apply [reply action spacing](conversation.md#reply-actions) to the last
