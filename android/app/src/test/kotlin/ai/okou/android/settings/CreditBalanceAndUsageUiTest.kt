@@ -8,6 +8,7 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.WorkspaceMembership
+import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.openChatListSettings
 import ai.okou.android.testPreferences
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -29,6 +31,7 @@ import org.robolectric.annotation.Config
 class CreditBalanceAndUsageApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
     internal val fixture = SettingsApiFixture(transport)
+    internal val orgMembersCompleted = AtomicInteger()
     internal lateinit var testAuth: TestAuthentication
 
     override fun createAuthentication(): Authentication =
@@ -42,8 +45,13 @@ class CreditBalanceAndUsageApplication : TestOkouApplication() {
         }
 
     override fun onCreate() {
-        chatService = transport.service
-        recoveryService = transport.service
+        val service =
+            object : WorkspaceSession by transport.service {
+                override suspend fun orgMembers(): List<WorkspaceMemberProfile> =
+                    transport.service.orgMembers().also { orgMembersCompleted.incrementAndGet() }
+            }
+        chatService = service
+        recoveryService = service
         initialPreferences = testPreferences().copy(timezone = "Asia/Tokyo")
         super.onCreate()
     }
@@ -77,6 +85,7 @@ class CreditBalanceAndUsageUiTest {
         // Open Credit balance -> verify read-only cards and Member balances child route.
         compose.onNodeWithText("Credit balance").performClick()
         compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
         compose.waitUntilExactlyOneExists(hasText("Member balances"), 10_000)
 
         compose.onNodeWithText("Member balances").performScrollTo().performClick()
@@ -86,14 +95,15 @@ class CreditBalanceAndUsageUiTest {
 
         // Back from Member balances returns to Credit balance.
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Workspace balance"), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
 
         // Open Credit usage from Credit balance -> Back returns to Credit balance.
         compose.onNodeWithText("Credit usage").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasText("Quarterly forecast", substring = true), 10_000)
         compose.onNodeWithText("Team usage").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Workspace balance"), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
 
         // Back from Credit balance returns to Overview; opening Credit usage directly returns to
         // Overview.
@@ -114,7 +124,10 @@ class CreditBalanceAndUsageUiTest {
         compose.openChatListSettings()
         compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
         compose.onNodeWithText("Credit balance").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Workspace balance"), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
+        compose.waitUntil(10_000) { app.orgMembersCompleted.get() >= 1 }
+        compose.waitForIdle()
         compose.onNodeWithText("Member balances").assertDoesNotExist()
 
         // Verify fail-closed feedback when Open chat targets a missing thread.
@@ -147,6 +160,8 @@ class CreditBalanceAndUsageUiTest {
         compose.openChatListSettings()
         compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
         compose.onNodeWithText("Credit balance").performClick()
+        compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
         compose.waitUntilExactlyOneExists(hasText("Member balances"), 10_000)
         compose.onNodeWithText("Member balances").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasText("Alex Chen", substring = true), 10_000)
