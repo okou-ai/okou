@@ -62,6 +62,7 @@ def _rpc_stub(tool, *, env_vars=(), pre_hook="", post_hook=""):
             'r="$rpc/r.$id"',
             'o="$rpc/o.$id"',
             'e="$rpc/e.$id"',
+            '[ ! -e "$r" ] || rm -f "$r"',
             'mkfifo "$r"',
             'exec 9<>"$r"',
             f'printf \'%s\\0\' {shlex.quote(tool)}{env_args} "$@" > "$rpc/a.$id"',
@@ -1604,17 +1605,19 @@ class CleanupTests(unittest.TestCase):
             try:
                 stdout, stderr = process.communicate(timeout=15)
             except subprocess.TimeoutExpired:
+                process.terminate()
+                try:
+                    process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
                 raise self.failureException(
                     f"{script} timed out: {self.preview_progress()}"
                 ) from None
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.communicate(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait(timeout=5)
+            except BaseException:
+                process.kill()
+                process.wait(timeout=5)
+                raise
             result = subprocess.CompletedProcess(
                 process.args, process.returncode, stdout, stderr
             )
@@ -2590,6 +2593,135 @@ class CleanupTests(unittest.TestCase):
                 if process.poll() is None:
                     process.kill()
                     process.wait(timeout=5)
+
+    def test_command_replays_deferred_signal_and_reaps_child(self):
+        resources = runpy.run_path(str(TOOLS / "cleanup-metal-resources.py"))
+        command_fn = resources["command"]
+        real_popen = subprocess.Popen
+        sleep_cmd = shutil.which("sleep") or "sleep"
+
+        def on_alrm(_signum, _frame):
+            raise SystemExit(124)
+
+        def on_term(_signum, _frame):
+            raise SystemExit(143)
+
+        prev_alrm = signal.signal(signal.SIGALRM, on_alrm)
+        prev_term = signal.signal(signal.SIGTERM, on_term)
+        self.addCleanup(signal.signal, signal.SIGALRM, prev_alrm)
+        self.addCleanup(signal.signal, signal.SIGTERM, prev_term)
+
+        def reap_if_alive(proc):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+        # 1. SIGALRM arrives inside Popen() after fork/exec: child is reaped and 124 raised.
+        spawned = []
+
+        def popen_with_alarm(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            self.addCleanup(reap_if_alive, proc)
+            spawned.append(proc)
+            os.kill(os.getpid(), signal.SIGALRM)
+            return proc
+
+        with (
+            patch.object(
+                resources["subprocess"], "Popen", side_effect=popen_with_alarm
+            ),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            command_fn(sleep_cmd, "300")
+        self.assertEqual(caught.exception.code, 124)
+        self.assertEqual(len(spawned), 1)
+        self.assertFalse(Path(f"/proc/{spawned[0].pid}").exists())
+        self.assertIs(signal.getsignal(signal.SIGALRM), on_alrm)
+        self.assertIs(signal.getsignal(signal.SIGTERM), on_term)
+
+        # 2. SIGALRM arrives while Popen() fails with OSError: deadline is not swallowed.
+        def failing_popen(*_args, **_kwargs):
+            os.kill(os.getpid(), signal.SIGALRM)
+            raise FileNotFoundError("missing binary")
+
+        with (
+            patch.object(resources["subprocess"], "Popen", side_effect=failing_popen),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            command_fn("missing-binary")
+        self.assertEqual(caught.exception.code, 124)
+        self.assertIs(signal.getsignal(signal.SIGALRM), on_alrm)
+
+        # 3. SIGTERM arrives during wait() after SIGALRM: wait() completes and reaps child.
+        spawned.clear()
+
+        def popen_with_term_in_wait(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            self.addCleanup(reap_if_alive, proc)
+            spawned.append(proc)
+            real_wait = proc.wait
+            sent = []
+
+            def wait_with_term(*w_args, **w_kwargs):
+                if not sent:
+                    sent.append(True)
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return real_wait(*w_args, **w_kwargs)
+
+            proc.wait = wait_with_term
+            os.kill(os.getpid(), signal.SIGALRM)
+            return proc
+
+        with (
+            patch.object(
+                resources["subprocess"], "Popen", side_effect=popen_with_term_in_wait
+            ),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            command_fn(sleep_cmd, "300")
+        self.assertEqual(caught.exception.code, 124)
+        self.assertEqual(len(spawned), 1)
+        self.assertFalse(Path(f"/proc/{spawned[0].pid}").exists())
+        self.assertIs(signal.getsignal(signal.SIGALRM), on_alrm)
+        self.assertIs(signal.getsignal(signal.SIGTERM), on_term)
+
+        # 4. SIGALRM arrives during kill/wait after TimeoutExpired: deadline is replayed.
+        spawned.clear()
+
+        def popen_with_timeout_then_alarm(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            self.addCleanup(reap_if_alive, proc)
+            spawned.append(proc)
+            real_wait = proc.wait
+            sent = []
+
+            def failing_communicate(*_c_args, **_c_kwargs):
+                raise subprocess.TimeoutExpired(args[0], 35)
+
+            def wait_with_alarm(*w_args, **w_kwargs):
+                if not sent:
+                    sent.append(True)
+                    os.kill(os.getpid(), signal.SIGALRM)
+                return real_wait(*w_args, **w_kwargs)
+
+            proc.communicate = failing_communicate
+            proc.wait = wait_with_alarm
+            return proc
+
+        with (
+            patch.object(
+                resources["subprocess"],
+                "Popen",
+                side_effect=popen_with_timeout_then_alarm,
+            ),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            command_fn(sleep_cmd, "300")
+        self.assertEqual(caught.exception.code, 124)
+        self.assertEqual(len(spawned), 1)
+        self.assertFalse(Path(f"/proc/{spawned[0].pid}").exists())
+        self.assertIs(signal.getsignal(signal.SIGALRM), on_alrm)
+        self.assertIs(signal.getsignal(signal.SIGTERM), on_term)
 
     def stripe_fixture(self):
         (self.root / "stripe-bin").mkdir()
