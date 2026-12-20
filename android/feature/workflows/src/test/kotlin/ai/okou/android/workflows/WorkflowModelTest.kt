@@ -583,6 +583,50 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun movingDeliveryWhilePausingDoesNotLeaveSiblingsInTheOldChat() = workflowTest {
+        pauseAfterDeliveryChange("two")
+    }
+
+    @Test
+    fun losingDeliveryWhilePausingDetachesTheWholeGroup() = workflowTest {
+        pauseAfterDeliveryChange(null)
+    }
+
+    private fun WorkflowTestScope.pauseAfterDeliveryChange(destination: String?) {
+        val target = service.boundRule()
+        val sibling = target.copy(id = "sibling")
+        val rules = listOf(target, sibling)
+        service.chatRead = { if (it == "one") rules else emptyList() }
+        model.showChatAutomations("one")
+        runCurrent()
+        model.showChatAutomations("two")
+        runCurrent()
+        model.showChatAutomations(null)
+
+        val previous = rules.map { it.copy(workflow = null) }
+        service.detail = service.detail.copy(automations = previous)
+        service.rulesRead = { previous.map { service.automationItem(it) } }
+        openWorkflow(tab = WorkflowTab.Automations)
+        val paused = previous.first().paused().copy(chatThreadId = destination)
+        service.toggle = { _, _ -> paused }
+        toggleAndRun(previous.first())
+        val expected = listOf(paused, previous.last())
+        assertEquals(expected, automations)
+        assertEquals(expected, rulesFor())
+        showDirectory(false)
+
+        service.chatRead = { throw networkError() }
+        model.showChatAutomations("one")
+        advance(6_001)
+        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+        model.showChatAutomations("two")
+        assertEquals(
+            listOfNotNull(paused.takeIf { destination == "two" }),
+            model.chatAutomations.value.rules,
+        )
+    }
+
+    @Test
     fun aPendingDirectoryKeepsNewerRulesBeyondTheDetailCacheCapacity() = workflowTest {
         val workflows = List(9) { service.summary.copy(id = "workflow-$it") }
         val directory = service.holdRules()

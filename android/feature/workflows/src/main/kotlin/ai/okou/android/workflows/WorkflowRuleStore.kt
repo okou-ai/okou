@@ -8,21 +8,26 @@ import kotlin.time.TimeSource
 
 /** One member's confirmed rules. Only a list response can replace a workflow's rules. */
 internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
-    // A missing chat binding says nothing about the rule's existence in management.
-    private class Rule(val value: WorkflowAutomation, var threadId: String? = value.chatThreadId)
-
-    private class Group(var owner: ChatWorkflow, val byId: Map<String, Rule>) {
+    // All of a member's rules for a workflow share one delivery chat. A list confirms
+    // the full group. After a move, a single write confirms only the returned rule.
+    private class Group(
+        var owner: ChatWorkflow,
+        val byId: Map<String, WorkflowAutomation>,
+        threadId: String?,
+        val boundIds: Set<String> = byId.keys,
+    ) {
         constructor(
             owner: ChatWorkflow,
             rules: List<WorkflowAutomation>,
-        ) : this(owner, rules.associate { it.id to Rule(it) })
+        ) : this(owner, rules.associateBy { it.id }, rules.first().chatThreadId)
 
-        // Reuse the same immutable list in the directory and detail until this group changes.
-        val rows = byId.values.map(Rule::value)
+        val rows = byId.values.toList()
+        val chatRows = if (boundIds.size == rows.size) rows else rows.filter { it.id in boundIds }
+        var threadId = threadId.takeIf { chatRows.isNotEmpty() }
         val system = rows.any { it.official != null }
 
         fun detach(threadId: String) {
-            for (rule in byId.values) if (rule.threadId == threadId) rule.threadId = null
+            if (this.threadId == threadId) this.threadId = null
         }
     }
 
@@ -31,7 +36,7 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
 
     fun forWorkflow(id: String) = groups[id]?.rows.orEmpty()
 
-    fun rule(id: String, ruleId: String) = groups[id]?.byId?.get(ruleId)?.value
+    fun rule(id: String, ruleId: String) = groups[id]?.byId?.get(ruleId)
 
     fun directory() = buildMap {
         for ((id, group) in groups) if (!group.system) put(id, group.rows)
@@ -39,11 +44,7 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
 
     fun chat(threadId: String): ChatRuleGroups = buildMap {
         for (group in groups.values) {
-            if (group.byId.values.none { it.threadId == threadId }) continue
-            put(
-                group.owner,
-                group.byId.values.mapNotNull { if (it.threadId == threadId) it.value else null },
-            )
+            if (group.threadId == threadId) put(group.owner, group.chatRows)
         }
     }
 
@@ -93,8 +94,14 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
 
     fun confirm(owner: ChatWorkflow, rule: WorkflowAutomation) {
         val group = groups[owner.id]
+        val bound = group?.takeIf { it.threadId == rule.chatThreadId }?.boundIds.orEmpty()
         groups[owner.id] =
-            Group(group?.owner ?: owner, group?.byId.orEmpty() + (rule.id to Rule(rule)))
+            Group(
+                group?.owner ?: owner,
+                group?.byId.orEmpty() + (rule.id to rule),
+                rule.chatThreadId,
+                bound + rule.id,
+            )
     }
 
     fun updateCatalog(catalog: Map<String, WorkflowCatalogItem>, newerDetails: Set<String>) {
@@ -113,7 +120,8 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
     fun removeRule(id: String, ruleId: String) {
         val group = groups[id] ?: return
         val remaining = group.byId - ruleId
-        if (remaining.isEmpty()) groups.remove(id) else groups[id] = Group(group.owner, remaining)
+        if (remaining.isEmpty()) groups.remove(id)
+        else groups[id] = Group(group.owner, remaining, group.threadId, group.boundIds - ruleId)
     }
 
     fun detach(id: String, threadId: String) {
@@ -127,9 +135,7 @@ internal class WorkflowRuleStore(capacity: Int, clock: TimeSource) {
 
     fun prune(directoryLoaded: Boolean, hasDetail: (String) -> Boolean) {
         groups.entries.removeAll { (id, group) ->
-            (group.system || !directoryLoaded) &&
-                !hasDetail(id) &&
-                group.byId.values.none { it.threadId in chats.keys }
+            (group.system || !directoryLoaded) && !hasDetail(id) && group.threadId !in chats.keys
         }
     }
 

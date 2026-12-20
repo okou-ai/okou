@@ -208,7 +208,7 @@ internal abstract class WorkflowRootTestFixture {
 
     protected fun fillerGithubRules(count: Int): List<String> =
         List(count) { index ->
-            """{"id":"filler-$index","ownerUserId":"user-a","enabled":false,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/repo-$index","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
+            """{"id":"filler-$index","ownerUserId":"user-a","enabled":false,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/repo-$index","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
         }
 
     protected fun scrollToRule(id: String) {
@@ -296,6 +296,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         val path = "/api/chat-threads/$CHAT_PERSONAL/workflow-automations"
         assertEquals(0, requestCount(path))
         inMenu("Automations").performClick()
+        awaitTag("chat_automation_list").performScrollToKey("weekday")
         awaitTag("chat_run_weekday").assertIsEnabled().performClick()
         waitFor("Added to queue")
         assertEquals(1, requestCount("/api/workflow-automations/weekday/run", "POST"))

@@ -432,8 +432,10 @@ per chat, loading only when the page opens. Chat, workflow detail and the
 directory show the same confirmed status for each rule. Saving or pausing
 one rule preserves changes to other rules, even when a refresh fails, and
 does not extend the lifetime of a cached list. Show newly bound
-rules even when the cached list was empty. Remove rules that were deleted,
-moved to another chat or are no longer accessible. Keep system
+rules even when the cached list was empty. A member's rules for one workflow
+share a delivery chat. When a save confirms a move or removal of that binding,
+remove the group from the old chat. Show only confirmed rules in the new chat
+until the full list arrives. Remove deleted or inaccessible rules. Keep system
 rules when refreshing the user workflow directory. Show the full-page empty
 state when no rules deliver here.
 
