@@ -715,20 +715,21 @@ class MemberConfirmationElicitationModelTest {
                             {
                               "payload": {
                                 "v": 1,
-                                "source": "google-drive",
-                                "title": "Share file?",
-                                "toolContext": "google-drive · share · user@example.com",
-                                "message": "Allow sharing?",
+                                "source": "Okou",
+                                "title": "Allow connector tool?",
+                                "message": "Allow google-drive to use share across your accounts and chats?",
                                 "requestedSchema": {
                                   "type": "object",
                                   "properties": {
-                                    "approval_choice": {
+                                    "duration": {
                                       "type": "string",
-                                      "enum": ["ALLOW_ONCE", "DENY_ONCE"],
-                                      "enumNames": ["Allow once", "Don't allow"]
+                                      "title": "Allow for",
+                                      "enum": ["1h", "24h", "7d", "always"],
+                                      "enumNames": ["1 hour", "24 hours", "7 days", "Always"],
+                                      "default": "1h"
                                     }
                                   },
-                                  "required": ["approval_choice"]
+                                  "required": ["duration"]
                                 }
                               },
                               "token": "$MemberConfirmationTestToken",
@@ -748,6 +749,8 @@ class MemberConfirmationElicitationModelTest {
                             {
                               "payload": {
                                 "v": 1,
+                                "source": "google-drive",
+                                "toolContext": "google-drive · share · drive · user@example.com",
                                 "message": "Allow sharing?",
                                 "requestedSchema": {"type": "object", "properties": {}}
                               },
@@ -781,8 +784,8 @@ class MemberConfirmationElicitationModelTest {
                     assertEquals(MemberConfirmationTestToken, pending.token)
                     assertEquals(MemberConfirmationSource.Okou, pending.source)
                     assertEquals(
-                        "google-drive · share · user@example.com",
-                        pending.payload.toolContext,
+                        JsonPrimitive("1h"),
+                        pending.payload.schema.fields.getValue("duration").default,
                     )
 
                     service.reverify()
@@ -794,14 +797,19 @@ class MemberConfirmationElicitationModelTest {
                             ElicitationTestId,
                             pending.token,
                             ElicitationResponse.Accept(
-                                JsonObject(mapOf("approval_choice" to JsonPrimitive("ALLOW_ONCE"))),
+                                JsonObject(mapOf("duration" to JsonPrimitive("24h"))),
                             ),
                         )
                     assertEquals(MemberConfirmationCallback("Approved share.", false), callback)
 
+                    val providerRequestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
                     val answered =
-                        service.readForm(CHAT_PERSONAL, ElicitationTestId)
+                        service.readForm(CHAT_PERSONAL, providerRequestId)
                             as MemberConfirmationForm.Answered
+                    assertEquals(
+                        "google-drive · share · drive · user@example.com",
+                        answered.payload.toolContext,
+                    )
                     assertEquals(
                         MemberConfirmationCallback("Refused share.", true),
                         answered.callback,
@@ -837,7 +845,7 @@ class MemberConfirmationElicitationModelTest {
                               "token": "$MemberConfirmationTestToken",
                               "answer": {
                                 "action": "accept",
-                                "content": {"approval_choice": "ALLOW_ONCE"}
+                                "content": {"duration": "24h"}
                               }
                             }
                             """
