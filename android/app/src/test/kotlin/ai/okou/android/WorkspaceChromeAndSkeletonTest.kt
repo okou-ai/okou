@@ -79,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -126,6 +127,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -214,6 +216,40 @@ class WorkspaceChromeAndSkeletonTest {
             colors.outlineVariant.toArgb(),
             noDividerPixels[noDividerPixels.width / 2, noDividerPixels.height - 1].toArgb(),
         )
+    }
+
+    @Test
+    fun detailTopBarBackIconUsesOnSurfaceInDarkThemeWithoutOuterSurface() {
+        compose.setContent {
+            OkouTheme(dark = true) {
+                WorkspaceDetailTopBar(
+                    title = "Cloud Browser",
+                    onBack = {},
+                    backIcon = UiR.drawable.okou_ic_close,
+                    backLabel = "Close",
+                )
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
+        val pixels = compose.onNodeWithContentDescription("Close").captureToImage().toPixelMap()
+        var hasOnSurfaceIconPixel = false
+        var hasPureBlackPixel = false
+        for (y in 0 until pixels.height) {
+            for (x in 0 until pixels.width) {
+                val pixel = pixels[x, y]
+                if (pixel == Color.Black) hasPureBlackPixel = true
+                if (
+                    abs(pixel.red - colors.onSurface.red) <= 0.05f &&
+                        abs(pixel.green - colors.onSurface.green) <= 0.05f &&
+                        abs(pixel.blue - colors.onSurface.blue) <= 0.05f
+                ) {
+                    hasOnSurfaceIconPixel = true
+                }
+            }
+        }
+        assertTrue(hasOnSurfaceIconPixel)
+        assertFalse(hasPureBlackPixel)
     }
 
     @Test

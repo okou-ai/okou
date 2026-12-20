@@ -10,6 +10,7 @@ import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -197,6 +198,9 @@ class AuthenticatedWebScreenTest {
 
         compose.waitUntil(5_000) { transferCalls.size == 1 && createdViews.isNotEmpty() }
         val view = createdViews.first()
+        val layoutParams = checkNotNull(view.layoutParams)
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
         assertEquals(
             listOf(
                 "attach:$AUTHENTICATED_WEB_PROFILE_NAME",

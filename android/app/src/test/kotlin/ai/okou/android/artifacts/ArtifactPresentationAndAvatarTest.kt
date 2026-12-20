@@ -16,6 +16,7 @@ import ai.okou.android.state.ArtifactPageState
 import android.content.Context
 import android.content.Intent
 import android.view.MotionEvent
+import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
@@ -167,7 +168,11 @@ class ArtifactPresentationAndAvatarTest {
             assertTrue(loaded.isHosted)
             assertFalse(loaded.isFullScreenMedia)
             compose.waitUntil(5_000) { activeWebView() != null }
-            assertTrue(activeWebView() is PresentationWebView)
+            val webView = checkNotNull(activeWebView())
+            assertTrue(webView is PresentationWebView)
+            val layoutParams = checkNotNull(webView.layoutParams)
+            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
+            assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
             assertPresentationFillsViewport()
 
             val intent = clickOpenInBrowser(moreActions)
