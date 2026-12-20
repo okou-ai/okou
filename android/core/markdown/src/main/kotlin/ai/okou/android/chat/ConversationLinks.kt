@@ -571,18 +571,20 @@ private fun linkLabelWithCombinedDecorations(
     ) {
         return slice
     }
-    return AnnotatedString(
-        text = slice.text,
-        spanStyles =
-            slice.spanStyles.map { span ->
-                if (span.item.textDecoration?.contains(TextDecoration.LineThrough) == true) {
-                    span.copy(item = span.item.copy(textDecoration = CombinedLinkStrikeDecoration))
-                } else {
-                    span
-                }
-            },
-        paragraphStyles = slice.paragraphStyles,
-    )
+    // Preserve inline math ranges even while the formula is still displayed as source.
+    return slice.mapAnnotations { range ->
+        val style = range.item
+        if (
+            style is SpanStyle && style.textDecoration?.contains(TextDecoration.LineThrough) == true
+        ) {
+            AnnotatedString.Range(
+                style.copy(textDecoration = CombinedLinkStrikeDecoration),
+                range.start,
+                range.end,
+                range.tag,
+            )
+        } else range
+    }
 }
 
 private fun Rect.limitHeight(height: Float): Rect {

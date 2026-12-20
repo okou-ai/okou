@@ -160,7 +160,7 @@ class ArtifactMarkdownFindTest {
 
             > hit quote
             >
-            > - #336699 \(hit\) [Hit link](https://example.com/hit)
+            > - #336699 \(hit\) ~~[\(hit\) Hit link](https://example.com/hit)~~
 
             ---
 
