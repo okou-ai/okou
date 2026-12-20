@@ -25,7 +25,6 @@ import {
   currentRightThread$,
 } from "./chat-page/chat-thread-pane-state.ts";
 import {
-  awaitWithCallerAbort,
   createDeferredPromise,
   isNonArrayRecord,
   onRef,
@@ -205,10 +204,7 @@ const restorePreviewScroll$ = command(
       );
     });
     if (transition) {
-      await awaitWithCallerAbort(
-        Promise.allSettled([transition.finished]),
-        signal,
-      );
+      await Promise.allSettled([transition.finished]);
       signal.throwIfAborted();
     }
     for (const thread$ of [currentLeftThread$, currentRightThread$]) {

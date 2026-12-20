@@ -7,7 +7,6 @@ import {
 } from "../projects/project-expansion.ts";
 import { draggingProjectThread$ } from "../projects/project-thread-drag.ts";
 import {
-  awaitWithCallerAbort,
   createDeferredPromise,
   isAbortError,
   onRef,
@@ -356,10 +355,7 @@ function createRunFoldCommand(dom: FoldDomSignals) {
         finish();
         return;
       }
-      const [receipt] = await awaitWithCallerAbort(
-        Promise.allSettled([animation.finished]),
-        signal,
-      );
+      const [receipt] = await Promise.allSettled([animation.finished]);
       signal.throwIfAborted();
       finish();
       if (receipt.status === "rejected" && !isAbortError(receipt.reason)) {

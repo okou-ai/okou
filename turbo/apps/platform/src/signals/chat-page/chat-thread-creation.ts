@@ -1,9 +1,5 @@
 import { command, state } from "ccstate";
-import {
-  awaitWithCallerAbort,
-  createDeferredPromise,
-  type DeferredPromise,
-} from "../utils.ts";
+import { createDeferredPromise, type DeferredPromise } from "../utils.ts";
 import { rootSignal$ } from "../root-signal.ts";
 
 // The pane can open before POST /chat-threads returns. Its receipt is
@@ -34,9 +30,11 @@ export const confirmThreadCreation$ = command(({ get, set }, id: string) => {
 
 export const waitForThreadCreation$ = command(
   async ({ get }, id: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
     const receipt = get(pending$).get(id);
     if (receipt) {
-      await awaitWithCallerAbort(receipt.promise, signal);
+      await receipt.promise;
+      signal.throwIfAborted();
     }
   },
 );

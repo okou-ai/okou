@@ -25,7 +25,6 @@ import type {
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
 import { waitForThreadCreation$ } from "./chat-thread-creation.ts";
 import {
-  awaitWithCallerAbort,
   createDeferredPromise,
   debounceCommand,
   resetSignal,
@@ -479,7 +478,7 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
       const sync =
         get(snapshot$) ??
         (opening && !opening.signal.aborted
-          ? await awaitWithCallerAbort(opening.promise, signal)
+          ? await opening.promise
           : await set(read$, signal)
         ).sync;
       signal.throwIfAborted();

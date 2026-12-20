@@ -27,7 +27,6 @@ import type {
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootVersion$ } from "./root-signal.ts";
-import { awaitWithCallerAbort } from "./utils.ts";
 
 import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
 
@@ -213,9 +212,8 @@ const requestNodeFs$ = command(
       return { kind: "transport-error" };
     }
     const { session, release } = control.value;
-    // QUIC stream allocation can still be pending when the caller leaves.
     const [fetched] = await Promise.allSettled([
-      awaitWithCallerAbort(fetchNodeJson(session, path, signal), signal),
+      fetchNodeJson(session, path, signal),
     ]).finally(release);
     signal.throwIfAborted();
     if (fetched.status === "rejected") {

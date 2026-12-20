@@ -4,7 +4,6 @@ import { apiClient$ } from "./api-client.ts";
 import { readClerkToken } from "./clerk-token.ts";
 import { command, computed, state } from "ccstate";
 import { clerk$, ensureClerkUiLoaded$ } from "./auth.ts";
-import { awaitWithCallerAbort } from "./utils.ts";
 
 /** Resolves `false` when the user dismisses verification. */
 type Prompt = () => Promise<boolean>;
@@ -58,8 +57,7 @@ export const reverifyWithPrompt$ = command(
     if (!session) {
       throw new Error("Sign in to verify your identity");
     }
-    const assertActive = () => {
-      signal.throwIfAborted();
+    const assertSameSession = () => {
       if (
         clerk.session?.id !== session.id ||
         clerk.organization?.id !== orgId
@@ -67,7 +65,6 @@ export const reverifyWithPrompt$ = command(
         throw new DOMException("Session changed", "AbortError");
       }
     };
-    assertActive();
     // Clerk's in-memory factor age can be stale in a long-lived tab. Use
     // the API's policy decision for this request, including direct consent links.
     const policy = await accept(
@@ -75,14 +72,16 @@ export const reverifyWithPrompt$ = command(
       [200],
       signal,
     );
-    assertActive();
+    signal.throwIfAborted();
+    assertSameSession();
     set(policyEnabled$, policy.body.enabled);
     if (!policy.body.required) {
       return true;
     }
     beforePrompt?.();
     await set(ensureClerkUiLoaded$, signal);
-    assertActive();
+    signal.throwIfAborted();
+    assertSameSession();
     let pending = get(pending$);
     if (!pending || pending.sessionId !== session.id) {
       const presenter = get(presenter$);
@@ -103,15 +102,17 @@ export const reverifyWithPrompt$ = command(
       pending = { sessionId: session.id, result };
       set(pending$, pending);
     }
-    const verified = await awaitWithCallerAbort(pending.result, signal);
-    assertActive();
+    const verified = await pending.result;
+    signal.throwIfAborted();
+    assertSameSession();
     if (!verified) {
       return false;
     }
     if (!(await readClerkToken(clerk, signal, { skipCache: true }))) {
       throw new Error("Session unavailable after verification");
     }
-    assertActive();
+    signal.throwIfAborted();
+    assertSameSession();
     return true;
   },
 );
