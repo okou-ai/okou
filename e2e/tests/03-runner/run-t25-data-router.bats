@@ -38,7 +38,6 @@ curl --fail --silent --show-error --max-time 45 \
     --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' \
     --output "$catalog" \
     "$OKOU_DATA_ROUTER_URL"
-lease_ready_at=$(date +%s)
 jq -e '[.result.tools[] | select(._meta["ai.okou/data"])] | length > 0' "$catalog" >/dev/null
 okou data tools --json >"$result"
 tool=$(jq -er '.tools[0].name' "$result")
@@ -53,10 +52,7 @@ for tool in $history_tools; do
 done
 # Expire the 5-second billable firewall lease after registering a Router request
 # so the next call exercises the API's Data Router billing lookup on refresh.
-lease_wait=$((lease_ready_at + 6 - $(date +%s)))
-if [ "$lease_wait" -gt 0 ]; then
-    sleep "$lease_wait"
-fi
+sleep 6
 # A required input rejected by MCP must remain a readable error, rather than
 # being mistaken for a lost paid response. Discover the schema instead of
 # maintaining a tool-specific argument list in the CLI test.
