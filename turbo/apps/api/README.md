@@ -99,11 +99,10 @@ provisioning, private-key backup, and rotation remain operator-owned.
 Production needs two dedicated native OTLP destinations. See
 [Worker observability](#worker-observability) for their configuration.
 
-The new `workers.dev` origin is publicly reachable and uses normal production
-route authentication, not the preview automation bypass. It accesses production
-data. Custom routes and cron triggers remain empty; canonical API, OAuth,
-webhook, and self-call URLs continue to use the existing production service.
-This deployment does not switch `api.okou.ai` traffic or add a second cron owner.
+The `workers.dev` origin is publicly reachable and uses normal production
+authentication. It accesses production data. The API Worker has no custom
+routes or cron triggers. Deploying it leaves the separate API router's traffic
+allocation unchanged.
 
 Worker contract checks, deployment, and verification each use
 `continue-on-error: true`. Failures appear as warnings and in the workflow
@@ -116,6 +115,32 @@ before routing clients to this origin.
 The current production rollback workflow only rolls back the canonical API;
 it does not update this auxiliary Worker. Include the Worker in the rollback
 and request-drain plan before a traffic cutover.
+
+## Production API router
+
+[okou-api-router](router/wrangler.json) runs independently of the API release.
+Its wildcard route covers `api.okou.ai/*`. Keep the two existing scoped routes
+and the more specific OpenAI verification route with their current owners.
+Same-zone fetch forwards to Vercel. The `API` service binding forwards to
+`okou-api-production`. Each request goes to a single backend, including on
+errors. Inspect the `X-Okou-API-Route` response header in the Network panel.
+
+- By default, HTTPS Web sessions sample `GET /api/indicators` at 50% and
+  message sends on `POST /api/chat/events` at 10%. Both cohorts use the same
+  session hash. Other requests go to Vercel.
+- Lab → Alpha → `cloudflareApi` enables `X-Okou-API-Route: worker` on Web
+  contract requests. For `X-Client-Type: App`, this takes priority over both
+  samples on HTTPS `/api/` paths. Preflights and feature-switch operations
+  stay on Vercel so members can turn the switch off. Both backends enforce
+  normal authentication and authorization. The header grants no permissions.
+- Publish the API CORS allowlist before enabling the Web control. Confirm an
+  OPTIONS request from the Web origin permits `X-Okou-API-Route`. Test both
+  routes with `pnpm --dir turbo/apps/api test:worker-build` before rollout.
+
+Deploy the router version and its zone routes separately. To undo only the
+wildcard, detach it and leave the scoped routes intact. For full bypass,
+disable all routes bound to `okou-api-router` and verify the Vercel response
+without the router header. Preserve the independent OpenAI challenge route.
 
 ## Worker observability
 

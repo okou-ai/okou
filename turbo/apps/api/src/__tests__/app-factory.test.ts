@@ -205,6 +205,7 @@ describe("createApp", () => {
         "x-client-type",
         "x-client-session-id",
         "x-client-request-id",
+        "x-okou-api-route",
       ];
 
       const response = await request("/api/chat-threads", {

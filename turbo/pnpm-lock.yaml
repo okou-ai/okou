@@ -352,6 +352,9 @@ importers:
       htmlparser2:
         specifier: ^10.1.0
         version: 10.1.0
+      miniflare:
+        specifier: 5.20261012.0-beta
+        version: 5.20261012.0-beta(@types/node@24.13.4)(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       msw:
         specifier: ^2.13.2
         version: 2.13.2(@types/node@24.3.0)(@typescript/typescript6@6.0.2)
