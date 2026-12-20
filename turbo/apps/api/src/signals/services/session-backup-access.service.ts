@@ -4,8 +4,7 @@ import { runnerState } from "@okouai/db/runtime/runner-state";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
 import { command } from "ccstate";
-import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
-import { object, string, uuid, type infer as zInfer } from "zod";
+import { and, eq, gt, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
@@ -13,15 +12,12 @@ import {
   runnerReuseStateFreshAfter,
 } from "./runner-reuse-preference";
 
-const ownerId = string().regex(/^[A-Za-z0-9_-]{1,128}$/);
-const sessionBackupTargetSchema = object({
-  orgId: ownerId,
-  userId: ownerId,
-  threadId: uuid(),
-  sourceRunId: uuid(),
-}).strict();
-
-export type SessionBackupTarget = zInfer<typeof sessionBackupTargetSchema>;
+export interface SessionBackupTarget {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly threadId: string;
+  readonly sourceRunId: string;
+}
 
 // A Run owns its generation, but the host's shared disk survives a restart or
 // upgrade. Authorize uploads for a live collector on the recorded producer host
@@ -35,16 +31,17 @@ export const resolveSessionBackupTarget$ = command(
     const db = get(db$);
     const producer = lastThreadRunMeta;
     const freshAfter = runnerReuseStateFreshAfter(nowDate());
+    const select = {
+      threadId: chatThreads.id,
+      orgId: chatThreads.orgId,
+      userId: chatThreads.userId,
+      sourceRunId: producer.lastRunId,
+      runnerGroup: producer.runnerGroup,
+    };
     const [row] =
       input.action === "read"
         ? await db
-            .select({
-              threadId: chatThreads.id,
-              orgId: chatThreads.orgId,
-              userId: chatThreads.userId,
-              sourceRunId: producer.lastRunId,
-              runnerGroup: producer.runnerGroup,
-            })
+            .select(select)
             .from(activeAgentRuns)
             .innerJoin(
               chatThreads,
@@ -68,6 +65,7 @@ export const resolveSessionBackupTarget$ = command(
                 ),
                 eq(activeAgentRuns.runnerGroup, runnerState.runnerGroup),
                 sql`${activeAgentRuns.launchSnapshot}->>'runnerProfile' = ${input.profile}`,
+                isNotNull(producer.lastRunId),
                 eq(producer.runnerProfile, input.profile),
                 eq(runnerState.runnerGroup, producer.runnerGroup),
                 eq(runnerState.heartbeatGeneration, input.heartbeatGeneration),
@@ -76,13 +74,7 @@ export const resolveSessionBackupTarget$ = command(
               ),
             )
         : await db
-            .select({
-              threadId: chatThreads.id,
-              orgId: chatThreads.orgId,
-              userId: chatThreads.userId,
-              sourceRunId: producer.lastRunId,
-              runnerGroup: producer.runnerGroup,
-            })
+            .select(select)
             .from(chatThreads)
             .innerJoin(producer, eq(producer.chatThreadId, chatThreads.id))
             .innerJoin(runnerState, eq(runnerState.runnerId, input.runnerId))
@@ -100,15 +92,19 @@ export const resolveSessionBackupTarget$ = command(
               ),
             );
     signal.throwIfAborted();
-    if (!row || !row.runnerGroup || !isOfficialRunnerGroup(row.runnerGroup)) {
+    if (
+      !row ||
+      !row.sourceRunId ||
+      !row.runnerGroup ||
+      !isOfficialRunnerGroup(row.runnerGroup)
+    ) {
       return null;
     }
-    const target = sessionBackupTargetSchema.safeParse({
+    return {
       orgId: row.orgId,
       userId: row.userId,
       threadId: row.threadId,
       sourceRunId: row.sourceRunId,
-    });
-    return target.success ? target.data : null;
+    };
   },
 );

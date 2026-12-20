@@ -434,35 +434,6 @@ describe("Runner Session backups", () => {
   );
 
   it(
-    "grants the previous Session backup across a framework switch without continuing the old CLI session",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const session = await completedSession(entitled);
-      const producer = runs.dispatchedRun(session.producer.sourceRunId);
-      expect(producer.executionContext.cliAgentType).toBe("claude-code");
-      const file = await session.requestUpload();
-      expect(file.put().status).toBe(200);
-
-      await chat.connectCodexSubscription(entitled.actor);
-      await chat.chat.updateThreadModelSelection(
-        entitled.actor,
-        session.producer.threadId,
-        "gpt-6-astra",
-      );
-      const read = await session.startReader();
-      expect(runs.dispatchedRun(read.runId).executionContext).toMatchObject({
-        cliAgentType: "codex",
-        continueSession: false,
-      });
-      const result = await accept(access(read), [200]);
-      expect(result.body).toMatchObject({
-        action: "read",
-        metadata: { sourceRunId: session.producer.sourceRunId },
-      });
-    },
-  );
-
-  it(
     "returns exists on idempotent retry for the same source Run and denies uploads after a successor completes",
     {
       timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,

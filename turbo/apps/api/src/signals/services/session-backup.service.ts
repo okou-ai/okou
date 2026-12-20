@@ -24,85 +24,69 @@ function sessionBackupKey(target: SessionBackupTarget) {
   return `session-backups/${target.orgId}/${target.userId}/${target.threadId.toLowerCase()}.tar.zst`;
 }
 
-type Upload = Extract<SessionBackupRequest, { action: "upload" }>;
-
-const upload$ = command(
-  async (
-    { get },
-    input: Upload,
-    target: SessionBackupTarget,
-    signal: AbortSignal,
-  ) => {
-    const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-    const key = sessionBackupKey(target);
-    const head = await get(s3ObjectHead(bucket, key, undefined, signal));
-    signal.throwIfAborted();
-    const expectedEtag =
-      head.kind === "missing" ? null : head.etag || undefined;
-    if (expectedEtag === undefined) {
-      return unavailable;
-    }
-    if (
-      head.kind === "found" &&
-      head.metadata["source-run-id"] === target.sourceRunId
-    ) {
-      return exists;
-    }
-    const checksumSha256 = Buffer.from(input.sha256, "hex").toString("base64");
-    const metadata = {
-      "source-run-id": target.sourceRunId,
-    };
-    // Pin the observed ETag (or absence) into the presigned PutObject URL.
-    // R2 evaluates If-Match / If-None-Match atomically on write.
-    const url = await get(
-      generatePresignedPutUrl(
-        bucket,
-        key,
-        CONTENT_TYPE,
-        {
-          metadata,
-          contentLength: input.bytes,
-          expiresInSeconds: GRANT_SECONDS,
-          checksumSha256,
-          expectedEtag,
-        },
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    return {
-      status: 200 as const,
-      body: {
-        action: input.action,
-        url,
-        headers: {
-          "content-type": CONTENT_TYPE,
-          "content-length": String(input.bytes),
-          "x-amz-checksum-sha256": checksumSha256,
-          ...(expectedEtag === null
-            ? { "if-none-match": "*" }
-            : { "if-match": expectedEtag }),
-          ...s3MetadataHeaders(metadata),
-        },
-      },
-    };
-  },
-);
-
 export const accessSessionBackup$ = command(
   async ({ get, set }, input: SessionBackupRequest, signal: AbortSignal) => {
     const target = await set(resolveSessionBackupTarget$, input, signal);
     if (!target) {
       return unavailable;
     }
-    if (input.action === "upload") {
-      return set(upload$, input, target, signal);
-    }
-
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
     const key = sessionBackupKey(target);
     const head = await get(s3ObjectHead(bucket, key, undefined, signal));
     signal.throwIfAborted();
+
+    if (input.action === "upload") {
+      const expectedEtag =
+        head.kind === "missing" ? null : head.etag || undefined;
+      if (expectedEtag === undefined) {
+        return unavailable;
+      }
+      if (
+        head.kind === "found" &&
+        head.metadata["source-run-id"] === target.sourceRunId
+      ) {
+        return exists;
+      }
+      const checksumSha256 = Buffer.from(input.sha256, "hex").toString(
+        "base64",
+      );
+      const metadata = { "source-run-id": target.sourceRunId };
+      // Pin the observed ETag (or absence) into the presigned PutObject URL.
+      // R2 evaluates If-Match / If-None-Match atomically on write.
+      const url = await get(
+        generatePresignedPutUrl(
+          bucket,
+          key,
+          CONTENT_TYPE,
+          {
+            metadata,
+            contentLength: input.bytes,
+            expiresInSeconds: GRANT_SECONDS,
+            checksumSha256,
+            expectedEtag,
+          },
+          signal,
+        ),
+      );
+      signal.throwIfAborted();
+      return {
+        status: 200 as const,
+        body: {
+          action: input.action,
+          url,
+          headers: {
+            "content-type": CONTENT_TYPE,
+            "content-length": String(input.bytes),
+            "x-amz-checksum-sha256": checksumSha256,
+            ...(expectedEtag === null
+              ? { "if-none-match": "*" }
+              : { "if-match": expectedEtag }),
+            ...s3MetadataHeaders(metadata),
+          },
+        },
+      };
+    }
+
     if (
       head.kind === "missing" ||
       !head.etag ||
