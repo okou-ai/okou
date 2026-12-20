@@ -43,12 +43,14 @@ class SettingsServiceTest {
                     """{"items":[{"key":"_debug","enabled":true,"maintainer":"dev@okou.ai","description":"Debug mode","rolloutStage":"internal"}]}""",
                     """{"effectiveSwitches":{"_debug":false}}""",
                     """{"deleted":true}""",
-                    """{"totalCredits":500,"purchasedCredits":400,"bonusCredits":100}""",
+                    USAGE_PACK_JSON,
                     BILLING_JSON,
                     BILLING_JSON,
                     """{"subscriptions":[$SUBSCRIPTION_JSON]}""",
                     SUBSCRIPTION_JSON,
                     USAGE_JSON,
+                    CREDIT_USAGE_RECORD_JSON,
+                    CREDIT_USAGE_MEMBERS_JSON,
                     """{"id":"acct-1","isActive":true}""",
                     """{"outcome":"reset"}""",
                 )
@@ -95,13 +97,23 @@ class SettingsServiceTest {
                     service.resetFeatureSwitches()
 
                     val pack = service.usagePackCredits()
-                    assertEquals(500L, pack.totalCredits)
+                    assertEquals(500L, pack.personal.totalCredits)
+                    assertEquals(1, pack.personal.creditGrants.size)
+                    assertEquals(
+                        UsagePackGrantType.PURCHASED,
+                        pack.personal.creditGrants.single().grantType,
+                    )
+                    assertEquals("member-1", pack.memberCredits?.single()?.memberId)
 
                     val billing = service.recoveryBilling()
                     assertEquals(42.5, billing.credits, 0.001)
                     assertEquals("pro", billing.planKey)
                     assertEquals("pro", billing.tier)
                     assertFalse(billing.restrictedBuiltInModels)
+                    assertEquals(true, billing.autoRecharge?.enabled)
+                    assertEquals(1000.0, billing.autoRecharge?.threshold ?: 0.0, 0.001)
+                    assertEquals(1, billing.creditGrants.size)
+                    assertEquals(15L, billing.creditGrants.single().overdraftApplied)
                     assertEquals(
                         WorkspaceBillingCategory.PLAN,
                         billing.creditBreakdown.single().category,
@@ -122,6 +134,19 @@ class SettingsServiceTest {
                     val usage = service.subscriptionTokenUsage(ModelUsageRange.Last7Days, "UTC")
                     assertEquals(ModelUsageGranularity.DAY, usage.granularity)
                     assertEquals(1000.0, usage.totals.totalTokens, 0.001)
+
+                    val record =
+                        service.usageRecord(ModelUsageRange.Today, "UTC", page = 1, pageSize = 20)
+                    assertEquals(12.5, record.totalCredits, 0.001)
+                    assertEquals("thread-1", record.rows.single().threadId)
+                    assertEquals(
+                        CreditUsageKind.MODEL,
+                        record.rows.single().breakdown.single().kind,
+                    )
+
+                    val membersUsage = service.usageMembers(ModelUsageRange.BillingPeriod, "UTC")
+                    assertEquals("user-1", membersUsage.members.single().userId)
+                    assertEquals(12.5, membersUsage.members.single().creditsCharged, 0.001)
 
                     val activated = service.activateModelAccount("acct-1")
                     assertEquals("acct-1", activated.id)
@@ -151,6 +176,8 @@ class SettingsServiceTest {
                         "GET /api/me/3rd-party-subscriptions",
                         "GET /api/me/subscriptions/acct-1",
                         "GET /api/usage/subscription-tokens?range=7d&tz=UTC",
+                        "GET /api/usage/record?page=1&pageSize=20&scope=mine&range=today&tz=UTC",
+                        "GET /api/usage/members?range=billingPeriod&tz=UTC",
                         "POST /api/me/model-provider-accounts/acct-1/activate",
                         "POST /api/me/model-provider-accounts/acct-1/subscription-reset",
                     ),
@@ -389,8 +416,17 @@ class SettingsServiceTest {
         private const val USER_MODELS_JSON =
             """{"preference":$DEFAULT_MODEL_PREF_JSON,"models":[{"id":"gpt-5","name":"GPT-5","provider":"codex","shortName":"GPT-5","availability":"available","efforts":["low","high"],"defaultEffort":"high","tiers":["priority"],"fastMultiplier":2.0}]}"""
 
+        private const val USAGE_PACK_JSON =
+            """{"totalCredits":500,"purchasedCredits":400,"bonusCredits":100,"creditGrants":[{"id":"g1","grantType":"purchased","amount":400,"remaining":400,"createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-01-01T00:00:00Z"}],"hasUsagePack":true,"memberCredits":[{"memberId":"member-1","totalCredits":500,"purchasedCredits":400,"bonusCredits":100,"creditGrants":[]}]}"""
+
         private const val BILLING_JSON =
-            """{"orgId":"org-a","planKey":"pro","tier":"pro","status":"active","canBuyConcurrency":true,"concurrencyPurchaseReviewAvailable":false,"canBuyCredits":true,"showUsagePack":true,"autoRechargeAllowed":true,"restrictedBuiltInModels":false,"workflowWebhookAutomationAllowed":true,"credits":42.5,"onboardingPaymentPending":false,"subscriptionStatus":"active","currentPeriodEnd":null,"cancelAtPeriodEnd":false,"scheduledChange":null,"canRestorePlan":false,"hasSubscription":true,"autoRecharge":{"enabled":false,"threshold":null,"amount":null},"creditExpiry":{"expiringNextCycle":0,"nextExpiryDate":null},"creditBreakdown":[{"category":"plan","label":"Plan","credits":42.5,"tier":"pro"}],"creditGrants":[],"proPlanConcurrencyLimit":5,"concurrencyLimit":5,"concurrencySubscriptions":[]}"""
+            """{"orgId":"org-a","planKey":"pro","tier":"pro","status":"active","canBuyConcurrency":true,"concurrencyPurchaseReviewAvailable":false,"canBuyCredits":true,"showUsagePack":true,"autoRechargeAllowed":true,"restrictedBuiltInModels":false,"workflowWebhookAutomationAllowed":true,"credits":42.5,"onboardingPaymentPending":false,"subscriptionStatus":"active","currentPeriodEnd":null,"cancelAtPeriodEnd":false,"scheduledChange":null,"canRestorePlan":false,"hasSubscription":true,"autoRecharge":{"enabled":true,"threshold":1000,"amount":2000},"creditExpiry":{"expiringNextCycle":0,"nextExpiryDate":null},"creditBreakdown":[{"category":"plan","label":"Plan","credits":42.5,"tier":"pro"}],"creditGrants":[{"id":"wg-1","source":"subscription","label":"Pro plan","amount":100,"remaining":42.5,"overdraftApplied":15,"createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-01-01T00:00:00Z"}],"proPlanConcurrencyLimit":5,"concurrencyLimit":5,"concurrencySubscriptions":[]}"""
+
+        private const val CREDIT_USAGE_RECORD_JSON =
+            """{"period":{"start":"2026-12-18T00:00:00Z","end":"2026-12-18T23:59:59Z"},"rows":[{"threadId":"thread-1","title":"Forecast","credits":12.5,"tokens":4000,"breakdown":[{"kind":"model","credits":12.5,"providers":[{"provider":"gpt-5","displayName":"GPT-5","credits":12.5,"usageKinds":[{"kind":"model","credits":12.5}]}]}],"member":{"userId":"user-1","email":"a@okou.ai"},"lastActivityAt":"2026-12-18T08:00:00Z"}],"totalCredits":12.5,"pagination":{"page":1,"pageSize":20,"total":1}}"""
+
+        private const val CREDIT_USAGE_MEMBERS_JSON =
+            """{"period":{"start":"2026-12-01T00:00:00Z","end":"2026-12-31T23:59:59Z"},"members":[{"userId":"user-1","email":"a@okou.ai","inputTokens":2000,"outputTokens":1000,"cacheReadInputTokens":500,"cacheCreationInputTokens":100,"creditsCharged":12.5,"breakdown":[{"kind":"model","credits":12.5,"providers":[{"provider":"gpt-5","displayName":"GPT-5","credits":12.5,"usageKinds":[{"kind":"model","credits":12.5}]}]}]}]}"""
 
         private const val SUBSCRIPTION_JSON =
             """{"id":"acct-1","isActive":true,"type":"codex-oauth-token","framework":"codex","createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-18T00:00:00Z","accountEmail":"a@okou.ai","subscriptionCredits":{"balance":12.5,"unlimited":false},"subscriptionResetSupported":true,"subscriptionResetCredits":2,"needsReconnect":false,"lastRefreshErrorCode":null}"""

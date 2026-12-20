@@ -783,6 +783,7 @@ class SavedUiStateTest {
                     ),
                 searchMessageAnchor = SearchMessageAnchor(22, 0..3),
                 settingsReturnDirectly = true,
+                creditUsageFromBalance = true,
             )
         assertEquals(
             expected,
