@@ -73,8 +73,7 @@ data class CreditBalanceState(
                 else -> null
             }
 
-    // A dismissal covers reads already in flight. A later refresh can report its own failure
-    // even if the other card is still finishing an earlier request.
+    // A dismissal covers all reads requested so far, including coalesced work.
     private fun notice(dismissedAtStart: Long?) =
         if (dismissedOrder != null && dismissedOrder != dismissedAtStart) null
         else refreshFailure ?: SettingsRefreshFailure()
@@ -201,8 +200,10 @@ class CreditBalanceSettings(
     }
 
     fun refreshOnBillingInvalidation() {
-        usagePackRead.invalidate(::refreshUsagePack)
-        workspaceCreditsRead.invalidate(::refreshWorkspaceCredits)
+        // Both cards belong to the same refresh even when one must wait for an earlier read.
+        val dismissedAtStart = mutable.value.dismissedOrder
+        usagePackRead.invalidate { refreshUsagePack(dismissedAtStart) }
+        workspaceCreditsRead.invalidate { refreshWorkspaceCredits(dismissedAtStart) }
     }
 
     fun revokeAdminAccess() {
@@ -291,18 +292,18 @@ class CreditBalanceSettings(
     }
 
     private fun refresh() {
-        refreshUsagePack()
-        refreshWorkspaceCredits()
+        val dismissedAtStart = mutable.value.dismissedOrder
+        refreshUsagePack(dismissedAtStart)
+        refreshWorkspaceCredits(dismissedAtStart)
         if (
             visible == SettingsDestination.MemberCreditBalances ||
                 visible == SettingsDestination.CreditUsage
         ) {
-            refreshOrgMembers(skipAdminCheck = false)
+            refreshOrgMembers(dismissedAtStart, skipAdminCheck = false)
         }
     }
 
-    private fun refreshUsagePack() {
-        val dismissedAtStart = mutable.value.dismissedOrder
+    private fun refreshUsagePack(dismissedAtStart: Long?) {
         usagePackRead.start(
             onStart = {
                 val membersStale = memberCreditsSnapshots.getFresh(Unit) == null
@@ -393,8 +394,7 @@ class CreditBalanceSettings(
         )
     }
 
-    private fun refreshWorkspaceCredits() {
-        val dismissedAtStart = mutable.value.dismissedOrder
+    private fun refreshWorkspaceCredits(dismissedAtStart: Long?) {
         var accessConfirmed = false
         workspaceCreditsRead.start(
             onStart = {
@@ -413,9 +413,9 @@ class CreditBalanceSettings(
             read = {
                 // Only retry the role lookup until it succeeds for this refresh.
                 if (!accessConfirmed) {
-                    if (!confirmWorkspaceCreditAccess()) return@start null
+                    if (!confirmWorkspaceCreditAccess(dismissedAtStart)) return@start null
                     accessConfirmed = true
-                    refreshOrgMembers(skipAdminCheck = true)
+                    refreshOrgMembers(dismissedAtStart, skipAdminCheck = true)
                 }
                 service.recoveryBilling()
             },
@@ -446,8 +446,7 @@ class CreditBalanceSettings(
         )
     }
 
-    private fun refreshOrgMembers(skipAdminCheck: Boolean) {
-        val dismissedAtStart = mutable.value.dismissedOrder
+    private fun refreshOrgMembers(dismissedAtStart: Long?, skipAdminCheck: Boolean) {
         var accessConfirmed = skipAdminCheck
         orgMembersRead.start(
             onStart = {
@@ -468,7 +467,7 @@ class CreditBalanceSettings(
             },
             read = {
                 if (!accessConfirmed) {
-                    if (!confirmWorkspaceCreditAccess()) return@start null
+                    if (!confirmWorkspaceCreditAccess(dismissedAtStart)) return@start null
                     accessConfirmed = true
                 }
                 service.orgMembers()
@@ -488,7 +487,7 @@ class CreditBalanceSettings(
         )
     }
 
-    private suspend fun confirmWorkspaceCreditAccess(): Boolean {
+    private suspend fun confirmWorkspaceCreditAccess(dismissedAtStart: Long?): Boolean {
         val admin = readWorkspaceAdmin()
         currentCoroutineContext().ensureActive()
         if (!authorized()) return false
@@ -516,7 +515,7 @@ class CreditBalanceSettings(
                         !usagePackRead.running &&
                         mutable.value.memberCredits.value == null
                 ) {
-                    refreshUsagePack()
+                    refreshUsagePack(dismissedAtStart)
                 }
             }
         }
