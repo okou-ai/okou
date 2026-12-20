@@ -3,12 +3,19 @@ package ai.okou.android
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.push.NotificationDestination
+import android.app.Activity
 import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
@@ -22,15 +29,15 @@ import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
@@ -38,11 +45,15 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -50,12 +61,15 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 
 @RunWith(RobolectricTestRunner::class)
@@ -572,6 +586,192 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         }
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun savingAShortDraftFileKeepsTheTitleAndActionsClear() =
+        checkSaveConfirmation(openAttachmentList = false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h210dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() = withLargeText {
+        checkSaveConfirmation(openAttachmentList = true)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h480dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun widePreviewKeepsALongFilenameAndSaveActionsClear() = withLargeText {
+        checkSaveConfirmation(
+            openAttachmentList = false,
+            fileName = "Quarterly-financial-and-project-delivery-review-".repeat(4) + "final.html",
+            previewText = (1..24).joinToString("\n") { "Project update $it" },
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h480dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun tallPhonePreviewKeepsSaveFeedbackClearOfTheTitleAndActions() = withLargeText {
+        checkSaveConfirmation(
+            openAttachmentList = false,
+            fileName = "notes.html",
+            previewText = (1..24).joinToString("\n") { "Meeting note $it" },
+        )
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun previewableDraftTextOpensFullScreenAndSavesFile() {
+        val fileName = "notes.txt"
+        val contents = (1..24).joinToString("\n") { "Meeting note $it" }
+        withStagedDraftFile(fileName, contents) { _, destination, written ->
+            waitDesc(fileName)
+            desc(fileName).performClick()
+            waitTag("artifact_preview_title")
+            waitExists(hasText(contents))
+            text(str(MediaR.string.artifact_open_with)).assertDoesNotExist()
+            val moreControl =
+                hasContentDescription(str(UiR.string.chat_more_actions)) and
+                    hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+            waitExists(moreControl)
+            node(moreControl).performClick()
+            val saveLabel = str(MediaR.string.artifact_save)
+            waitExists(hasText(saveLabel) and isEnabled())
+            text(saveLabel).performClick()
+            dispatchDocumentSave(fileName, destination)
+            waitExists(hasText("File saved"))
+            assertEquals(contents, written.toString(Charsets.UTF_8.name()))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h600dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun widePreviewableDraftAttachmentOpensInDetailPaneWithoutDialogAndKeepsChatListInteractive() {
+        val fileName = "wide-draft.txt"
+        val contents = "Wide route preview body"
+        withStagedDraftFile(fileName, contents) { _, _, _ ->
+            val personalChat = hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list"))
+            waitExists(personalChat)
+            waitDesc(fileName)
+            desc(fileName).performClick()
+            waitTag("artifact_preview_title")
+            waitExists(hasText(contents))
+
+            assertTrue(
+                "Expected workspace draft preview in detail route rather than Dialog",
+                compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty(),
+            )
+            tag("chat_list").assertIsDisplayed()
+
+            val expandLabel = str(MediaR.string.artifact_preview_expand)
+            val collapseLabel = str(MediaR.string.artifact_preview_collapse)
+            desc(expandLabel).assertIsDisplayed().performClick()
+            waitDesc(collapseLabel)
+            tag("chat_list").assertDoesNotExist()
+
+            desc(collapseLabel).performClick()
+            waitDesc(expandLabel)
+            tag("chat_list").assertIsDisplayed()
+
+            desc(str(UiR.string.okou_back)).performClick()
+            awaitPreviewClosed()
+            waitDesc(fileName)
+
+            // Reopen preview and switch chats directly from the live list pane.
+            desc(fileName).performClick()
+            waitExists(hasText(contents))
+            node(personalChat).performClick()
+            awaitPreviewClosed()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h600dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun workspaceDraftPreviewSurvivesSettingsAndRetiresStaleVisits() {
+        val fileName = "stale-draft.txt"
+        val contents = "Draft preview ownership check"
+        withStagedDraftFile(fileName, contents) { _, _, _ ->
+            val composer = checkNotNull(editor)
+            waitDesc(fileName)
+            desc(fileName).performClick()
+            waitExists(hasText(contents))
+            compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+
+            // Opening and closing Settings preserves an active workspace draft preview.
+            val settingsLabel = str(R.string.settings)
+            compose.openChatListSettings(settings = settingsLabel)
+            waitExists(hasText(settingsLabel) and hasClickAction().not())
+            desc(str(UiR.string.okou_back)).performClick()
+            waitExists(hasText(contents))
+            compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+
+            // Changing the owning draft key retires the stale visit instead of leaving it queued.
+            compose.runOnIdle {
+                val active = checkNotNull(composer.draftPreviewVisit)
+                composer.showDraftPreview(active.copy(draftKey = "superseded-draft"))
+            }
+            awaitPreviewClosed(verifyVisitNull = true)
+
+            // Reopen and verify a visit targeting another route is also retired immediately.
+            desc(fileName).performClick()
+            waitExists(hasText(contents))
+            compose.runOnIdle {
+                val active = checkNotNull(composer.draftPreviewVisit)
+                composer.showDraftPreview(active.copy(targetKey = "thread:stale-chat"))
+            }
+            awaitPreviewClosed(verifyVisitNull = true)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun openingDraftPreviewCancelsInFlightNotificationRouting() {
+        val fileName = "notify-draft.txt"
+        val contents = "Keep draft preview visible"
+        val resolveStarted = CountDownLatch(1)
+        val releaseResolve = CountDownLatch(1)
+        withStagedDraftFile(fileName, contents) { rootApp, _, _ ->
+            val previousBeforeResponse = rootApp.fixture.chats.beforeResponse
+            val composer = checkNotNull(editor)
+            waitDesc(fileName)
+            rootApp.fixture.chats.beforeResponse = {
+                previousBeforeResponse()
+                resolveStarted.countDown()
+                check(releaseResolve.await(10, TimeUnit.SECONDS))
+            }
+            try {
+                compose.runOnIdle {
+                    rootApp.notificationTaps.submit(
+                        NotificationDestination(
+                            userId = "user-a",
+                            workspaceId = "org-a",
+                            threadId = "99999999-9999-4999-8999-999999999999",
+                            runId = "run-pending",
+                            notificationId = "draft-preview-notification",
+                        ),
+                    )
+                }
+                awaitConversation { resolveStarted.count == 0L }
+
+                desc(fileName).performClick()
+                waitExists(hasText(contents))
+                waitIdle { rootApp.notificationTaps.pending.value == null }
+
+                releaseResolve.countDown()
+                compose.waitForIdle()
+                text(contents).assertIsDisplayed()
+                text(str(UiR.string.history_missing)).assertDoesNotExist()
+                compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+            } finally {
+                releaseResolve.countDown()
+                rootApp.fixture.chats.beforeResponse = previousBeforeResponse
+            }
+        }
+    }
+
     private fun startRejectedNewChat(prompt: String) {
         val fixture = app.fixture
         app.contextGate.countDown()
@@ -600,19 +800,6 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
             )
             .chats
-
-    private fun tag(name: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithTag(name, useUnmergedTree = useUnmergedTree)
-
-    private fun text(value: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithText(value, useUnmergedTree = useUnmergedTree)
-
-    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
-
-    private fun str(id: Int) = app.getString(id)
-
-    private fun waitExists(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
-        compose.waitUntilExactlyOneExists(matcher, timeoutMs)
 
     private fun feedbackMatcher(message: String) =
         hasText(message) and hasAnyAncestor(hasTestTag("conversation_feedback"))
@@ -675,4 +862,136 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+
+    private fun withLargeText(check: () -> Unit) {
+        withTestFontScale(2f, recreate = { recreate() }, block = check)
+    }
+
+    private fun dispatchDocumentSave(fileName: String, destination: Uri) {
+        val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+        assertEquals(fileName, launch.intent.getStringExtra(Intent.EXTRA_TITLE))
+        compose.activityRule.scenario.onActivity { activity ->
+            assertTrue(
+                activity.activityResultRegistry.dispatchResult(
+                    launch.requestCode,
+                    Activity.RESULT_OK,
+                    Intent().setData(destination),
+                ),
+            )
+        }
+    }
+
+    private fun awaitPreviewClosed(verifyVisitNull: Boolean = false) {
+        compose.waitUntil(10_000) {
+            compose
+                .onAllNodes(hasTestTag("artifact_preview_title"))
+                .fetchSemanticsNodes()
+                .isEmpty() && (!verifyVisitNull || editor?.draftPreviewVisit == null)
+        }
+        if (verifyVisitNull)
+            compose.runOnIdle { assertNull(checkNotNull(editor).draftPreviewVisit) }
+    }
+
+    private fun checkSaveConfirmation(
+        openAttachmentList: Boolean,
+        fileName: String = "archive.bin",
+        previewText: String? = null,
+    ) {
+        val contents = previewText ?: "Archive bytes"
+        withStagedDraftFile(fileName, contents) { _, destination, written ->
+            if (openAttachmentList) {
+                val count = str(R.string.chat_attachment_count, 1)
+                waitDesc(count)
+                desc(count).performClick()
+            }
+            waitDesc(fileName)
+            desc(fileName).performClick()
+            waitExists(hasText("Save"))
+
+            val title = text(fileName)
+            assertEquals(1, title.textLayoutResult().lineCount)
+            val titleBounds = title.screenBounds()
+            val buttons =
+                listOf(
+                        UiR.string.instructions_save,
+                        MediaR.string.artifact_open_with,
+                        UiR.string.updates_close,
+                    )
+                    .map { text(str(it)).assertIsDisplayed() }
+            val buttonBounds = buttons.map { it.screenBounds() }
+            buttons.first().performTouchInput { click() }
+            dispatchDocumentSave(fileName, destination)
+            waitExists(hasText("File saved"))
+            advance(200)
+            assertEquals(contents, written.toString(Charsets.UTF_8.name()))
+            assertEquals(titleBounds, title.screenBounds())
+            assertEquals(buttonBounds, buttons.map { it.screenBounds() })
+            val label = text("File saved").assertIsDisplayed()
+            val feedback =
+                node(isPopup() and hasAnyDescendant(hasText("File saved"))).screenBounds()
+            val layout = label.textLayoutResult()
+            assertTrue(
+                "The save confirmation clips the bottom of its text: $feedback",
+                layout.getLineBottom(layout.lineCount - 1) <= layout.size.height,
+            )
+            assertTrue(
+                "Save feedback $feedback covers the preview title $titleBounds",
+                !feedback.overlaps(titleBounds),
+            )
+            assertTrue(
+                "Save feedback $feedback covers a preview button $buttonBounds",
+                buttonBounds.none(feedback::overlaps),
+            )
+        }
+    }
+
+    private fun withStagedDraftFile(
+        fileName: String,
+        contents: String,
+        check: (ComposerRootApplication, Uri, ByteArrayOutputStream) -> Unit,
+    ) {
+        val rootApp = app
+        val uploadStarted = CountDownLatch(1)
+        val releaseUpload = CountDownLatch(1)
+        val respond = rootApp.fixture.chats.commandResponse
+        rootApp.fixture.chats.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/uploads/prepare") {
+                uploadStarted.countDown()
+                check(releaseUpload.await(10, TimeUnit.SECONDS))
+                httpStatusResponse(400)
+            } else respond(request)
+        }
+        rootApp.contextGate.countDown()
+        val authority = "${rootApp.packageName}.chat-attachments"
+        val directory = File(rootApp.cacheDir, "chat-attachments").apply { mkdirs() }
+        val file = File(directory, fileName).apply { writeText(contents) }
+        val source = FileProvider.getUriForFile(rootApp, authority, file)
+        val destination = Uri.parse("content://save-fixture/$fileName")
+        val written = ByteArrayOutputStream()
+        val resolver = shadowOf(rootApp.contentResolver)
+        resolver.registerOutputStream(destination, written)
+        try {
+            node(hasText("New chat") and hasClickAction()).performClick()
+            captureOwners()
+            awaitConversation { editor?.uiState?.value?.journal != null }
+            val target = ComposerTarget()
+            compose.runOnIdle {
+                checkNotNull(editor).addAttachments(DraftInput(target.key), listOf(source))
+            }
+            awaitConversation { uploadStarted.count == 0L }
+            check(rootApp, destination, written)
+        } finally {
+            releaseUpload.countDown()
+            file.delete()
+        }
+    }
+
+    private fun SemanticsNodeInteraction.screenBounds(): Rect {
+        val node = fetchSemanticsNode()
+        return compose.runOnIdle {
+            val origin = node.layoutInfo.coordinates.localToScreen(Offset.Zero)
+            Rect(origin, Size(node.size.width.toFloat(), node.size.height.toFloat()))
+        }
+    }
 }

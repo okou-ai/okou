@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.graphics.Color
 import android.graphics.Paint
@@ -8,17 +7,13 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfDocument
 import android.view.View
 import android.view.ViewGroup
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.pdf.view.PdfView
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.json.JSONObject
@@ -86,17 +81,17 @@ class NativePdfPreviewTest {
 
             app.chatService = chatFixture.service
             auth.state.value = testAuthenticationState()
-            var scenario: ActivityScenario<MainActivity>? = null
-            var jobs: List<Job> = emptyList()
-            onCleanup { runBlocking { withTimeout(10_000) { jobs.forEach { it.join() } } } }
-            onCleanup { scenario?.close() }
+            val activeScenario =
+                launchMainAndTrackReadyJobs(
+                    readyJobs = { ready ->
+                        listOf(
+                            ready.chats.viewModelScope.coroutineContext[Job],
+                            ready.artifacts.viewModelScope.coroutineContext[Job],
+                            ready.chatArtifacts.viewModelScope.coroutineContext[Job],
+                        )
+                    },
+                )
 
-            scenario = ActivityScenario.launch(MainActivity::class.java)
-            val activeScenario = checkNotNull(scenario)
-
-            fun text(value: String) = checkNotNull(device.waitObject(app.pkgText(value)))
-            fun text(id: Int) = checkNotNull(device.waitObject(app.pkgText(id)))
-            fun desc(id: Int) = checkNotNull(device.waitObject(app.pkgDesc(id)))
             fun awaitPdfView(
                 description: String,
                 expectedPages: Int,
@@ -141,20 +136,6 @@ class NativePdfPreviewTest {
                 throw AssertionError(
                     "$description; snapshot=${latest.get()} pdfGrants=${pdfGrants.get()} pdfReads=${pdfByteReads.get()}",
                 )
-            }
-
-            device.awaitChatList(app)
-            activeScenario.onActivity {
-                val ready =
-                    checkNotNull(
-                        ViewModelProvider(it)[SessionModel::class.java].uiState.value.ready,
-                    )
-                jobs =
-                    listOfNotNull(
-                        ready.chats.viewModelScope.coroutineContext[Job],
-                        ready.artifacts.viewModelScope.coroutineContext[Job],
-                        ready.chatArtifacts.viewModelScope.coroutineContext[Job],
-                    )
             }
 
             desc(R.string.chat_search_workspace).click()

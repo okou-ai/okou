@@ -8,16 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.*
-import androidx.lifecycle.viewmodel.*
-import androidx.test.ext.junit.rules.ActivityScenarioRule
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
-import kotlinx.coroutines.job
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -31,54 +26,6 @@ private const val CAL_READ = "读取日历与日程"
 private const val CAL_WRITE = "创建和更新日程"
 private const val CONNECT_PROMPT = "Connect an account to edit these permissions."
 private const val PERMS_LIST = "connector-permissions-list"
-
-internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
-    .withConnectorHost(
-    dark: Boolean = false,
-    allowSessionFailures: Boolean = false,
-    configure: (ConnectorApiFixture) -> Unit = {},
-    restoration: StateRestorationTester? = null,
-    content: @Composable (ConnectorModel) -> Unit,
-    verify: (ConnectorApiFixture, ConnectorModel) -> Unit,
-) {
-    ConnectorApiFixture().use { fixture ->
-        configure(fixture)
-        val store = ViewModelStore()
-        val model = runOnUiThread {
-            ViewModelProvider.create(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            ConnectorModel(fixture.service, { true }) { error ->
-                                if (!allowSessionFailures) {
-                                    throw AssertionError("Unexpected session failure", error)
-                                }
-                            }
-                        }
-                    },
-                )[ConnectorModel::class]
-        }
-        val job = model.viewModelScope.coroutineContext.job
-        try {
-            val themed: @Composable () -> Unit = { OkouTheme(dark) { content(model) } }
-            if (restoration == null) setContent(themed) else restoration.setContent(themed)
-            verify(fixture, model)
-        } finally {
-            try {
-                activityRule.scenario.close()
-            } finally {
-                try {
-                    runOnUiThread { store.clear() }
-                } finally {
-                    waitUntil(10_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
-                        job.isCompleted
-                    }
-                }
-            }
-        }
-    }
-}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)

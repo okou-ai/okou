@@ -1,5 +1,7 @@
 package ai.okou.android
 
+import ai.okou.android.auth.OpeningWorkspace
+import ai.okou.android.auth.ReadyWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
@@ -15,6 +17,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.takeScreenshot
 import androidx.test.core.graphics.writeToTestStorage
@@ -34,6 +37,9 @@ import androidx.test.uiautomator.Until
 import java.io.File
 import java.nio.file.Files
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -532,6 +538,62 @@ internal class NativeCaseScope(
         device.awaitChatList(app)
         return scenario
     }
+
+    fun launchMainAndTrackReadyJobs(
+        readyJobs: (ReadyWorkspace) -> List<Job?> = {
+            listOf(it.chats.viewModelScope.coroutineContext[Job])
+        },
+        releaseBeforeClose: () -> Unit = {},
+    ): ActivityScenario<MainActivity> {
+        val tracked = LinkedHashSet<Job>()
+        fun captureJobs(scenario: ActivityScenario<MainActivity>) {
+            scenario.onActivity { activity ->
+                val state = ViewModelProvider(activity)[SessionModel::class.java].uiState.value
+                state.ready?.let(readyJobs)?.forEach { job -> if (job != null) tracked += job }
+                when (val opening = state.opening) {
+                    is OpeningWorkspace.Authorized ->
+                        listOfNotNull(
+                                opening.chats.viewModelScope.coroutineContext[Job],
+                                opening.composer.viewModelScope.coroutineContext[Job],
+                                opening.forYou?.viewModelScope?.coroutineContext?.get(Job),
+                            )
+                            .forEach { tracked += it }
+                    is OpeningWorkspace.Cached ->
+                        listOfNotNull(
+                                opening.chats.viewModelScope.coroutineContext[Job],
+                                opening.draftComposer.viewModelScope.coroutineContext[Job],
+                                opening.forYou?.viewModelScope?.coroutineContext?.get(Job),
+                            )
+                            .forEach { tracked += it }
+                    else -> Unit
+                }
+            }
+        }
+        // Registered in reverse of execution order (LIFO):
+        // releaseBeforeClose() -> captureJobs() -> scenario.close() -> join tracked jobs.
+        onCleanup { runBlocking { withTimeout(NATIVE_WAIT_MS) { tracked.forEach { it.join() } } } }
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        onCleanup { scenario.close() }
+        onCleanup {
+            try {
+                captureJobs(scenario)
+            } catch (_: Throwable) {}
+        }
+        onCleanup { releaseBeforeClose() }
+        device.awaitChatList(app)
+        captureJobs(scenario)
+        return scenario
+    }
+
+    fun text(value: String): UiObject2 =
+        checkNotNull(device.waitObject(app.pkgText(value))) { "Missing $value" }
+
+    fun text(id: Int): UiObject2 = text(app.getString(id))
+
+    fun desc(value: String): UiObject2 =
+        checkNotNull(device.waitObject(app.pkgDesc(value))) { "Missing $value" }
+
+    fun desc(id: Int): UiObject2 = desc(app.getString(id))
 
     fun awaitIme(
         scenario: ActivityScenario<MainActivity>,

@@ -9,10 +9,7 @@ import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -468,18 +465,6 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
         assertTrue(composer.uiState.value.attachments(ComposerTarget()).isEmpty())
     }
-
-    private fun createComposer(
-        owner: ViewModelStore,
-        service: ChatComposerService?,
-        store: ComposerJournalStore,
-    ): ChatComposerModel =
-        ViewModelProvider(
-            owner,
-            viewModelFactory {
-                initializer { ChatComposerModel(service, store, identity, { true }, {}, {}) }
-            },
-        )[ChatComposerModel::class.java]
 
     private fun encodeTestImage(format: Bitmap.CompressFormat): ByteArray {
         val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)

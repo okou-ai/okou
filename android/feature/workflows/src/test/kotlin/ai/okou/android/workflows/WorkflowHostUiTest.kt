@@ -3,9 +3,6 @@ package ai.okou.android.workflows
 import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
-import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
-import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
@@ -75,43 +72,6 @@ internal fun testWorkflowDetail(
         fileContents = if (emptyFiles) emptyList() else null,
         automations = automations,
     )
-
-private object UnusedWorkflowOperations : WorkflowOperations {
-    override suspend fun composerWorkflows() = error("unused")
-
-    override suspend fun recentComposerWorkflows() = error("unused")
-
-    override suspend fun recordComposerWorkflowUse(ids: List<String>) = error("unused")
-
-    override suspend fun workflows() = error("unused")
-
-    override suspend fun workflow(id: String) = error("unused")
-
-    override suspend fun workflowAutomations() = error("unused")
-
-    override suspend fun workflowConnections() = error("unused")
-
-    override suspend fun workflowAutomation(id: String) = error("unused")
-
-    override suspend fun chatAutomations(threadId: String) = error("unused")
-
-    override suspend fun runAutomation(id: String) = error("unused")
-
-    override suspend fun updateWorkflow(id: String, request: UpdateWorkflowRequest) =
-        error("unused")
-
-    override suspend fun createAutomation(
-        workflowId: String,
-        request: CreateWorkflowAutomationRequest,
-    ) = error("unused")
-
-    override suspend fun updateAutomation(
-        id: String,
-        request: UpdateWorkflowAutomationRequest,
-    ) = error("unused")
-
-    override suspend fun setAutomationEnabled(id: String, enabled: Boolean) = error("unused")
-}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w440dp-h800dp")
@@ -226,7 +186,11 @@ class WorkflowHostUiTest {
                     store,
                     viewModelFactory {
                         initializer {
-                            WorkflowModel(WorkflowService(UnusedWorkflowOperations), { true }, {})
+                            WorkflowModel(
+                                WorkflowService(WorkflowModelTestFixture.Service()),
+                                { true },
+                                {},
+                            )
                         }
                     },
                 )[WorkflowModel::class.java]

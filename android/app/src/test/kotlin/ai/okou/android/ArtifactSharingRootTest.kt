@@ -26,7 +26,6 @@ import androidx.core.content.IntentCompat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -45,7 +44,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     fun saveConfirmsTheCompletedWriteOnceAfterReturningFromThePicker() {
         val fixture = ArtifactApiFixture(app.fixture)
         val finishDownload = CountDownLatch(1)
-        fixture.beforeDownload = { check(finishDownload.await(10, TimeUnit.SECONDS)) }
+        fixture.beforeDownload = { finishDownload.waitOrFail() }
         fixture.install()
         openFile(fixture.checklist.title)
         val (destination, uri) = saveDestination()
@@ -136,14 +135,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
         compose.runOnIdle { artifactModel.save(fixture.checklist.id) { ByteArrayOutputStream() } }
         awaitText("File saved")
-        val prior = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            if (
-                request.requestUrl?.encodedPath == "/api/artifact-references/checklist1.md/download"
-            )
-                MockResponse().setResponseCode(403)
-            else prior(request)
-        }
+        failPath("/api/artifact-references/checklist1.md/download", 403)
         awaitFileAction("Share file")
         compose.onNodeWithText("Share file").performClick()
         compose.onNodeWithText("File saved").assertDoesNotExist()
@@ -165,7 +157,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     fun leavingWhilePreparingDropsTheUnsharedCopy() {
         val fixture = ArtifactApiFixture(app.fixture)
         val release = CountDownLatch(1)
-        fixture.beforeDownload = { check(release.await(10, TimeUnit.SECONDS)) }
+        fixture.beforeDownload = { release.waitOrFail() }
         fixture.install()
         openFile(fixture.checklist.title)
         awaitFileAction("Share file")
@@ -211,19 +203,13 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun holdSummaryDownload(started: CountDownLatch, release: CountDownLatch) {
-        val api = app.fixture
-        val respond = api.commandResponse
-        val url = api.server.url("/artifact-bytes/summary")
-        api.commandResponse = { request ->
-            if (
-                request.requestUrl?.encodedPath == "/api/artifact-references/artifacts2.md/download"
-            ) {
-                started.countDown()
-                check(release.await(10, TimeUnit.SECONDS))
-                jsonResponse(
-                    """{"kind":"file","filename":"summary.md","contentType":"text/markdown","url":"$url"}""",
-                )
-            } else respond(request)
+        val url = app.fixture.server.url("/artifact-bytes/summary")
+        interceptPath("/api/artifact-references/artifacts2.md/download") { _, _ ->
+            started.countDown()
+            release.waitOrFail()
+            jsonResponse(
+                """{"kind":"file","filename":"summary.md","contentType":"text/markdown","url":"$url"}""",
+            )
         }
     }
 
@@ -248,7 +234,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         assertNotNull("The original share did not launch the chooser", chooser)
         assertChooserSend(checkNotNull(chooser), "text/plain", fixture.filename, fixture.original)
 
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        back()
         awaitText(fixture.prompt)
         compose.onNodeWithTag("chat-message-attachments").assertIsDisplayed()
     }
@@ -260,14 +246,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         openChatFile(fixture)
         val downloadStarted = CountDownLatch(1)
         val finishDownload = CountDownLatch(1)
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/chat-file/download") {
-                downloadStarted.countDown()
-                check(finishDownload.await(10, TimeUnit.SECONDS))
-            }
-            respond(request)
-        }
+        holdPath("/chat-file/download", finishDownload) { downloadStarted.countDown() }
         val (destination, uri) = saveDestination()
         try {
             pickDocument(Activity.RESULT_OK, Intent().setData(uri))
@@ -368,7 +347,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val release = CountDownLatch(1)
         fixture.beforeDownload = {
             started.countDown()
-            check(release.await(10, TimeUnit.SECONDS))
+            release.waitOrFail()
         }
         fixture.install()
         stubChecklistAsFile(fixture)
@@ -597,9 +576,8 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         downloadAllowed: Boolean = true,
         downloadStatusCode: Int = 200,
     ) {
-        val prior = app.fixture.commandResponse
         val bytesUrl = app.fixture.server.url("/artifact-bytes/custom-file").toString()
-        app.fixture.commandResponse = { request ->
+        interceptCommands { request, prior ->
             when (request.requestUrl?.encodedPath) {
                 "/api/artifacts/catalog/${fixture.checklist.id}" ->
                     jsonResponse(
@@ -631,20 +609,17 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     private fun openChatFile(fixture: ChatFilePreviewFixture) {
         fixture.install()
         app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText(fixture.filename)
-        compose.onNodeWithText(fixture.filename).performClick()
+        clickAfter("Personal chat")
+        clickAfter(fixture.filename)
         awaitText(fixture.preview)
         awaitFileAction("Share file")
     }
 
     private fun openFile(title: String) {
         app.responseGate.countDown()
-        compose.waitUntilExactlyOneExists(hasTestTag("workspace_search_entry"), 10_000)
+        waitTag("workspace_search_entry")
         openArtifactsHub()
-        awaitText(title)
-        compose.onNodeWithText(title).performClick()
+        clickAfter(title)
     }
 
     private fun saveDestination(): Pair<File, Uri> {

@@ -1,20 +1,29 @@
 package ai.okou.android
 
+import android.app.Application
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Looper
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -38,6 +47,109 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertTrue
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+
+internal fun prepareTestApplicationPermissions(app: Application) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        // Robolectric does not auto-grant Core's signature self-permission on API < 33.
+        shadowOf(app)
+            .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+    }
+}
+
+internal interface ComposeRuleFixture {
+    val compose: ComposeTestRule
+}
+
+internal interface MainActivityComposeFixture : ComposeRuleFixture {
+    override val compose: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
+}
+
+internal fun ComposeRuleFixture.node(
+    matcher: SemanticsMatcher,
+    useUnmergedTree: Boolean = false,
+) = compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
+
+internal fun ComposeRuleFixture.tag(tag: String, useUnmergedTree: Boolean = false) =
+    compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
+
+internal fun ComposeRuleFixture.text(
+    label: String,
+    substring: Boolean = false,
+    useUnmergedTree: Boolean = false,
+) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+
+internal fun ComposeRuleFixture.desc(
+    label: String,
+    substring: Boolean = false,
+    useUnmergedTree: Boolean = false,
+) =
+    compose.onNodeWithContentDescription(
+        label,
+        substring = substring,
+        useUnmergedTree = useUnmergedTree,
+    )
+
+internal fun ComposeRuleFixture.advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
+
+internal fun ComposeRuleFixture.advanceFrame() = compose.mainClock.advanceTimeByFrame()
+
+internal fun ComposeRuleFixture.hasAny(matcher: SemanticsMatcher) =
+    compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+
+internal fun ComposeRuleFixture.waitExists(
+    matcher: SemanticsMatcher,
+    timeoutMillis: Long = 10_000,
+    useUnmergedTree: Boolean = false,
+) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis, useUnmergedTree = useUnmergedTree)
+
+internal fun ComposeRuleFixture.waitTag(tag: String, timeoutMillis: Long = 10_000) =
+    waitExists(hasTestTag(tag), timeoutMillis)
+
+internal fun ComposeRuleFixture.waitDesc(label: String, timeoutMillis: Long = 10_000) =
+    waitExists(hasContentDescription(label), timeoutMillis)
+
+internal fun ComposeRuleFixture.waitGone(
+    matcher: SemanticsMatcher,
+    timeoutMillis: Long = 10_000,
+) = compose.waitUntilDoesNotExist(matcher, timeoutMillis)
+
+internal fun ComposeRuleFixture.waitAny(
+    matcher: SemanticsMatcher,
+    timeoutMillis: Long = 10_000,
+) = compose.waitUntil(timeoutMillis) { hasAny(matcher) }
+
+internal fun ComposeRuleFixture.waitIdle(
+    timeoutMillis: Long = 10_000,
+    condition: () -> Boolean,
+) = compose.waitUntil(timeoutMillis) { compose.runOnIdle(condition) }
+
+internal fun ComposeRuleFixture.waitIdle(
+    description: String,
+    timeoutMillis: Long = 10_000,
+    condition: () -> Boolean,
+) = compose.waitUntil(description, timeoutMillis) { compose.runOnIdle(condition) }
+
+internal fun MainActivityComposeFixture.recreate() = compose.activityRule.scenario.recreate()
+
+internal fun MainActivityComposeFixture.str(@StringRes id: Int, vararg args: Any) =
+    compose.activity.getString(id, *args)
+
+internal fun testInputModeManager(
+    mode: () -> InputMode,
+    acceptRequests: (InputMode) -> Boolean = { it == mode() },
+): InputModeManager =
+    object : InputModeManager {
+        override val inputMode: InputMode
+            get() = mode()
+
+        override fun requestInputMode(inputMode: InputMode) = acceptRequests(inputMode)
+    }
+
+internal fun hasFindMatchCount(count: Int): SemanticsMatcher =
+    SemanticsMatcher.expectValue(
+        SemanticsProperties.StateDescription,
+        if (count == 1) "1 matching message" else "$count matching messages",
+    )
 
 internal object WorkspaceKeyboardInputModeManager : InputModeManager {
     override val inputMode = InputMode.Keyboard

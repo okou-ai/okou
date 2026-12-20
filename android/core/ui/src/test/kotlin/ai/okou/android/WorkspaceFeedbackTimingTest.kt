@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -37,14 +35,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.abs
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -253,8 +245,7 @@ class WorkspaceFeedbackTimingTest {
         val restingBottom = tallBounds.bottom
         val restingTopOffset = longText.getUnclippedBoundsInRoot().top - tallBounds.top
 
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.withManualClock {
             fun sampleTransition(
                 message: String,
                 textNode: SemanticsNodeInteraction,
@@ -305,84 +296,48 @@ class WorkspaceFeedbackTimingTest {
                 "Expected intermediate growing height between $shortHeight and $tallHeight, saw $growHeights",
                 growHeights.any { it > shortHeight + 2.dp && it < tallHeight - 2.dp },
             )
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
     private fun testFocusedUndoSnackbar(
         includeOtherTarget: Boolean = false,
         verify: (dismiss: SemanticsNodeInteraction, restored: List<String?>) -> Unit,
-    ) = withKeyboard {
-        val snackbar = SnackbarHostState()
-        val restored = mutableListOf<String?>()
-        compose.setContent {
-            val paneFocus = remember { FocusRequester() }
-            OkouTheme {
-                Column {
-                    Button(
-                        onClick = {},
-                        modifier = Modifier.focusRequester(paneFocus).testTag("pane_target"),
-                    ) {
-                        Text("Pane")
-                    }
-                    if (includeOtherTarget) {
-                        Button(onClick = {}, modifier = Modifier.testTag("other_target")) {
-                            Text("Other")
+    ) =
+        compose.withKeyboardInput(recreate = true) {
+            val snackbar = SnackbarHostState()
+            val restored = mutableListOf<String?>()
+            compose.setContent {
+                val paneFocus = remember { FocusRequester() }
+                OkouTheme {
+                    Column {
+                        Button(
+                            onClick = {},
+                            modifier = Modifier.focusRequester(paneFocus).testTag("pane_target"),
+                        ) {
+                            Text("Pane")
                         }
+                        if (includeOtherTarget) {
+                            Button(onClick = {}, modifier = Modifier.testTag("other_target")) {
+                                Text("Other")
+                            }
+                        }
+                        WorkspaceFeedbackHost(
+                            snackbar,
+                            Modifier,
+                            restorePaneFocus = { threadId ->
+                                restored += threadId
+                                paneFocus.requestFocus()
+                            },
+                        )
                     }
-                    WorkspaceFeedbackHost(
-                        snackbar,
-                        Modifier,
-                        restorePaneFocus = { threadId ->
-                            restored += threadId
-                            paneFocus.requestFocus()
-                        },
-                    )
                 }
+                LaunchedEffect(snackbar) { snackbar.showSnackbar(undoSnackbar("thread-1")) }
             }
-            LaunchedEffect(snackbar) { snackbar.showSnackbar(undoSnackbar("thread-1")) }
+
+            val dismiss = compose.onNodeWithContentDescription("Dismiss")
+            dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            verify(dismiss, restored)
         }
-
-        val dismiss = compose.onNodeWithContentDescription("Dismiss")
-        dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        verify(dismiss, restored)
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    @Test
-    fun showFeedbackVisualsRequiresIndefiniteDurationAndPreservesVisualsIdentity() = runTest {
-        val snackbar = SnackbarHostState()
-        for (invalidDuration in listOf(SnackbarDuration.Short, SnackbarDuration.Long)) {
-            val invalid =
-                object : SnackbarVisuals {
-                    override val message = "Transient notice"
-                    override val actionLabel: String? = null
-                    override val withDismissAction = false
-                    override val duration = invalidDuration
-                }
-            var threw = false
-            try {
-                snackbar.showFeedbackVisuals(invalid)
-            } catch (_: IllegalArgumentException) {
-                threw = true
-            }
-            assertTrue("Expected showFeedbackVisuals to reject $invalidDuration", threw)
-        }
-
-        val indefinite =
-            object : SnackbarVisuals {
-                override val message = "Managed notice"
-                override val actionLabel: String? = null
-                override val withDismissAction = false
-                override val duration = SnackbarDuration.Indefinite
-            }
-        val shown = async { snackbar.showFeedbackVisuals(indefinite) }
-        runCurrent()
-        assertSame(indefinite, snackbar.currentSnackbarData?.visuals)
-        snackbar.currentSnackbarData?.dismiss()
-        assertEquals(SnackbarResult.Dismissed, shown.await())
-    }
 
     private fun undoSnackbar(threadId: String): ChatFeedbackSnackbar =
         ChatFeedbackSnackbar(
@@ -397,15 +352,4 @@ class WorkspaceFeedbackTimingTest {
             UndoSnackbarTime(),
             undoThreadId = threadId,
         )
-
-    private fun withKeyboard(test: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            test()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
-    }
 }

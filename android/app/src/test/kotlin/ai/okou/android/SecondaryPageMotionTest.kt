@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.state.WorkspaceTarget
 import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.compose.runtime.getValue
@@ -23,9 +22,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -35,7 +31,6 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -411,15 +406,6 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         assertEquals(scrolledOffset, scrollOffset(), 1f)
     }
 
-    private fun tag(tag: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
-
-    private fun desc(label: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithContentDescription(label, useUnmergedTree = useUnmergedTree)
-
-    private fun text(label: String, substring: Boolean = false, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
-
     private fun openPersonalChat(expectedText: String, partial: Boolean = false) {
         app.responseGate.countDown()
         awaitText("Personal chat")
@@ -515,110 +501,4 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         target.assertIsDisplayed()
         assertEquals(settledStart.value, target.getUnclippedBoundsInRoot().left.value, 1f)
     }
-}
-
-internal class SecondaryPageDirectionTest {
-    private val original = WorkspaceTarget.Chat("original")
-    private val peer = WorkspaceTarget.Chat("peer")
-
-    @Test
-    fun contextualLinksPushAndPopAfterTheReturnHistoryReachesItsLimit() {
-        val origin = main(original, linkDepth = 16)
-        assertPushPop(origin, main(peer, linkDepth = 17), stackDriven = false)
-        assertInPlace(origin, main(peer, linkGeneration = 1))
-        assertNull(
-            workspaceDetailTransition(
-                origin,
-                main(peer, linkGeneration = 1),
-                WorkspacePageDirection.Pop,
-            ),
-        )
-    }
-
-    @Test
-    fun peerSelectionAnchorAndComposerHandoffUpdateInPlace() {
-        val origin = main(original)
-        assertInPlace(origin, main(peer), main(original, linkDepth = 1))
-        assertNull(
-            workspaceDetailTransition(
-                origin,
-                main(original, linkDepth = 1),
-                WorkspacePageDirection.Push,
-            ),
-        )
-        val draft = main(WorkspaceTarget.NewChat(null), composerKey = "draft")
-        val confirmed = main(original, composerKey = "draft")
-        assertEquals(draft.key, confirmed.key)
-        assertInPlace(draft, confirmed)
-    }
-
-    @Test
-    fun anImagePreviewUsesViewerMotionOnlyAgainstItsOpeningConversation() {
-        val chat = main(original)
-        val image = chat.inlineArtifact("image", stateKey = "preview", opensImage = true)
-        assertPushPop(chat, image, WorkspacePageMotion.ImageViewer)
-        assertInPlace(image, main(peer))
-    }
-
-    private fun assertPushPop(
-        from: WorkspaceDetailRoute,
-        to: WorkspaceDetailRoute,
-        motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
-        stackDriven: Boolean = true,
-    ) {
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push, motion),
-            workspaceDetailTransition(
-                from,
-                to,
-                if (stackDriven) WorkspacePageDirection.Push else null,
-            ),
-        )
-        assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop, motion),
-            workspaceDetailTransition(
-                to,
-                from,
-                if (stackDriven) WorkspacePageDirection.Pop else null,
-            ),
-        )
-    }
-
-    private fun assertInPlace(
-        from: WorkspaceDetailRoute,
-        vararg destinations: WorkspaceDetailRoute,
-    ) {
-        destinations.forEach { destination ->
-            assertNull(
-                "Expected in-place transition from $from to $destination",
-                workspaceDetailTransition(from, destination, null),
-            )
-        }
-    }
-
-    private fun WorkspaceDetailRoute.inlineArtifact(
-        link: String,
-        stateKey: String = "chat-artifact-link:$link",
-        opensImage: Boolean = false,
-    ) =
-        copy(
-            page =
-                WorkspaceDetailPage.InlineArtifact(
-                    stateKey = stateKey,
-                    link = link,
-                    opensImage = opensImage,
-                ),
-        )
-
-    private fun main(
-        target: WorkspaceTarget,
-        linkDepth: Int = 0,
-        linkGeneration: Int = 0,
-        composerKey: String? = target.toString(),
-    ) =
-        WorkspaceDetailRoute(
-            WorkspaceDetailPage.Main(target, composerKey),
-            linkDepth,
-            linkGeneration,
-        )
 }

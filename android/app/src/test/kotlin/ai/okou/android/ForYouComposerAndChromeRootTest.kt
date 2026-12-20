@@ -60,7 +60,7 @@ import org.robolectric.shadows.ShadowDialog
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
+internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Test
     fun directionCanSendAChatReferenceWithoutOtherText() {
         openDirection()

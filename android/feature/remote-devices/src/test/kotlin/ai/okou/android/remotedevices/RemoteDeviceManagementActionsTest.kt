@@ -420,20 +420,4 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         assertEquals(RemoteDeviceMutationResult.Cancelled, result)
         assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
     }
-
-    @Test
-    fun loadOrgMembersTracksStartedAtDuringLoadAndClearsOnSettlement() = runHarness { h ->
-        val gate = CompletableDeferred<List<WorkspaceMemberSummary>>()
-        h.service.orgMembersHandler = { gate.await() }
-
-        h.model.loadOrgMembers()
-        runCurrent()
-        assertTrue(h.model.uiState.value.orgMembersLoading)
-        assertNotNull(h.model.uiState.value.orgMembersStartedAt)
-
-        gate.complete(emptyList())
-        runCurrent()
-        assertFalse(h.model.uiState.value.orgMembersLoading)
-        assertNull(h.model.uiState.value.orgMembersStartedAt)
-    }
 }

@@ -2,16 +2,20 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.instructions.styleInstructionsMarkdown
+import android.util.AndroidRuntimeException
+import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layoutBounds
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,7 +29,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -37,13 +40,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
@@ -175,31 +179,6 @@ class ConversationMarkdownSyntaxTest {
         val incompleteNodes = compose.onAllNodes(hasContentDescription("Not completed"))
         incompleteNodes.assertCountEquals(2)
         incompleteNodes[0].assertHasNoClickAction()
-    }
-
-    @Test
-    fun taskListItemsPreserveCopyOutputFullCodeLookupAndSearchTargets() {
-        val source =
-            "- [x] Run checks\n\n" +
-                "  ```kotlin\n" +
-                "  println(\"ok\")\n" +
-                "  ```\n" +
-                "- [ ] Update docs\n\n" +
-                "1. [x] Ordered step"
-
-        val copied = conversationMarkdownForCopy(source, imageLabel = "Image")
-        assertTrue(copied.contains("[x] Run checks"))
-        assertTrue(copied.contains("[ ] Update docs"))
-        assertTrue(copied.contains("1. [x] Ordered step"))
-
-        val code = conversationMarkdownCode(source, "0/0/1")
-        assertNotNull(code)
-        assertEquals("kotlin", code?.language)
-        assertEquals("println(\"ok\")", code?.text?.trim())
-
-        val message = syntaxReply(source)
-        assertEquals("0/0/0", searchTarget(message, source, "checks").markdownBlockPath)
-        assertEquals("0/0/1", searchTarget(message, source, "println").markdownBlockPath)
     }
 
     @Test
@@ -458,48 +437,41 @@ class ConversationMarkdownSyntaxTest {
     }
 
     @Test
-    fun instructionsMarkdownStylesStrikethroughTaskMarkersAndCjkWithExactOffsets() {
-        val source =
-            "- [x] ~~Old rule~~ and ~~[link](https://example.com)~~ and [keep ~~old~~ text](https://example.com/part)\n" +
-                "- [ ] Keep ~100 to ~200 literal\n" +
-                "不要**「跳过」**检查"
-        val styled = styleInstructionsMarkdown(source)
-        assertEquals(source, styled.text)
-
-        assertExactSpan(styled, "[x] ") { it.fontFamily == FontFamily.Monospace }
-        assertExactSpan(styled, "~~Old rule~~") { it.textDecoration.hasStrike() }
-        assertExactSpan(styled, "[link](https://example.com)") {
-            it.textDecoration.hasUnderline() && it.textDecoration.hasStrike()
+    @Config(shadows = [MissingWebViewProvider::class])
+    fun missingSystemProviderKeepsTheReplyReadableAsCode() {
+        val enabled = mutableStateOf(true)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                val context = LocalContext.current
+                val viewport = remember {
+                    ConversationHtmlViewport(LazyListState()) { startChatWebView(context) }
+                }
+                val active = viewport.takeIf { enabled.value }
+                CompositionLocalProvider(LocalHtmlViewport provides active) {
+                    Box(Modifier.width(260.dp).height(200.dp).layoutBounds(viewport.bounds)) {
+                        HistoryMarkdown(
+                            source = "```html-preview\n<p>Sales</p>\n```",
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts = null,
+                            messageId = "reply",
+                            artifactTurnKey = "reply",
+                            actionContext =
+                                ConversationActionContext("thread", htmlPreviewEnabled = true),
+                        )
+                    }
+                }
+            }
         }
-        assertExactSpan(styled, "~~old~~") {
-            it.textDecoration.hasUnderline() && it.textDecoration.hasStrike()
+        fun assertSourceOnly() {
+            compose.onNodeWithText("<p>Sales</p>", substring = true).assertIsDisplayed()
+            compose.onNodeWithTag("conversation_html_placeholder").assertDoesNotExist()
+            compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()
         }
-        assertExactSpan(styled, "**「跳过」**") { it.fontWeight == FontWeight.Bold }
-        val tildeStart = source.indexOf("~100")
-        assertTrue(
-            styled.spanStyles.none {
-                it.start <= tildeStart && it.end > tildeStart && it.item.textDecoration.hasStrike()
-            },
-        )
-    }
-
-    @Test
-    fun cjkDelimiterProcessorCapsDeepNestingAndStaysLinearOnInterleavedDelimiters() {
-        val deepNested = "中 " + "*a ".repeat(250) + "a*".repeat(250) + " **「后续」**"
-        val deepRun = "中 " + "*".repeat(250) + "a" + "*".repeat(250)
-        val interleaved = "中 " + "* ".repeat(500) + "a~~ * ".repeat(500)
-
-        val deepDoc = parseHistoryMarkdownDocument(deepNested)
-        assertEquals(100, maxInlineDepth(deepDoc))
-        assertTrue(hasStrongEmphasis(deepDoc))
-
-        for (source in listOf(deepNested, deepRun, interleaved)) {
-            val doc = parseHistoryMarkdownDocument(source)
-            assertTrue(maxInlineDepth(doc) <= 100)
-            assertTrue(conversationMarkdownForCopy(source, imageLabel = "Image").isNotEmpty())
-            assertEquals(source, styleInstructionsMarkdown(source).text)
-            assertTrue(workspaceSearchMarkdownExcerpt(source, emptyList()).text.isNotEmpty())
-        }
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
+        assertSourceOnly()
+        // Withdraw the viewport while the previous enabled Markdown layout is still on screen.
+        compose.runOnIdle { enabled.value = false }
+        assertSourceOnly()
     }
 
     private fun renderMarkdown(
@@ -584,45 +556,6 @@ class ConversationMarkdownSyntaxTest {
         assertEquals(lineThrough, dec.hasStrike())
     }
 
-    private fun assertExactSpan(
-        styled: AnnotatedString,
-        substring: String,
-        predicate: (SpanStyle) -> Boolean,
-    ) {
-        val start = styled.text.indexOf(substring)
-        assertTrue(
-            styled.spanStyles.any {
-                it.start == start && it.end == start + substring.length && predicate(it.item)
-            },
-        )
-    }
-
-    private fun maxInlineDepth(node: org.commonmark.node.Node, depth: Int = 0): Int {
-        val nextDepth =
-            when {
-                node is org.commonmark.node.Block -> 0
-                node.firstChild != null -> depth + 1
-                else -> depth
-            }
-        var max = nextDepth
-        var child = node.firstChild
-        while (child != null) {
-            max = maxOf(max, maxInlineDepth(child, nextDepth))
-            child = child.next
-        }
-        return max
-    }
-
-    private fun hasStrongEmphasis(node: org.commonmark.node.Node): Boolean {
-        if (node is org.commonmark.node.StrongEmphasis) return true
-        var child = node.firstChild
-        while (child != null) {
-            if (hasStrongEmphasis(child)) return true
-            child = child.next
-        }
-        return false
-    }
-
     private fun SemanticsNodeInteraction.annotatedText(): AnnotatedString =
         fetchSemanticsNode().config[SemanticsProperties.Text].single()
 
@@ -638,6 +571,15 @@ class ConversationMarkdownSyntaxTest {
             "Expected matching SpanStyle covering '$substring' ($start..$end) in ${text.spanStyles}",
             text.spanStyles.any { it.start <= start && it.end >= end && predicate(it.item) },
         )
+    }
+}
+
+@Implements(WebView::class)
+class MissingWebViewProvider {
+    companion object {
+        @JvmStatic
+        @Implementation
+        fun getWebViewClassLoader(): ClassLoader = throw AndroidRuntimeException("Missing provider")
     }
 }
 

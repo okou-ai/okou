@@ -42,6 +42,7 @@ import java.net.SocketTimeoutException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -51,9 +52,11 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -63,12 +66,17 @@ import org.junit.Test
 private const val WORKFLOW_TEST_DATE = "2026-04-01T12:00:00.000Z"
 
 internal abstract class WorkflowModelTestFixture {
-    protected fun check(
+    protected class AuthState {
+        var authorized = true
+        val failures = mutableListOf<Exception>()
+    }
+
+    protected fun workflowTest(
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
         immediate: Boolean = false,
         afterClear: (Service) -> Unit = {},
-        action: suspend TestScope.(Service, WorkflowModel) -> Unit,
+        action: suspend WorkflowTestScope.() -> Unit,
     ) = runTest {
         Dispatchers.setMain(
             if (immediate) UnconfinedTestDispatcher(testScheduler)
@@ -94,7 +102,7 @@ internal abstract class WorkflowModelTestFixture {
         try {
             try {
                 model.foregroundChanged(true)
-                action(service, model)
+                WorkflowTestScope(this, service, model).action()
             } finally {
                 try {
                     store.clear()
@@ -111,46 +119,24 @@ internal abstract class WorkflowModelTestFixture {
         }
     }
 
-    protected fun workflowTest(action: suspend WorkflowTestScope.() -> Unit) =
-        check { service, model ->
-            WorkflowTestScope(this, service, model).action()
-        }
-
-    protected fun TestScope.advance(ms: Long) {
-        advanceTimeBy(ms)
-        runCurrent()
-    }
-
-    protected fun TestScope.reforeground(model: WorkflowModel) {
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
-    }
-
-    protected fun TestScope.reopen(model: WorkflowModel) {
-        model.visibilityChanged(false)
-        model.visibilityChanged(true)
-        runCurrent()
-    }
-
-    protected fun TestScope.openWorkflow(
-        model: WorkflowModel,
-        id: String,
-        tab: WorkflowTab? = null,
+    protected fun workflowTestWithAuth(
+        immediate: Boolean = false,
+        afterClear: (Service) -> Unit = {},
+        action: suspend WorkflowTestScope.(AuthState) -> Unit,
     ) {
-        if (tab != null) model.select(id, tab) else model.select(id)
-        model.visibilityChanged(true)
-        runCurrent()
+        val auth = AuthState()
+        workflowTest(
+            authorized = { auth.authorized },
+            onSessionFailure = {
+                auth.authorized = false
+                auth.failures += it
+            },
+            immediate = immediate,
+            afterClear = afterClear,
+        ) {
+            action(auth)
+        }
     }
-
-    protected fun TestScope.editAndSave(model: WorkflowModel, edit: WorkflowEdit) {
-        model.edit(edit)
-        model.save(edit)
-        runCurrent()
-    }
-
-    protected fun WorkflowModel.editableInstructions() =
-        checkNotNull(state.value.detail).editableInstructions()
 
     protected fun networkError(message: String = "Offline") =
         ApiFailure.Network(IOException(message))
@@ -196,7 +182,10 @@ internal abstract class WorkflowModelTestFixture {
 
         fun advanceTimeBy(ms: Long) = scope.advanceTimeBy(ms)
 
-        fun advance(ms: Long) = scope.advance(ms)
+        fun advance(ms: Long) {
+            scope.advanceTimeBy(ms)
+            scope.runCurrent()
+        }
 
         private inline fun act(block: () -> Unit) {
             block()
@@ -207,18 +196,42 @@ internal abstract class WorkflowModelTestFixture {
 
         fun openSearch() = act { model.searchVisibilityChanged(true) }
 
-        fun reforeground() = scope.reforeground(model)
+        fun showChat(threadId: String?) = act { model.showChatAutomations(threadId) }
 
-        fun reopen() = scope.reopen(model)
+        fun reforeground() = act {
+            model.foregroundChanged(false)
+            model.foregroundChanged(true)
+        }
 
-        fun openWorkflow(id: String = workflowId, tab: WorkflowTab? = null) =
-            scope.openWorkflow(model, id, tab)
+        fun reopen() = act {
+            model.visibilityChanged(false)
+            model.visibilityChanged(true)
+        }
+
+        fun reauthReopen(auth: AuthState) = act {
+            model.visibilityChanged(false)
+            auth.authorized = true
+            model.visibilityChanged(true)
+        }
+
+        fun openWorkflow(id: String = workflowId, tab: WorkflowTab? = null) = act {
+            if (tab != null) model.select(id, tab) else model.select(id)
+            model.visibilityChanged(true)
+        }
+
+        fun openDetail(id: String = workflowId, tab: WorkflowTab? = null) {
+            model.visibilityChanged(true)
+            selectAndRun(id, tab)
+        }
 
         fun selectAndRun(id: String? = workflowId, tab: WorkflowTab? = null) = act {
             if (tab != null) model.select(id, tab) else model.select(id)
         }
 
-        fun editAndSave(edit: WorkflowEdit) = scope.editAndSave(model, edit)
+        fun editAndSave(edit: WorkflowEdit) = act {
+            model.edit(edit)
+            model.save(edit)
+        }
 
         fun saveAndRun(edit: WorkflowEdit) = act { model.save(edit) }
 
@@ -228,9 +241,13 @@ internal abstract class WorkflowModelTestFixture {
             val _ = deferred.complete(value)
         }
 
+        fun failAndRun(deferred: CompletableDeferred<*>, error: Throwable) = act {
+            val _ = deferred.completeExceptionally(error)
+        }
+
         fun release(deferred: CompletableDeferred<Unit>) = completeAndRun(deferred, Unit)
 
-        fun editableInstructions() = model.editableInstructions()
+        fun editableInstructions() = checkNotNull(ui.detail).editableInstructions()
 
         fun instructionDraft() = ui.editor as WorkflowEdit.Instructions
 
@@ -243,6 +260,29 @@ internal abstract class WorkflowModelTestFixture {
             assertEquals(refreshing, ui.catalogRefreshing)
             if (failed) assertTrue(ui.catalogFailure is WorkflowReadFailure.Failed)
             else assertNull(ui.catalogFailure)
+        }
+
+        fun assertSnapshots(present: Boolean) {
+            for ((name, value) in
+                listOf(
+                    "catalog" to ui.catalog,
+                    "rules" to ui.rules,
+                    "connections" to ui.connections,
+                    "detail" to ui.detail,
+                )) {
+                if (present) assertNotNull(name, value) else assertNull(name, value)
+            }
+        }
+
+        fun assertColdDetail() {
+            assertNull(ui.detail)
+            assertNotNull(ui.detailReadStart)
+        }
+
+        fun assertWriteEvicted() {
+            assertFalse(ui.writing)
+            assertNull(ui.editing)
+            assertNull(ui.detail)
         }
 
         fun assertDisablingToggle(id: String, phase: WorkflowTogglePhase) =
@@ -263,7 +303,7 @@ internal abstract class WorkflowModelTestFixture {
         }
     }
 
-    protected class Service : WorkflowOperations {
+    internal class Service : WorkflowOperations {
         val summary =
             WorkflowSummary(
                 id = "a1111111-1111-4111-8111-111111111111",
@@ -279,26 +319,13 @@ internal abstract class WorkflowModelTestFixture {
                 importSource = null,
             )
         var detail =
-            WorkflowDetail(
+            testWorkflowDetail(
                 id = summary.id,
                 name = summary.name,
                 displayName = summary.displayName,
-                description = null,
-                visibility = WorkflowDetailVisibility.PRIVATE,
                 ownerUserId = summary.ownerUserId,
                 createdAt = WORKFLOW_TEST_DATE,
-                canManage = true,
                 canPublish = true,
-                official = null,
-                importSource = null,
-                createdByUserId = summary.ownerUserId,
-                updatedByUserId = summary.ownerUserId,
-                updatedAt = WORKFLOW_TEST_DATE,
-                instruction = null,
-                files = null,
-                recap = null,
-                fileContents = null,
-                automations = emptyList(),
             )
         var catalogRead: suspend () -> List<WorkflowSummary> = { listOf(summary) }
         var detailRead: suspend (String) -> WorkflowDetail = { detail }
@@ -368,10 +395,16 @@ internal abstract class WorkflowModelTestFixture {
         fun automationItem(rule: WorkflowAutomation, workflow: WorkflowSummary = summary) =
             WorkspaceWorkflowAutomationsItem(workflow, rule)
 
-        fun setSingleRule(rule: WorkflowAutomation) {
+        fun setSingleRule(rule: WorkflowAutomation, connections: Set<String>? = null) {
             detail = detail.copy(automations = listOf(rule))
             rulesRead = { listOf(automationItem(rule)) }
+            if (connections != null) connectionsRead = { connections }
         }
+
+        fun holdSave() =
+            CompletableDeferred<WorkflowDetail>().also { deferred ->
+                updateInstructions = { _, _ -> deferred.await() }
+            }
 
         override suspend fun composerWorkflows() = error("unused")
 
@@ -1038,22 +1071,20 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun firstCatalogReadRemovesRevokedChatGroupsDespiteAnOlderRefresh() = check { service, model ->
+    fun firstCatalogReadRemovesRevokedChatGroupsDespiteAnOlderRefresh() = workflowTest {
         val system = service.systemRule()
         val initial = listOf(service.boundRule(), system)
         service.chatRead = { initial }
-        model.showChatAutomations("one")
-        runCurrent()
+        showChat("one")
         val stale = CompletableDeferred<List<WorkflowAutomation>>()
         service.chatRead = { stale.await() }
         model.invalidateChatAutomations("one")
         runCurrent()
         service.chatRead = { throw networkError() }
         service.catalogRead = { emptyList() }
-        model.searchVisibilityChanged(true)
-        runCurrent()
+        openSearch()
         assertEquals(listOf(system), model.chatAutomations.value.rules)
-        stale.complete(initial)
+        val _ = stale.complete(initial)
         advance(6_001)
         assertEquals(listOf(system), model.chatAutomations.value.rules)
         model.showChatAutomations(null)
@@ -1062,26 +1093,24 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun runDeliveredElsewhereRemovesItsWorkflowEvenAfterLeavingTheChat() = check { service, model ->
+    fun runDeliveredElsewhereRemovesItsWorkflowEvenAfterLeavingTheChat() = workflowTest {
         val rule = service.boundRule()
         val system = service.systemRule()
         val receipt = CompletableDeferred<WorkflowRunResponse>()
         service.chatRead = { listOf(rule, rule.copy(id = "sibling"), system) }
         service.manualRun = { receipt.await() }
-        model.showChatAutomations("one")
-        runCurrent()
+        showChat("one")
         model.runChatAutomation("one", rule.id)
         runCurrent()
         model.showChatAutomations(null)
-        receipt.complete(WorkflowRunResponse("two", null))
-        runCurrent()
+        completeAndRun(receipt, WorkflowRunResponse("two", null))
         service.chatRead = { throw networkError() }
         model.showChatAutomations("one")
         assertEquals(listOf(system), model.chatAutomations.value.rules)
     }
 
     @Test
-    fun lostChatAccessClearsRulesAndOfficialRulesCannotRun() = check { service, model ->
+    fun lostChatAccessClearsRulesAndOfficialRulesCannotRun() = workflowTest {
         val rule = service.systemRule()
         var submitted = false
         service.chatRead = { listOf(rule) }
@@ -1089,8 +1118,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
             submitted = true
             WorkflowRunResponse("one", null)
         }
-        model.showChatAutomations("one")
-        runCurrent()
+        showChat("one")
         model.runChatAutomation("one", rule.id)
         runCurrent()
         assertFalse(submitted)
@@ -1102,7 +1130,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun snapshotsAreChatScopedAndExpireOnReentry() = check { service, model ->
+    fun snapshotsAreChatScopedAndExpireOnReentry() = workflowTest {
         val rule = service.boundRule()
         var reads = 0
         service.chatRead = { id ->
@@ -1112,8 +1140,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         runCurrent()
         assertEquals(0, reads)
         model.showChatAutomations("one")
-        model.showChatAutomations("one")
-        runCurrent()
+        showChat("one")
         assertEquals(1, reads)
         val state = model.chatAutomations
         assertEquals(listOf(rule), state.value.rules)
@@ -1135,11 +1162,10 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun refreshRetainsConfirmedRulesUntilAccessIsLost() = check { service, model ->
+    fun refreshRetainsConfirmedRulesUntilAccessIsLost() = workflowTest {
         val rule = service.boundRule()
         service.chatRead = { listOf(rule) }
-        model.showChatAutomations("one")
-        runCurrent()
+        showChat("one")
         val state = model.chatAutomations
         service.chatRead = { throw networkError() }
         model.invalidateChatAutomations("one")
@@ -1157,7 +1183,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun pausedRuleQueuesOnceAcrossVisitsAndDoesNotChangeSchedule() = check { service, model ->
+    fun pausedRuleQueuesOnceAcrossVisitsAndDoesNotChangeSchedule() = workflowTest {
         val rule = service.boundRule().paused()
         val receipt = CompletableDeferred<WorkflowRunResponse>()
         val submitted = mutableListOf<String>()
@@ -1166,15 +1192,13 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
             submitted.add(it)
             receipt.await()
         }
-        model.showChatAutomations("one")
-        runCurrent()
+        showChat("one")
         model.runChatAutomation("other", rule.id)
         model.runChatAutomation("one", "unknown")
         model.runChatAutomation("one", rule.id)
         model.runChatAutomation("one", rule.id)
         model.showChatAutomations(null)
-        model.showChatAutomations("one")
-        runCurrent()
+        showChat("one")
         model.runChatAutomation("one", rule.id)
         assertEquals(setOf(rule.id), model.chatAutomations.value.pending)
         assertTrue(receipt.complete(WorkflowRunResponse("one", null)))
@@ -1187,52 +1211,49 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun rejectedRunsKeepReadableRulesAndFailuresTakePriorityOverQueueReceipts() =
-        check { service, model ->
-            val first = service.boundRule()
-            val second = first.copy(id = "second")
-            val third = first.copy(id = "third")
-            val rules = listOf(first, second, third)
-            service.chatRead = { rules }
-            service.manualRun = {
-                when (it) {
-                    first.id -> throw httpError(403)
-                    second.id -> WorkflowRunResponse("one", null)
-                    else -> throw httpError(409)
-                }
+    fun rejectedRunsKeepReadableRulesAndFailuresTakePriorityOverQueueReceipts() = workflowTest {
+        val first = service.boundRule()
+        val second = first.copy(id = "second")
+        val third = first.copy(id = "third")
+        val rules = listOf(first, second, third)
+        service.chatRead = { rules }
+        service.manualRun = {
+            when (it) {
+                first.id -> throw httpError(403)
+                second.id -> WorkflowRunResponse("one", null)
+                else -> throw httpError(409)
             }
-            model.showChatAutomations("one")
-            runCurrent()
-            val state = model.chatAutomations
-            service.chatRead = { throw networkError() }
-            rules.forEach { model.runChatAutomation("one", it.id) }
-            runCurrent()
-            assertTrue(state.value.pending.isEmpty())
-            assertEquals(rules, state.value.rules)
-            val denied = checkNotNull(state.value.outcome)
-            assertEquals(ChatRunOutcome.Rejected, denied.value)
-            model.clearChatRunOutcome(denied)
-            val conflict = checkNotNull(state.value.outcome)
-            assertEquals(ChatRunOutcome.Rejected, conflict.value)
-            model.clearChatRunOutcome(conflict)
-            assertEquals(ChatRunOutcome.Queued, state.value.outcome?.value)
-            advance(6_001)
-            assertTrue(state.value.failure is WorkflowReadFailure.Failed)
-            assertEquals(rules, state.value.rules)
-            model.showChatAutomations(null)
-            model.showChatAutomations("one")
-            assertNull(state.value.outcome)
-            assertEquals(rules, state.value.rules)
         }
+        showChat("one")
+        val state = model.chatAutomations
+        service.chatRead = { throw networkError() }
+        rules.forEach { model.runChatAutomation("one", it.id) }
+        runCurrent()
+        assertTrue(state.value.pending.isEmpty())
+        assertEquals(rules, state.value.rules)
+        val denied = checkNotNull(state.value.outcome)
+        assertEquals(ChatRunOutcome.Rejected, denied.value)
+        model.clearChatRunOutcome(denied)
+        val conflict = checkNotNull(state.value.outcome)
+        assertEquals(ChatRunOutcome.Rejected, conflict.value)
+        model.clearChatRunOutcome(conflict)
+        assertEquals(ChatRunOutcome.Queued, state.value.outcome?.value)
+        advance(6_001)
+        assertTrue(state.value.failure is WorkflowReadFailure.Failed)
+        assertEquals(rules, state.value.rules)
+        model.showChatAutomations(null)
+        model.showChatAutomations("one")
+        assertNull(state.value.outcome)
+        assertEquals(rules, state.value.rules)
+    }
 
     @Test
-    fun missingRunTargetRemovesOnlyThatRuleFromThePageAndCache() = check { service, model ->
+    fun missingRunTargetRemovesOnlyThatRuleFromThePageAndCache() = workflowTest {
         val missing = service.boundRule()
         val remaining = missing.copy(id = "remaining")
         service.chatRead = { listOf(missing, remaining) }
         service.manualRun = { throw httpError(404) }
-        model.showChatAutomations("one")
-        runCurrent()
+        showChat("one")
         service.chatRead = { throw networkError() }
         model.runChatAutomation("one", missing.id)
         advance(6_001)
@@ -1244,7 +1265,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun lostRunResponseIsNeverResubmittedAndConflictsAreRejected() = check { service, model ->
+    fun lostRunResponseIsNeverResubmittedAndConflictsAreRejected() = workflowTest {
         val rule = service.boundRule()
         var attempts = 0
         service.chatRead = { listOf(rule) }
@@ -1252,8 +1273,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
             if (++attempts == 1) throw networkError("Lost response")
             throw httpError(409)
         }
-        model.showChatAutomations("one")
-        runCurrent()
+        showChat("one")
         model.runChatAutomation("one", rule.id)
         advance(10_000)
         assertEquals(1, attempts)
@@ -1944,6 +1964,60 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
         val opened = checkNotNull(created.editableRule("UTC"))
         assertRecordedAndRestored(opened.copy(value = opened.value.copy(subject = "Launch")))
     }
+
+    private object TestOrigin : WorkflowDraftOrigin
+
+    private fun WorkflowModel.startDraft(id: String?, prefill: suspend () -> Boolean) =
+        startDraftHandoff(
+            id,
+            TestOrigin,
+            WorkflowTab.Automations,
+            draftReturn = null,
+            prefill = prefill,
+        )
+
+    @Test
+    fun completionWaitsForAConsumerAndCanOnlyBeTakenOnce() = workflowTest {
+        val response = CompletableDeferred<Boolean>()
+        assertTrue(model.startDraft(workflowId) { response.await() })
+        val pending = checkNotNull(model.draftHandoff.value)
+        assertNull(model.consumeDraftHandoff(pending.requestId))
+        assertFalse(model.startDraft(workflowId) { error("Duplicate draft handoff") })
+
+        model.foregroundChanged(false)
+        completeAndRun(response, true)
+        model.foregroundChanged(true)
+
+        val result = model.consumeDraftHandoff(pending.requestId)
+        assertEquals(pending.copy(outcome = WorkflowDraftOutcome.Ready), result)
+        assertNull(model.consumeDraftHandoff(pending.requestId))
+    }
+
+    @Test
+    fun cancelledCompletionCannotReplaceTheNextHandoff() = workflowTest {
+        val response = CompletableDeferred<Boolean>()
+        assertTrue(
+            model.startDraft(workflowId) { withContext(NonCancellable) { response.await() } },
+        )
+        val cancelled = checkNotNull(model.draftHandoff.value)
+        runCurrent()
+        val failure =
+            try {
+                assertEquals(cancelled, model.cancelDraftHandoff())
+                assertNull(model.draftHandoff.value)
+                assertTrue(model.startDraft(null) { false })
+                runCurrent()
+                checkNotNull(model.draftHandoff.value)
+            } finally {
+                completeAndRun(response, true)
+            }
+        assertNotEquals(cancelled.requestId, failure.requestId)
+        assertNull(model.consumeDraftHandoff(cancelled.requestId))
+        assertEquals(
+            WorkflowDraftOutcome.Failed,
+            model.consumeDraftHandoff(failure.requestId)?.outcome,
+        )
+    }
 }
 
 internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
@@ -2179,4 +2253,216 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         toggleAndRun(paused)
         assertEquals(1, timeoutAttempts)
     }
+
+    @Test
+    fun invalidatedOpenDetailUpdatesInPlaceAndColdReloadsOnReentry() = workflowTest {
+        val rule = service.weeklyRule()
+        service.setSingleRule(rule)
+        service.toggle = { _, _ -> throw networkError("response lost") }
+        openDetail(workflowId, WorkflowTab.Automations)
+        assertNotNull(ui.detail)
+        assertEquals(1, service.detailReads)
+        val heldDetail = service.holdDetail()
+        toggleAndRun(rule)
+        assertNotNull(ui.detail)
+        val renamed = service.summary.copy(displayName = "Updated release review")
+        val disabledRule = rule.copy(enabled = false)
+        service.catalogRead = { listOf(renamed) }
+        service.rulesRead = { listOf(service.automationItem(disabledRule, renamed)) }
+        model.visibilityChanged(false, retainCurrentVisit = true)
+        model.visibilityChanged(true, retainCurrentVisit = true)
+        runCurrent()
+        assertEquals("Updated release review", ui.detail?.displayName)
+        assertFalse(automations?.single()?.enabled ?: true)
+        selectAndRun(null)
+        selectAndRun(workflowId, WorkflowTab.Automations)
+        assertColdDetail()
+        completeAndRun(
+            heldDetail,
+            service.detail.copy(
+                displayName = renamed.displayName,
+                automations = listOf(disabledRule),
+            ),
+        )
+        assertEquals("Updated release review", ui.detail?.displayName)
+        assertNull(ui.detailReadStart)
+    }
+
+    @Test
+    fun unauthorizedReadsAndWritesEvictWorkflowSnapshotsAndReportAfterDeselect() =
+        workflowTestWithAuth { auth ->
+            val rule = service.weeklyRule()
+            service.setSingleRule(rule, connections = setOf("gmail"))
+            openDetail(workflowId, WorkflowTab.Automations)
+            assertSnapshots(present = true)
+            model.searchVisibilityChanged(true)
+            service.rulesRead = { throw httpError(401) }
+            model.select(null)
+            reforeground()
+            assertEquals(1, auth.failures.size)
+            assertEquals(401, (auth.failures.single() as? ApiFailure.Http)?.status)
+            assertSnapshots(present = false)
+            val heldCatalog = service.holdCatalog()
+            val heldRules = service.holdRules()
+            val heldConnections = service.holdConnections()
+            val heldDetail = service.holdDetail()
+            reauthReopen(auth)
+            assertNull(ui.catalog)
+            assertNotNull(ui.catalogStartedAt)
+            assertNull(ui.rules)
+            assertNull(ui.connections)
+            selectAndRun(workflowId, WorkflowTab.Automations)
+            assertNull(ui.detail)
+            failAndRun(heldCatalog, httpError(401))
+            assertNull(ui.catalogStartedAt)
+            assertNull(ui.detailReadStart)
+            assertEquals(2, auth.failures.size)
+            auth.authorized = true
+            completeAndRun(heldRules, listOf(service.automationItem(rule)))
+            assertNull(ui.rules)
+            val reloadedCatalog = service.holdCatalog()
+            model.searchVisibilityChanged(false)
+            reopen()
+            val _ = reloadedCatalog.complete(summaryList)
+            val _ = heldConnections.complete(setOf("gmail"))
+            val _ = heldDetail.complete(service.detail)
+            selectAndRun(null)
+            selectAndRun(workflowId, WorkflowTab.Automations)
+            assertNotNull(ui.catalog)
+            assertNotNull(ui.detail)
+            val heldSave = service.holdSave()
+            editAndSave(editableInstructions().withInstruction("Updated"))
+            assertTrue(ui.writing)
+            assertNotNull(ui.editing)
+            failAndRun(heldSave, ApiFailure.Unauthenticated())
+            assertEquals(3, auth.failures.size)
+            assertTrue(auth.failures.last() is ApiFailure.Unauthenticated)
+            assertWriteEvicted()
+            val nextCatalog = service.holdCatalog()
+            val nextDetail = service.holdDetail()
+            reauthReopen(auth)
+            assertNull(ui.catalog)
+            assertNotNull(ui.catalogStartedAt)
+            selectAndRun(workflowId, WorkflowTab.Automations)
+            assertColdDetail()
+            val _ = nextCatalog.complete(summaryList)
+            completeAndRun(nextDetail, service.detail)
+            assertNotNull(ui.catalog)
+            assertNotNull(ui.detail)
+            val heldToggle = CompletableDeferred<WorkflowAutomation>()
+            service.toggle = { _, _ -> heldToggle.await() }
+            toggleAndRun(rule)
+            assertTrue(ui.writing)
+            model.select(null)
+            failAndRun(heldToggle, httpError(401))
+            assertEquals(4, auth.failures.size)
+            assertFalse(ui.writing)
+            assertTrue(ui.toggles.isEmpty())
+            assertNull(ui.catalog)
+        }
+
+    @Test
+    fun siblingRead401CancelsInFlightWriteAndImmediate401ClearsReadMarks() {
+        val heldSave = CompletableDeferred<WorkflowDetail>()
+        workflowTestWithAuth(
+            afterClear = {
+                val _ = heldSave.complete(it.detail)
+            },
+        ) { auth ->
+            service.setSingleRule(service.weeklyRule(), connections = setOf("gmail"))
+            openDetail(workflowId, WorkflowTab.Automations)
+            assertNotNull(ui.detail)
+            val heldConnections = service.holdConnections()
+            reforeground()
+            service.updateInstructions = { _, _ ->
+                withContext(NonCancellable) { heldSave.await() }
+            }
+            val edited = editableInstructions().withInstruction("Pending edit")
+            editAndSave(edited)
+            assertTrue(ui.writing)
+            assertNotNull(ui.editing)
+            failAndRun(heldConnections, httpError(401))
+            assertFalse(auth.authorized)
+            assertEquals(1, auth.failures.size)
+            assertWriteEvicted()
+            assertNull(ui.catalog)
+            auth.authorized = true
+            service.connectionsRead = { setOf("gmail") }
+            reforeground()
+            val replacementSave = service.holdSave()
+            editAndSave(edited)
+            assertTrue(ui.writing)
+            completeAndRun(heldSave, service.detail.copy(displayName = "Stale post-401 save"))
+            assertEquals(service.detail.displayName, ui.detail?.displayName)
+            assertTrue(ui.writing)
+            completeAndRun(replacementSave, service.detail.copy(displayName = "New save"))
+            assertEquals("New save", ui.detail?.displayName)
+            assertFalse(ui.writing)
+        }
+        workflowTestWithAuth(immediate = true) { auth ->
+            service.catalogRead = { throw httpError(401) }
+            model.visibilityChanged(true)
+            assertFalse(auth.authorized)
+            assertNull(ui.catalog)
+            assertNull(ui.catalogStartedAt)
+            service.catalogRead = { summaryList }
+            model.visibilityChanged(false)
+            auth.authorized = true
+            model.visibilityChanged(true)
+            assertEquals(catalogList, ui.catalog)
+        }
+    }
+
+    @Test
+    fun changingSelectionDuringInFlightSaveUpdatesDirectoryAndCachesOrEvictsOnFailure() =
+        workflowTest {
+            val secondSummary =
+                service.summary.copy(
+                    id = "b2222222-2222-4222-8222-222222222222",
+                    name = "daily-audit",
+                    displayName = "Daily audit",
+                )
+            val secondDetail =
+                service.detail.copy(
+                    id = secondSummary.id,
+                    name = secondSummary.name,
+                    displayName = secondSummary.displayName,
+                )
+            service.catalogRead = { listOf(service.summary, secondSummary) }
+            service.detailRead = { if (it == secondDetail.id) secondDetail else service.detail }
+            openDetail(workflowId)
+            assertEquals("Release review", ui.detail?.displayName)
+            val heldSave = service.holdSave()
+            val edit =
+                editableInstructions().let {
+                    it.copy(value = it.value.copy(title = "Renamed release review"))
+                }
+            editAndSave(edit)
+            assertTrue(ui.writing)
+            selectAndRun(secondSummary.id)
+            val confirmedFirst =
+                service.detail.copy(
+                    displayName = "Renamed release review",
+                    instruction = edit.value.instruction,
+                )
+            service.detail = confirmedFirst
+            completeAndRun(heldSave, confirmedFirst)
+            assertEquals(secondSummary.id, ui.detail?.id)
+            assertEquals(
+                "Renamed release review",
+                ui.catalog?.first { it.id == workflowId }?.displayName,
+            )
+            model.select(workflowId)
+            assertEquals("Renamed release review", ui.detail?.displayName)
+            runCurrent()
+            val failingSave = service.holdSave()
+            editAndSave(editableInstructions().withInstruction("Uncertain edit"))
+            model.select(null)
+            failAndRun(failingSave, networkError("lost response"))
+            val heldReload = service.holdDetail()
+            selectAndRun(workflowId)
+            assertColdDetail()
+            completeAndRun(heldReload, confirmedFirst)
+            assertEquals("Renamed release review", ui.detail?.displayName)
+        }
 }

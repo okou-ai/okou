@@ -9,12 +9,9 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.settings.WorkspaceBillingSummary
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -88,22 +85,17 @@ class ConversationHandoffTest {
         onPlanChanged: () -> Unit = {},
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         block: suspend Env.() -> Unit,
-    ) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    ) {
         val sent = mutableListOf<SendRequestVariant1>()
-        val baseComposer = TestChatComposerService()
-        val composer =
-            object : ChatComposerService by baseComposer {
-                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                    sent += request
-                    if (onSend == null) return baseComposer.sendInput(request)
-                    onSend(request)
-                    return AcceptedInput(thread)
-                }
-            }
-        val store = ViewModelStore()
-        val cards =
-            ConversationActionCards.forTesting(emptyFlow()) {
+        val composer = TestChatComposerService { request ->
+            sent += request
+            if (onSend == null) error("No command backend in this fixture")
+            onSend(request)
+            AcceptedInput(thread)
+        }
+        runActionCardModelTest(
+            key = "handoffs",
+            build = { scope ->
                 ConversationActionCardStores(
                     conversationHandoffs =
                         ConversationHandoffModel(
@@ -112,22 +104,14 @@ class ConversationHandoffTest {
                             onAccepted,
                             { throw it },
                             onPlanChanged,
-                            it,
+                            scope,
                             history,
                         ),
                 )
-            }
-        store.put("handoffs", cards)
-        val model = checkNotNull(cards.conversationHandoffs)
-        try {
-            Env(this, model, history, sent).block()
+            },
+        ) { cards ->
+            Env(this, checkNotNull(cards.conversationHandoffs), history, sent).block()
             if (onSend == null) assertTrue("Unexpected sendInput: $sent", sent.isEmpty())
-        } finally {
-            val owner = cards.viewModelScope.coroutineContext[Job]
-            store.clear()
-            runCurrent()
-            if (owner != null) owner.join()
-            Dispatchers.resetMain()
         }
     }
 

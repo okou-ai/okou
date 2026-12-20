@@ -163,7 +163,7 @@ class ConnectorConversationModelTest {
             val policyReady =
                 env.policy.activateReady(policyId, permissionRequest(listOf(calendarPermission)))
             env.policy.confirmPolicy(policyId, policyReady, PermissionDuration.Hour)
-            env.policy.entries.awaitPhase(policyId, Phase.ApplyFailed)
+            env.policy.entries.awaitConnectorPhase(policyId, Phase.ApplyFailed)
             env.policy.deactivate(policyId)
             assertEquals(Phase.ApplyFailed, env.policy.entries.value[policyId]?.phase)
 
@@ -194,14 +194,14 @@ class ConnectorConversationModelTest {
             assertEquals("Google Calendar", ready.branding?.label)
             assertTrue(ready.branding?.icon != null)
             env.policy.confirmPolicy(id, ready)
-            env.policy.entries.awaitPhase(id, Phase.ApplyFailed)
+            env.policy.entries.awaitConnectorPhase(id, Phase.ApplyFailed)
 
             changes.emit(ChatChanges(connectorSlugs = setOf("gmail")))
             runCurrent()
             assertEquals(Phase.ApplyFailed, env.policy.entries.value[id]?.phase)
 
             changes.emit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR)))
-            val recovered = env.policy.entries.awaitPhase(id, Phase.Ready)
+            val recovered = env.policy.entries.awaitConnectorPhase(id, Phase.Ready)
             assertEquals(true, recovered.member?.enabled)
             assertEquals(listOf(account), fixture.memberApprovals.toList())
         }
@@ -220,7 +220,7 @@ class ConnectorConversationModelTest {
             fixture.setFirewallGrant(CONNECTOR_CALENDAR, calendarPermission.name, "allow")
             changes.emit(ConnectorPermissionInvalidation.EditorSaved)
             val updated =
-                env.policy.entries.awaitEntry(id) {
+                env.policy.entries.awaitConnectorEntry(id) {
                     it.phase == Phase.Ready && !it.needsPolicyChange
                 }
             assertEquals(true, updated.permissions.single().allowed)
@@ -266,8 +266,8 @@ class ConnectorConversationModelTest {
             assertEquals(true, settled.getValue(siblingId).permissions.single().allowed)
             fixture.failPermissionReads = true
             realtime.emit(ChatChanges(connectorPermissions = true))
-            model.entries.awaitPhase(firstId, Phase.Reading)
-            val failed = model.entries.awaitEntry(firstId) { it.phase != Phase.Reading }
+            model.entries.awaitConnectorPhase(firstId, Phase.Reading)
+            val failed = model.entries.awaitConnectorEntry(firstId) { it.phase != Phase.Reading }
             assertEquals(Phase.ReadFailed, failed.phase)
             assertEquals(true, failed.permissions.first().allowed)
             assertEquals(PermissionDuration.Hour, model.entries.value[firstId]?.selectedDuration)
@@ -276,7 +276,7 @@ class ConnectorConversationModelTest {
             fixture.setFirewallGrant("gmail", gmailPermission.name, "allow")
             realtime.emit(ChatChanges(connectorPermissions = true))
             val recovered =
-                model.entries.awaitEntry(firstId) {
+                model.entries.awaitConnectorEntry(firstId) {
                     it.phase == Phase.Ready && !it.needsPolicyChange
                 }
             assertTrue(recovered.permissions.all { it.allowed == true })
@@ -308,7 +308,7 @@ class ConnectorConversationModelTest {
             } finally {
                 write.countDown()
             }
-            model.entries.awaitPhase("batch", Phase.Applied)
+            model.entries.awaitConnectorPhase("batch", Phase.Applied)
             assertEquals(4, fixture.firewallReads.size)
             changes.emit(ChatChanges(connectorSlugs = setOf("unrelated")))
             runCurrent()
@@ -336,7 +336,7 @@ class ConnectorConversationModelTest {
             val model = env.policy
             val first = model.activateReady("single", request)
             model.confirmPolicy("single", first)
-            model.entries.awaitPhase("single", Phase.Applied)
+            model.entries.awaitConnectorPhase("single", Phase.Applied)
 
             val started = CountDownLatch(1)
             val release = CountDownLatch(1)
@@ -352,7 +352,7 @@ class ConnectorConversationModelTest {
             } finally {
                 release.countDown()
             }
-            model.entries.awaitEntry("single") { it.phase != Phase.Reading }
+            model.entries.awaitConnectorEntry("single") { it.phase != Phase.Reading }
             assertEquals(1L, retry.count)
 
             fixture.failPermissionReads = false
@@ -369,7 +369,7 @@ class ConnectorConversationModelTest {
             val model = env.policy
             val first = model.activateReady("single", permissionRequest(listOf(calendarPermission)))
             model.confirmPolicy("single", first)
-            val saved = model.entries.awaitPhase("single", Phase.Applied)
+            val saved = model.entries.awaitConnectorPhase("single", Phase.Applied)
             val expiry = checkNotNull(saved.permissions.single().grant?.expiresAt)
             advanceTimeBy(expiry - start + 1.seconds)
             runCurrent()
@@ -402,7 +402,7 @@ class ConnectorConversationModelTest {
                 }
             },
         ) { server, service ->
-            withModel(service, clock = virtualClock(now)) { env ->
+            withConnectorModelEnv(service, clock = virtualClock(now)) { env ->
                 val request = permissionRequest(listOf(Permission("github", "repo:read")))
                 val active = env.policy.activateReady("permission", request)
                 assertEquals(expiresAt, active.permissions.single().grant?.expiresAt)
@@ -455,8 +455,8 @@ class ConnectorConversationModelTest {
 
             env.auth.openAuthorization(authId, readyAuth.account)
             env.policy.confirmPolicy(memberId, readyMember)
-            env.auth.entries.awaitFollowup(authId, FollowupState.Failed)
-            env.policy.entries.awaitFollowup(memberId, FollowupState.Failed)
+            env.auth.entries.awaitConnectorFollowup(authId, FollowupState.Failed)
+            env.policy.entries.awaitConnectorFollowup(memberId, FollowupState.Failed)
 
             env.auth.deactivate(authId)
             env.policy.deactivate(memberId)
@@ -469,8 +469,8 @@ class ConnectorConversationModelTest {
             failSends = false
             env.auth.retryFollowup(authId)
             env.policy.retryFollowup(memberId)
-            env.auth.entries.awaitFollowup(authId, FollowupState.Sent)
-            env.policy.entries.awaitFollowup(memberId, FollowupState.Sent)
+            env.auth.entries.awaitConnectorFollowup(authId, FollowupState.Sent)
+            env.policy.entries.awaitConnectorFollowup(memberId, FollowupState.Sent)
             assertEquals(2, sent.count { it.clientEventId == authId })
             assertEquals(2, sent.count { it.clientEventId == memberId })
             assertEquals(listOf(policy), fixture.memberApprovals.toList())
@@ -506,7 +506,7 @@ class ConnectorConversationModelTest {
                     }
             },
         ) { server, service ->
-            withModel(service, composer) { env ->
+            withConnectorModelEnv(service, composer) { env ->
                 val review =
                     env.policy.activateReady(
                         requestId,
@@ -520,7 +520,7 @@ class ConnectorConversationModelTest {
                     )
                 assertEquals("Calendar Tools", review.branding?.label)
                 env.policy.confirmPolicy(requestId, review)
-                env.policy.entries.awaitFollowup(requestId, FollowupState.Sent)
+                env.policy.entries.awaitConnectorFollowup(requestId, FollowupState.Sent)
                 assertEquals(requestId, sent.single().clientEventId)
                 assertTrue(
                     sent
@@ -549,7 +549,7 @@ class ConnectorConversationModelTest {
                 )
             ConnectorApiFixture().use { fixture ->
                 fixture.holdFirstCalendarWrite(firstWrite, reply, failure)
-                withModel(fixture.service, history = history) { env ->
+                withConnectorModelEnv(fixture.service, history = history) { env ->
                     val review = env.policy.activateReady(id, request)
                     assertEquals(label, 2, review.permissionsNeedingChange.size)
                     env.policy.confirmPolicy(id, review, PermissionDuration.Hour)
@@ -564,7 +564,8 @@ class ConnectorConversationModelTest {
                     } finally {
                         reply.countDown()
                     }
-                    val result = env.policy.entries.awaitEntry(id) { it.phase != Phase.Applying }
+                    val result =
+                        env.policy.entries.awaitConnectorEntry(id) { it.phase != Phase.Applying }
                     assertEquals(label, FollowupState.Revoked, result.followup)
                     if (failure == null) {
                         assertTrue(label, result.permissions.all { it.allowed == true })
@@ -589,16 +590,17 @@ class ConnectorConversationModelTest {
                 recordingComposer { throw ApiFailure.Http(status, null, null, null) }
             ConnectorApiFixture().use { fixture ->
                 fixture.denyCalendarAccount(account)
-                withModel(fixture.service, composer, history = history) { env ->
+                withConnectorModelEnv(fixture.service, composer, history = history) { env ->
                     val model = env.policy
                     model.activate(
                         requestId,
                         memberApprovalRequest(requestId, account, "Read the calendar"),
                     )
-                    val review = model.entries.awaitEntry(requestId) { it.phase != Phase.Reading }
+                    val review =
+                        model.entries.awaitConnectorEntry(requestId) { it.phase != Phase.Reading }
                     assertEquals(label, Phase.Ready, review.phase)
                     model.confirmPolicy(requestId, review)
-                    model.entries.awaitFollowup(requestId, FollowupState.Failed)
+                    model.entries.awaitConnectorFollowup(requestId, FollowupState.Failed)
                     assertEquals(
                         label,
                         true,
@@ -659,7 +661,7 @@ class ConnectorConversationModelTest {
             fixture.onAccountListReply = { history.record(revokedInput(readId)) }
             model.activate(readId, authorizeRequest("gmail", "Continue"))
             val readSettled =
-                model.entries.awaitEntry(readId) {
+                model.entries.awaitConnectorEntry(readId) {
                     it.phase != Phase.Initial && it.phase != Phase.Reading
                 }
             assertEquals(Phase.Applied, readSettled.phase)
@@ -683,7 +685,7 @@ class ConnectorConversationModelTest {
                 mapOf("workspace" to "Example workspace"),
             )
             model.authorizing.first { it == null }
-            val authSettled = model.entries.awaitFollowup(authId, FollowupState.Revoked)
+            val authSettled = model.entries.awaitConnectorFollowup(authId, FollowupState.Revoked)
             assertEquals(Phase.Applied, authSettled.phase)
             assertEquals(FollowupState.Revoked, authSettled.followup)
             assertEquals(FollowupState.Revoked, model.currentEntry(authId)?.followup)
@@ -721,7 +723,7 @@ class ConnectorConversationModelTest {
             } finally {
                 reply.countDown()
             }
-            val settled = env.policy.entries.awaitEntry(id) { it.phase != Phase.Applying }
+            val settled = env.policy.entries.awaitConnectorEntry(id) { it.phase != Phase.Applying }
             runCurrent()
             assertEquals(Phase.Applied, settled.phase)
             assertEquals(FollowupState.Revoked, settled.followup)
@@ -743,7 +745,7 @@ class ConnectorConversationModelTest {
             configureFixture = { it.denyAccountReads = true },
         ) { _, env ->
             env.auth.activate(id, request)
-            env.auth.entries.awaitPhase(id, Phase.Unavailable)
+            env.auth.entries.awaitConnectorPhase(id, Phase.Unavailable)
 
             history.record(revokedInput(id))
             changes.emit(ChatChanges(connectorSlugs = setOf("gmail")))
@@ -775,7 +777,7 @@ class ConnectorConversationModelTest {
             assertTrue(env.overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, "gmail"))
             assertFalse(env.auth.currentCard(id).canOpenAuthorization)
             assertFalse(env.auth.openAuthorization(id, ready.account))
-            env.auth.entries.awaitFollowup(id, FollowupState.Sent)
+            env.auth.entries.awaitConnectorFollowup(id, FollowupState.Sent)
             assertEquals(listOf(id), sent.map { it.clientEventId })
             assertTrue(env.overlay.isOwnedBy(ConversationAuthorizationOwner.MailDraft))
         }
@@ -798,7 +800,7 @@ class ConnectorConversationModelTest {
             },
         ) { _, service ->
             try {
-                withModel(service) { env ->
+                withConnectorModelEnv(service) { env ->
                     val id = "30000000-0000-4000-8000-000000000028"
                     env.auth.activate(id, authorizeRequest("gmail", "Continue"))
                     awaitLatch(started)
@@ -916,13 +918,10 @@ class ConnectorConversationModelTest {
         onSend: suspend (SendRequestVariant1) -> AcceptedInput = { AcceptedInput(threadId) },
     ): Pair<MutableList<SendRequestVariant1>, ChatComposerService> {
         val sent = mutableListOf<SendRequestVariant1>()
-        val service =
-            object : ChatComposerService by TestChatComposerService() {
-                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                    sent += request
-                    return onSend(request)
-                }
-            }
+        val service = TestChatComposerService { request ->
+            sent += request
+            onSend(request)
+        }
         return sent to service
     }
 
@@ -990,43 +989,13 @@ class ConnectorConversationModelTest {
             )
     }
 
-    private suspend fun <T> StateFlow<Map<String, T>>.awaitEntry(
-        id: String,
-        predicate: (T) -> Boolean,
-    ): T = awaitConnectorEntry(id, predicate)
-
-    private suspend fun <T : ConnectorCardEntry> StateFlow<Map<String, T>>.awaitPhase(
-        id: String,
-        phase: Phase,
-    ): T = awaitConnectorPhase(id, phase)
-
-    private suspend fun <T : ConnectorCardEntry> StateFlow<Map<String, T>>.awaitFollowup(
-        id: String,
-        followup: FollowupState,
-    ): T = awaitConnectorFollowup(id, followup)
-
     private suspend fun ConnectorPolicyApprovalStore.activateReady(
         id: String,
         request: ConnectorConversationRequest,
-    ) = activate(id, request).let { entries.awaitPhase(id, Phase.Ready) }
+    ) = activate(id, request).let { entries.awaitConnectorPhase(id, Phase.Ready) }
 
     private suspend fun ConnectorAuthorizationCardStore.activateReady(
         id: String,
         request: ConnectorConversationRequest,
-    ) = activate(id, request).let { entries.awaitPhase(id, Phase.Ready) }
-
-    private suspend fun TestScope.withModel(
-        service: ConnectorService,
-        composer: ChatComposerService = TestChatComposerService(),
-        clock: Clock = Clock.System,
-        history: MutableStateFlow<ConversationUiState>? = null,
-        verify: suspend (ConnectorModelEnv) -> Unit,
-    ) =
-        withConnectorModelEnv(
-            service = service,
-            composer = composer,
-            clock = clock,
-            history = history,
-            verify = verify,
-        )
+    ) = activate(id, request).let { entries.awaitConnectorPhase(id, Phase.Ready) }
 }

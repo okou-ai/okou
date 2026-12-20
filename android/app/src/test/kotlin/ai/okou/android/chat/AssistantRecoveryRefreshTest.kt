@@ -5,6 +5,7 @@ import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.own
 import ai.okou.android.settings.SubscriptionResetOutcome
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.TimeUnit
@@ -49,16 +50,14 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             refreshError = refreshError,
         )
 
-    private fun countRecoveryReads(api: ChatListApiFixture, counter: AtomicInteger) {
-        val previous = api.commandResponse
-        api.commandResponse = { request ->
+    private fun countRecoveryReads(api: ChatListApiFixture, counter: AtomicInteger) =
+        api.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
                 counter.incrementAndGet()
             }
-            previous(request)
+            null
         }
-    }
 
     private fun TestScope.revisitConversation(recovery: AssistantRecoveryModel) {
         recovery.showConversation(false)
@@ -179,17 +178,14 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             f.recovery.showConversation(false)
             runCurrent()
 
-            val previous = f.api.commandResponse
             withGate(
                 install = { entered, release ->
-                    f.api.commandResponse = { request ->
-                        if (request.requestUrl?.encodedPath == "/api/v2/models") {
-                            entered.complete(Unit)
-                            check(release.await(10, TimeUnit.SECONDS))
-                            jsonResponse(
-                                """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{}},"models":[{"id":"gpt-recovery","name":"Recovery model","shortName":"Recovery model","provider":"codex","availability":"reconnect_required"}]}""",
-                            )
-                        } else previous(request)
+                    f.api.interceptCommandPath("/api/v2/models") {
+                        entered.complete(Unit)
+                        check(release.await(10, TimeUnit.SECONDS))
+                        jsonResponse(
+                            """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{}},"models":[{"id":"gpt-recovery","name":"Recovery model","shortName":"Recovery model","provider":"codex","availability":"reconnect_required"}]}""",
+                        )
                     }
                 },
             ) { entered, release ->
@@ -212,13 +208,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             fun deny() =
                 errorResponse("FORBIDDEN", "Access denied", 403).also { rejected.set(true) }
             if (denyChat) f.api.historyRows = { deny() }
-            else {
-                val original = f.api.commandResponse
-                f.api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions") deny()
-                    else original(request)
-                }
-            }
+            else f.api.interceptCommandPath("/api/me/3rd-party-subscriptions") { deny() }
             f.composer.recover(target, RecoveryApiFixture.FAILURE)
             f.idle()
             assertTrue(rejected.get())
@@ -233,18 +223,11 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
 
     @Test
     fun inPlaceRefreshDoesNotAbortInFlightRecoverOperation() = recoveryTest { f ->
-        val originalCommand = f.api.commandResponse
         withGate(
             install = { entered, release ->
-                f.api.commandResponse = { request ->
-                    if (
-                        request.method == "POST" &&
-                            request.requestUrl?.encodedPath == "/api/chat/events" &&
-                            entered.complete(Unit)
-                    ) {
-                        release.await()
-                    }
-                    originalCommand(request)
+                f.api.interceptCommandPath("/api/chat/events", method = "POST") {
+                    if (entered.complete(Unit)) release.await()
+                    null
                 }
             },
         ) { entered, release ->
@@ -374,12 +357,10 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val previous = f.api.commandResponse
             withGate(
                 install = { entered, release ->
-                    f.api.commandResponse = { request ->
-                        if (request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions") {
-                            entered.complete(Unit)
-                            release.await(5, TimeUnit.SECONDS)
-                        }
-                        previous(request)
+                    f.api.interceptCommandPath("/api/me/3rd-party-subscriptions") {
+                        entered.complete(Unit)
+                        release.await(5, TimeUnit.SECONDS)
+                        null
                     }
                 },
             ) { entered, release ->
@@ -503,14 +484,11 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                     RecoveryApiFixture.input(),
                     RecoveryApiFixture.failure(reason = "insufficient_credits"),
                 )
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/billing/status") {
-                        billingAttempts.incrementAndGet()
-                        if (failBillingOnce.compareAndSet(true, false)) {
-                            errorResponse("UNAVAILABLE", "Unavailable", 503)
-                        } else previous(request)
-                    } else previous(request)
+                api.interceptCommandPath("/api/billing/status") {
+                    billingAttempts.incrementAndGet()
+                    if (failBillingOnce.compareAndSet(true, false)) {
+                        errorResponse("UNAVAILABLE", "Unavailable", 503)
+                    } else null
                 }
             },
         ) { f ->
@@ -528,6 +506,25 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         }
     }
 
+    private suspend fun withRecoveryCards(
+        recovery: AssistantRecoveryModel,
+        block: suspend (ConversationActionCards) -> Unit,
+    ) {
+        val cardStore = ViewModelStore()
+        val cards =
+            cardStore.own(
+                "cards",
+                ConversationActionCards.forTesting(
+                    ConversationActionCardStores(recovery = recovery),
+                ),
+            )
+        try {
+            block(cards)
+        } finally {
+            cardStore.clear()
+        }
+    }
+
     @Test
     fun realtimeBillingAndRunModelsRefreshActiveRecoveryThroughActionCards() {
         val billingReads = AtomicInteger()
@@ -537,31 +534,19 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                     RecoveryApiFixture.input(),
                     RecoveryApiFixture.failure(reason = "insufficient_credits"),
                 )
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/api/billing/status") {
-                        if (billingReads.incrementAndGet() >= 2) {
-                            jsonResponse(
-                                RecoveryApiFixture.billing.replace(
-                                    "\"credits\":0",
-                                    "\"credits\":42",
-                                ),
-                            )
-                        } else previous(request)
-                    } else previous(request)
+                api.interceptCommandPath("/api/billing/status") {
+                    if (billingReads.incrementAndGet() >= 2) {
+                        jsonResponse(
+                            RecoveryApiFixture.billing.replace("\"credits\":0", "\"credits\":42"),
+                        )
+                    } else null
                 }
             },
         ) { f ->
             assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
             assertEquals(1, billingReads.get())
 
-            val cardStore = ViewModelStore()
-            val cards =
-                ConversationActionCards.forTesting(
-                        ConversationActionCardStores(recovery = f.recovery),
-                    )
-                    .also { cardStore.put("cards", it) }
-            try {
+            withRecoveryCards(f.recovery) { cards ->
                 // Unrelated runModels event does not re-read billing status for a billing failure.
                 cards.onChatChanges(ChatChanges(runModels = true))
                 runCurrent()
@@ -572,20 +557,12 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 val refreshed = f.recovery.uiState.first { it.data?.billing?.credits == 42.0 }
                 assertEquals(2, billingReads.get())
                 assertEquals(ChatReadPhase.Ready, refreshed.phase)
-            } finally {
-                cardStore.clear()
             }
         }
 
         recoveryTest { f ->
             assertEquals(2L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)
-            val cardStore = ViewModelStore()
-            val cards =
-                ConversationActionCards.forTesting(
-                        ConversationActionCardStores(recovery = f.recovery),
-                    )
-                    .also { cardStore.put("cards", it) }
-            try {
+            withRecoveryCards(f.recovery) { cards ->
                 f.remote.credits = 1
                 cards.onChatChanges(ChatChanges(runModels = true))
                 val refreshed =
@@ -593,8 +570,6 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                         it.data?.account?.subscriptionResetCredits == 1L
                     }
                 assertEquals(ChatReadPhase.Ready, refreshed.phase)
-            } finally {
-                cardStore.clear()
             }
         }
     }

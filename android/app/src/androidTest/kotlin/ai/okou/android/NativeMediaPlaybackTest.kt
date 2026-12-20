@@ -1,22 +1,17 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import androidx.annotation.OptIn
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
@@ -109,33 +104,19 @@ class NativeMediaPlaybackTest {
             app.mediaPlayerFactory = null
             app.chatService = chatFixture.service
             auth.state.value = testAuthenticationState()
-            var scenario: ActivityScenario<MainActivity>? = null
-            var jobs: List<Job> = emptyList()
-            onCleanup { runBlocking { withTimeout(10_000) { jobs.forEach { it.join() } } } }
-            onCleanup { scenario?.close() }
-
-            scenario = ActivityScenario.launch(MainActivity::class.java)
-            fun await(description: String, condition: () -> Boolean) {
-                check(device.waitCondition(timeoutMs = 15_000) { condition() }) {
-                    "$description; videoGrants=${videoGrants.get()} videoReads=${videoByteReads.get()} audioReads=${audioByteReads.get()}"
-                }
-            }
-            fun text(value: String) = checkNotNull(device.waitObject(app.pkgText(value)))
-            fun text(id: Int) = checkNotNull(device.waitObject(app.pkgText(id)))
-            fun desc(id: Int) = checkNotNull(device.waitObject(app.pkgDesc(id)))
-
-            device.awaitChatList(app)
-            scenario.onActivity {
-                val ready =
-                    checkNotNull(
-                        ViewModelProvider(it)[SessionModel::class.java].uiState.value.ready,
-                    )
-                jobs =
-                    listOfNotNull(
+            launchMainAndTrackReadyJobs(
+                readyJobs = { ready ->
+                    listOf(
                         ready.chats.viewModelScope.coroutineContext[Job],
                         ready.artifacts.viewModelScope.coroutineContext[Job],
                         ready.chatArtifacts.viewModelScope.coroutineContext[Job],
                     )
+                },
+            )
+            fun await(description: String, condition: () -> Boolean) {
+                check(device.waitCondition(timeoutMs = 15_000) { condition() }) {
+                    "$description; videoGrants=${videoGrants.get()} videoReads=${videoByteReads.get()} audioReads=${audioByteReads.get()}"
+                }
             }
 
             desc(R.string.chat_search_workspace).click()
