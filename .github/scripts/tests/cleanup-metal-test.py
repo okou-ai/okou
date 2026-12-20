@@ -1703,6 +1703,49 @@ class CleanupTests(unittest.TestCase):
         self.assertFalse(self.ready)
         self.assertFalse(self.cancellations)
 
+    def test_hyperdrive_sweep_rechecks_ci_under_the_deployment_lock(self):
+        node = self.root / "bin/node"
+        node.write_text(
+            """#!/bin/sh
+set -eu
+case "$2" in
+  list-previews) echo '{"42":"active","43":"open","44":"idle","45":"fork"}' ;;
+  cleanup) echo "$JOB_REF $EXPECTED_HYPERDRIVE_ID" >> "$FIXTURE/deleted" ;;
+  *) exit 1 ;;
+esac
+"""
+        )
+        node.chmod(0o755)
+        output = self.root / "plan"
+        deleted = self.root / "deleted"
+        command = [sys.executable, "-SB", str(TOOLS / "cleanup-api-worker.py")]
+        env = {**self.env, "GITHUB_OUTPUT": str(output)}
+        self.github(
+            runs=[self.preview_owner()],
+            pulls={
+                43: {"state": "OPEN"},
+                44: {"state": "MERGED", "headRefName": "idle"},
+                45: {"headRepository": {"nameWithOwner": "fork/okou"}},
+            },
+        )
+        subprocess.run([*command, "--plan"], env=env, check=True)
+        plan = json.loads(output.read_text().removeprefix("previews="))
+        self.assertEqual([item["number"] for item in plan], [44])
+        env.update(
+            EXPECTED_CLOSED_AT=plan[0]["closedAt"],
+            EXPECTED_HYPERDRIVE_ID=plan[0]["id"],
+        )
+        command.extend(["--pr", "44"])
+        self.github(runs=[self.owner(44)])
+        subprocess.run(command, env={**env, "DRY_RUN": "false"}, check=True)
+        self.github(pulls={44: {"state": "OPEN"}})
+        subprocess.run(command, env={**env, "DRY_RUN": "false"}, check=True)
+        self.github()
+        subprocess.run(command, env={**env, "DRY_RUN": "true"}, check=True)
+        self.assertFalse(deleted.exists())
+        subprocess.run(command, env={**env, "DRY_RUN": "false"}, check=True)
+        self.assertEqual(deleted.read_text().splitlines(), ["pr-44 idle"])
+
     def test_neon_sweep_preserves_open_active_unverified_and_non_pr_branches(self):
         names = ["pr-42", "pr-43", "pr-44", "pr-45", "pr-46", "staging", "pr-45-copy"]
         (self.root / "branches.json").write_text(
