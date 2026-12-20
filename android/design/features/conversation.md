@@ -435,7 +435,9 @@ does not extend the lifetime of a cached list. Show newly bound
 rules even when the cached list was empty. A member's rules for one workflow
 share a delivery chat. When a save confirms a move or removal of that binding,
 remove the group from the old chat. Show only confirmed rules in the new chat
-until the full list arrives. Remove deleted or inaccessible rules. Keep system
+until the full list arrives. If saving or pausing confirms a rule is gone,
+remove just that rule from all three views immediately, even if refresh fails.
+If the workflow itself is unavailable, remove its whole group. Keep system
 rules when refreshing the user workflow directory. Show the full-page empty
 state when no rules deliver here.
 

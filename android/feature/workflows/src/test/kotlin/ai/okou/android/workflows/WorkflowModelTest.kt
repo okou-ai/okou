@@ -592,7 +592,79 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         pauseAfterDeliveryChange(null)
     }
 
-    private fun WorkflowTestScope.pauseAfterDeliveryChange(destination: String?) {
+    @Test
+    fun missingRuleOnPauseRemovesOnlyThatRuleWhenRefreshFails() = workflowTest {
+        val rules = openBoundRules()
+        service.toggle = { _, _ -> throw httpError(404) }
+        service.detailRead = { throw networkError() }
+        toggleAndRun(rules.first())
+        advance(6_001)
+
+        val remaining = listOf(rules.last())
+        assertEquals(remaining, automations)
+        assertEquals(remaining, rulesFor())
+        showDirectory(false)
+        service.chatRead = { throw networkError() }
+        model.showChatAutomations("one")
+        advance(6_001)
+        assertEquals(remaining, model.chatAutomations.value.rules)
+    }
+
+    @Test
+    fun backgroundingDuringAPauseDoesNotDiscardAMissingRuleResponse() = workflowTest {
+        val rules = openBoundRules()
+        val receipt = CompletableDeferred<WorkflowAutomation>()
+        service.toggle = { _, _ -> receipt.await() }
+        toggleAndRun(rules.first())
+        model.foregroundChanged(false)
+        val _ = receipt.completeExceptionally(httpError(404))
+        runCurrent()
+
+        val _ = service.holdDetail()
+        val _ = service.holdRules()
+        model.foregroundChanged(true)
+        runCurrent()
+        showDirectory(false)
+        service.chatRead = { throw networkError() }
+        model.showChatAutomations("one")
+        advance(6_001)
+        assertEquals(listOf(rules.last()), model.chatAutomations.value.rules)
+        assertEquals(listOf(rules.first().id to false), service.toggleRequests)
+    }
+
+    @Test
+    fun missingRuleOnSaveRetiresItsEditorBeforeRefresh() = workflowTest {
+        val rules = openBoundRules()
+        val edit = checkNotNull(rules.first().editableRule("UTC"))
+        service.updateRule = { _, _ -> throw httpError(404) }
+        val _ = service.holdDetail()
+        editAndSave(edit.copy(value = edit.value.copy(time = "09:30")))
+
+        assertNull(ui.editor)
+        assertEquals(listOf(rules.last()), automations)
+        assertEquals(automations, rulesFor())
+    }
+
+    @Test
+    fun missingWorkflowOnCreateClearsItsCachedGroup() = workflowTest {
+        openBoundRules()
+        service.createRule = { _, _ -> throw httpError(404) }
+        service.detailRead = { throw networkError() }
+        editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")))
+
+        assertEquals(1, service.createAttempts)
+        assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
+        assertNull(ui.detail)
+        assertNull(rulesFor())
+        assertTrue(checkNotNull(ui.catalog).isEmpty())
+        showDirectory(false)
+        service.chatRead = { throw networkError() }
+        model.showChatAutomations("one")
+        advance(6_001)
+        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+    }
+
+    private fun WorkflowTestScope.openBoundRules(): List<WorkflowAutomationVariant1> {
         val target = service.boundRule()
         val sibling = target.copy(id = "sibling")
         val rules = listOf(target, sibling)
@@ -607,6 +679,11 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         service.detail = service.detail.copy(automations = previous)
         service.rulesRead = { previous.map { service.automationItem(it) } }
         openWorkflow(tab = WorkflowTab.Automations)
+        return previous
+    }
+
+    private fun WorkflowTestScope.pauseAfterDeliveryChange(destination: String?) {
+        val previous = openBoundRules()
         val paused = previous.first().paused().copy(chatThreadId = destination)
         service.toggle = { _, _ -> paused }
         toggleAndRun(previous.first())

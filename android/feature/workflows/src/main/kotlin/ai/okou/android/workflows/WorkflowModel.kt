@@ -5,6 +5,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.generated.workflows.ChatWorkflow
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.generated.workflows.WorkflowDetail
@@ -938,20 +939,7 @@ class WorkflowModel(
                             (error as? ApiFailure.Http)?.status == 404 ||
                             detail?.official != null -> {
                             recordDetailUpdate(id, null, sequence)
-                            ruleStore.removeWorkflow(id)
-                            details.remove(id)
-                            val current = mutable.value
-                            publishRules(
-                                current.copy(
-                                    catalog = current.catalog?.filterNot { it.id == id },
-                                    detail = null,
-                                    detailFailure = WorkflowReadFailure.Unavailable,
-                                    editing = null,
-                                    savedRuleId = null,
-                                    toggles = emptyMap(),
-                                    issue = null,
-                                ),
-                            )
+                            publishUnavailableWorkflow(id)
                             null
                         }
                         detail != null -> {
@@ -965,6 +953,26 @@ class WorkflowModel(
             }
         detailLoad = job
         job.start()
+    }
+
+    private fun publishUnavailableWorkflow(id: String) {
+        ruleStore.removeWorkflow(id)
+        details.remove(id)
+        val current = mutable.value
+        val catalog = current.catalog?.filterNot { it.id == id }
+        publishRules(
+            if (selected == id) {
+                current.copy(
+                    catalog = catalog,
+                    detail = null,
+                    detailFailure = WorkflowReadFailure.Unavailable,
+                    editing = null,
+                    savedRuleId = null,
+                    toggles = emptyMap(),
+                    issue = null,
+                )
+            } else current.copy(catalog = catalog),
+        )
     }
 
     private fun publishDetailFailure(failure: WorkflowReadFailure) {
@@ -1058,24 +1066,22 @@ class WorkflowModel(
                 current.toggles[rule.id]?.phase == WorkflowTogglePhase.Submitting
         changeRule(rule.id, toggleTo = enabled) {
             retryUnexecutedWrite(
-                canWrite = { canRetryToggle(mutable.value) },
-                awaitRetired = {
-                    combine(mutable, scopeUpdates) { current, _ -> canRetryToggle(current) }
-                        .first { !it }
-                },
-            ) {
-                try {
-                    operations.setAutomationEnabled(rule.id, enabled)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (authorized() && !canRetryToggle(mutable.value)) {
-                        reportSessionFailure(error, currentCoroutineContext()[Job])
+                    canWrite = { canRetryToggle(mutable.value) },
+                    awaitRetired = {
+                        combine(mutable, scopeUpdates) { current, _ -> canRetryToggle(current) }
+                            .first { !it }
+                    },
+                ) {
+                    // Leaving the page stops retries. A final response still belongs to the
+                    // workspace, including a missing rule or an expired session.
+                    try {
+                        Result.success(operations.setAutomationEnabled(rule.id, enabled))
+                    } catch (error: ApiFailure) {
+                        if (error.canRetryUnexecutedWrite()) throw error
+                        Result.failure(error)
                     }
-                    throw error
                 }
-            }
+                .getOrThrow()
         }
     }
 
@@ -1176,9 +1182,24 @@ class WorkflowModel(
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
                     if (authorized()) reportSessionFailure(error, currentCoroutineContext()[Job])
-                    if (authorized() && selected == detail.id) {
+                    if (!authorized()) return@launch
+                    val status = (error as? ApiFailure.Http)?.status
+                    // A 404 identifies the write target even if the next read fails. Creating
+                    // a rule and editing instructions address the workflow itself.
+                    if (status == 404) {
+                        if (ruleId == null) {
+                            if (selected == detail.id)
+                                readsAfterWrite.remove(WorkflowReadScope.Detail)
+                            publishUnavailableWorkflow(detail.id)
+                        } else {
+                            ruleStore.removeRule(detail.id, ruleId)
+                            publishRules(mutable.value.copy(editing = null))
+                            if (selected == detail.id) readsAfterWrite.add(WorkflowReadScope.Detail)
+                        }
+                        return@launch
+                    }
+                    if (selected == detail.id) {
                         if (mutable.value.detail != null) {
-                            val status = (error as? ApiFailure.Http)?.status
                             val current = mutable.value
                             if (
                                 ruleId != null && toggleTo != null && error.toggleOutcomeUnknown()
@@ -1218,7 +1239,7 @@ class WorkflowModel(
                             }
                         }
                         readsAfterWrite.add(WorkflowReadScope.Detail)
-                    } else if (authorized()) {
+                    } else {
                         invalidateCachedDetail(detail.id)
                     }
                 } finally {
