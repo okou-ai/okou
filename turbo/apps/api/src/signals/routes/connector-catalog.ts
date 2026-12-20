@@ -19,8 +19,9 @@ import {
   userFeatureSwitchOverrides,
 } from "../services/feature-switches.service";
 import {
-  publicConnectorCatalogPermissionDetail,
-  isConnectorCatalogUnavailableError,
+  publicConnectorCatalogPermissionDetails,
+  settleConnectorCatalogRead,
+  connectorCatalogUnavailable,
 } from "../services/connector-catalog-reader.service";
 import {
   currentCatalogSchema,
@@ -42,8 +43,7 @@ import {
   connectorCatalogSlugJoin,
   connectorCatalogSlugSourceFromRows,
 } from "../services/connector-catalog-slug-source.service";
-import { notFound, providerUnavailable } from "../../lib/error";
-import { settle } from "../utils";
+import { notFound } from "../../lib/error";
 import { connectorIconResponse } from "../services/connector-icon-response";
 import { builtinConnectorAccountSlugs } from "../services/connector-account-lifecycle.service";
 import { acceptedConnectorCatalogRelease$ } from "../services/connector-catalog-release.service";
@@ -60,24 +60,6 @@ export const connectorCatalogAuth = {
 
 function connectorCatalogNotFound() {
   return notFound("Connector catalog item not found");
-}
-
-function connectorCatalogUnavailable() {
-  return providerUnavailable("Connector catalog is temporarily unavailable");
-}
-
-async function settleConnectorCatalogRead<T>(
-  read: Promise<T>,
-  signal: AbortSignal,
-): Promise<{ readonly ok: true; readonly value: T } | { readonly ok: false }> {
-  const result = await settle(read, signal);
-  if (result.ok) {
-    return result;
-  }
-  if (isConnectorCatalogUnavailableError(result.error)) {
-    return { ok: false };
-  }
-  throw result.error;
 }
 
 const connectorCatalogRequestContext$ = command(async ({ get }) => {
@@ -381,12 +363,12 @@ const connectorCatalogPermissionsScope$ = computed(async (get) => {
   const params = get(pathParamsOf(connectorCatalogContract.permissions));
   return {
     ...(await get(connectorCatalogIdentity$)),
-    connectorSlug: params.connectorSlug,
+    connectorSlugs: [params.connectorSlug],
     featureStates: getAllFeatureStates(featureContext),
   };
 });
 
-const connectorCatalogPermissions$ = publicConnectorCatalogPermissionDetail(
+const connectorCatalogPermissions$ = publicConnectorCatalogPermissionDetails(
   connectorCatalogPermissionsScope$,
 );
 
@@ -399,11 +381,12 @@ const getConnectorCatalogPermissionsInner$ = command(
     if (!permissions.ok) {
       return connectorCatalogUnavailable();
     }
-    if (!permissions.value) {
+    const [detail] = permissions.value;
+    if (!detail) {
       return connectorCatalogNotFound();
     }
 
-    return { status: 200 as const, body: { permissions: permissions.value } };
+    return { status: 200 as const, body: { permissions: detail } };
   },
 );
 

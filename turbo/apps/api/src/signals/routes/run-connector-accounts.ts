@@ -1,3 +1,10 @@
+import { getAllFeatureStates } from "@okouai/core/feature-switch";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import {
+  connectorCatalogUnavailable,
+  publicConnectorCatalogPermissionDetails,
+  settleConnectorCatalogRead,
+} from "../services/connector-catalog-reader.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { setResHeader$ } from "../context/hono";
 import { db$ } from "../external/db";
@@ -12,9 +19,13 @@ import { connectorAccountTargetFromRow } from "../services/connector-account-res
 import { and, eq } from "drizzle-orm";
 import { command, computed } from "ccstate";
 
-import { badRequestMessage, notFound } from "../../lib/error";
+import {
+  badRequestMessage,
+  notFound,
+  resourceUnavailable,
+} from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf } from "../context/request";
+import { bodyResultOf, queryOf } from "../context/request";
 import { nowDate } from "../../lib/time";
 import { activeMemberConnectorPermissionCondition } from "../services/member-connector-selection";
 import type { RouteEntry } from "../route-entry";
@@ -130,6 +141,24 @@ const inventory$ = computed(async (get) => {
     }),
   };
 });
+const featureContext$ = createUserFeatureSwitchContext(identity$);
+const permissionScope$ = computed(async (get) => {
+  const inventory = await get(inventory$);
+  if (!inventory) {
+    throw new Error("Permission metadata requires a running Chat");
+  }
+  const connectorSlugs = inventory.accounts.flatMap(({ target }) => {
+    return target.kind === "builtin" ? [target.connectorSlug] : [];
+  });
+  return {
+    ...(await get(identity$)),
+    connectorSlugs,
+    featureStates: getAllFeatureStates(await get(featureContext$)),
+  };
+});
+const permissionMetadata$ =
+  publicConnectorCatalogPermissionDetails(permissionScope$);
+
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const inventory = await get(inventory$);
@@ -137,7 +166,27 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!inventory) {
     return missing;
   }
-  return { status: 200 as const, body: inventory };
+  if (!get(queryOf(runConnectorAccountsContract.list)).include) {
+    return { status: 200 as const, body: inventory };
+  }
+  const auth = get(organizationAuthContext$);
+  if (
+    auth.tokenType !== "agent" ||
+    !auth.capabilities.includes("connector:read")
+  ) {
+    return resourceUnavailable("Missing required capability: connector:read");
+  }
+  const metadata = await settleConnectorCatalogRead(
+    get(permissionMetadata$),
+    signal,
+  );
+  if (!metadata.ok) {
+    return connectorCatalogUnavailable();
+  }
+  return {
+    status: 200 as const,
+    body: { ...inventory, permissionMetadata: metadata.value },
+  };
 });
 const select$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();

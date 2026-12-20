@@ -3,97 +3,35 @@ import type {
   FirewallPolicies,
   FirewallPolicyValue,
 } from "@okouai/connectors/firewall-types";
-import {
-  getConnectorCatalogPermissions,
-  type ConnectorCatalogPermissionDetail,
-} from "../../lib/api/domains/connectors";
+import type { ConnectorCatalogPermissionDetail } from "../../lib/api/domains/connectors";
 
 export interface ConnectorPermissionInfo {
-  readonly connectorSlug: string;
-  readonly hasPermissions: boolean;
   readonly hasPolicyEntry: boolean;
   readonly permissions: readonly ConnectorCatalogPermissionDetail["permissions"][number][];
   readonly policies: Readonly<Record<string, FirewallPolicyValue>> | null;
   readonly unknownPolicy: FirewallPolicyValue | null;
 }
 
-type PermissionMetadataBySlug = Map<
-  string,
-  ConnectorCatalogPermissionDetail | null
->;
-
-async function loadPermissionMetadataBySlug(
-  connectorSlugs: readonly string[],
-): Promise<PermissionMetadataBySlug> {
-  const uniqueConnectorSlugs = [...new Set(connectorSlugs)];
-  const entries = await Promise.all(
-    uniqueConnectorSlugs.map(async (connectorSlug) => {
+export function connectorPermissionInfos(
+  metadata: readonly ConnectorCatalogPermissionDetail[],
+  storedPolicies: FirewallPolicies | null,
+): ReadonlyMap<string, ConnectorPermissionInfo> {
+  const resolved = resolveFirewallMetadataPolicies(storedPolicies, metadata);
+  return new Map(
+    metadata.map((detail) => {
+      const policy = resolved?.[detail.connectorSlug];
       return [
-        connectorSlug,
-        await getConnectorCatalogPermissions(connectorSlug),
-      ] as const;
+        detail.connectorSlug,
+        {
+          hasPolicyEntry: policy !== undefined,
+          permissions: detail.permissions,
+          policies: policy?.policies ?? null,
+          unknownPolicy:
+            detail.supportsUnknownEndpoints === false
+              ? null
+              : (policy?.unknownPolicy ?? "allow"),
+        },
+      ];
     }),
   );
-  return new Map(entries);
-}
-
-function connectorPermissionInfo(args: {
-  readonly connectorSlug: string;
-  readonly metadata: ConnectorCatalogPermissionDetail | null;
-  readonly resolvedPolicies: FirewallPolicies | null;
-}): ConnectorPermissionInfo {
-  if (!args.metadata) {
-    return {
-      connectorSlug: args.connectorSlug,
-      hasPermissions: false,
-      hasPolicyEntry: false,
-      permissions: [],
-      policies: null,
-      unknownPolicy: "allow",
-    };
-  }
-
-  const connectorPolicy = args.resolvedPolicies?.[args.metadata.connectorSlug];
-  const policies =
-    connectorPolicy && Object.keys(connectorPolicy.policies).length > 0
-      ? connectorPolicy.policies
-      : null;
-  return {
-    connectorSlug: args.connectorSlug,
-    hasPermissions: true,
-    hasPolicyEntry: connectorPolicy !== undefined,
-    permissions: args.metadata.permissions,
-    policies,
-    unknownPolicy:
-      args.metadata.supportsUnknownEndpoints === false
-        ? null
-        : (connectorPolicy?.unknownPolicy ?? "allow"),
-  };
-}
-
-export async function loadConnectorPermissionInfos(args: {
-  readonly displayConnectorSlugs: readonly string[];
-  readonly storedPolicies: FirewallPolicies | null;
-}): Promise<ConnectorPermissionInfo[]> {
-  const metadataBySlug = await loadPermissionMetadataBySlug(
-    args.displayConnectorSlugs,
-  );
-  const defaultPolicyMetadata = args.displayConnectorSlugs.flatMap(
-    (connectorSlug) => {
-      const metadata = metadataBySlug.get(connectorSlug);
-      return metadata ? [metadata] : [];
-    },
-  );
-  const resolvedPolicies = resolveFirewallMetadataPolicies(
-    args.storedPolicies,
-    defaultPolicyMetadata,
-  );
-
-  return args.displayConnectorSlugs.map((connectorSlug) => {
-    return connectorPermissionInfo({
-      connectorSlug,
-      metadata: metadataBySlug.get(connectorSlug) ?? null,
-      resolvedPolicies,
-    });
-  });
 }

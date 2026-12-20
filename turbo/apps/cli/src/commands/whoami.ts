@@ -18,7 +18,7 @@ import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/conne
 import { policyIcon } from "../lib/utils/format-utils";
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import {
-  loadConnectorPermissionInfos,
+  connectorPermissionInfos,
   type ConnectorPermissionInfo,
 } from "./shared/firewall-permissions";
 import {
@@ -56,8 +56,6 @@ function formatRunConnectorIdentity(
 }
 
 function printConnectorPermissions(info: ConnectorPermissionInfo): void {
-  if (!info.hasPermissions) return;
-
   if (!info.hasPolicyEntry) {
     console.log(chalk.dim("    full access — no permission rules configured"));
     return;
@@ -112,15 +110,15 @@ async function printWorkspace(): Promise<void> {
 }
 
 async function printChatConnectorPermissions() {
-  const inventory = await listRunConnectorAccounts();
+  const inventory = await listRunConnectorAccounts({ include: "permissions" });
+  if (!inventory.permissionMetadata) {
+    throw new Error("Run account response is missing permission metadata");
+  }
   const targets = new Map(
     inventory.accounts.map((account) => {
       return [connectorAccountTargetKey(account.target), account.target];
     }),
   );
-  const slugs = [...targets.values()].flatMap((target) => {
-    return target.kind === "builtin" ? [target.connectorSlug] : [];
-  });
   const policies = permissionGrantsToFirewallPolicies(
     inventory.permissionGrants.flatMap((grant) => {
       return grant.target.kind === "builtin"
@@ -134,15 +132,9 @@ async function printChatConnectorPermissions() {
         : [];
     }),
   );
-  const infos = new Map(
-    (
-      await loadConnectorPermissionInfos({
-        displayConnectorSlugs: slugs,
-        storedPolicies: policies,
-      })
-    ).map((info) => {
-      return [info.connectorSlug, info];
-    }),
+  const infos = connectorPermissionInfos(
+    inventory.permissionMetadata,
+    policies,
   );
   console.log();
   console.log(

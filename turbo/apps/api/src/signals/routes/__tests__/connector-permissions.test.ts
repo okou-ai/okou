@@ -90,6 +90,51 @@ async function readAccountPolicies(
 }
 
 describe("member connector permissions", () => {
+  it("includes permission metadata once per owned builtin only when requested", async () => {
+    const owner = bdd.user();
+    await connectSlack(owner);
+    await connectOpenAi(owner);
+    for (const displayName of ["Personal", "Work"]) {
+      await connectors.requestManualGrant(
+        owner,
+        "gitlab",
+        "api-token",
+        { accessToken: randomUUID() },
+        { statuses: [200], account: { intent: "add", displayName } },
+      );
+    }
+    const thread = await chats.createThread(owner, { model: null });
+    await runSelections.withThreadRun(
+      owner,
+      thread.id,
+      async ({ headers, api }) => {
+        const plain = await accept(api.list({ headers, query: {} }), [200]);
+        expect(plain.body).not.toHaveProperty("permissionMetadata");
+        const expanded = await accept(
+          api.list({ headers, query: { include: "permissions" } }),
+          [200],
+        );
+        const { permissionMetadata, ...inventory } = expanded.body;
+        expect(inventory).toStrictEqual(plain.body);
+        expect(
+          permissionMetadata
+            ?.map((detail) => {
+              return detail.connectorSlug;
+            })
+            .sort(),
+        ).toStrictEqual(["gitlab", "slack"]);
+        expect(permissionMetadata).toContainEqual(
+          expect.objectContaining({
+            connectorSlug: "slack",
+            permissions: expect.arrayContaining([
+              expect.objectContaining({ name: "chat:write" }),
+            ]),
+          }),
+        );
+      },
+    );
+  });
+
   it("keeps each Slack approval together across one-row history pages", async () => {
     const orgId = `org_${randomUUID()}`;
     const owner = bdd.user({ orgId });

@@ -12,7 +12,6 @@ import {
   catalogItem,
   catalogPermissionDetail,
   stubConnectorCatalog,
-  stubConnectorCatalogPermissions,
 } from "./helpers/connector-catalog";
 import { stubCustomConnectors } from "./helpers/custom-connectors";
 import {
@@ -57,29 +56,6 @@ function buildOkouToken(payload: Record<string, unknown>): string {
   return buildJwt(payload, "vm0_sandbox_");
 }
 
-const defaultPermissionDetails = [
-  catalogPermissionDetail({
-    connectorSlug: "github",
-    label: "GitHub",
-  }),
-  catalogPermissionDetail({
-    connectorSlug: "slack",
-    label: "Slack",
-    permissions: [
-      {
-        name: "admin.conversations:read",
-        description: "Read conversations",
-      },
-      { name: "chat:write", description: "Send messages" },
-      { name: "reactions:read", description: "Read reactions" },
-    ],
-    defaultPolicy: {
-      permissionDefault: "allow",
-      unknownPolicy: "allow",
-    },
-  }),
-];
-
 describe("okou whoami command", () => {
   const mockConsoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
   let directory = "";
@@ -92,11 +68,7 @@ describe("okou whoami command", () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
     writeRunConnectorAccountContext(contextPath, []);
-    server.use(
-      stubConnectorCatalog([]),
-      stubCustomConnectors([]),
-      stubConnectorCatalogPermissions(defaultPermissionDetails),
-    );
+    server.use(stubConnectorCatalog([]), stubCustomConnectors([]));
   });
 
   afterEach(() => {
@@ -188,7 +160,7 @@ describe("okou whoami command", () => {
           orgId: "org-1",
           runId: "run-1",
           scope: "okou",
-          capabilities: ["connector-account:switch"],
+          capabilities: ["connector-account:switch", "connector:read"],
         }),
       );
       const target = { kind: "builtin", connectorSlug: "gmail" } as const;
@@ -212,23 +184,23 @@ describe("okou whoami command", () => {
               expiresAt: null,
             },
           ],
+          permissionMetadata: [
+            {
+              ...catalogPermissionDetail({
+                connectorSlug: "gmail",
+                permissions: [
+                  { name: "create_filter" },
+                  { name: "trash_message" },
+                ],
+                defaultPolicy: {
+                  permissionDefault: "deny",
+                  unknownPolicy: "deny",
+                },
+              }),
+              supportsUnknownEndpoints: false,
+            },
+          ],
         }),
-        stubConnectorCatalogPermissions([
-          {
-            ...catalogPermissionDetail({
-              connectorSlug: "gmail",
-              permissions: [
-                { name: "create_filter" },
-                { name: "trash_message" },
-              ],
-              defaultPolicy: {
-                permissionDefault: "deny",
-                unknownPolicy: "deny",
-              },
-            }),
-            supportsUnknownEndpoints: false,
-          },
-        ]),
       );
       await runWhoami(["--permissions"]);
       const output = getAllOutput().join("\n");
@@ -245,7 +217,7 @@ describe("okou whoami command", () => {
           orgId: "org-1",
           runId: "run-1",
           scope: "okou",
-          capabilities: ["connector-account:switch"],
+          capabilities: ["connector-account:switch", "connector:read"],
         }),
       );
       const github = { kind: "builtin", connectorSlug: "github" } as const;
@@ -255,6 +227,9 @@ describe("okou whoami command", () => {
       } as const;
       server.use(
         stubRunConnectorAccountInventory({
+          permissionMetadata: [
+            catalogPermissionDetail({ connectorSlug: "github" }),
+          ],
           accounts: [
             {
               target: github,
@@ -263,6 +238,14 @@ describe("okou whoami command", () => {
               enabled: true,
               isCurrent: true,
               isDefault: false,
+            },
+            {
+              target: { kind: "builtin", connectorSlug: "openai" },
+              connectionId: "22222222-2222-4222-8222-222222222222",
+              displayName: "Account without a permission catalog",
+              enabled: true,
+              isCurrent: true,
+              isDefault: true,
             },
             {
               target: custom,
@@ -294,6 +277,7 @@ describe("okou whoami command", () => {
 
       const output = getAllOutput().join("\n");
       expect(output).toContain("Account B");
+      expect(output).toContain("Account without a permission catalog");
       expect(output).toContain("no allowed account");
       expect(output).toContain(
         "contents:write: allow until 2099-01-01T00:00:00.000Z",
