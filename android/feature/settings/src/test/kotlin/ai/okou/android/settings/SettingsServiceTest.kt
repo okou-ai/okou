@@ -97,9 +97,12 @@ class SettingsServiceTest {
                     service.resetFeatureSwitches()
 
                     val pack = service.usagePackCredits()
-                    assertEquals(500L, pack.totalCredits)
-                    assertEquals(1, pack.creditGrants.size)
-                    assertEquals(UsagePackGrantType.PURCHASED, pack.creditGrants.single().grantType)
+                    assertEquals(500L, pack.personal.totalCredits)
+                    assertEquals(1, pack.personal.creditGrants.size)
+                    assertEquals(
+                        UsagePackGrantType.PURCHASED,
+                        pack.personal.creditGrants.single().grantType,
+                    )
                     assertEquals("member-1", pack.memberCredits?.single()?.memberId)
 
                     val billing = service.recoveryBilling()

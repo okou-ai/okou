@@ -85,7 +85,7 @@ private data class CreditAdditionRowData(
 @Composable
 internal fun CreditBalance(
     workspace: String,
-    state: WorkspaceSettingsState,
+    state: CreditBalanceState,
     waitingForWorkspace: Boolean,
     onOpenMemberBalances: () -> Unit,
     onOpenCreditUsage: () -> Unit,
@@ -141,24 +141,22 @@ internal fun CreditBalance(
 @Composable
 internal fun MemberCreditBalancesPage(
     workspace: String,
-    state: WorkspaceSettingsState,
+    state: CreditBalanceState,
     waitingForWorkspace: Boolean,
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val members = state.orgMembers.value
-    val memberCredits = state.usagePack.value?.memberCredits
+    val memberCredits = state.memberCredits.value
     val dark = LocalOkouDarkMode.current
     val currentTime = nowMillis()
 
     SettingsDetailStatus(stringResource(R.string.settings_credit_member_balances_scope, workspace))
 
     when {
-        state.orgMembers.initialFailure ||
-            state.usagePack.initialFailure ||
-            (memberCredits == null && state.usagePack.unavailable) -> SettingsReadError()
+        state.orgMembers.initialFailure || state.memberCredits.initialFailure -> SettingsReadError()
         members == null || memberCredits == null -> {
             val startedAt =
-                state.orgMembers.initialReadStartedAt ?: state.usagePack.initialReadStartedAt
+                state.orgMembers.initialReadStartedAt ?: state.memberCredits.initialReadStartedAt
             val showSkeleton =
                 rememberContentPresentationSkeleton(
                     startedAt,

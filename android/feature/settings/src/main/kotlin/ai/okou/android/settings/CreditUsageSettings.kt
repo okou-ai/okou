@@ -15,6 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal data class CreditUsageQuery(val range: ModelUsageRange, val timezone: String)
@@ -83,8 +84,10 @@ class CreditUsageSettings(
     private var foreground = true
     private var isAdmin = false
     private var myReadJob: Job? = null
+    private var myPendingRefresh = false
     private var loadMoreJob: Job? = null
     private var teamReadJob: Job? = null
+    private var teamPendingRefresh = false
     private var myRevision = 0L
     private var teamRevision = 0L
 
@@ -101,16 +104,12 @@ class CreditUsageSettings(
         val current = mutable.value
         val tab = if (isAdmin) current.selectedTab else CreditUsageTab.Mine
         if (!isAdmin) teamSnapshots.clear()
-        val myFresh = mySnapshots.getFresh(CreditUsageQuery(current.myRange, timezone))
-        val teamFresh =
-            if (isAdmin) teamSnapshots.getFresh(CreditUsageQuery(current.teamRange, timezone))
-            else null
         mutable.value =
             current.copy(
                 selectedTab = tab,
                 timezone = timezone,
-                myData = if (myFresh != null) SettingsRead(myFresh) else SettingsRead(),
-                teamData = if (teamFresh != null) SettingsRead(teamFresh) else SettingsRead(),
+                myData = hydratedMyData(current.myRange, timezone),
+                teamData = hydratedTeamData(current.teamRange, timezone),
                 loadingMore = false,
                 loadMoreFailed = false,
             )
@@ -126,16 +125,7 @@ class CreditUsageSettings(
         val current = mutable.value
         if (current.selectedTab == CreditUsageTab.Team) {
             cancelMyRead()
-            val tz = current.timezone
-            val freshMine = tz?.let { mySnapshots.getFresh(CreditUsageQuery(current.myRange, it)) }
-            mutable.value =
-                current.copy(
-                    selectedTab = CreditUsageTab.Mine,
-                    myData = if (freshMine != null) SettingsRead(freshMine) else SettingsRead(),
-                    teamData = SettingsRead(),
-                    loadingMore = false,
-                    loadMoreFailed = false,
-                )
+            mutable.value = revertTeamTabToMine(current)
             if (visible && foreground) refreshActive()
         } else {
             mutable.update { it.copy(teamData = SettingsRead()) }
@@ -161,15 +151,11 @@ class CreditUsageSettings(
             return
         }
         cancelReads()
-        val myFresh = mySnapshots.getFresh(CreditUsageQuery(current.myRange, timezone))
-        val teamFresh =
-            if (isAdmin) teamSnapshots.getFresh(CreditUsageQuery(current.teamRange, timezone))
-            else null
         mutable.value =
             current.copy(
                 timezone = timezone,
-                myData = if (myFresh != null) SettingsRead(myFresh) else SettingsRead(),
-                teamData = if (teamFresh != null) SettingsRead(teamFresh) else SettingsRead(),
+                myData = hydratedMyData(current.myRange, timezone),
+                teamData = hydratedTeamData(current.teamRange, timezone),
                 loadingMore = false,
                 loadMoreFailed = false,
             )
@@ -182,34 +168,25 @@ class CreditUsageSettings(
         if (current.selectedTab == tab) return
         cancelReads()
         val tz = current.timezone
-        val nextState =
+        mutable.value =
             when (tab) {
-                CreditUsageTab.Mine -> {
-                    val fresh = tz?.let {
-                        mySnapshots.getFresh(CreditUsageQuery(current.myRange, it))
-                    }
+                CreditUsageTab.Mine ->
                     current.copy(
                         selectedTab = tab,
-                        myData = if (fresh != null) SettingsRead(fresh) else SettingsRead(),
+                        myData = hydratedMyData(current.myRange, tz),
                         teamData = current.teamData.copy(refreshFailure = null),
                         loadingMore = false,
                         loadMoreFailed = false,
                     )
-                }
-                CreditUsageTab.Team -> {
-                    val fresh = tz?.let {
-                        teamSnapshots.getFresh(CreditUsageQuery(current.teamRange, it))
-                    }
+                CreditUsageTab.Team ->
                     current.copy(
                         selectedTab = tab,
                         myData = current.myData.copy(refreshFailure = null),
-                        teamData = if (fresh != null) SettingsRead(fresh) else SettingsRead(),
+                        teamData = hydratedTeamData(current.teamRange, tz),
                         loadingMore = false,
                         loadMoreFailed = false,
                     )
-                }
             }
-        mutable.value = nextState
         if (visible && foreground) refreshActive()
     }
 
@@ -219,12 +196,10 @@ class CreditUsageSettings(
             CreditUsageTab.Mine -> {
                 if (current.myRange == range) return
                 cancelMyRead()
-                val tz = current.timezone
-                val fresh = tz?.let { mySnapshots.getFresh(CreditUsageQuery(range, it)) }
                 mutable.value =
                     current.copy(
                         myRange = range,
-                        myData = if (fresh != null) SettingsRead(fresh) else SettingsRead(),
+                        myData = hydratedMyData(range, current.timezone),
                         loadingMore = false,
                         loadMoreFailed = false,
                     )
@@ -232,12 +207,10 @@ class CreditUsageSettings(
             CreditUsageTab.Team -> {
                 if (current.teamRange == range) return
                 cancelTeamRead()
-                val tz = current.timezone
-                val fresh = tz?.let { teamSnapshots.getFresh(CreditUsageQuery(range, it)) }
                 mutable.value =
                     current.copy(
                         teamRange = range,
-                        teamData = if (fresh != null) SettingsRead(fresh) else SettingsRead(),
+                        teamData = hydratedTeamData(range, current.timezone),
                     )
             }
         }
@@ -381,6 +354,29 @@ class CreditUsageSettings(
         teamSnapshots.clear()
     }
 
+    fun refreshIfVisible() {
+        if (!authorized() || !visible || !foreground) return
+        val current = mutable.value
+        val tz = current.timezone ?: return
+        when (current.selectedTab) {
+            CreditUsageTab.Mine -> {
+                if (myReadJob?.isActive == true) {
+                    myPendingRefresh = true
+                    return
+                }
+                refreshMyUsage(CreditUsageQuery(current.myRange, tz))
+            }
+            CreditUsageTab.Team -> {
+                if (!isAdmin) return
+                if (teamReadJob?.isActive == true) {
+                    teamPendingRefresh = true
+                    return
+                }
+                refreshTeamUsage(CreditUsageQuery(current.teamRange, tz))
+            }
+        }
+    }
+
     fun synchronizeAfterSessionFailure() {
         if (!authorized()) clearUsage()
     }
@@ -388,6 +384,8 @@ class CreditUsageSettings(
     fun clearUsage() {
         visible = false
         isAdmin = false
+        myPendingRefresh = false
+        teamPendingRefresh = false
         myRevision++
         teamRevision++
         myReadJob?.cancel()
@@ -401,12 +399,47 @@ class CreditUsageSettings(
         mutable.value = CreditUsageState()
     }
 
+    private fun hydratedMyData(
+        range: ModelUsageRange,
+        timezone: String?,
+    ): SettingsRead<CreditUsageRecordPage> =
+        timezone?.let { mySnapshots.getFresh(CreditUsageQuery(range, it)) }?.let(::SettingsRead)
+            ?: SettingsRead()
+
+    private fun hydratedTeamData(
+        range: ModelUsageRange,
+        timezone: String?,
+    ): SettingsRead<TeamUsageSnapshot> =
+        if (isAdmin) {
+            timezone
+                ?.let { teamSnapshots.getFresh(CreditUsageQuery(range, it)) }
+                ?.let(::SettingsRead) ?: SettingsRead()
+        } else SettingsRead()
+
+    private fun revertTeamTabToMine(current: CreditUsageState): CreditUsageState =
+        current.copy(
+            selectedTab = CreditUsageTab.Mine,
+            myData = hydratedMyData(current.myRange, current.timezone),
+            teamData = SettingsRead(),
+            loadingMore = false,
+            loadMoreFailed = false,
+        )
+
+    private fun <T> SettingsRead<T>.startingMemoryRead(freshOnStart: Boolean): SettingsRead<T> =
+        copy(
+            unavailable = false,
+            refreshFailure = null,
+            refreshing = value != null && !freshOnStart,
+            initialReadStartedAt = if (value == null) markContentReadStart(clock) else null,
+        )
+
     private fun cancelReads() {
         cancelMyRead()
         cancelTeamRead()
     }
 
     private fun cancelMyRead() {
+        myPendingRefresh = false
         myRevision++
         myReadJob?.cancel()
         myReadJob = null
@@ -414,7 +447,7 @@ class CreditUsageSettings(
         loadMoreJob = null
         mutable.update {
             it.copy(
-                myData = it.myData.copy(refreshing = false, initialReadStartedAt = null),
+                myData = it.myData.withoutActiveRead(),
                 mySyncPending = false,
                 loadingMore = false,
             )
@@ -422,12 +455,11 @@ class CreditUsageSettings(
     }
 
     private fun cancelTeamRead() {
+        teamPendingRefresh = false
         teamRevision++
         teamReadJob?.cancel()
         teamReadJob = null
-        mutable.update {
-            it.copy(teamData = it.teamData.copy(refreshing = false, initialReadStartedAt = null))
-        }
+        mutable.update { it.copy(teamData = it.teamData.withoutActiveRead()) }
     }
 
     private fun refreshActive() {
@@ -443,24 +475,16 @@ class CreditUsageSettings(
 
     private fun refreshMyUsage(query: CreditUsageQuery) {
         if (!authorized() || !visible || !foreground || myReadJob?.isActive == true) return
+        myPendingRefresh = false
         loadMoreJob?.cancel()
         loadMoreJob = null
         val token = ++myRevision
         val freshOnStart = mySnapshots.getFresh(query) != null
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
-                val current = mutable.value.myData
                 mutable.update {
                     it.copy(
-                        myData =
-                            current.copy(
-                                unavailable = false,
-                                refreshFailure = null,
-                                refreshing = current.value != null && !freshOnStart,
-                                initialReadStartedAt =
-                                    if (current.value == null) markContentReadStart(clock)
-                                    else null,
-                            ),
+                        myData = it.myData.startingMemoryRead(freshOnStart),
                         mySyncPending = true,
                         loadingMore = false,
                         loadMoreFailed = false,
@@ -501,7 +525,10 @@ class CreditUsageSettings(
                     onSessionFailure(error)
                     if (!authorized()) return@launch
                     val denied = error.isAccessDeniedFailure()
-                    if (denied) mySnapshots.clear()
+                    if (denied) {
+                        myPendingRefresh = false
+                        mySnapshots.clear()
+                    }
                     mutable.update { state ->
                         val cached = state.myData.value.takeUnless { denied }
                         state.copy(
@@ -519,20 +546,24 @@ class CreditUsageSettings(
                     if (myReadJob === currentCoroutineContext()[Job]) {
                         myReadJob = null
                         mutable.update {
-                            if (
-                                it.mySyncPending ||
-                                    it.myData.refreshing ||
-                                    it.myData.initialReadStartedAt != null
-                            ) {
-                                it.copy(
-                                    myData =
-                                        it.myData.copy(
-                                            refreshing = false,
-                                            initialReadStartedAt = null,
-                                        ),
-                                    mySyncPending = false,
-                                )
+                            val myData = it.myData.withoutActiveRead()
+                            if (it.mySyncPending || myData != it.myData) {
+                                it.copy(myData = myData, mySyncPending = false)
                             } else it
+                        }
+                        val rerun =
+                            currentCoroutineContext().isActive &&
+                                myPendingRefresh &&
+                                authorized() &&
+                                visible &&
+                                foreground &&
+                                mutable.value.selectedTab == CreditUsageTab.Mine
+                        myPendingRefresh = false
+                        if (rerun) {
+                            val latest = mutable.value
+                            latest.timezone?.let { tz ->
+                                refreshMyUsage(CreditUsageQuery(latest.myRange, tz))
+                            }
                         }
                     }
                 }
@@ -545,24 +576,12 @@ class CreditUsageSettings(
         if (!authorized() || !visible || !foreground || !isAdmin || teamReadJob?.isActive == true) {
             return
         }
+        teamPendingRefresh = false
         val token = ++teamRevision
         val freshOnStart = teamSnapshots.getFresh(query) != null
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
-                val current = mutable.value.teamData
-                mutable.update {
-                    it.copy(
-                        teamData =
-                            current.copy(
-                                unavailable = false,
-                                refreshFailure = null,
-                                refreshing = current.value != null && !freshOnStart,
-                                initialReadStartedAt =
-                                    if (current.value == null) markContentReadStart(clock)
-                                    else null,
-                            ),
-                    )
-                }
+                mutable.update { it.copy(teamData = it.teamData.startingMemoryRead(freshOnStart)) }
                 try {
                     val result =
                         readWithBoundedRetry({
@@ -589,22 +608,9 @@ class CreditUsageSettings(
                     if (!authorized() || teamRevision != token) return@launch
                     if (error.isAccessDeniedFailure()) {
                         isAdmin = false
+                        teamPendingRefresh = false
                         teamSnapshots.clear()
-                        val tz = mutable.value.timezone
-                        val freshMine = tz?.let {
-                            mySnapshots.getFresh(CreditUsageQuery(mutable.value.myRange, it))
-                        }
-                        mutable.update {
-                            it.copy(
-                                selectedTab = CreditUsageTab.Mine,
-                                myData =
-                                    if (freshMine != null) SettingsRead(freshMine)
-                                    else SettingsRead(),
-                                teamData = SettingsRead(),
-                                loadingMore = false,
-                                loadMoreFailed = false,
-                            )
-                        }
+                        mutable.update(::revertTeamTabToMine)
                         onAdminAccessRevoked()
                         if (visible && foreground) refreshActive()
                         return@launch
@@ -628,17 +634,23 @@ class CreditUsageSettings(
                     if (teamReadJob === currentCoroutineContext()[Job]) {
                         teamReadJob = null
                         mutable.update {
-                            if (
-                                it.teamData.refreshing || it.teamData.initialReadStartedAt != null
-                            ) {
-                                it.copy(
-                                    teamData =
-                                        it.teamData.copy(
-                                            refreshing = false,
-                                            initialReadStartedAt = null,
-                                        ),
-                                )
-                            } else it
+                            val teamData = it.teamData.withoutActiveRead()
+                            if (teamData != it.teamData) it.copy(teamData = teamData) else it
+                        }
+                        val rerun =
+                            currentCoroutineContext().isActive &&
+                                teamPendingRefresh &&
+                                authorized() &&
+                                visible &&
+                                foreground &&
+                                isAdmin &&
+                                mutable.value.selectedTab == CreditUsageTab.Team
+                        teamPendingRefresh = false
+                        if (rerun) {
+                            val latest = mutable.value
+                            latest.timezone?.let { tz ->
+                                refreshTeamUsage(CreditUsageQuery(latest.teamRange, tz))
+                            }
                         }
                     }
                 }

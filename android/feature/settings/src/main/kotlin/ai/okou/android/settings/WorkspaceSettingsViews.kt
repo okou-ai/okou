@@ -139,25 +139,34 @@ fun WorkspaceSettingsProgress(
         )
         return
     }
-    val label =
-        when (destination) {
-            SettingsDestination.ModelAccounts -> R.string.settings_refreshing_model_accounts
-            SettingsDestination.CreditBalance,
-            SettingsDestination.MemberCreditBalances -> R.string.settings_refreshing_credit_balance
-            else -> return
-        }
-    val state by model.uiState.collectAsStateWithLifecycle()
-    val refreshing =
-        when (destination) {
-            SettingsDestination.ModelAccounts -> state.accounts.refreshing
-            SettingsDestination.MemberCreditBalances ->
+    if (
+        destination == SettingsDestination.CreditBalance ||
+            destination == SettingsDestination.MemberCreditBalances
+    ) {
+        val state by model.creditBalance.state.collectAsStateWithLifecycle()
+        val refreshing =
+            if (destination == SettingsDestination.MemberCreditBalances) {
                 state.orgMembers.value != null &&
-                    state.usagePack.value?.memberCredits != null &&
-                    (state.usagePack.refreshing || state.orgMembers.refreshing)
-            else -> state.usagePack.refreshing || state.workspaceCredits.refreshing
+                    state.memberCredits.value != null &&
+                    (state.memberCredits.refreshing || state.orgMembers.refreshing)
+            } else {
+                state.usagePack.refreshing || state.workspaceCredits.refreshing
+            }
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_refreshing_credit_balance,
+                visible = refreshing,
+            )
         }
+        return
+    }
+    if (destination != SettingsDestination.ModelAccounts) return
+    val state by model.uiState.collectAsStateWithLifecycle()
     key(model, destination) {
-        ContentReadProgress(label, visible = refreshing)
+        ContentReadProgress(
+            R.string.settings_refreshing_model_accounts,
+            visible = state.accounts.refreshing,
+        )
     }
 }
 
@@ -233,13 +242,15 @@ fun WorkspaceSettingsFeedback(
                 )
             }
             SettingsDestination.CreditBalance,
-            SettingsDestination.MemberCreditBalances ->
+            SettingsDestination.MemberCreditBalances -> {
+                val creditState by model.creditBalance.state.collectAsStateWithLifecycle()
                 settingsRefreshError(
                     snackbar,
-                    state.creditRefreshFailure,
+                    creditState.refreshFailure,
                     R.string.settings_credit_unavailable,
-                    model::dismissRefreshFailure,
+                    model.creditBalance::dismissRefreshFailure,
                 )
+            }
             SettingsDestination.CreditUsage -> {
                 val usageState by model.creditUsage.state.collectAsStateWithLifecycle()
                 settingsRefreshError(
@@ -346,19 +357,14 @@ fun WorkspaceSettingsDataPage(
     onOpenCreditUsage: () -> Unit = {},
     rowFocusModifier: (SettingsDestination) -> Modifier = { Modifier },
 ) {
-    val modelState = model?.uiState?.collectAsStateWithLifecycle()
-    val current = modelState?.value ?: remember { WorkspaceSettingsState() }
-    val state =
-        if (startupReadFailed) {
-            current.copy(
-                accounts = current.accounts.copy(unavailable = true),
-                usagePack = current.usagePack.copy(unavailable = true),
-                workspaceCredits = current.workspaceCredits.copy(unavailable = true),
-                orgMembers = current.orgMembers.copy(unavailable = true),
-            )
-        } else current
     when (destination) {
-        SettingsDestination.ModelAccounts ->
+        SettingsDestination.ModelAccounts -> {
+            val modelState = model?.uiState?.collectAsStateWithLifecycle()
+            val current = modelState?.value ?: remember { WorkspaceSettingsState() }
+            val state =
+                if (startupReadFailed) {
+                    current.copy(accounts = current.accounts.copy(unavailable = true))
+                } else current
             ModelAccounts(
                 workspace,
                 state,
@@ -369,21 +375,37 @@ fun WorkspaceSettingsDataPage(
                 waitingForWorkspace = model == null,
                 resetAccount = { model?.reset(it) },
             )
-        SettingsDestination.CreditBalance ->
-            CreditBalance(
-                workspace = workspace,
-                state = state,
-                waitingForWorkspace = model == null,
-                onOpenMemberBalances = onOpenMemberBalances,
-                onOpenCreditUsage = onOpenCreditUsage,
-                rowFocusModifier = rowFocusModifier,
-            )
-        SettingsDestination.MemberCreditBalances ->
-            MemberCreditBalancesPage(
-                workspace = workspace,
-                state = state,
-                waitingForWorkspace = model == null,
-            )
+        }
+        SettingsDestination.CreditBalance,
+        SettingsDestination.MemberCreditBalances -> {
+            val creditModelState = model?.creditBalance?.state?.collectAsStateWithLifecycle()
+            val current = creditModelState?.value ?: remember { CreditBalanceState() }
+            val state =
+                if (startupReadFailed) {
+                    current.copy(
+                        usagePack = current.usagePack.copy(unavailable = true),
+                        workspaceCredits = current.workspaceCredits.copy(unavailable = true),
+                        memberCredits = current.memberCredits.copy(unavailable = true),
+                        orgMembers = current.orgMembers.copy(unavailable = true),
+                    )
+                } else current
+            if (destination == SettingsDestination.CreditBalance) {
+                CreditBalance(
+                    workspace = workspace,
+                    state = state,
+                    waitingForWorkspace = model == null,
+                    onOpenMemberBalances = onOpenMemberBalances,
+                    onOpenCreditUsage = onOpenCreditUsage,
+                    rowFocusModifier = rowFocusModifier,
+                )
+            } else {
+                MemberCreditBalancesPage(
+                    workspace = workspace,
+                    state = state,
+                    waitingForWorkspace = model == null,
+                )
+            }
+        }
         else -> Unit
     }
 }

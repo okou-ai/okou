@@ -632,6 +632,7 @@ private fun WorkspaceSettingsContent(
     val entries = state.ready?.entries ?: state.opening.entryModels()
     val settings = entries?.settings
     val settingsState = settings?.uiState?.collectAsStateWithLifecycle()?.value
+    val creditState = settings?.creditBalance?.state?.collectAsStateWithLifecycle()?.value
     val showDeveloperOptions = settingsState?.conversationOptions?.value?.debug == true
     val developerOptionsUnavailable =
         settingsState != null &&
@@ -643,9 +644,9 @@ private fun WorkspaceSettingsContent(
             (settingsState.conversationOptions.value?.usageSubscriptionTokens == false ||
                 settingsState.conversationOptions.initialFailure)
     val memberBalancesUnavailable =
-        settingsState != null &&
-            (!settingsState.showWorkspaceCredits ||
-                settingsState.orgMembers.value?.let { it.size <= 1 } == true)
+        creditState != null &&
+            (!creditState.showWorkspaceCredits ||
+                creditState.orgMembers.value?.let { it.size <= 1 } == true)
     val feedbackScope = rememberCoroutineScope()
     val unavailableChatMessage = stringResource(UiR.string.history_missing)
     val tools = settings?.builtInTools
@@ -728,7 +729,7 @@ private fun WorkspaceSettingsContent(
                 val target =
                     if (
                         row == SettingsDestination.MemberCreditBalances &&
-                            settingsState?.showMemberCreditBalances != true
+                            creditState?.showMemberCreditBalances != true
                     ) {
                         SettingsDestination.CreditUsage
                     } else row
@@ -798,8 +799,8 @@ private fun WorkspaceSettingsContent(
                 workspaceName = workspaceName,
                 model = settings?.creditUsage,
                 timezone = confirmedTimezone,
-                showTeamTab = settingsState?.showWorkspaceCredits == true,
-                orgMembers = settingsState?.orgMembers?.value.orEmpty(),
+                showTeamTab = creditState?.showWorkspaceCredits == true,
+                orgMembers = creditState?.orgMembers?.value.orEmpty(),
                 scroll = scroll,
                 onOpenChat = { threadId ->
                     if (!openChat(threadId)) {

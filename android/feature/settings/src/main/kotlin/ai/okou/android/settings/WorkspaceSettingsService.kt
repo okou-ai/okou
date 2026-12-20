@@ -130,6 +130,14 @@ interface ModelUsageService {
     ): ModelUsageSnapshot
 }
 
+interface CreditBalanceService {
+    suspend fun usagePackCredits(): UsagePackCreditsResponse
+
+    suspend fun recoveryBilling(): WorkspaceBillingSummary
+
+    suspend fun orgMembers(): List<WorkspaceMemberProfile>
+}
+
 interface CreditUsageService {
     suspend fun usageRecord(
         range: ModelUsageRange,
@@ -149,18 +157,13 @@ interface WorkspaceSettingsService :
     EmailSubscriptionService,
     FeatureSwitchService,
     ModelUsageService,
+    CreditBalanceService,
     CreditUsageService {
     val proactivePreferences: ProactivePreferencesService?
         get() = null
 
     val builtInTools: BuiltInToolsService?
         get() = null
-
-    suspend fun usagePackCredits(): UsagePackCredits
-
-    suspend fun recoveryBilling(): WorkspaceBillingSummary
-
-    suspend fun orgMembers(): List<WorkspaceMemberProfile>
 
     suspend fun recoverySubscriptions(): ModelAccountSubscriptions
 
@@ -231,7 +234,7 @@ class CanonicalWorkspaceSettingsService(
         transport.write(api) { resetFeatureSwitches(it) }
     }
 
-    override suspend fun usagePackCredits(): UsagePackCredits =
+    override suspend fun usagePackCredits(): UsagePackCreditsResponse =
         transport.read(api) { usagePackCredits(it) }.toDomain()
 
     override suspend fun recoveryBilling(): WorkspaceBillingSummary =
@@ -487,13 +490,16 @@ private fun LabFeatureSwitchesItemsItemRolloutStage.toDomain(): FeatureSwitchRol
         LabFeatureSwitchesItemsItemRolloutStage.INTERNAL -> FeatureSwitchRolloutStage.INTERNAL
     }
 
-private fun WireUsagePackCredits.toDomain(): UsagePackCredits =
-    UsagePackCredits(
-        totalCredits = totalCredits,
-        purchasedCredits = purchasedCredits,
-        bonusCredits = bonusCredits,
-        creditGrants = creditGrants.map { it.toDomain() },
-        hasUsagePack = hasUsagePack,
+private fun WireUsagePackCredits.toDomain(): UsagePackCreditsResponse =
+    UsagePackCreditsResponse(
+        personal =
+            UsagePackCredits(
+                totalCredits = totalCredits,
+                purchasedCredits = purchasedCredits,
+                bonusCredits = bonusCredits,
+                creditGrants = creditGrants.map { it.toDomain() },
+                hasUsagePack = hasUsagePack,
+            ),
         memberCredits = memberCredits?.map { it.toDomain() },
     )
 

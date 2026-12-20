@@ -123,14 +123,13 @@ class CreditBalanceLayoutTest {
     @Test
     fun memberBalancesWaitsOrShowsErrorInsteadOfFabricatingZerosWhenMemberCreditsUnconfirmed() {
         val sample = sampleState(pausedAutoRecharge = false)
-        val unconfirmedPack = sample.usagePack.value!!.copy(memberCredits = null)
         val unavailable = mutableStateOf(false)
         renderContent {
             MemberCreditBalancesPage(
                 workspace = "Acme",
                 state =
                     sample.copy(
-                        usagePack = SettingsRead(unconfirmedPack, unavailable = unavailable.value),
+                        memberCredits = SettingsRead(value = null, unavailable = unavailable.value),
                     ),
                 waitingForWorkspace = false,
                 nowMillis = { fixedNow },
@@ -214,7 +213,7 @@ class CreditBalanceLayoutTest {
         }
     }
 
-    private fun sampleState(pausedAutoRecharge: Boolean): WorkspaceSettingsState {
+    private fun sampleState(pausedAutoRecharge: Boolean): CreditBalanceState {
         val packGrant =
             UsagePackCreditGrant(
                 id = "pack-1",
@@ -231,16 +230,16 @@ class CreditBalanceLayoutTest {
                 bonusCredits = 60,
                 creditGrants = listOf(packGrant),
                 hasUsagePack = true,
-                memberCredits =
-                    listOf(
-                        UsagePackMemberCredits(
-                            memberId = "user-1",
-                            totalCredits = 860,
-                            purchasedCredits = 800,
-                            bonusCredits = 60,
-                            creditGrants = listOf(packGrant),
-                        ),
-                    ),
+            )
+        val memberCredits =
+            listOf(
+                UsagePackMemberCredits(
+                    memberId = "user-1",
+                    totalCredits = 860,
+                    purchasedCredits = 800,
+                    bonusCredits = 60,
+                    creditGrants = listOf(packGrant),
+                ),
             )
         val autoRecharge =
             if (pausedAutoRecharge) {
@@ -302,9 +301,10 @@ class CreditBalanceLayoutTest {
                 WorkspaceMemberProfile("user-1", "alex@okou.ai", "Alex", "Chen"),
                 WorkspaceMemberProfile("user-2", "sam@okou.ai", "Sam", "Patel"),
             )
-        return WorkspaceSettingsState(
+        return CreditBalanceState(
             usagePack = SettingsRead(pack),
             workspaceCredits = SettingsRead(workspaceSummary),
+            memberCredits = SettingsRead(memberCredits),
             orgMembers = SettingsRead(members),
             showWorkspaceCredits = true,
         )

@@ -273,9 +273,6 @@ data class UsagePackCreditGrant(
     val expiresAt: String,
 )
 
-@OptIn(ExperimentalSerializationApi::class)
-@JsonIgnoreUnknownKeys
-@Serializable
 data class UsagePackMemberCredits(
     val memberId: String,
     val totalCredits: Long,
@@ -284,6 +281,7 @@ data class UsagePackMemberCredits(
     val creditGrants: List<UsagePackCreditGrant> = emptyList(),
 )
 
+/** Personal usage-pack balance persisted to disk (never includes admin member balances). */
 @OptIn(ExperimentalSerializationApi::class)
 @JsonIgnoreUnknownKeys
 @Serializable
@@ -293,6 +291,11 @@ data class UsagePackCredits(
     val bonusCredits: Long,
     val creditGrants: List<UsagePackCreditGrant> = emptyList(),
     val hasUsagePack: Boolean? = null,
+)
+
+/** In-memory API response separating personal credits from admin-only member balances. */
+data class UsagePackCreditsResponse(
+    val personal: UsagePackCredits,
     val memberCredits: List<UsagePackMemberCredits>? = null,
 )
 
