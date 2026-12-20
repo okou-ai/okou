@@ -89,6 +89,7 @@ if ! RELEASE_VALIDATION_OUTPUT=$(
 ); then
   create_gate_check ci-gate-turbo success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
   create_gate_check ci-gate-crates success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
+  create_gate_check ci-gate-android success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
   create_gate_check \
     ci-gate-security \
     failure \
@@ -160,12 +161,13 @@ if [ "$db_release_in_pr" = "true" ] && [ "$api_release_in_pr" != "true" ]; then
     "DB release requires API release" \
     "Release PRs that bump turbo/packages/db must also bump turbo/apps/api because production migrations are owned by the API release lifecycle."
   create_gate_check ci-gate-crates success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
+  create_gate_check ci-gate-android success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
   create_gate_check ci-gate-security success "Release PR validation passed" "Release Please workspace coverage and action pins passed for exact head $PR_HEAD."
   echo "::error::turbo/packages/db release PR changes must ship with turbo/apps/api."
   exit 1
 fi
 
-for gate in ci-gate-turbo ci-gate-crates; do
+for gate in ci-gate-turbo ci-gate-crates ci-gate-android; do
   create_gate_check "$gate" success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
 done
 create_gate_check ci-gate-security success "Release PR validation passed" "Release Please workspace coverage and action pins passed for exact head $PR_HEAD."
