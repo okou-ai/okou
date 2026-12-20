@@ -34,6 +34,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -1101,7 +1102,14 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
     fun workspaceSearchPillOpensUnifiedHubCategoriesOnNarrowScreen() {
         startList()
         val search = desc("Search workspace")
-        search.assertIsDisplayed().assertIsEnabled().assertHasClickAction().performClick()
+        fun searchEdge(): List<Color> {
+            val pixels = search.captureToImage().toPixelMap()
+            return (0..5).map { pixels[pixels.width / 2, it] }
+        }
+        val idleEdge = searchEdge()
+        search.assertIsDisplayed().assertIsEnabled().assertHasClickAction().performTouchInput {
+            click()
+        }
         for (chipTag in
             listOf(
                 "search_type_All",
@@ -1118,8 +1126,9 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         assertEquals(1, connectorLayout.lineCount)
         assertEquals(connectorLabel.length, connectorLayout.getLineEnd(0, visibleEnd = true))
         assertTrue(connectorLayout.size.width >= connectorLayout.multiParagraph.maxIntrinsicWidth)
-        clickBack()
-        search.assertIsDisplayed()
+        desc("Back").performTouchInput { click() }
+        search.assertIsDisplayed().assertIsNotFocused()
+        assertEquals(idleEdge, searchEdge())
     }
 
     @Test
@@ -2462,14 +2471,13 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         text("Project chat").assertExists()
         clickBack()
         tag("chat_list").assertExists()
-        entry.assertIsFocused()
+        entry.assertIsNotFocused()
         text("Project chat").assertDoesNotExist()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h460dp")
-    fun returningToRecentSearchFocusesTheOpenedChatAfterItMovesUp() {
-        val app = chatApp
+    fun keyboardBackRestoresTheMovedRecentChat() = withKeyboardMode { app ->
         val threads = List(8) { UUID.randomUUID().toString() }
         val events = threads.mapIndexed { index, id ->
             chatEventWire(
@@ -2497,6 +2505,8 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
 
         waitOne(hasText("Visit 0") and isFocused(), 5_000)
         text("Visit 0").assertIsDisplayed().assertIsFocused()
+        clickBack()
+        tag("workspace_search_entry").assertIsFocused()
     }
 
     @Test
@@ -2620,7 +2630,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         waitOne(hasTestTag("message_output"), 5_000)
         tag("message_output").assertIsDisplayed()
         waitOne(hasTestTag("conversation_find_hit"), 5_000)
-        tag("conversation_find_hit").assertIsFocused().assertTextEquals("Native history reply")
+        tag("conversation_find_hit").assertIsNotFocused().assertTextEquals("Native history reply")
         openChatAction("Find messages")
         tag("conversation_find").assertIsDisplayed()
         pressSystemBack()
@@ -2661,7 +2671,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w960dp-h800dp")
-    fun workspaceMessageSearchRevealsOnlyTheMatchedFoldedTurnInTheDetailPane() {
+    fun keyboardSearchRevealsOnlyTheMatchedFoldedTurnInDetail() = withKeyboardMode {
         val fixture = FoldedWorkspaceSearchFixture(chatApp.fixture)
         startList()
         chatRow().performClick()
@@ -2731,14 +2741,19 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         waitOne(result, 5_000)
         compose.onNode(result).performClick()
 
-        val focused = hasTestTag("conversation_find_hit") and isFocused() and hasText(cellText)
-        waitOne(focused, 5_000)
-        val cell = compose.onNode(focused).assertIsDisplayed().assertTextEquals(cellText)
+        val match = hasTestTag("conversation_find_hit") and hasText(cellText)
+        waitOne(match, 5_000)
+        val cell =
+            compose
+                .onNode(match)
+                .assertIsDisplayed()
+                .assertIsNotFocused()
+                .assertTextEquals(cellText)
         val bounds = cell.bounds()
         val conversation = tag("conversation").bounds()
         val horizontal = SemanticsProperties.HorizontalScrollAxisRange
         val grid =
-            compose.onNode(SemanticsMatcher.keyIsDefined(horizontal) and hasAnyDescendant(focused))
+            compose.onNode(SemanticsMatcher.keyIsDefined(horizontal) and hasAnyDescendant(match))
         assertTrue(grid.fetchSemanticsNode().config[horizontal].value() > 0f)
         assertTrue(bounds.right - bounds.left in 64.dp..240.dp)
         assertTrue(bounds.left >= conversation.left + 24.dp)
@@ -2835,7 +2850,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
             allowCatchUp.set(true)
             compose.runOnIdle { history.refresh() }
             waitOne(hasTestTag("conversation_find_hit"))
-            tag("conversation_find_hit").assertIsFocused()
+            tag("conversation_find_hit").assertIsNotFocused()
             text(hitText).assertIsDisplayed()
             val _ = chatRow().assertIsSelected()
         }
@@ -2844,8 +2859,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w960dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun findInConversationRestoresQueryAndFocusAfterOpeningAFoldedReply() {
-        val app = chatApp
+    fun keyboardFindRestoresQueryAndFocusAfterAFoldedReply() = withKeyboardMode { app ->
         val folded = "Folded staging instructions. Keep the folded staging checklist."
         app.fixture.setEmptyCatchUp()
         app.fixture.historyRows = { request ->

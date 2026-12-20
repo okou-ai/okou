@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -90,7 +89,6 @@ fun OkouSegmentedItem(
                 if (applyRowPadding) it.workspaceSegmentedRowPadding(position, topOffset) else it
             }
             .then(modifier)
-            .focusProperties { canFocus = enabled }
             .semantics { role = Role.Button }
     WithButtonFocusOutline(foreground) {
         if (selected != null) {
@@ -221,11 +219,7 @@ fun WorkspaceToolDirectoryRow(
         ListItem(
             selected = selected,
             onClick = onClick,
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .focusProperties { canFocus = enabled }
-                    .semantics { role = Role.Button },
+            modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
             enabled = enabled,
             leadingContent = { WorkspaceToolDirectoryMedia(leading) },
             trailingContent = trailing,

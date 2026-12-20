@@ -36,7 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -611,7 +611,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                         model.previewStore.documentReturn == null
                 }
             }
-            compose.onNodeWithText(viewCodeLabel).assertIsFocused()
+            compose.onNodeWithText(viewCodeLabel).assertIsNotFocused()
         }
     }
 }

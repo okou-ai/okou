@@ -499,7 +499,7 @@ private fun MemberCreditBalanceCard(
                     Modifier.fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(shape)
-                        .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
+                        .updateFocusOutline(shape, colors.onSurface)
                         .clickable(
                             interactionSource = null,
                             indication = settingsRowRipple,

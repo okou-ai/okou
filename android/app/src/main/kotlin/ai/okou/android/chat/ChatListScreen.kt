@@ -20,6 +20,7 @@ import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.snap
@@ -652,15 +653,15 @@ internal fun ChatListScreen(
         val undoRowFocus = remember { FocusRequester() }
         val listFocus = remember { FocusRequester() }
         var listFocused by remember { mutableStateOf(false) }
+        val inputMode = LocalInputModeManager.current
         val restoreInboxFocus = inboxFocusPending && state.filter == ChatListFilter.Inbox
         if (restoreInboxFocus) {
             LaunchedWhenInteractive(listState) {
-                listFocus.requestFocus()
+                listFocus.restoreFocusIfKeyboard(inputMode)
                 inboxFocusPending = false
             }
         }
         val undoFocus = undoReturnFocus.pending.takeIf { resumed }
-        val inputMode = LocalInputModeManager.current
         fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
             if (
                 undoReturnFocus.isCurrent(request, inputMode.inputMode) &&
@@ -710,7 +711,6 @@ internal fun ChatListScreen(
                 .updateFocusOutline(
                     RectangleShape,
                     MaterialTheme.colorScheme.onSurface,
-                    keyboardOnly = true,
                 )
                 .focusable()
                 .then(restoreUndoFocus)
@@ -1854,7 +1854,6 @@ private fun ProjectRow(
                             else Modifier.focusRequester(organizationFocus),
                         )
                         .focusRequester(rowFocus)
-                        .focusProperties { canFocus = true }
                         .onFocusChanged { rowFocused = it.isFocused }
                         .semantics {
                             role = Role.Button

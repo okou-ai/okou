@@ -409,8 +409,9 @@ Display persisted per-chat cache immediately and sync on open. Show full empty
 only when every section is confirmed empty (`No artifacts yet` if only
 Artifacts is empty); report section refresh failures on confirmed content via
 the Resources Snackbar without discarding existing rows. Returning from a
-preview restores and focuses the opening artifact (or nearest surviving row /
-Back button if removed).
+preview restores the opening artifact's position. Keyboard navigation also
+restores focus to that artifact (or the nearest surviving row / Back button if
+removed).
 
 The workflow section reflects earlier triggers in the conversation. A
 workflow can remain here after its automation is removed.

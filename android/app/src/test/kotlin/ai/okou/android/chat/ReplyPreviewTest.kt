@@ -164,7 +164,7 @@ internal class ReplyPreviewTest {
     }
 
     @Test
-    fun returningAfterANewReplyFocusesTheMovedCardWithoutExpandingEarlierMessages() {
+    fun newReplyRefocusesMovedCardWithoutExpandingEarlierMessages() = compose.withKeyboardInput {
         val clip = "/artifacts/recording1.mp4"
         val chart = "/artifacts/frames0001.png"
         ChatListApiFixture().use { api ->
@@ -182,7 +182,7 @@ internal class ReplyPreviewTest {
     }
 
     @Test
-    fun returningToAMovedCardUsesTheArtifactEvenIfTheFooterKeptAnEarlierLink() {
+    fun movedCardUsesTheArtifactEvenIfTheFooterKeptAnEarlierLink() = compose.withKeyboardInput {
         val clip = "/artifacts/recording1.mp4"
         val excerpt = "$clip#t=30"
         ChatListApiFixture().use { api ->
@@ -202,7 +202,7 @@ internal class ReplyPreviewTest {
     }
 
     @Test
-    fun siblingCardsWithTheSameStringHashReturnToTheirOwnControl() {
+    fun siblingCardsWithTheSameStringHashReturnToTheirOwnControl() = compose.withKeyboardInput {
         val first = "/artifacts/recordinan.mp4"
         val second = "/artifacts/recordinc0.mp4"
         ChatListApiFixture().use { api ->

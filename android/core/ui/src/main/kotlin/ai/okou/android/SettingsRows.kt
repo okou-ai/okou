@@ -293,7 +293,6 @@ fun SettingsSwitchRow(
                 .updateFocusOutline(
                     shape,
                     MaterialTheme.colorScheme.onSurface,
-                    keyboardOnly = true,
                 )
                 .toggleable(
                     checked,
@@ -542,7 +541,7 @@ fun SettingsRadioRow(
                 .fillMaxWidth()
                 .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
                 .clip(shape)
-                .updateFocusOutline(shape, baseForeground, keyboardOnly = true)
+                .updateFocusOutline(shape, baseForeground)
                 .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
                 .selectable(
                     selected,
@@ -596,7 +595,7 @@ val settingsRowRipple = ripple(enableFocusIndication = false)
 fun Modifier.settingsRowClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
     val shape = RoundedCornerShape(12.dp)
     return clip(shape)
-        .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
+        .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface)
         .clickable(
             interactionSource = null,
             indication = settingsRowRipple,
@@ -648,7 +647,7 @@ fun SettingsChoiceRow(
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
                 .clip(shape)
-                .updateFocusOutline(shape, baseForeground, keyboardOnly = true)
+                .updateFocusOutline(shape, baseForeground)
                 .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
                 .then(interaction)
                 .padding(ListItemDefaults.ContentPadding),

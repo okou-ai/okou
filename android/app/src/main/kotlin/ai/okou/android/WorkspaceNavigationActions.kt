@@ -414,7 +414,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         val activeSearchHost = state.searchHost
         resetHubTransientState(artifactId = artifactId)
         activeSearchHost.reset()
-        chrome.restoreSearchFocus = true
+        chrome.restoreSearchFocus = platform.returnInputMode.inputMode == InputMode.Keyboard
         state.navigation = state.navigation.copy(search = SearchRoute.Closed, artifacts = null)
     }
 

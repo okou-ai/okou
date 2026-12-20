@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -43,6 +44,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -347,6 +350,29 @@ internal class ComposerSuggestionPopupMotionTest {
             .assert(noClickAction)
         assertFalse(workflowClicks > 0)
         assertFalse(mentionClicks > 0)
+    }
+
+    @Test
+    fun returningToTouchClearsTheKeyboardMentionIndicator() {
+        var keyboard by mutableStateOf(true)
+        val project = ComposerMentionTarget.Project("proj-1", "Design")
+        setScaledContent {
+            val input =
+                if (keyboard) WorkspaceKeyboardInputModeManager else LocalInputModeManager.current
+            CompositionLocalProvider(LocalInputModeManager provides input) {
+                ComposerMentionRows(
+                    source = ComposerMentionSource(emptyList(), emptyList()),
+                    candidates = listOf(MentionCandidate(project, position = 0, match = null)),
+                    position = rememberLazyListState(),
+                    highlighted = project,
+                    focusableRows = false,
+                ) {}
+            }
+        }
+        val row = compose.onNodeWithContentDescription("Design, Project")
+        row.assertIsSelected()
+        compose.runOnIdle { keyboard = false }
+        row.assertIsDisplayed().assertIsNotSelected()
     }
 
     private fun setScaledContent(content: @Composable () -> Unit) {

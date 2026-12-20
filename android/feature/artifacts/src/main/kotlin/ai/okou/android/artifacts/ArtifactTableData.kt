@@ -374,7 +374,7 @@ private fun TableColumnHeaderCell(
                         stringResource(R.string.artifact_table_sort_clear)
                     null -> stringResource(R.string.artifact_table_sort_ascending)
                 }
-            Modifier.updateFocusOutline(RectangleShape, colors.onSurface, keyboardOnly = true)
+            Modifier.updateFocusOutline(RectangleShape, colors.onSurface)
                 .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onToggleSort)
                 .semantics(mergeDescendants = true) { stateDescription = stateLabel }
         } else {

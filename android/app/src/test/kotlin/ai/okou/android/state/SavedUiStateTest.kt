@@ -25,6 +25,7 @@ import ai.okou.android.chat.WorkspaceSearchResults
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.withKeyboardInput
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -556,7 +557,7 @@ class SavedUiStateTest {
     }
 
     @Test
-    fun searchRestoresResultFocusBeforeAnUnrelatedScrollAnchorReloads() {
+    fun keyboardSearchRestoresFocusBeforeOtherResultsReload() = compose.withKeyboardInput {
         val restoration = StateRestorationTester(compose)
         val chat = searchResult("chat", "Planning conversation")
         val message = SearchMessageHit(chat.id, 1, "Release reply", listOf(0..6))

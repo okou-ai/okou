@@ -17,6 +17,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -297,7 +298,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         desc("Back to artifact preview").performClick()
         awaitImage(fixture.galleryImages.last().title)
         heading.assertTextEquals("Images")
-        desc("Image actions").assertIsFocused()
+        desc("Image actions").assertIsNotFocused()
         desc("Back to artifacts").performClick()
         text(fixture.image.title).assertIsDisplayed()
     }
@@ -367,7 +368,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         pageTo(last.title)
         heading.assertTextEquals("Chat resources")
         backToResources()
-        text(first.title).assertIsDisplayed().assertIsFocused()
+        text(first.title).assertIsDisplayed().assertIsNotFocused()
     }
 
     @Test
@@ -409,7 +410,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             val back = desc("Back to chat resources")
             if (closeDuringRefresh) {
                 back.performClick()
-                opened.assertIsDisplayed().assertIsFocused()
+                opened.assertIsDisplayed().assertIsNotFocused()
             }
             releaseRefresh.countDown()
             compose.waitUntil("resource catalog refresh finished", 8_000) {
@@ -423,7 +424,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 refreshedRows.indexOfFirst { it.id == opening.id } >= 16,
             )
             if (!closeDuringRefresh) back.performClick()
-            opened.assertIsDisplayed().assertIsFocused()
+            opened.assertIsDisplayed().assertIsNotFocused()
             assertEquals(openingOffset, rowOffset(list, opened))
         }
     }
@@ -446,7 +447,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             compose.activityRule.scenario.recreate()
             waitExists(hasContentDescription("Back to chat resources"))
             backToResources()
-            opened.assertIsDisplayed().assertIsFocused()
+            opened.assertIsDisplayed().assertIsNotFocused()
             assertTrue(openingOffset > list.getUnclippedBoundsInRoot().height)
         } finally {
             RuntimeEnvironment.setQualifiers(originalQualifiers)
@@ -454,7 +455,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun chatResourcesRestoresFocusToTheNextArtifactWhenTheOpeningRowWasRemoved() {
+    fun removedResourceReturnsKeyboardFocusToTheNextArtifact() = compose.withKeyboardInput {
         val fixture = installGallery()
         val opened = fixture.galleryImages.first()
         openChatResources(fixture, opened.title, awaitImg = true)
@@ -469,13 +470,13 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun chatResourcesHandsOffFocusWhenAnInFlightRefreshRemovesTheOpeningRow() =
-        verifyChatResourcesFocusAfterRefresh(moveFocus = false)
+        verifyResourceFocusAfterRefresh(moveFocus = false)
 
     @Test
     fun chatResourcesKeepsManualFocusWhenAnInFlightRefreshRemovesTheOpeningRow() =
-        verifyChatResourcesFocusAfterRefresh(moveFocus = true)
+        verifyResourceFocusAfterRefresh(moveFocus = true)
 
-    private fun verifyChatResourcesFocusAfterRefresh(moveFocus: Boolean) {
+    private fun verifyResourceFocusAfterRefresh(moveFocus: Boolean) = compose.withKeyboardInput {
         val releaseRefresh = CountDownLatch(1)
         releaseLatches(releaseRefresh) {
             val fixture = installGallery()

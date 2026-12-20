@@ -30,6 +30,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
@@ -85,6 +86,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -136,11 +138,12 @@ internal fun ChatDraftAttachments(
     LaunchedEffect(dismissToken) {
         if (dismissToken > 0) openFileKey = null
     }
+    val inputMode = LocalInputModeManager.current
     val panelFocus = remember { FocusRequester() }
     val fallbackFocus =
         if (resumed && restoreImage != null && attachments.none { it.key == restoreImage })
             Modifier.focusRequester(panelFocus).focusable().onGloballyPositioned {
-                if (panelFocus.requestFocus()) onImageFocusRestored()
+                if (panelFocus.restoreFocusIfKeyboard(inputMode)) onImageFocusRestored()
             }
         else Modifier
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -412,6 +415,7 @@ private fun ChatDraftAttachmentCard(
         }
     val summaryColor = if (attachment.failure == null) colors.onSurfaceVariant else colors.error
     val removeLabel = stringResource(R.string.chat_attachment_remove, attachment.filename)
+    val inputMode = LocalInputModeManager.current
     val actionShape = RoundedCornerShape(8.dp)
     val primaryAction =
         Modifier.clickable(
@@ -435,7 +439,7 @@ private fun ChatDraftAttachmentCard(
         val imageFocus =
             if (restoreFocus)
                 Modifier.focusRequester(focus).onGloballyPositioned {
-                    if (focus.requestFocus()) onFocusRestored()
+                    if (focus.restoreFocusIfKeyboard(inputMode)) onFocusRestored()
                 }
             else Modifier
         Box(card) {
@@ -564,7 +568,7 @@ private fun ChatDraftAttachmentCard(
         val cardFocus =
             if (restoreFocus)
                 Modifier.focusRequester(focus).onGloballyPositioned {
-                    if (focus.requestFocus()) onFocusRestored()
+                    if (focus.restoreFocusIfKeyboard(inputMode)) onFocusRestored()
                 }
             else Modifier
         Box(card) {

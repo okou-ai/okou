@@ -67,8 +67,9 @@ sites without an embedded web view.
 Opening an item locks a browsable sequence to its originating list, reply,
 message, draft, or document order (preserving the snapshot on screen at tap
 time, deduplicating repeated links for the same artifact to its first position,
-and returning focus to the exact tapped opener on Back even if the underlying
-list shifted).
+and returning to the original opener on Back even if the underlying list
+shifted). Restore its position for touch and its position and focus for keyboard
+navigation.
 
 - **Scope bar:** Center a stable one-line `labelLarge` scope title in the
   `64dp` viewer toolbar without page/total counters: `Artifacts` (or active
@@ -371,7 +372,7 @@ queries during schema discovery.
   `arrow_upward`/`arrow_downward` indicator, ordering `Number < Text < Blob`
   with `NULL` always last and stable tie order), composes with active row
   filtering, and returns vertical scroll to the top when sort or filter
-  changes. Restore focus and scroll position to the tapped overview row on Back.
+  changes. Restore the overview row's scroll position and keyboard focus on Back.
 
 ## Media viewers
 

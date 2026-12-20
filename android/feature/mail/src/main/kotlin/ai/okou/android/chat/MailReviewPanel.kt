@@ -1237,7 +1237,6 @@ fun MailReviewPanel(
                                                     .updateFocusOutline(
                                                         MailPanelRowShape,
                                                         colors.onSurface,
-                                                        keyboardOnly = true,
                                                     )
                                                     .focusRequester(rowFocus)
                                                     .focusable()
