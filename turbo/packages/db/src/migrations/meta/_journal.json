@@ -5097,6 +5097,13 @@
       "when": 1797685533269,
       "tag": "1806_retire_chat_instant",
       "breakpoints": true
+    },
+    {
+      "idx": 1807,
+      "version": "7",
+      "when": 1797732162306,
+      "tag": "1807_iroh_relay_scopes",
+      "breakpoints": true
     }
   ]
 }

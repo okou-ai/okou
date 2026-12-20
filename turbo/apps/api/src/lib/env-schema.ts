@@ -66,8 +66,6 @@ function coreEnvSchema() {
     POSTHOG_HOST: httpsOrigin.default("https://j.okou.io"),
     OKOU_RELAY_ENV: zEnum(["preview", "staging", "production"]).optional(),
     OKOU_RELAY_TOKEN_PRIVATE_KEY: string().min(1).optional(),
-    OKOU_RELAY_CN2_US_URL: httpsOrigin.optional(),
-    OKOU_RELAY_CN2_AP_URL: httpsOrigin.optional(),
     GIT_COMMIT_SHA: string(),
     ENV: zEnum(["production", "preview", "development"]),
     VITEST: zEnum(["true", "false"]).default("false"),
