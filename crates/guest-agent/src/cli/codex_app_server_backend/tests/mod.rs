@@ -391,7 +391,7 @@ async fn initial_connector_hint_is_untrusted_context_consumed_once() {
     let mut runtime =
         crate::cli::tests::runtime_for_command_test(crate::env::Framework::Codex, "hi", "", &env);
     let mut voice =
-        crate::cli::passive_voice::PassiveVoice::start(async { Some("Use GitHub".into()) })
+        crate::cli::passive_voice::PassiveVoice::start([async { Some("Use GitHub".into()) }])
             .unwrap();
     voice.finish_lookup().await;
     runtime.passive_voice = Some(&voice);

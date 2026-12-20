@@ -1,11 +1,11 @@
-//! Isolate the mock CLI's process environment and keep the selector stalled
+//! Isolate the mock CLI's process environment and keep both lookups stalled
 //! through both the first prompt and terminal result.
 use guest_agent::http::HttpClient;
 use guest_agent_tests as common;
 use std::time::Duration;
 
 #[tokio::test]
-async fn claude_finishes_while_the_connector_request_is_still_open()
+async fn claude_finishes_while_both_passive_requests_are_still_open()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock()?;
     let home = tempfile::tempdir()?;
@@ -19,6 +19,10 @@ async fn claude_finishes_while_the_connector_request_is_still_open()
         .config
         .feature_flags
         .insert("onDemandConnectorSkills".into(), true);
+    runtime
+        .config
+        .feature_flags
+        .insert("forYouInnerVoice".into(), true);
     runtime.http = HttpClient::with_api_config(
         &server.base_url,
         "test-token",
@@ -27,7 +31,8 @@ async fn claude_finishes_while_the_connector_request_is_still_open()
     )?;
     let execution = common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat());
     let deadline = Duration::from_secs(5);
-    let mut withheld = None;
+    let mut connectors = None;
+    let mut suggestions = None;
     let mut saw_events = false;
     tokio::pin!(execution);
     let result = tokio::time::timeout(deadline, async {
@@ -37,7 +42,9 @@ async fn claude_finishes_while_the_connector_request_is_still_open()
                 request = server.next_request(deadline) => {
                     let request = request.expect("Guest request");
                     if request.request.path == "/api/runs/current/inner-voice/connectors" {
-                        assert!(withheld.replace(request).is_none());
+                        assert!(connectors.replace(request).is_none());
+                    } else if request.request.path == "/api/runs/current/inner-voice/suggestions" {
+                        assert!(suggestions.replace(request).is_none());
                     } else {
                         saw_events |= request.request.path == "/api/webhooks/run/events";
                         request.respond(200).expect("acknowledge Guest webhook");
@@ -49,6 +56,7 @@ async fn claude_finishes_while_the_connector_request_is_still_open()
     .await??;
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     assert!(saw_events);
-    assert!(withheld.is_some());
+    assert!(connectors.is_some());
+    assert!(suggestions.is_some());
     Ok(())
 }

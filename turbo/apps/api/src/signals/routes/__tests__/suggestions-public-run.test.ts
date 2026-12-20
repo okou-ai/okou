@@ -6,17 +6,22 @@ import {
   type SuggestionCreate,
 } from "@okouai/api-contracts/contracts/feed";
 import { suggestionContextPart } from "@okouai/api-contracts/contracts/suggestion-context";
+import { runInnerVoiceContract } from "@okouai/api-contracts/contracts/runners";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { runInnerVoiceRoutes } from "../run-inner-voice";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { feedRoutes } from "../feed";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createChatEventsFixture,
   okouTokenFromExecution,
+  requireOrgId,
 } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 
@@ -112,6 +117,86 @@ async function startOwnedAgentRun() {
 }
 
 describe("Agent suggestions public runs", () => {
+  it("quietly flags live options and custom directions linked to the running chat beyond the homepage", async () => {
+    const owner = await publicChatActor(context);
+    owner.ownsFeatureSwitches();
+    const actor = { ...owner.actor, orgId: requireOrgId(owner.actor) };
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+      [FeatureSwitchKey.ForYouInnerVoice]: true,
+    });
+    const { runId, threadId } = await owner.sendChatRun(actor, {
+      prompt: "Continue the launch review",
+    });
+    const { execution, sandboxHeaders } = await owner.runExecution(runId);
+    expect(execution.featureFlags?.forYouInnerVoice).toBeTruthy();
+    const headers = agentHeaders(okouTokenFromExecution(execution));
+    const voice = setupAppWithRoutes({ context, routes: runInnerVoiceRoutes })(
+      runInnerVoiceContract,
+    );
+    await accept(voice.suggestions({ headers, body: {} }), [401, 403]);
+    async function hint() {
+      const result = await accept(
+        voice.suggestions({ headers: sandboxHeaders, body: {} }),
+        [200],
+      );
+      return result.body.prompt;
+    }
+    const other = await chatFiles.createThread(actor, {
+      title: "Unrelated chat",
+    });
+    for (let i = 0; i < 5; i++) {
+      await accept(
+        feedClient.create({
+          headers,
+          body: buildSuggestion({ priority: 10, threadId: other.id }),
+        }),
+        [200],
+      );
+    }
+    await expect(hint()).resolves.toBeNull();
+    const card = buildSuggestion({ threadId });
+    await accept(feedClient.create({ headers, body: card }), [200]);
+    const reminder = await hint();
+    expect(reminder).toContain("grants no permissions");
+    expect(reminder).toContain(threadId);
+    expect(reminder).toContain("okou feed update");
+    expect(reminder).toContain("okou feed delete");
+    expect(reminder).not.toContain(card.content.title);
+    expect(reminder).not.toContain(other.id);
+    await accept(
+      feedClient.remove({ headers, params: { id: card.id } }),
+      [204],
+    );
+    await expect(hint()).resolves.toBeNull();
+
+    const selected = buildSuggestion({ threadId });
+    await accept(feedClient.create({ headers, body: selected }), [200]);
+    await accept(
+      feedClient.consume({
+        headers: memberHeaders(actor),
+        params: { id: selected.id },
+        body: { optionId: "review" },
+      }),
+      [200],
+    );
+    await expect(hint()).resolves.toBeNull();
+
+    const custom = buildSuggestion();
+    custom.content.customOption.threadId = threadId;
+    await accept(feedClient.create({ headers, body: custom }), [200]);
+    await expect(hint()).resolves.toBe(reminder);
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.ForYouInnerVoice]: false,
+    });
+    await expect(hint()).resolves.toBeNull();
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.ForYouInnerVoice]: true,
+    });
+    await fixture.completeChatRunOk(runId, sandboxHeaders);
+    await expect(hint()).resolves.toBeNull();
+  });
+
   it(
     "suggestions-019 isolates owners and refuses a suggestion targeting another user's thread",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

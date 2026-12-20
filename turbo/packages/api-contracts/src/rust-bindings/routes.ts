@@ -57,6 +57,11 @@ export const rustRouteBindings = [
     rustConstName: "CONNECTORS",
   },
   {
+    route: runInnerVoiceContract.suggestions,
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "SUGGESTIONS",
+  },
+  {
     route: runnersSteerContract.next,
     rustModulePath: [
       "runners",

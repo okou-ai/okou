@@ -6,7 +6,7 @@ use serde_json::json;
 use std::time::Duration;
 
 #[tokio::test]
-async fn connector_discovery_completes_with_one_codex_prompt()
+async fn passive_discoveries_complete_with_one_codex_prompt()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock_codex()?;
     let home = tempfile::tempdir()?;
@@ -34,6 +34,14 @@ async fn connector_discovery_completes_with_one_codex_prompt()
             .json_body(json!({}));
         then.status(200).json_body(json!({ "prompt": hint }));
     });
+    let suggestions = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/runs/current/inner-voice/suggestions")
+            .header("Authorization", "Bearer test-token")
+            .json_body(json!({}));
+        then.status(200)
+            .json_body(json!({ "prompt": "Check For You." }));
+    });
     let declarations = server.mock(|when, then| {
         when.method(POST).path_includes("steerable-inputs");
         then.status(200);
@@ -46,6 +54,10 @@ async fn connector_discovery_completes_with_one_codex_prompt()
         .config
         .feature_flags
         .insert("onDemandConnectorSkills".into(), true);
+    runtime
+        .config
+        .feature_flags
+        .insert("forYouInnerVoice".into(), true);
     runtime.http =
         HttpClient::with_api_config(server.base_url(), "test-token", run_id, Duration::ZERO)?;
     let result = tokio::time::timeout(
@@ -55,6 +67,7 @@ async fn connector_discovery_completes_with_one_codex_prompt()
     .await??;
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     selector.assert_calls(1);
+    suggestions.assert_calls(1);
     declarations.assert_calls(0);
     let inputs = common::read_codex_session_history_events_for_runtime(&runtime)?
         .into_iter()

@@ -3295,6 +3295,10 @@ function prepareRunnerLaunch(input: {
         args.featureSwitchContext,
       ),
       [FeatureSwitchKey.OnDemandConnectorSkills]: input.onDemandConnectorSkills,
+      [FeatureSwitchKey.ForYouInnerVoice]: isFeatureEnabled(
+        FeatureSwitchKey.ForYouInnerVoice,
+        args.featureSwitchContext,
+      ),
       agentLiveProgress: isFeatureEnabled(
         FeatureSwitchKey.ChatRunActivity,
         args.featureSwitchContext,

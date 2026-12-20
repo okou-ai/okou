@@ -54,6 +54,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Suggest relevant connected skills in the background and load them on demand.",
     enabled: true,
   },
+  [FeatureSwitchKey.ForYouInnerVoice]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Quietly remind Okou to keep For You suggestions up to date when work continues in the linked chat.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
     description:

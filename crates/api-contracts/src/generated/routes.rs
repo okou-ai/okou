@@ -378,6 +378,13 @@ pub mod runs {
                 method: crate::Method::Post,
                 path: "/api/runs/current/inner-voice/connectors",
             };
+
+            /// Return an Inner Voice reminder about For You suggestions linked to this thread.
+            /// Route contract: `POST /api/runs/current/inner-voice/suggestions`.
+            pub const SUGGESTIONS: crate::Route = crate::Route {
+                method: crate::Method::Post,
+                path: "/api/runs/current/inner-voice/suggestions",
+            };
         }
     }
 }

@@ -315,7 +315,11 @@ async fn connector_whisper_skips_empty_hints_and_never_retries_provider_failures
                 .path("/api/runs/current/inner-voice/connectors");
             then.status(status).body(body);
         });
-        let result = client.fetch_connector_whisper().await;
+        let result = client
+            .fetch_passive_whisper(
+                api_contracts::generated::routes::runs::current::inner_voice::CONNECTORS,
+            )
+            .await;
         if status == 200 {
             assert_eq!(result.unwrap(), None);
         } else {
