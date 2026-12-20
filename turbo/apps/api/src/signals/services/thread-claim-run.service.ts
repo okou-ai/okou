@@ -3299,6 +3299,10 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.ForYouInnerVoice,
         args.featureSwitchContext,
       ),
+      [FeatureSwitchKey.ThreadNodes]: isFeatureEnabled(
+        FeatureSwitchKey.ThreadNodes,
+        args.featureSwitchContext,
+      ),
       agentLiveProgress: isFeatureEnabled(
         FeatureSwitchKey.ChatRunActivity,
         args.featureSwitchContext,

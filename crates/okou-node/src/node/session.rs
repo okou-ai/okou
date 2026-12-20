@@ -245,6 +245,24 @@ async fn serve_session(
         Ok(claims) => claims,
         Err(err) => return reject_session(&mut control, err.code(), &err.to_string()).await,
     };
+    // A shared Sandbox endpoint selects exactly one local owner after verification.
+    // It must never enter device admission, even with a valid device ticket.
+    let mut withdrawal = None;
+    let kind = match kind {
+        LinkKind::Iroh { endpoint_id, path } if ctx.kind == super::context::NodeKind::Sandbox => {
+            let Some((publication, cancelled)) = ctx
+                .thread_services
+                .get()
+                .and_then(|services| services.resolve(&claims))
+            else {
+                return reject_session(&mut control, "policy_denied", "No matching publication")
+                    .await;
+            };
+            withdrawal = Some(cancelled);
+            LinkKind::Sandbox(Arc::new(publication.with_iroh_binding(endpoint_id, path)))
+        }
+        other => other,
+    };
     let mut policy = match SessionPolicy::admit(kind, versions, claims, client) {
         Ok(policy) => policy,
         Err(err) => return reject_session(&mut control, err.code, &err.message).await,
@@ -440,6 +458,13 @@ async fn serve_session(
             reason = session => reason,
         }
     };
+    if let Some(withdrawal) = withdrawal {
+        return tokio::select! {
+            biased;
+            _ = withdrawal.cancelled() => "publication_withdrawn".into(),
+            reason = session => reason,
+        };
+    }
     let Some(end) = deadline else {
         return session.await;
     };

@@ -21,6 +21,7 @@ export interface AdmittedExecutionFacts {
   readonly userTimezone: string | undefined;
   readonly continueSession: boolean;
   readonly featureFlags: {
+    readonly [FeatureSwitchKey.ThreadNodes]: boolean;
     readonly [FeatureSwitchKey.SessionOutputRpc]: boolean;
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
     // Runner protocol field controlled by the chatRunActivity switch.

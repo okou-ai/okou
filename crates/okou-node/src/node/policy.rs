@@ -48,6 +48,7 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
     match link {
         LinkKind::Sandbox(publication) => {
             claims.service.is_none()
+                && publication.binding() == claims.thread.as_ref()
                 && claims.endpoint_id.is_some()
                 && claims.sub == publication.subject()
                 && publication.endpoint_id() == claims.endpoint_id.as_deref()
@@ -227,6 +228,7 @@ mod tests {
 
     fn claims(owner: bool, sub: &str, scope: &[&str]) -> TicketClaims {
         TicketClaims {
+            thread: None,
             service: Some(Service::Control),
             owner,
             sub: sub.into(),

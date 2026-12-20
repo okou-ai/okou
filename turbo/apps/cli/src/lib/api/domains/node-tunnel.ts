@@ -3,6 +3,8 @@ import type { infer as Infer } from "zod";
 import { runActivitySchema } from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   nodeTunnelContract,
+  threadNodeContract,
+  threadNodeConnectSchema,
   type NodeTunnelService,
   type NodeTunnelV3ConnectResponse,
 } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -48,6 +50,19 @@ export async function connectNodeTunnelV3(
   });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize the device v3 tunnel");
+}
+
+export async function connectThreadNode(threadId: string, target: string) {
+  const client = initClient(threadNodeContract, await clientConfig());
+  const result = await client.connectV3({
+    query: { service: "sandbox" },
+    body: threadNodeConnectSchema.parse({ threadId, target }),
+  });
+  if (result.status !== 200)
+    handleError(result, "Could not open the Thread service");
+  if (result.body.target.nodeId !== threadId)
+    throw new Error("Unexpected Thread node");
+  return result.body;
 }
 
 export async function claimSandboxTarget(
