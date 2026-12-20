@@ -73,6 +73,7 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.LifecycleRegistry
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
@@ -1009,7 +1010,13 @@ private fun <T> ComposeContentTestRule.restoreState(
 
 private fun verifySavedState(activity: ComponentActivity) {
     val saved = Bundle()
-    InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(activity, saved)
+    val previousState = activity.lifecycle.currentState
+    try {
+        InstrumentationRegistry.getInstrumentation()
+            .callActivityOnSaveInstanceState(activity, saved)
+    } finally {
+        (activity.lifecycle as? LifecycleRegistry)?.currentState = previousState
+    }
     SavedStatePolicy.verify(saved)
 }
 
