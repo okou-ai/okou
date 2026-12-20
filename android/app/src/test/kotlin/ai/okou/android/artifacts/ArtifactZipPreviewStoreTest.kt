@@ -10,7 +10,6 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.testImageContext
 import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
@@ -46,6 +45,17 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 class ArtifactZipPreviewStoreTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    class ZipCleanupApplication : TestOkouApplication() {
+        val dispatcher = StandardTestDispatcher()
+
+        override fun applicationDispatcher() = dispatcher
+    }
+
+    private fun assertExtractionDirectoryRemoved(layer: ZipEntryOverlay) {
+        (testImageContext() as ZipCleanupApplication).dispatcher.scheduler.runCurrent()
+        assertFalse(layer.tempDir.exists())
+    }
 
     private class ZipRoutes(private val api: ChatListApiFixture) {
         private val routes = LinkedHashMap<String, () -> MockResponse>()
@@ -293,6 +303,7 @@ class ArtifactZipPreviewStoreTest {
     }
 
     @Test
+    @Config(application = ZipCleanupApplication::class)
     fun supportsUnboundedNestedZipStackPushPopAndFocusRestoration() {
         val id = zipId(8)
         val leafZip = textZip("leaf-a.txt" to "A", "leaf-b.txt" to "B")
@@ -349,10 +360,14 @@ class ArtifactZipPreviewStoreTest {
 
             popAt1(layer1)
             assertEquals(1, store.overlays.zipEntryStack.size)
+            assertExtractionDirectoryRemoved(layer1)
+            // The parent still owns the archive it extracted for this child.
+            assertTrue(layer1.archiveFile.isFile)
             assertEquals(layer0.overlayId, store.overlays.returnFocus?.targetOverlayId)
 
             popAt1(layer0)
             assertTrue(store.overlays.zipEntryStack.isEmpty())
+            assertExtractionDirectoryRemoved(layer0)
             assertTrue(store.overlays.returnFocusFor(id) != null)
             assertEquals(
                 PreviewReturnFocus(id, null, root.index.entries[1].key),
@@ -362,7 +377,8 @@ class ArtifactZipPreviewStoreTest {
     }
 
     @Test
-    fun clearsZipStackAndTempDirsOnRevocationChatEvictionAndSelectionSwitch() {
+    @Config(application = ZipCleanupApplication::class)
+    fun removesExtractedFilesOnChatEvictionDismissalAndAccessRevocation() {
         val id = zipId(9)
         val zipBytes = textZip("notes.txt" to "hello")
         val unavailable = MutableStateFlow<Set<String>>(emptySet())
@@ -373,30 +389,37 @@ class ArtifactZipPreviewStoreTest {
             setup = { zip(id, "private.zip", zipBytes, deny = { denied.get() }) },
         ) { model ->
             val store = model.previewStore
-            model.select(id)
-            assertTrue(store.openRootZipEntry(id, "Private ZIP", model.awaitZip(id).index, 0))
-            val dir1 = store.overlays.zipEntryStack.single().tempDir
-            assertTrue(dir1.mkdirs() || dir1.isDirectory)
-            File(dir1, "marker.txt").writeText("x")
-            assertTrue(dir1.exists())
+            suspend fun openAndExtract(): ZipEntryOverlay {
+                model.select(id)
+                val root = model.awaitZip(id)
+                assertTrue(store.openRootZipEntry(id, "Private ZIP", root.index, 0))
+                val layer = store.overlays.zipEntryStack.single()
+                val entry = root.index.entries.single()
+                val extracted = ZipArchiveReader.extractEntryToFile(root.file, entry, layer.tempDir)
+                assertTrue(extracted is ZipExtractResult.Ready)
+                return layer
+            }
 
+            val evicted = openAndExtract()
             unavailable.value = setOf(CHAT_PERSONAL)
             model.awaitProblem(id, ArtifactProblem.Missing)
             assertTrue(store.overlays.zipEntryStack.isEmpty())
+            assertExtractionDirectoryRemoved(evicted)
 
             unavailable.value = emptySet()
             runCurrent()
             model.select(null)
-            model.select(id)
-            assertTrue(store.openRootZipEntry(id, "Private ZIP", model.awaitZip(id).index, 0))
-            assertEquals(1, store.overlays.zipEntryStack.size)
+            val dismissed = openAndExtract()
+            model.select(null)
+            assertTrue(store.overlays.zipEntryStack.isEmpty())
+            assertExtractionDirectoryRemoved(dismissed)
+
+            val revoked = openAndExtract()
             denied.set(true)
             model.pauseResume()
             model.awaitProblem(id, ArtifactProblem.Denied)
             assertTrue(store.overlays.zipEntryStack.isEmpty())
-            assertTrue(
-                (testImageContext().applicationContext as OkouApplication).zipDiskCache.size >= 0L,
-            )
+            assertExtractionDirectoryRemoved(revoked)
         }
     }
 
