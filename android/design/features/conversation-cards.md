@@ -80,9 +80,10 @@ workflows, unidentified recaps and earlier runs intact.
   diagrams and internal identifiers out of that text. Copy reply includes
   the cards and confirmation in order. Share reply includes these results
   with their prompt. In Share conversation, each card and the confirmation
-  can be selected separately. A follow-up can still be running while an
-  earlier answer is shared. User examples and incomplete or invalid
-  summaries keep their ordinary message formatting.
+  can be selected separately. Keep the current reply in view as it splits
+  into choices and restore the reading position on exit. A follow-up can
+  still be running while an earlier answer is shared. User examples and
+  incomplete or invalid summaries keep their ordinary message formatting.
 
 ## Conversation action cards
 
@@ -381,7 +382,8 @@ in chat before sending.`), and a primary filled `Choose file` button:
 ## Verification
 
 - Verify a saved workflow with and without a following confirmation. Check
-  the toolbar gap, text selection on a step, and read-only share previews.
+  the toolbar gap, text selection on a step, read-only share previews and
+  the reading position when opening and closing Share conversation.
 - Verify streaming bare URL boundaries, table inline link preservation,
   `Action unavailable` cards (including retired Desktop Shell / Computer Use
   links), and cold-start skeleton placeholders on cached history.

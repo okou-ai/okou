@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
 import ai.okou.android.chat.conversationShareUrl
+import ai.okou.android.chat.recapEvent
 import ai.okou.android.push.NotificationDestination
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -33,6 +34,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
@@ -221,6 +223,44 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             tag("conversation_share_panel").assertDoesNotExist()
             trigger.assertIsFocused()
         }
+    }
+
+    @Test
+    fun sharingKeepsTheReadingPositionWhenAWorkflowReplySplitsIntoChoices() {
+        ConversationShareApiFixture(app.fixture)
+        val work = recapEvent(11, "Preparing")
+        val card = recapEvent(12)
+        val confirmation = recapEvent(13, "Workflow saved")
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            (1L..10L).map { RecoveryApiFixture.input(it) } +
+                listOf(
+                    work.archiveJson(),
+                    card.archiveJson(),
+                    confirmation.archiveJson(),
+                    RecoveryApiFixture.input(14),
+                    historyEventWire(
+                        SHARE_ANSWER_ID,
+                        15,
+                        payload = """{"content":"$SHARE_ANSWER"}""",
+                    ),
+                    historyEventWire(
+                        HISTORY_LAST_EVENT,
+                        16,
+                        type = "run.completed",
+                        payload = "null",
+                    ),
+                ),
+        )
+        openConversation()
+        tag("conversation").performScrollToKey(work.id)
+        text("Workflow saved").assertIsDisplayed()
+        startShareSelection()
+        waitExists(hasText("Select all") and isEnabled())
+        tag("conversation_share_choice_${confirmation.id}").assertIsDisplayed()
+        tag("conversation_share_choice_${card.id}").assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        text("Workflow saved").assertIsDisplayed()
     }
 
     @Test

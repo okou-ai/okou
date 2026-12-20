@@ -1837,7 +1837,16 @@ private fun LazyListState.restoreSharePosition(
     position: ConversationSharePosition,
     source: List<ConversationTimelineRow>? = null,
 ) {
-    val index = rows.indexOfFirst { it.key == position.key }
+    // A grouped reply can split into several choices. The reverse list anchors its bottom edge.
+    val anchorKeys = buildSet {
+        add(position.key)
+        val anchor = source?.firstOrNull { it.key == position.key }
+        if (anchor is ConversationMessage) {
+            add(anchor.message.id)
+            anchor.earlier.mapTo(this) { it.id }
+        }
+    }
+    val index = rows.indexOfFirst { it.key in anchorKeys }
     if (index >= 0) {
         requestScrollToItem(index + 1, position.offset)
         return
