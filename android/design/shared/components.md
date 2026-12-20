@@ -21,6 +21,8 @@ or override is recorded here or in
   References to restoring button or row focus throughout this specification
   apply to keyboard and D-pad navigation. In touch mode leave the original and
   fallback actions unfocused, including after refresh or window recreation.
+  If the user drags the list while results load or refresh, keep their new
+  reading position when the data arrives.
   An overlay still handles Back and an editor can still receive input focus.
 - **Disabled row content:** In shared settings rows, switch rows, and adaptive
   single-choice rows, disabled titles, supporting text, values, icons, and

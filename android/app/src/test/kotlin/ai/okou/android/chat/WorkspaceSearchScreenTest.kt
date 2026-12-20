@@ -9,6 +9,7 @@ import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ChatSearchState
+import ai.okou.android.state.SearchResultAnchor
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
@@ -55,6 +56,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -362,6 +364,45 @@ class WorkspaceSearchScreenTest {
 
         text(hit.title).assertIsDisplayed()
         input.assertIsFocused()
+    }
+
+    @Test
+    fun draggingSearchResultsDiscardsThePendingAnchorAndLateArtifactReturn() {
+        val anchor = SearchResultAnchor("artifact:report", offset = 0, index = 7)
+        val search = ChatSearchState("Release", anchor = anchor)
+        search.returnToResult(anchor.key, InputMode.Touch)
+        val chats = (1..2).map { confirmedChat("chat-$it", "Release chat $it") }
+        val messages =
+            (1..2).map {
+                SearchMessageHit("chat-2", it.toLong(), "Release note $it", listOf(0..6))
+            }
+        val hit = SearchArtifactHit("report", "Release report", ArtifactKind.File)
+        var artifacts by mutableStateOf<SearchRead<SearchArtifactHit>>(SearchRead.Loading)
+        setSearchContent(
+            search,
+            state = { ChatListUiState(confirmedAt = 1, threadsByRecency = chats) },
+            remote = {
+                remoteResults("Release", messages = ready(messages), artifacts = artifacts)
+            },
+            onOpenArtifact = { _, _ -> },
+            height = { 320.dp },
+        )
+
+        compose.runOnIdle { search.position.requestScrollToItem(1) }
+        compose.runOnIdle {
+            assertTrue(search.position.canScrollBackward)
+            assertEquals(anchor, search.pendingAnchor)
+        }
+        tag("chat_search_results").performTouchInput { swipeDown() }
+        compose.runOnIdle {
+            assertTrue(!search.position.canScrollBackward)
+            artifacts = readyOf(hit)
+        }
+        text("Release chat 1").assertIsDisplayed().assertIsNotFocused()
+        compose.runOnIdle {
+            assertTrue(!search.position.canScrollBackward)
+            assertTrue(search.returnFocus.pending == null && search.pendingAnchor == null)
+        }
     }
 
     @Test

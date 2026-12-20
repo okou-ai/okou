@@ -25,6 +25,7 @@ import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
+import ai.okou.android.awaitUserDrag
 import ai.okou.android.connectors.ConnectorDirectoryStatus
 import ai.okou.android.connectors.customConnectorSubtitle
 import ai.okou.android.contentFade
@@ -1075,9 +1076,17 @@ private fun SearchResults(
     val anchor = search.pendingAnchor
     val inputMode = LocalInputModeManager.current
     val activeRestoreResultFocus = restoreResultFocus && resumed
-    val request = search.returnFocus.pending.takeIf { activeRestoreResultFocus }
+    val pendingReturn = search.returnFocus.pending
+    val request = pendingReturn.takeIf { activeRestoreResultFocus }
     val pendingFocus = request?.rowKey
     val position = search.position
+    if (resumed && (pendingReturn != null || anchor != null)) {
+        LaunchedEffect(search, pendingReturn, anchor) {
+            position.awaitUserDrag()
+            pendingReturn?.let(search.returnFocus::finish)
+            if (search.pendingAnchor === anchor) search.restorePosition(null)
+        }
+    }
     val (wasAtTop, previousPosition, firstResult) =
         Snapshot.withoutReadObservation {
             val previous = search.savedAnchor()
