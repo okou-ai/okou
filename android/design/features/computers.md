@@ -145,8 +145,9 @@ the screen private in system previews.
   explicit `Reconnect` on interruption, with fresh access checks. Never replay
   input. Explain denial, offline or unsupported hosts at the viewer. Retire
   the viewer on loss of workspace access, device removal or leaving detail.
-  Back dismisses the keyboard, panel or fullscreen mode before closing the
-  viewer and restoring detail.
+  System Back dismisses the keyboard, panel or fullscreen mode before closing
+  the viewer and restoring detail. The app bar Back button also dismisses a
+  visible keyboard first, keeping the session connected.
 
 ### Agent access policy
 

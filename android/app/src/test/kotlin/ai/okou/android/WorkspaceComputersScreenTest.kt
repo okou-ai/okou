@@ -28,6 +28,8 @@ import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
 import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.computerRowKey
+import android.graphics.Insets
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -74,6 +76,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp", application = TestOkouApplication::class)
@@ -415,7 +418,23 @@ class WorkspaceComputersScreenTest {
         compose
             .onNode(hasAnyAncestor(isDialog()) and hasText("Remote terminal"))
             .assertIsDisplayed()
-        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
+        fun dispatchIme(visible: Boolean) {
+            compose.runOnIdle {
+                val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+                val ime = WindowInsets.Type.ime()
+                val insets = if (visible) Insets.of(0, 0, 0, 240) else Insets.NONE
+                decor.dispatchApplyWindowInsets(
+                    WindowInsets.Builder().setInsets(ime, insets).setVisible(ime, visible).build(),
+                )
+            }
+        }
+
+        val back = compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog()))
+        dispatchIme(true)
+        back.performClick()
+        compose.onNodeWithText("Reconnect").assertIsDisplayed()
+        dispatchIme(false)
+        back.performClick()
         compose.onNodeWithText("Reconnect").assertDoesNotExist()
         terminal.assertIsDisplayed()
         terminal.performClick()
