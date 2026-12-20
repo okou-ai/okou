@@ -33,6 +33,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -78,6 +80,7 @@ fun ArtifactStructuredTextPreview(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     find: PreviewFindController? = null,
+    selectionActive: () -> Boolean = { false },
 ) {
     when (structured) {
         is ArtifactStructuredText.Table ->
@@ -100,6 +103,7 @@ fun ArtifactStructuredTextPreview(
                 modifier = modifier,
                 active = active,
                 find = find,
+                selectionActive = selectionActive,
             )
         is ArtifactStructuredText.Code ->
             ArtifactCodePreview(
@@ -113,6 +117,7 @@ fun ArtifactStructuredTextPreview(
                 modifier = modifier,
                 active = active,
                 find = find,
+                selectionActive = selectionActive,
             )
     }
 }
@@ -261,6 +266,8 @@ private data class HighlightedCode(
     val text: AnnotatedString,
 )
 
+private class RetainedTextHolder(var value: AnnotatedString)
+
 @Composable
 private fun ArtifactCodePreview(
     label: String,
@@ -273,6 +280,7 @@ private fun ArtifactCodePreview(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     find: PreviewFindController? = null,
+    selectionActive: () -> Boolean = { false },
 ) {
     val colors = MaterialTheme.colorScheme
     val background = colors.surfaceContainerLow
@@ -335,7 +343,7 @@ private fun ArtifactCodePreview(
                         },
                 )
         }
-    val baseText =
+    val resolvedBaseText =
         if (
             highlighted.language == language &&
                 highlighted.colors == colors &&
@@ -346,6 +354,12 @@ private fun ArtifactCodePreview(
         } else {
             AnnotatedString(displayText)
         }
+    val retainedBaseText = remember(displayText) { RetainedTextHolder(resolvedBaseText) }
+    val hasActiveSelection by remember(selectionActive) { derivedStateOf { selectionActive() } }
+    // Hold style-only highlight swaps while text is selected so Compose's SelectionController
+    // does not reset the active selection or dismiss the context menu.
+    val baseText = if (hasActiveSelection) retainedBaseText.value else resolvedBaseText
+    SideEffect { retainedBaseText.value = baseText }
     val currentMatches =
         if (activeFind != null && findState.query == findQuery) findState.matches.ranges
         else emptyList()
