@@ -826,40 +826,15 @@ private fun CreditUsageBreakdownSheet(
             stringResource(R.string.settings_credit_usage_total),
             formatBalance(detail.totalCredits),
         )
-        val stacked = settingsDetailsStacked()
         detail.segments.forEach { segment ->
             HorizontalDivider(color = colors.outlineVariant)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CreditLabelValue(
-                    stacked = stacked,
-                    modifier = Modifier.semantics(mergeDescendants = true) {},
-                    inlineSpacing = 8.dp,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) { label, value, align ->
-                    Row(
-                        label,
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(CreditBreakdownDotGap),
-                    ) {
-                        Box(
-                            Modifier.size(CreditBreakdownDotSize)
-                                .background(creditUsageKindColor(segment.kind, dark), CircleShape),
-                        )
-                        Text(
-                            stringResource(segment.kind.labelRes),
-                            modifier = Modifier.weight(1f),
-                            style = typography.titleSmall,
-                            color = colors.onSurface,
-                        )
-                    }
-                    Text(
-                        formatBalance(segment.credits),
-                        modifier = value.indentPastCreditDot(stacked),
-                        style = typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onSurface,
-                        textAlign = align,
-                    )
-                }
+                CreditBreakdownRow(
+                    dotColor = creditUsageKindColor(segment.kind, dark),
+                    label = stringResource(segment.kind.labelRes),
+                    value = formatBalance(segment.credits),
+                    isHeading = true,
+                )
                 segment.rows.forEach { row ->
                     SettingsDetailRow(
                         label = resolveCreditUsageDisplayLabel(row.label),

@@ -12,12 +12,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -64,6 +67,7 @@ class CreditBalanceLayoutTest {
 
         compose.onNodeWithText("Personal usage pack").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("860", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Bonus credits").assertTextEquals("Bonus credits", "60")
         compose.onNodeWithText("Member balances").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Workspace balance").performScrollTo().assertIsDisplayed()
         assertTeamPlanRow(stacked = false)
@@ -238,8 +242,10 @@ class CreditBalanceLayoutTest {
 
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            assertTeamPlanRow(stacked = true)
-            for (text in listOf("Team plan", "Pro plan", "Auto-recharge", "Credit usage")) {
+            assertTeamPlanRow(stacked = true, dark = isDark)
+            assertNavigationTitleFits("Member balances")
+            assertNavigationTitleFits("Credit usage")
+            for (text in listOf("Team plan", "Pro plan", "Auto-recharge")) {
                 for ((index, layout) in textLayouts(text).withIndex()) {
                     val detail =
                         "Text '$text'[$index] (dark=$isDark, lines=${layout.lineCount}, size=${layout.size})"
@@ -248,6 +254,26 @@ class CreditBalanceLayoutTest {
                 }
             }
         }
+    }
+
+    private fun assertNavigationTitleFits(title: String) {
+        compose.onNodeWithText(title).assertHasClickAction()
+        val layout = textLayouts(title).single()
+        val visible =
+            compose.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        // Compose can reconstruct a wider semantics paragraph. Check the lines and viewport.
+        assertFalse("$title overflowed vertically", layout.didOverflowHeight)
+        for (line in 0 until layout.lineCount) {
+            assertFalse("$title was ellipsized", layout.isLineEllipsized(line))
+            assertTrue(
+                "$title line $line extends beyond ${layout.size}",
+                layout.getLineLeft(line) >= -1f &&
+                    layout.getLineRight(line) <= layout.size.width + 1f,
+            )
+        }
+        assertEquals(title.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+        assertEquals("$title width was clipped", layout.size.width.toFloat(), visible.width, 1f)
+        assertEquals("$title height was clipped", layout.size.height.toFloat(), visible.height, 1f)
     }
 
     @Test
@@ -301,13 +327,14 @@ class CreditBalanceLayoutTest {
         }
     }
 
-    private fun assertTeamPlanRow(stacked: Boolean) {
+    private fun assertTeamPlanRow(stacked: Boolean, dark: Boolean = false) {
         val description = "Monthly plan credits, resets each billing cycle"
-        compose
-            .onNodeWithText("Team plan")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .assertTextEquals("Team plan", description, "2,000")
+        val row =
+            compose
+                .onNodeWithText("Team plan")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertTextEquals("Team plan", description, "2,000")
 
         fun bounds(text: String) =
             compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
@@ -315,10 +342,20 @@ class CreditBalanceLayoutTest {
         val label = bounds("Team plan")
         val value = bounds("2,000")
         val supporting = bounds(description)
+        assertTrue(label.left > row.getUnclippedBoundsInRoot().left)
         assertEquals(label.left, supporting.left)
+        assertTrue(supporting.top >= label.bottom)
         if (stacked) {
             assertTrue(value.top >= supporting.bottom)
             assertEquals(label.left, value.left)
+            // The dot stays beside the title even when the description wraps onto multiple lines.
+            val pixels = row.captureToImage().toPixelMap()
+            val x = with(compose.density) { 5.dp.roundToPx() }
+            val y = with(compose.density) { ((label.bottom - label.top) / 2).roundToPx() }
+            assertEquals(
+                creditBalanceCategoryColor(WorkspaceBillingCategory.PLAN, "team", dark),
+                pixels[x, y],
+            )
         } else {
             assertTrue(value.left >= label.right)
             assertEquals(label.top, value.top)

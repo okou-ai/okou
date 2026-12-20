@@ -70,6 +70,7 @@ class CreditUsageLayoutTest {
             .onNodeWithText("Quarterly forecast", substring = true)
             .performScrollTo()
             .performClick()
+        assertModelsBreakdown(stacked = false)
         compose.onNodeWithText("Claude Sonnet 4", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Data Search", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Open chat").performClick()
@@ -91,6 +92,12 @@ class CreditUsageLayoutTest {
         renderUsage(state = sampleMineState(loadMoreFailed = false), showTeamTab = false)
         compose.onNodeWithText("Quarterly forecast").performScrollTo().performClick()
 
+        assertModelsBreakdown(stacked = true)
+    }
+
+    private fun assertModelsBreakdown(stacked: Boolean) {
+        compose.onNode(hasText("Models") and hasText("100.5")).assertTextEquals("Models", "100.5")
+
         // The legend repeats the label and the provider row repeats the amount.
         fun bounds(text: String, sibling: String) =
             compose
@@ -99,8 +106,13 @@ class CreditUsageLayoutTest {
 
         val label = bounds("Models", "100.5")
         val amount = bounds("100.5", "Models")
-        assertTrue(amount.top >= label.bottom)
-        assertEquals(label.left, amount.left)
+        if (stacked) {
+            assertTrue(amount.top >= label.bottom)
+            assertEquals(label.left, amount.left)
+        } else {
+            assertTrue(amount.left >= label.right)
+            assertEquals(label.top, amount.top)
+        }
     }
 
     @Test

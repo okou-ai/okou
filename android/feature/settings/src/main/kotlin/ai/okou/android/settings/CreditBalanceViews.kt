@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -560,66 +559,6 @@ internal fun CreditSegmentBar(
                     .background(segment.color, shape),
             )
         }
-    }
-}
-
-@Composable
-private fun CreditBreakdownRow(
-    dotColor: Color,
-    label: String,
-    supporting: String?,
-    value: String,
-) {
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    val stacked = settingsDetailsStacked()
-    val valueStyle =
-        typography.bodyMedium.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
-
-    CreditLabelValue(
-        stacked = stacked,
-        modifier = Modifier.semantics(mergeDescendants = true) {},
-    ) { labelModifier, valueModifier, align ->
-        val supportingLine: @Composable (Modifier) -> Unit = { modifier ->
-            if (supporting != null) {
-                Text(
-                    supporting,
-                    modifier = modifier,
-                    style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
-        Row(
-            labelModifier,
-            verticalAlignment = if (stacked) Alignment.CenterVertically else Alignment.Top,
-            horizontalArrangement =
-                Arrangement.spacedBy(if (stacked) CreditBreakdownDotGap else 10.dp),
-        ) {
-            Box(
-                Modifier.padding(top = if (stacked) 0.dp else 5.dp)
-                    .size(CreditBreakdownDotSize)
-                    .background(dotColor, CircleShape),
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    label,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = typography.bodyMedium,
-                    color = colors.onSurface,
-                )
-                if (!stacked) supportingLine(Modifier.fillMaxWidth())
-            }
-        }
-        val amountModifier = valueModifier.indentPastCreditDot(stacked)
-        if (stacked) supportingLine(amountModifier)
-        Text(
-            value,
-            modifier = amountModifier,
-            style = valueStyle,
-            color = colors.onSurface,
-            textAlign = align,
-        )
     }
 }
 
