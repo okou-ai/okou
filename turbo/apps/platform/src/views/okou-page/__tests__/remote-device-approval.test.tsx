@@ -1718,6 +1718,8 @@ test("owners can inspect live resources with all agent permissions denied", asyn
     "75",
   );
   await details.findByText("Browser");
+  // A dial without region metadata still identifies the relay without exposing its host.
+  expect(details.getByText("Relay")).toBeInTheDocument();
   expect(details.getByRole("img", { name: "↑ Upload" })).toBeInTheDocument();
   expect(details.getByText("100 B/s")).toBeInTheDocument();
   expect(details.getByText("Peak 200 B/s")).toBeInTheDocument();

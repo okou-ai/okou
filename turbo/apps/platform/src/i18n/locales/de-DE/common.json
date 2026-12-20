@@ -5341,9 +5341,11 @@
       "memoryUsage": "Speicherauslastung",
       "memoryUsed": "Belegter Arbeitsspeicher",
       "network": "Netzwerk",
+      "relay": "Relay",
       "relayRegions": {
         "ap-cn2": "Asien-Pazifik CN2",
         "apac": "Asien-Pazifik",
+        "cn-beijing": "Peking",
         "eeur": "Osteuropa",
         "enam": "Nordamerika Ost",
         "sam": "Südamerika",
