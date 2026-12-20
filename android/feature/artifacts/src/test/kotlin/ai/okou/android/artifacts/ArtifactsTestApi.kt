@@ -60,6 +60,8 @@ internal fun withArtifactCatalogModel(
     catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
     unavailableThreads: Flow<Set<String>> = emptyFlow(),
     snapshotClock: TimeSource = MemorySnapshotClock,
+    cache: ArtifactCatalogCache? = null,
+    authorized: () -> Boolean = { true },
     configureApi: (ArtifactsTestApi) -> Unit = {},
     block: suspend TestScope.(ArtifactsTestApi, ArtifactCatalogModel, ViewModelStore) -> Unit,
 ) =
@@ -77,6 +79,8 @@ internal fun withArtifactCatalogModel(
                         unavailableThreads = unavailableThreads,
                         wallMillis = wallMillis,
                         snapshotClock = snapshotClock,
+                        cache = cache,
+                        authorized = authorized,
                         sessionFailure = { throw AssertionError("Unexpected session failure", it) },
                     )
                 owners.put("artifactCatalog", model)

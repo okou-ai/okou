@@ -44,6 +44,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -292,8 +293,9 @@ class ComposerWorkflowPresentationTest {
             ComposerWorkflowApiFixture(fixture).apply { recent = emptyList() }
             val journal = ComposerJournalStore(compose.activity, temporary.root)
             val owners = ViewModelStore()
+            var modelJob: Job? = null
             try {
-                val model =
+                val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             owners,
                             viewModelFactory {
@@ -309,6 +311,8 @@ class ComposerWorkflowPresentationTest {
                                 }
                             },
                         )[ChatComposerModel::class]
+                        .also { modelJob = it.viewModelScope.coroutineContext[Job] }
+                }
                 val target = ComposerTarget()
                 val feedback = SnackbarHostState()
                 compose.runOnUiThread { model.open(target) }
@@ -323,9 +327,14 @@ class ComposerWorkflowPresentationTest {
                 test(model, feedback)
             } finally {
                 try {
-                    owners.clear()
+                    compose.activityRule.scenario.close()
                 } finally {
-                    runBlocking { journal.close() }
+                    try {
+                        compose.runOnUiThread { owners.clear() }
+                        modelJob?.let { job -> awaitMain { job.isCompleted } }
+                    } finally {
+                        runBlocking { journal.close() }
+                    }
                 }
             }
         }

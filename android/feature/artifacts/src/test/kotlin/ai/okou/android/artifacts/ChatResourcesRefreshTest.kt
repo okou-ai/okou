@@ -1,23 +1,16 @@
 package ai.okou.android.artifacts
 
-import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -251,218 +244,179 @@ class ChatResourcesRefreshTest {
         }
 
     @Test
-    fun workflowResources403ClearsMemoryAndPersistedCacheWithoutFabricatingEmptySnapshot() =
-        runTest(timeout = 15.seconds) {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            try {
-                ArtifactsTestApi().use { api ->
-                    val savedWorkflows = mutableListOf<ConfirmedWorkflowResources?>()
-                    val savedEvents = Channel<ConfirmedWorkflowResources?>(Channel.UNLIMITED)
-                    var storedWorkflows: ConfirmedWorkflowResources? = null
-                    val cache =
-                        object : ArtifactCatalogCache {
-                            override suspend fun loadArtifactCatalog(threadId: String) = null
+    fun workflowResources403ClearsMemoryAndPersistedCacheWithoutFabricatingEmptySnapshot() {
+        val savedWorkflows = mutableListOf<ConfirmedWorkflowResources?>()
+        val savedEvents = Channel<ConfirmedWorkflowResources?>(Channel.UNLIMITED)
+        var storedWorkflows: ConfirmedWorkflowResources? = null
+        val cache =
+            object : ArtifactCatalogCache {
+                override suspend fun loadArtifactCatalog(threadId: String) = null
 
-                            override suspend fun saveArtifactCatalog(
-                                threadId: String,
-                                snapshot: ConfirmedArtifactCatalog,
-                                appendedTo: ConfirmedArtifactCatalog?,
-                            ) = Unit
+                override suspend fun saveArtifactCatalog(
+                    threadId: String,
+                    snapshot: ConfirmedArtifactCatalog,
+                    appendedTo: ConfirmedArtifactCatalog?,
+                ) = Unit
 
-                            override suspend fun deleteArtifactCatalog(threadId: String?) = Unit
+                override suspend fun deleteArtifactCatalog(threadId: String?) = Unit
 
-                            override suspend fun loadRelatedResources(threadId: String) = null
+                override suspend fun loadRelatedResources(threadId: String) = null
 
-                            override suspend fun saveRelatedResources(
-                                threadId: String,
-                                data: ConfirmedRelatedChats?,
-                            ) = Unit
+                override suspend fun saveRelatedResources(
+                    threadId: String,
+                    data: ConfirmedRelatedChats?,
+                ) = Unit
 
-                            override suspend fun loadWorkflowResources(threadId: String) =
-                                storedWorkflows
+                override suspend fun loadWorkflowResources(threadId: String) = storedWorkflows
 
-                            override suspend fun saveWorkflowResources(
-                                threadId: String,
-                                data: ConfirmedWorkflowResources?,
-                            ) {
-                                savedWorkflows += data
-                                storedWorkflows = data
-                                check(savedEvents.trySend(data).isSuccess)
-                            }
-
-                            override suspend fun deleteRelatedResources(threadId: String?) = Unit
-                        }
-                    val model =
-                        ArtifactCatalogModel(api.artifacts, cache = cache) {
-                            throw AssertionError("Unexpected session failure", it)
-                        }
-                    val owners = ViewModelStore().apply { put("artifactCatalog", model) }
-                    try {
-                        val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
-                        model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf("referenced-workflow"))
-                        model.setActive(true, query)
-                        model.awaitConfirmedResources(query)
-                        assertNotNull(savedEvents.receive())
-                        runCurrent()
-                        assertNotNull(storedWorkflows)
-                        assertEquals(1, savedWorkflows.size)
-                        assertTrue(savedEvents.tryReceive().isFailure)
-
-                        api.commandResponse = { request ->
-                            if (request.requestUrl?.encodedPath == "/api/workflows") {
-                                MockResponse().setResponseCode(403)
-                            } else null
-                        }
-                        model.setActive(false)
-                        model.setActive(true, query)
-                        val denied = model.observeCatalog(query).first { it.workflows.denied }
-                        assertNull(savedEvents.receive())
-                        runCurrent()
-                        assertNull(denied.workflows.confirmed)
-                        assertFalse(denied.workflows.failed)
-                        assertNull(storedWorkflows)
-                        assertEquals(2, savedWorkflows.size)
-                        assertNull(savedWorkflows.last())
-                        assertTrue(savedEvents.tryReceive().isFailure)
-                    } finally {
-                        owners.clear()
-                        savedEvents.close()
-                    }
+                override suspend fun saveWorkflowResources(
+                    threadId: String,
+                    data: ConfirmedWorkflowResources?,
+                ) {
+                    savedWorkflows += data
+                    storedWorkflows = data
+                    check(savedEvents.trySend(data).isSuccess)
                 }
-            } finally {
-                Dispatchers.resetMain()
+
+                override suspend fun deleteRelatedResources(threadId: String?) = Unit
             }
+        try {
+            withArtifactCatalogModel(cache = cache) { api, model, _ ->
+                val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
+                model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf("referenced-workflow"))
+                model.setActive(true, query)
+                model.awaitConfirmedResources(query)
+                assertNotNull(savedEvents.receive())
+                runCurrent()
+                assertNotNull(storedWorkflows)
+                assertEquals(1, savedWorkflows.size)
+                assertTrue(savedEvents.tryReceive().isFailure)
+
+                api.commandResponse = { request ->
+                    if (request.requestUrl?.encodedPath == "/api/workflows") {
+                        MockResponse().setResponseCode(403)
+                    } else null
+                }
+                model.setActive(false)
+                model.setActive(true, query)
+                val denied = model.observeCatalog(query).first { it.workflows.denied }
+                assertNull(savedEvents.receive())
+                runCurrent()
+                assertNull(denied.workflows.confirmed)
+                assertFalse(denied.workflows.failed)
+                assertNull(storedWorkflows)
+                assertEquals(2, savedWorkflows.size)
+                assertNull(savedWorkflows.last())
+                assertTrue(savedEvents.tryReceive().isFailure)
+            }
+        } finally {
+            savedEvents.close()
         }
+    }
 
     @Test
-    fun unauthorizedArtifactCatalogBlocksNewReadsAndIgnoresLateResponses() =
-        runTest(timeout = 15.seconds) {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val owners = ViewModelStore()
+    fun unauthorizedArtifactCatalogBlocksNewReadsAndIgnoresLateResponses() {
+        var authorized = true
+        withArtifactCatalogModel(authorized = { authorized }) { api, model, _ ->
+            val started = Channel<Unit>(1)
+            val released = Channel<Unit>(1)
+            val release = CountDownLatch(1)
+            var catalogRequests = 0
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
+                    catalogRequests++
+                    started.trySend(Unit)
+                    check(release.await(8, TimeUnit.SECONDS))
+                    released.trySend(Unit)
+                }
+                null
+            }
             try {
-                ArtifactsTestApi().use { api ->
-                    var authorized = true
-                    val started = Channel<Unit>(1)
-                    val released = Channel<Unit>(1)
-                    val release = CountDownLatch(1)
-                    var catalogRequests = 0
-                    api.commandResponse = { request ->
-                        if (request.requestUrl?.encodedPath == "/api/artifacts/catalog") {
-                            catalogRequests++
-                            started.trySend(Unit)
-                            check(release.await(8, TimeUnit.SECONDS))
-                            released.trySend(Unit)
+                val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
+                model.setActive(true, query)
+                started.receive()
+                authorized = false
+                release.countDown()
+                released.receive()
+                runCurrent()
+                assertNull(model.observeCatalog(query).value.page)
+                model.setActive(false)
+                model.setActive(true, query)
+                runCurrent()
+                assertEquals(1, catalogRequests)
+            } finally {
+                release.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun unauthorizedArtifactCatalogStopsPaginatedReadAndBlocksSaveAndMediaRenewal() {
+        var authorized = true
+        withArtifactCatalogModel(authorized = { authorized }) { api, model, _ ->
+            val startedSecond = Channel<Unit>(1)
+            val releasedSecond = Channel<Unit>(1)
+            val releaseSecond = CountDownLatch(1)
+            var catalogRequests = 0
+            var artifactDetailRequests = 0
+            val twoItemPage =
+                """{"artifacts":[{"id":"a1","title":"Artifact 1","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null},{"id":"a2","title":"Artifact 2","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
+            val partialPageWithCursor =
+                """{"artifacts":[{"id":"a1","title":"Artifact 1","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":"cursor-page-2"}"""
+            api.commandResponse = { request ->
+                val path = request.requestUrl?.encodedPath
+                when {
+                    path == "/api/artifacts/catalog" -> {
+                        catalogRequests++
+                        when (catalogRequests) {
+                            1 -> artifactJsonResponse(twoItemPage)
+                            2 -> {
+                                startedSecond.trySend(Unit)
+                                check(releaseSecond.await(8, TimeUnit.SECONDS))
+                                releasedSecond.trySend(Unit)
+                                artifactJsonResponse(partialPageWithCursor)
+                            }
+                            else -> artifactJsonResponse(twoItemPage)
                         }
+                    }
+                    path != null && path.startsWith("/api/artifacts/") -> {
+                        artifactDetailRequests++
                         null
                     }
-                    try {
-                        val model =
-                            ArtifactCatalogModel(api.artifacts, authorized = { authorized }) {
-                                throw AssertionError("Unexpected session failure", it)
-                            }
-                        owners.put("artifactCatalog", model)
-                        val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
-                        model.setActive(true, query)
-                        started.receive()
-                        authorized = false
-                        release.countDown()
-                        released.receive()
-                        runCurrent()
-                        assertNull(model.observeCatalog(query).value.page)
-                        model.setActive(false)
-                        model.setActive(true, query)
-                        runCurrent()
-                        assertEquals(1, catalogRequests)
-                    } finally {
-                        release.countDown()
-                    }
+                    else -> null
                 }
-            } finally {
-                owners.clear()
-                Dispatchers.resetMain()
             }
-        }
-
-    @Test
-    fun unauthorizedArtifactCatalogStopsPaginatedReadAndBlocksSaveAndMediaRenewal() =
-        runTest(timeout = 15.seconds) {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val owners = ViewModelStore()
             try {
-                ArtifactsTestApi().use { api ->
-                    var authorized = true
-                    val startedSecond = Channel<Unit>(1)
-                    val releasedSecond = Channel<Unit>(1)
-                    val releaseSecond = CountDownLatch(1)
-                    var catalogRequests = 0
-                    var artifactDetailRequests = 0
-                    val twoItemPage =
-                        """{"artifacts":[{"id":"a1","title":"Artifact 1","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null},{"id":"a2","title":"Artifact 2","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
-                    val partialPageWithCursor =
-                        """{"artifacts":[{"id":"a1","title":"Artifact 1","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":"cursor-page-2"}"""
-                    api.commandResponse = { request ->
-                        val path = request.requestUrl?.encodedPath
-                        when {
-                            path == "/api/artifacts/catalog" -> {
-                                catalogRequests++
-                                when (catalogRequests) {
-                                    1 -> artifactJsonResponse(twoItemPage)
-                                    2 -> {
-                                        startedSecond.trySend(Unit)
-                                        check(releaseSecond.await(8, TimeUnit.SECONDS))
-                                        releasedSecond.trySend(Unit)
-                                        artifactJsonResponse(partialPageWithCursor)
-                                    }
-                                    else -> artifactJsonResponse(twoItemPage)
-                                }
-                            }
-                            path != null && path.startsWith("/api/artifacts/") -> {
-                                artifactDetailRequests++
-                                null
-                            }
-                            else -> null
-                        }
+                val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
+                model.setActive(true, query)
+                val initial =
+                    model.observeCatalog(query).first {
+                        it.page?.items?.size == 2 && it.reading == null
                     }
-                    try {
-                        val model =
-                            ArtifactCatalogModel(api.artifacts, authorized = { authorized }) {
-                                throw AssertionError("Unexpected session failure", it)
-                            }
-                        owners.put("artifactCatalog", model)
-                        val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
-                        model.setActive(true, query)
-                        val initial =
-                            model.observeCatalog(query).first {
-                                it.page?.items?.size == 2 && it.reading == null
-                            }
-                        assertEquals(1, catalogRequests)
-                        assertEquals(2, initial.page?.items?.size)
+                assertEquals(1, catalogRequests)
+                assertEquals(2, initial.page?.items?.size)
 
-                        model.setActive(false)
-                        model.setActive(true, query)
-                        startedSecond.receive()
-                        authorized = false
-                        releaseSecond.countDown()
-                        releasedSecond.receive()
-                        runCurrent()
+                model.setActive(false)
+                model.setActive(true, query)
+                startedSecond.receive()
+                authorized = false
+                releaseSecond.countDown()
+                releasedSecond.receive()
+                runCurrent()
 
-                        assertEquals(2, catalogRequests)
-                        model.save("a1") { ByteArrayOutputStream() }
-                        runCurrent()
-                        assertNull(model.saveResult.value)
-                        model.select("a1")
-                        runCurrent()
-                        assertNull(model.previewStore.renewMediaAccess("a1"))
-                        assertEquals(0, artifactDetailRequests)
-                    } finally {
-                        releaseSecond.countDown()
-                    }
-                }
+                assertEquals(2, catalogRequests)
+                model.save("a1") { ByteArrayOutputStream() }
+                runCurrent()
+                assertNull(model.saveResult.value)
+                model.select("a1")
+                runCurrent()
+                assertNull(model.previewStore.renewMediaAccess("a1"))
+                assertEquals(0, artifactDetailRequests)
             } finally {
-                owners.clear()
-                Dispatchers.resetMain()
+                releaseSecond.countDown()
             }
         }
+    }
 
     private fun withResources(
         verify:
