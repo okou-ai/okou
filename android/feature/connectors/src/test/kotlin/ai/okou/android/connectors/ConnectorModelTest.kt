@@ -727,12 +727,14 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 fixture.customConnectorsReplyGate = customGate
                 try {
                     model.setOpen(true)
+                    model.await {
+                        it.browse.startedAt != null &&
+                            it.connected.startedAt != null &&
+                            it.customConnectors.startedAt != null
+                    }
                     firstBrowse.awaitReady()
                     withTimeout(5_000) {
-                        while (
-                            fixture.overviewRequests.get() < 1 ||
-                                fixture.customConnectorRequests.get() < 1
-                        ) {
+                        while (fixture.overviewRequests.get() < 1) {
                             kotlinx.coroutines.delay(10)
                         }
                     }
@@ -750,16 +752,13 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                     customGate.countDown()
 
                     secondBrowse.awaitReady()
-                    withTimeout(5_000) {
-                        while (
-                            fixture.overviewRequests.get() < 2 ||
-                                fixture.customConnectorRequests.get() < 2
-                        ) {
-                            kotlinx.coroutines.delay(10)
-                        }
+                    model.await {
+                        it.browse.startedAt == null &&
+                            it.connected.startedAt == null &&
+                            it.customConnectors.startedAt == null
                     }
-                    assertTrue(fixture.overviewRequests.get() >= 2)
-                    assertTrue(fixture.customConnectorRequests.get() >= 2)
+                    assertEquals(2, fixture.overviewRequests.get())
+                    assertEquals(2, fixture.customConnectorRequests.get())
                 } finally {
                     browseGate.countDown()
                     connectedGate.countDown()

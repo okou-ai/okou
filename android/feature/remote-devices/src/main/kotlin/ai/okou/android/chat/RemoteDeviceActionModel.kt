@@ -374,9 +374,24 @@ class RemoteDeviceActionModel(
     private suspend fun refreshDirectoryNow(): Map<String, RemoteDeviceDirectoryEntry> {
         val epoch = directoryEpoch.incrementAndGet()
         val fetched =
-            readWithBoundedRetry({ scope.isActive }) { remoteDevices.remoteDeviceDirectory() }
-                .devices
-                .associateBy { it.id }
+            try {
+                readWithBoundedRetry({ scope.isActive }) { remoteDevices.remoteDeviceDirectory() }
+                    .devices
+                    .associateBy { it.id }
+            } catch (failure: ApiFailure) {
+                if (failure.isAccessDeniedFailure() || failure.isWorkspaceSessionFailure()) {
+                    directoryReads.clearPending(Unit)
+                    mutable.update { snapshot ->
+                        if (epoch < snapshot.lastPublishedEpoch) return@update snapshot
+                        snapshot.copy(
+                            devices = emptyMap(),
+                            directoryStatus = DirectoryStatus.Failed,
+                            lastPublishedEpoch = epoch,
+                        )
+                    }
+                }
+                throw failure
+            }
         val now = clock.now()
         mutable.update { snapshot ->
             if (epoch < snapshot.lastPublishedEpoch) return@update snapshot
@@ -444,18 +459,14 @@ class RemoteDeviceActionModel(
                             val clearCached =
                                 readFailure.isAccessDeniedFailure() ||
                                     readFailure.isWorkspaceSessionFailure()
-                            if (clearCached) {
-                                directoryReads.clearPending(Unit)
-                                mutable.update {
-                                    it.copy(
-                                        devices = emptyMap(),
-                                        directoryStatus = DirectoryStatus.Failed,
-                                    )
+                            if (!clearCached) {
+                                if (directoryReads.hasJob(Unit) && hasVisibleRequest()) {
+                                    directoryReads.requestPending(Unit)
+                                } else {
+                                    mutable.update {
+                                        it.copy(directoryStatus = DirectoryStatus.Failed)
+                                    }
                                 }
-                            } else if (directoryReads.hasJob(Unit) && hasVisibleRequest()) {
-                                directoryReads.requestPending(Unit)
-                            } else {
-                                mutable.update { it.copy(directoryStatus = DirectoryStatus.Failed) }
                             }
                             if (!publishRecorded(request)) {
                                 updateEntry(request) { it.copy(approval = ApprovalState.Idle) }

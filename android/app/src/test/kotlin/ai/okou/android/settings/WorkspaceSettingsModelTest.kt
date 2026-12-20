@@ -72,9 +72,9 @@ internal abstract class WorkspaceSettingsModelTestFixture {
         readWorkspaceAdmin: suspend () -> Boolean = { admin },
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
+        realtimeInvalidations: Flow<WorkspaceSettingsRealtimeInvalidation> = emptyFlow(),
         monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
         nowMillis: () -> Long = System::currentTimeMillis,
-        realtimeInvalidations: Flow<WorkspaceSettingsRealtimeInvalidation> = emptyFlow(),
     ): WorkspaceSettingsModel =
         ViewModelProvider(
                 store,
@@ -984,4 +984,38 @@ internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture
             assertEquals(3, usageReads)
             assertEquals(3, modelReads)
         }
+
+    @Test
+    fun conversationRealtimeInvalidationUsesSingleModelsRead() = withSettingsSession { api ->
+        DefaultModelApiFixture(api)
+        var afterRealtimeRead: CompletableDeferred<Unit>? = null
+        var modelReads = 0
+        val service =
+            object : WorkspaceSession by api.service {
+                override suspend fun userModels() =
+                    api.service.userModels().also {
+                        modelReads++
+                        afterRealtimeRead?.complete(Unit)
+                    }
+            }
+        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+        val m = settings(api, service = service, realtimeInvalidations = invalidations)
+
+        m.defaultModel.foreground(true)
+        m.defaultModel.showSettings(null)
+        m.defaultModel.showConversation(true)
+        val _ =
+            m.defaultModel.state.first {
+                it.options != null && it.record?.lastRefreshMillis != null
+            }
+        runCurrent()
+        val readsAfterOpen = modelReads
+
+        val refreshed = CompletableDeferred<Unit>()
+        afterRealtimeRead = refreshed
+        invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
+        refreshed.await()
+        runCurrent()
+        assertEquals(readsAfterOpen + 1, modelReads)
+    }
 }

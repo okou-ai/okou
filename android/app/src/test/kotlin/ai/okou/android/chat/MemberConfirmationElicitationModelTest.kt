@@ -118,6 +118,8 @@ class MemberConfirmationElicitationModelTest {
     ) {
         fun runCurrent() = scope.runCurrent()
 
+        fun advanceTimeBy(delayTimeMillis: Long) = scope.advanceTimeBy(delayTimeMillis)
+
         suspend fun card(r: ElicitationActionRequest = request) = model.observe(r).first()
     }
 

@@ -540,9 +540,15 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 val previous = api.commandResponse
                 api.commandResponse = { request ->
                     if (request.requestUrl?.encodedPath == "/api/billing/status") {
-                        billingReads.incrementAndGet()
-                    }
-                    previous(request)
+                        if (billingReads.incrementAndGet() >= 2) {
+                            jsonResponse(
+                                RecoveryApiFixture.billing.replace(
+                                    "\"credits\":0",
+                                    "\"credits\":42",
+                                ),
+                            )
+                        } else previous(request)
+                    } else previous(request)
                 }
             },
         ) { f ->
@@ -558,14 +564,14 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             try {
                 // Unrelated runModels event does not re-read billing status for a billing failure.
                 cards.onChatChanges(ChatChanges(runModels = true))
-                f.idle()
+                runCurrent()
                 assertEquals(1, billingReads.get())
 
                 // Billing realtime event refreshes billing recovery in place.
                 cards.onChatChanges(ChatChanges(billing = true))
-                f.idle()
+                val refreshed = f.recovery.uiState.first { it.data?.billing?.credits == 42.0 }
                 assertEquals(2, billingReads.get())
-                assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
+                assertEquals(ChatReadPhase.Ready, refreshed.phase)
             } finally {
                 cardStore.clear()
             }
