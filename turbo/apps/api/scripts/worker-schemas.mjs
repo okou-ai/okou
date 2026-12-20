@@ -344,6 +344,23 @@ export function lowerSchemas(path, text) {
 export const workerSchemas = {
   name: "worker-schemas",
   setup(builder) {
+    // Both SDKs already memoize each protocol revision on first validation.
+    // Skip only their explicit workerd warm-up. Keep the native validator,
+    // CORS behavior, transport stubs and each package's own wire registries.
+    builder.onLoad(
+      {
+        filter:
+          /\/@modelcontextprotocol\/(client|server)\/dist\/shimsWorkerd\.mjs$/,
+      },
+      async ({ path }) => {
+        const source = await readFile(path, "utf8");
+        const warmup = /^preloadSchemas\(\);$/gm;
+        if (source.match(warmup)?.length !== 1) {
+          throw new Error(`Review MCP schema warm-up in ${path}`);
+        }
+        return { contents: source.replace(warmup, ""), loader: "js" };
+      },
+    );
     builder.onLoad(
       {
         filter:

@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { build } from "esbuild";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
-import { lowerSchemas } from "./worker-schemas.mjs";
+import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
 const apiRoot = resolve(import.meta.dirname, "..");
 const { outputFiles } = await build({
@@ -97,6 +97,58 @@ test("optional React renderer initializes safely and never fabricates email HTML
   assert.throws(() => {
     return email.render();
   }, /Supply pre-rendered html\/text to Resend/);
+});
+
+test("Worker MCP shims keep validation and defer each SDK's wire schemas", async () => {
+  const result = await build({
+    stdin: {
+      contents: `
+        export { preloadSchemas as client } from "@modelcontextprotocol/client";
+        export { preloadSchemas as server } from "@modelcontextprotocol/server";
+        export { CORS_IS_POSSIBLE, DefaultJsonSchemaValidator } from "@modelcontextprotocol/client/_shims";
+        export { process as serverProcess } from "@modelcontextprotocol/server/_shims";
+      `,
+      resolveDir: apiRoot,
+    },
+    platform: "node",
+    format: "cjs",
+    conditions: ["workerd", "worker", "module"],
+    plugins: [workerSchemas],
+    external: ["zod/v4"],
+    bundle: true,
+    write: false,
+  });
+  let objects = 0;
+  const zod = runtimeRequire("zod/v4");
+  const observed = {
+    ...zod,
+    object(...args) {
+      objects++;
+      return zod.object(...args);
+    },
+  };
+  const mod = { exports: {} };
+  new Function("require", "module", result.outputFiles[0].text)((name) => {
+    return name === "zod/v4" ? observed : runtimeRequire(name);
+  }, mod);
+  const sdk = mod.exports;
+  assert.equal(sdk.CORS_IS_POSSIBLE, false);
+  assert.throws(() => {
+    return sdk.serverProcess.stdin;
+  }, /not supported/);
+  const validate = new sdk.DefaultJsonSchemaValidator().getValidator({
+    type: "string",
+  });
+  assert.equal(validate("ok").valid, true);
+  assert.equal(validate(42).valid, false);
+  for (const preload of [sdk.client, sdk.server]) {
+    const before = objects;
+    preload();
+    assert.ok(objects > before);
+    const warmed = objects;
+    preload();
+    assert.equal(objects, warmed);
+  }
 });
 
 async function loadContracts(source) {

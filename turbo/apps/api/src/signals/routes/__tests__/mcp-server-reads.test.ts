@@ -623,6 +623,40 @@ describe("thin MCP Web adapters", () => {
     expect(result).toMatchObject(NOT_FOUND_RESULT);
   });
 
+  it("isolates concurrent tool discovery and calls after a broader grant lists tools", async () => {
+    const { token, issue } = await createHarness().memberWithToken();
+    const limited = issue({ scope: "user:org:read okou:project:read" });
+    const full = await listedToolDefinitions(token);
+    const [projects, repeated] = await Promise.all([
+      listedToolDefinitions(limited),
+      listedToolDefinitions(token),
+    ]);
+    expect(
+      projects.map((tool) => {
+        return tool.name;
+      }),
+    ).toStrictEqual(["list_projects", "list_project_threads"]);
+    expect(projects).toStrictEqual(
+      full.filter((tool) => {
+        return (
+          tool.name === "list_projects" || tool.name === "list_project_threads"
+        );
+      }),
+    );
+    expect(repeated).toStrictEqual(full);
+
+    const params = {
+      name: "create_chat_thread",
+      arguments: { clientThreadId: randomUUID() },
+    };
+    const [denied, created] = await Promise.all([
+      mcpRpc(limited, "tools/call", params),
+      mcpRpc(token, "tools/call", params),
+    ]);
+    expect(denied).toHaveProperty("error");
+    expect(created).toHaveProperty("result.structuredContent.threadId");
+  });
+
   it("mcp-server-reads-005 (1/2) lists and allows only the tools each send, cancel or manage grant covers", async () => {
     const { sendToken, cancelToken, manageToken, sent } =
       await scopedTokensWithMessage();
