@@ -275,8 +275,6 @@ runs:
             add_env OKOU_RELAY_ENV "preview"
             add_secret OKOU_RELAY_TOKEN_PRIVATE_KEY OKOU_RELAY_TOKEN_PRIVATE_KEY_PREVIEW
           fi
-          add_var OKOU_RELAY_CN2_US_URL OKOU_RELAY_CN2_US_URL
-          add_var OKOU_RELAY_CN2_AP_URL OKOU_RELAY_CN2_AP_URL
           if [[ "$INPUT_ENVIRONMENT" == "preview" && -n "$INPUT_JOB_REF" ]]; then
             add_env OKOU_PREVIEW_JOB_REF "$INPUT_JOB_REF"
           fi

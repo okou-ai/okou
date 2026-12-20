@@ -1,11 +1,9 @@
 import {
   makeIrohTransport,
   setupOkouRelayEnv,
-  OKOU_RELAY_LIST_URL,
+  standardRelayUrls,
 } from "./helpers/iroh-host";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
-import { server } from "../../../mocks/server";
-import { http, HttpResponse } from "msw";
 import { createPublicKey, randomUUID, verify } from "node:crypto";
 import {
   NODE_TUNNEL_V3_CAPABILITY,
@@ -602,7 +600,10 @@ describe("node tunnel routes", () => {
     const computerUse = createComputerUseBddApi(context);
 
     const v3Install = randomUUID();
-    const v3Identity = makeIrohTransport(v3Install);
+    // The trusted DNS suffix alone cannot admit a host-supplied relay.
+    const v3Identity = makeIrohTransport(v3Install, {
+      relayUrls: ["https://unlisted.relay.okou.site"],
+    });
     const v3Host = await computerUse.startComputerUseHost(owner, {
       installationId: v3Install,
       hostName: "Okou V3 Mac",
@@ -638,11 +639,7 @@ describe("node tunnel routes", () => {
     expect(connected.body.target).toMatchObject({
       nodeId: v3Host.hostId,
       endpointId: v3Identity.endpointId,
-      relayUrls: [
-        "https://relay.okou.ai",
-        "https://wnam.relay.okou.site",
-        "https://apac.relay.okou.site",
-      ],
+      relayUrls: standardRelayUrls,
       directAddrs: ["192.168.1.50:51820"],
     });
     expect(connected.body.target.relayToken).toBeDefined();
@@ -655,6 +652,7 @@ describe("node tunnel routes", () => {
       env: "preview",
       userId: owner.userId,
       orgId: owner.orgId,
+      scopes: ["standard"],
     });
     const ticketPayload = decodeSegment(connected.body.ticket.split(".")[1]);
     expect(ticketPayload).toMatchObject({
@@ -783,10 +781,7 @@ describe("node tunnel routes", () => {
     const brokenOwner = member();
     const healthyOwner = member();
     const computerUse = createComputerUseBddApi(context);
-    const { publicKeyBase64Url } = setupOkouRelayEnv(
-      ["https://wnam.relay.okou.site/", "https://weur.relay.okou.site/"],
-      "staging",
-    );
+    const { publicKeyBase64Url } = setupOkouRelayEnv("staging");
 
     // 1. Host advertises node.tunnel.v3 without irohTransport -> connectV3 MUST
     // return 503 IROH_TRANSPORT_UNAVAILABLE.
@@ -794,10 +789,7 @@ describe("node tunnel routes", () => {
       hostName: "Broken V3 Host",
       supportedCapabilities: serviceCapabilities(),
     });
-    expect(brokenV3Host.irohRelays).toStrictEqual([
-      "https://wnam.relay.okou.site",
-      "https://weur.relay.okou.site",
-    ]);
+    expect(brokenV3Host.irohRelays).toStrictEqual(standardRelayUrls);
     expect(
       verifyRelayToken(brokenV3Host.irohRelayToken ?? "", publicKeyBase64Url),
     ).toMatchObject({
@@ -840,10 +832,7 @@ describe("node tunnel routes", () => {
         relayUrls: ["https://wnam.relay.okou.site"],
       },
     });
-    expect(healthyV3Host.irohRelays).toStrictEqual([
-      "https://wnam.relay.okou.site",
-      "https://weur.relay.okou.site",
-    ]);
+    expect(healthyV3Host.irohRelays).toStrictEqual(standardRelayUrls);
     expect(healthyV3Host.irohRelayToken).toBeDefined();
 
     context.mocks.ably.presenceGet.mockResolvedValue({
@@ -867,10 +856,7 @@ describe("node tunnel routes", () => {
         },
       );
       expect(state.ok).toBeTruthy();
-      expect(state.irohRelays).toStrictEqual([
-        "https://wnam.relay.okou.site",
-        "https://weur.relay.okou.site",
-      ]);
+      expect(state.irohRelays).toStrictEqual(standardRelayUrls);
       expect(
         verifyRelayToken(state.irohRelayToken ?? "", publicKeyBase64Url),
       ).toMatchObject({
@@ -898,10 +884,7 @@ describe("node tunnel routes", () => {
         [200],
       );
       expect(connected.body.target.endpointId).toBe(healthyIdentity.endpointId);
-      expect(connected.body.target.relayUrls).toStrictEqual([
-        "https://wnam.relay.okou.site",
-        "https://weur.relay.okou.site",
-      ]);
+      expect(connected.body.target.relayUrls).toStrictEqual(standardRelayUrls);
       expect(
         verifyRelayToken(
           connected.body.target.relayToken ?? "",
@@ -921,7 +904,7 @@ describe("node tunnel routes", () => {
     const installId = randomUUID();
     const identity = makeIrohTransport(installId);
 
-    const { seedBase64Url } = setupOkouRelayEnv();
+    setupOkouRelayEnv();
     const host = await computerUse.startComputerUseHost(owner, {
       installationId: installId,
       hostName: "Fail-Closed V3 Mac",
@@ -937,62 +920,6 @@ describe("node tunnel routes", () => {
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
 
-    // An expired directory must fail closed when its refresh fails.
-    await withMockNowForTest(now() + 6 * 60 * 1000, async () => {
-      server.use(
-        http.get(OKOU_RELAY_LIST_URL, () => {
-          return new HttpResponse("bad gateway", { status: 502 });
-        }),
-      );
-      await computerUse.syncComputerUseHostState(host.connection, {
-        installationId: installId,
-        hostName: "Fail-Closed V3 Mac",
-        supportedCapabilities: serviceCapabilities(),
-      });
-      context.mocks.ably.presenceGet.mockResolvedValue({
-        items: [{ clientId: owner.userId }],
-      });
-      createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-      const expired = await accept(
-        nodeTunnelApi.connectV3({
-          headers,
-          query: { service: "control" },
-          body: { connectionId: host.hostId, services: ["svc:meta"] },
-        }),
-        [503],
-      );
-      expect(expired.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
-    });
-
-    // Fresh env scope (empty cache) + relay.okou.site HTTP 503 -> 503 IROH_RELAY_UNAVAILABLE.
-    mockEnv("OKOU_RELAY_ENV", "preview");
-    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", seedBase64Url);
-    server.use(
-      http.get(OKOU_RELAY_LIST_URL, () => {
-        return new HttpResponse("down", { status: 503 });
-      }),
-    );
-    const downConnect = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        query: { service: "control" },
-        body: {
-          connectionId: host.hostId,
-          services: ["svc:meta"],
-        },
-      }),
-      [503],
-    );
-    expect(downConnect.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
-
-    // Missing OKOU_RELAY_TOKEN_PRIVATE_KEY -> 503 IROH_RELAY_UNAVAILABLE even if relay directory succeeds.
-    server.use(
-      http.get(OKOU_RELAY_LIST_URL, () => {
-        return HttpResponse.json({
-          relays: ["https://wnam.relay.okou.site/"],
-        });
-      }),
-    );
     mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", undefined);
     const missingKeyConnect = await accept(
       nodeTunnelApi.connectV3({
@@ -1046,15 +973,8 @@ describe("node tunnel routes", () => {
   it("grants configured CN2 relays and signed scopes by org entitlement regardless of country or target home", async () => {
     const US_CN2_URL = "https://us-cn2.relay.okou.site";
     const AP_CN2_URL = "https://ap-cn2.relay.okou.site";
-    // Neither the public directory nor an advertised home can grant CN2.
-    const { publicKeyBase64Url } = setupOkouRelayEnv([
-      "https://wnam.relay.okou.site/",
-      "https://apac.relay.okou.site/",
-      US_CN2_URL,
-    ]);
-    mockEnv("OKOU_RELAY_CN2_US_URL", US_CN2_URL);
-    mockEnv("OKOU_RELAY_CN2_AP_URL", AP_CN2_URL);
-
+    const { publicKeyBase64Url } = setupOkouRelayEnv();
+    const entitledScopes = ["cn2-ap", "cn2-us", "standard"];
     const computerUse = createComputerUseBddApi(context);
 
     // 1. Ordinary org (cn2RelayAllowed = false): even a China host gets only
@@ -1076,15 +996,12 @@ describe("node tunnel routes", () => {
         headers: { "cf-ipcountry": "CN" },
       },
     );
-    expect(unentitledHost.irohRelays).toStrictEqual([
-      "https://wnam.relay.okou.site",
-      "https://apac.relay.okou.site",
-    ]);
+    expect(unentitledHost.irohRelays).toStrictEqual(standardRelayUrls);
     const unentitledHostClaims = verifyRelayToken(
       unentitledHost.irohRelayToken ?? "",
       publicKeyBase64Url,
     );
-    expect(unentitledHostClaims.scopes).toBeUndefined();
+    expect(unentitledHostClaims.scopes).toStrictEqual(["standard"]);
 
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: unentitledOwner.userId }],
@@ -1105,16 +1022,15 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    expect(unentitledConnect.body.target.relayUrls).toStrictEqual([
-      "https://apac.relay.okou.site",
-      "https://wnam.relay.okou.site",
-    ]);
+    expect(unentitledConnect.body.target.relayUrls).toStrictEqual(
+      standardRelayUrls,
+    );
     expect(
       verifyRelayToken(
         unentitledConnect.body.target.relayToken ?? "",
         publicKeyBase64Url,
       ).scopes,
-    ).toBeUndefined();
+    ).toStrictEqual(["standard"]);
 
     // 2. Entitled org: grant cn2RelayAllowed via signed Stripe plan-grant invoice.
     const grants = createInvoiceGrantFixture(context);
@@ -1127,10 +1043,8 @@ describe("node tunnel routes", () => {
         cn2RelayAllowed: "true",
       }),
     );
-    // Re-register relay env and MSW handler after workspace() sets mockNow.
+    // Re-register signing credentials after workspace() sets mockNow.
     const { publicKeyBase64Url: entitledPubKey } = setupOkouRelayEnv();
-    mockEnv("OKOU_RELAY_CN2_US_URL", US_CN2_URL);
-    mockEnv("OKOU_RELAY_CN2_AP_URL", AP_CN2_URL);
 
     const entitledOwner: ApiTestUser & { readonly orgId: string } = {
       ...workspace.admin,
@@ -1154,13 +1068,12 @@ describe("node tunnel routes", () => {
     expect(overseasHost.irohRelays).toStrictEqual([
       AP_CN2_URL,
       US_CN2_URL,
-      "https://wnam.relay.okou.site",
-      "https://apac.relay.okou.site",
+      ...standardRelayUrls,
     ]);
     expect(
       verifyRelayToken(overseasHost.irohRelayToken ?? "", entitledPubKey)
         .scopes,
-    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
+    ).toStrictEqual(entitledScopes);
 
     const cnInstall = randomUUID();
     const cnIdentity = makeIrohTransport(cnInstall);
@@ -1177,8 +1090,7 @@ describe("node tunnel routes", () => {
     expect(cnHost.irohRelays).toStrictEqual([
       AP_CN2_URL,
       US_CN2_URL,
-      "https://wnam.relay.okou.site",
-      "https://apac.relay.okou.site",
+      ...standardRelayUrls,
     ]);
     expect(
       verifyRelayToken(cnHost.irohRelayToken ?? "", entitledPubKey),
@@ -1186,7 +1098,7 @@ describe("node tunnel routes", () => {
       env: "preview",
       userId: entitledOwner.userId,
       orgId: entitledOwner.orgId,
-      scopes: ["standard", "cn2-us", "cn2-ap"],
+      scopes: entitledScopes,
     });
 
     context.mocks.ably.presenceGet.mockResolvedValue({
@@ -1214,13 +1126,12 @@ describe("node tunnel routes", () => {
       expect(connected.body.target.relayUrls).toStrictEqual([
         AP_CN2_URL,
         US_CN2_URL,
-        "https://apac.relay.okou.site",
-        "https://wnam.relay.okou.site",
+        ...standardRelayUrls,
       ]);
       expect(
         verifyRelayToken(connected.body.target.relayToken ?? "", entitledPubKey)
           .scopes,
-      ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
+      ).toStrictEqual(entitledScopes);
     }
 
     // An older host may advertise only a standard relay.
@@ -1239,14 +1150,14 @@ describe("node tunnel routes", () => {
       "https://wnam.relay.okou.site",
       AP_CN2_URL,
       US_CN2_URL,
-      "https://apac.relay.okou.site",
+      ...standardRelayUrls.slice(1),
     ]);
     expect(
       verifyRelayToken(
         standardHome.body.target.relayToken ?? "",
         entitledPubKey,
       ).scopes,
-    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
+    ).toStrictEqual(entitledScopes);
 
     // A dial can race a home relay change. Keep the advertised AP candidate
     // even when the last signed registration still lists US first.
@@ -1279,110 +1190,13 @@ describe("node tunnel routes", () => {
     expect(duringSwitch.body.target.relayUrls).toStrictEqual([
       US_CN2_URL,
       AP_CN2_URL,
-      "https://apac.relay.okou.site",
-      "https://wnam.relay.okou.site",
+      ...standardRelayUrls,
     ]);
     expect(
       verifyRelayToken(
         duringSwitch.body.target.relayToken ?? "",
         entitledPubKey,
       ).scopes,
-    ).toStrictEqual(["standard", "cn2-us", "cn2-ap"]);
-
-    // Removing AP from configuration revokes it even if still advertised.
-    mockEnv("OKOU_RELAY_CN2_AP_URL", undefined);
-    const cnIdentityUsHome = makeIrohTransport(cnInstall);
-    const usState = await computerUse.syncComputerUseHostState(
-      cnHost.connection,
-      {
-        installationId: cnInstall,
-        hostName: "Entitled CN DGX",
-        supportedCapabilities: serviceCapabilities(),
-        irohTransport: {
-          ...cnIdentityUsHome.transport,
-          relayUrls: [US_CN2_URL, AP_CN2_URL, "https://apac.relay.okou.site"],
-        },
-      },
-    );
-    expect(usState.irohRelays).toStrictEqual([
-      US_CN2_URL,
-      "https://wnam.relay.okou.site",
-      "https://apac.relay.okou.site",
-    ]);
-    expect(
-      verifyRelayToken(usState.irohRelayToken ?? "", entitledPubKey).scopes,
-    ).toStrictEqual(["standard", "cn2-us"]);
-
-    context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: entitledOwner.userId }],
-    });
-    createRouteMocks(context).clerk.session(
-      entitledOwner.userId,
-      entitledOwner.orgId,
-    );
-    const usDialUsCn2 = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        query: { service: "control" },
-        extraHeaders: { "cf-ipcountry": "US" },
-        body: {
-          connectionId: cnHost.hostId,
-          services: ["svc:meta"],
-        },
-      }),
-      [200],
-    );
-    expect(usDialUsCn2.body.target.relayUrls).toStrictEqual([
-      US_CN2_URL,
-      "https://apac.relay.okou.site",
-      "https://wnam.relay.okou.site",
-    ]);
-    expect(
-      verifyRelayToken(usDialUsCn2.body.target.relayToken ?? "", entitledPubKey)
-        .scopes,
-    ).toStrictEqual(["standard", "cn2-us"]);
-
-    // Returning to a standard home keeps the configured US candidate.
-    const cnIdentityCfFallback = makeIrohTransport(cnInstall);
-    await computerUse.syncComputerUseHostState(cnHost.connection, {
-      installationId: cnInstall,
-      hostName: "Entitled CN DGX",
-      supportedCapabilities: serviceCapabilities(),
-      irohTransport: {
-        ...cnIdentityCfFallback.transport,
-        relayUrls: ["https://apac.relay.okou.site", US_CN2_URL],
-      },
-      headers: { "cf-ipcountry": "CN" },
-    });
-    context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: entitledOwner.userId }],
-    });
-    createRouteMocks(context).clerk.session(
-      entitledOwner.userId,
-      entitledOwner.orgId,
-    );
-    const usDialCfFallback = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        query: { service: "control" },
-        extraHeaders: { "cf-ipcountry": "US" },
-        body: {
-          connectionId: cnHost.hostId,
-          services: ["svc:meta"],
-        },
-      }),
-      [200],
-    );
-    expect(usDialCfFallback.body.target.relayUrls).toStrictEqual([
-      "https://apac.relay.okou.site",
-      US_CN2_URL,
-      "https://wnam.relay.okou.site",
-    ]);
-    expect(
-      verifyRelayToken(
-        usDialCfFallback.body.target.relayToken ?? "",
-        entitledPubKey,
-      ).scopes,
-    ).toStrictEqual(["standard", "cn2-us"]);
+    ).toStrictEqual(entitledScopes);
   });
 });
