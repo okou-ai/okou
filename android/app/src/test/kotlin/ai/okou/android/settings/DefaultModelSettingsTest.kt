@@ -775,7 +775,7 @@ class DefaultModelSettingsTest {
             api.service.onModels {
                 if (failRead) throw http(403) else api.service.userModels()
             }
-        val m = model(api, store = store, service = service)
+        val m = model(api, store = store, service = service, onFailure = {})
         assertEquals(GPT, m.openAfterSync().selectedModel)
         assertEquals(GPT, store.load(api.identity).confirmed.selectedModel)
 

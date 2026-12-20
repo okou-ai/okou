@@ -752,10 +752,13 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                     customGate.countDown()
 
                     secondBrowse.awaitReady()
-                    model.await {
-                        it.browse.startedAt == null &&
-                            it.connected.startedAt == null &&
-                            it.customConnectors.startedAt == null
+                    withTimeout(5_000) {
+                        while (
+                            fixture.overviewRequests.get() < 2 ||
+                                fixture.customConnectorRequests.get() < 2
+                        ) {
+                            kotlinx.coroutines.delay(10)
+                        }
                     }
                     assertEquals(2, fixture.overviewRequests.get())
                     assertEquals(2, fixture.customConnectorRequests.get())

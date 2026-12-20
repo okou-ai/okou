@@ -734,14 +734,16 @@ class WorkspaceSettingsModel(
                 } finally {
                     if (accountsRead === currentCoroutineContext()[Job]) {
                         accountsRead = null
-                        val rerun =
-                            accountsRefreshRequested &&
-                                canRead() &&
-                                visible == SettingsDestination.ModelAccounts &&
-                                mutable.value.switching.isEmpty() &&
-                                mutable.value.resetting.isEmpty()
-                        accountsRefreshRequested = false
-                        if (rerun) refreshAccounts()
+                        if (
+                            mutable.value.switching.isEmpty() && mutable.value.resetting.isEmpty()
+                        ) {
+                            val rerun =
+                                accountsRefreshRequested &&
+                                    canRead() &&
+                                    visible == SettingsDestination.ModelAccounts
+                            accountsRefreshRequested = false
+                            if (rerun) refreshAccounts()
+                        }
                     }
                 }
             }
