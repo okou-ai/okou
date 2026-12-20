@@ -85,7 +85,7 @@
     <string name="chat_options_title">Opciones del chat</string>
     <string name="chat_options_settings">Ajustes del chat</string>
     <string name="chat_options_model">Modelo</string>
-    <string name="workflow_creation_prompt">Ayúdame a crear un flujo de trabajo privado. Usa la habilidad workflow-setup. Pregúntame qué tarea quiero repetir y muéstrame las instrucciones para confirmarlas antes de guardar. Crea una automatización solo si te lo pido.</string>
+    <string name="workflow_creation_prompt">Ayúdame a crear un flujo de trabajo privado. Consulta primero la guía con okou workflow guide. Pregúntame qué tarea quiero repetir y muéstrame las instrucciones para confirmarlas antes de guardar. Crea una automatización solo si te lo pido.</string>
     <string name="workflow_draft_unavailable">No se pudo abrir el borrador del nuevo chat. Tu borrador anterior sigue guardado.</string>
     <string name="workflow_search">Buscar flujos</string>
     <string name="workflow_history_scheduled">Activación programada</string>

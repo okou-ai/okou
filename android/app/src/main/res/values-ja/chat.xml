@@ -85,7 +85,7 @@
     <string name="chat_options_title">チャットオプション</string>
     <string name="chat_options_settings">チャットの設定</string>
     <string name="chat_options_model">モデル</string>
-    <string name="workflow_creation_prompt">非公開のワークフローを作るのを手伝ってください。workflow-setup スキルを使い、繰り返したいタスクを尋ねてください。保存前に手順を提示して確認を求めてください。自動化は私が依頼した場合にだけ作成してください。</string>
+    <string name="workflow_creation_prompt">非公開のワークフローを作るのを手伝ってください。まず okou workflow guide で手順を確認し、繰り返したいタスクを尋ねてください。保存前に手順を提示して確認を求めてください。自動化は私が依頼した場合にだけ作成してください。</string>
     <string name="workflow_draft_unavailable">新しいチャットの下書きを開けませんでした。既存の下書きは保持されています。</string>
     <string name="workflow_search">ワークフローを検索</string>
     <string name="workflow_history_scheduled">スケジュール実行</string>

@@ -3,7 +3,7 @@ import type { RunPrompt } from "../run-prompt-and-skills";
 import type { PickedThreadInputEvent } from "./types";
 
 export const COMPUTER_USE_INSTRUCTION =
-  "Mac GUI: okou remote guide and computer-use. Respect requested device.";
+  "Mac GUI: okou remote guide. Respect requested device.";
 
 export function createComputerUsePrompt(
   event$: Computed<Promise<PickedThreadInputEvent | null>>,

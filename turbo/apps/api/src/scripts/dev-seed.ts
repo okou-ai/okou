@@ -1,33 +1,22 @@
 #!/usr/bin/env tsx
 
 import { pathToFileURL } from "node:url";
-import { readFile } from "node:fs/promises";
 
 import { count, gte, sql } from "drizzle-orm";
 import { AUTO_RUN_KEY_VENDORS } from "@okouai/core/auto-run-model";
-import { resolveSkillRef } from "@okouai/core/github-url";
-import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
-import {
-  contentBundleKey,
-  readContentBundle,
-} from "@okouai/core/content-bundle";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
-import { builtInSkills } from "@okouai/db/schema/built-in-skill";
-import { command, createStore } from "ccstate";
+import { createStore } from "ccstate";
 
 import { closeDbPool, db } from "../lib/db";
 import { pgIntegerDecoder } from "../lib/db-structured-result";
-import { env, optionalEnv } from "../lib/env";
+import { optionalEnv } from "../lib/env";
 import { nowDate } from "../lib/time";
-import { writeDb$ } from "../signals/external/db";
-import { putS3Object$ } from "../signals/external/s3";
 import { readPublishedCatalogIdentity$ } from "../signals/services/connector-catalog-release.service";
 import { syncConnectorCatalog$ } from "../signals/services/connector-catalog-sync.service";
 import { publishDefaultPersonalInstructions$ } from "../signals/services/personal-instructions.service";
 import { onRejection } from "../signals/utils";
 import { DEV_SEED_SENTINEL_MANAGED_MODEL_KEY } from "./dev-seed-managed-model-key";
-import devSeedSkillBundles from "./dev-seed-skill-bundles.json";
 
 function writeLine(message: string): void {
   process.stdout.write(`${message}\n`);
@@ -153,26 +142,6 @@ const GPT_5_6_LUNA_USAGE_PRICING = withFastPricing(
   withLongContextPricing(GPT_5_6_LUNA_PRICING, 2, 1.5),
   2,
 );
-
-function buildSeedSkillValues(
-  names: readonly string[],
-): (typeof builtInSkills.$inferInsert)[] {
-  return names.map((name) => {
-    const published = devSeedSkillBundles.find((skill) => {
-      return skill.name === name;
-    });
-    if (!published) {
-      throw new Error(`Development Seed Skill bundle is missing: ${name}`);
-    }
-    return {
-      url: resolveSkillRef(name),
-      versionHash: published.versionHash,
-      contentBundle: published.contentBundle,
-      contentBundleSourceVersionHash: published.versionHash,
-      commitSha: published.commitSha,
-    };
-  });
-}
 
 export const USAGE_PRICING: readonly (typeof usagePricing.$inferInsert)[] = [
   // Model usage in the unified usage_event ledger.
@@ -526,56 +495,6 @@ function devSeedUsagePricing(environment: string | undefined) {
   return USAGE_PRICING;
 }
 
-const seedPreparedSkills$ = command(
-  async (
-    { set },
-    values: (typeof builtInSkills.$inferInsert)[],
-    timestamp: Date,
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    // Preview/development buckets do not inherit production's immutable objects.
-    // Publish verified bytes before exposing their references in this environment.
-    for (const skill of devSeedSkillBundles) {
-      const archive = await readFile(
-        new URL(
-          `./dev-seed-skill-bundles/${skill.name}.tar.gz`,
-          import.meta.url,
-        ),
-      );
-      signal.throwIfAborted();
-      readContentBundle(archive, skill.contentBundle);
-      await set(
-        putS3Object$,
-        {
-          bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
-          key: contentBundleKey(skill.contentBundle.sha256),
-          body: archive,
-          contentType: "application/gzip",
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-    }
-    const database = set(writeDb$);
-    const upserted = await database
-      .insert(builtInSkills)
-      .values(values)
-      .onConflictDoUpdate({
-        target: builtInSkills.url,
-        set: {
-          versionHash: sql`excluded.version_hash`,
-          contentBundle: sql`excluded.content_bundle`,
-          contentBundleSourceVersionHash: sql`excluded.content_bundle_source_version_hash`,
-          commitSha: sql`excluded.commit_sha`,
-          updatedAt: timestamp,
-        },
-      });
-    signal.throwIfAborted();
-    return upserted.rowCount ?? 0;
-  },
-);
-
 async function devSeed() {
   const environment = optionalEnv("ENV");
   const pricing = devSeedUsagePricing(environment);
@@ -635,15 +554,6 @@ async function devSeed() {
 
   const store = createStore();
   const signal = new AbortController().signal;
-  {
-    const insertedCount = await store.set(
-      seedPreparedSkills$,
-      buildSeedSkillValues(BUILT_IN_SKILLS),
-      nowDate(),
-      signal,
-    );
-    writeLine(`Seeded ${insertedCount} prepared Seed Skill bundles`);
-  }
   // Preview/development buckets do not inherit production's default bundle.
   await store.set(publishDefaultPersonalInstructions$, signal);
   writeLine("Published default personal Instructions");

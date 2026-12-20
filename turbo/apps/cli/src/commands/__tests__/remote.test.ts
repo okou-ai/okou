@@ -778,6 +778,7 @@ it("explains the desktop access and uncertain delivery checks before connecting"
   expect(log).toHaveBeenCalledWith(
     expect.stringContaining("disposition.retry"),
   );
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("type --stdin"));
 });
 
 it.each([true, false])(

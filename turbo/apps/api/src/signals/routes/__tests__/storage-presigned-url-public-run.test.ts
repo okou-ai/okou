@@ -302,13 +302,8 @@ test(
       "The rollout starts Friday.",
     );
     expect(second.startupInputs.contentBundles).toStrictEqual(bundles);
-    expect(bundles.skills).toHaveLength(4);
-    for (const bundle of [
-      ...bundles.skills.map((skill) => {
-        return skill.bundle;
-      }),
-      bundles.instructions,
-    ]) {
+    expect(bundles.skills).toStrictEqual([workflow]);
+    for (const bundle of [workflow.bundle, bundles.instructions]) {
       expect(
         new URL(bundle.downloadUrl).searchParams.get("X-Amz-Expires"),
       ).toBe("172800");

@@ -16,7 +16,6 @@ import {
   launchFrameworkForProviderType,
   type LaunchFramework,
 } from "../launch-framework";
-import { createSystemSkills } from "../system-skills-context.service";
 import type { ThreadContext } from "../thread-context.signals";
 import { createAgentPrompt } from "./agent";
 import { createAgentPhoneThreadPrompt } from "./agentphone";
@@ -258,21 +257,6 @@ function createSharedPromptSources(
     }
     return templates;
   });
-  const systemSkills$ = createSystemSkills(
-    disabledPaidTools$,
-    threadContext.executionPackageSources$,
-  );
-  const packageSources$ = computed(async (get) => {
-    const [connectors, systemSkills] = await Promise.all([
-      get(connectors$),
-      get(systemSkills$),
-    ]);
-    return {
-      customConnectorSkills: connectors.customConnectorSkills,
-      builtinConnectorSkills: connectors.builtinConnectorSkills,
-      systemSkills,
-    };
-  });
   return {
     featureSwitches$,
     disabledPaidTools$,
@@ -280,7 +264,6 @@ function createSharedPromptSources(
     contextType$,
     connectors$,
     templates$,
-    packageSources$,
   };
 }
 
@@ -403,7 +386,7 @@ export function createPromptAndPackageSignals(
   });
   return {
     prompt$,
-    packageSources$: shared.packageSources$,
+    packageSources$: shared.connectors$,
     suggestionsPrompt$,
   };
 }

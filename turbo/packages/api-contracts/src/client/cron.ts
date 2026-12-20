@@ -33,7 +33,6 @@ import type {
   cronRunEstimatesContract as OriginalCronRunEstimatesContract,
   cronSnapshotChatEventsContract as OriginalCronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
-  cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
 } from "../contracts/cron";
 import type { ClientDescriptor } from "./types";
@@ -473,19 +472,6 @@ export const cronSteerRunTimeBudgetContract: ClientDescriptor<
   steer: {
     method: "GET",
     path: "/api/cron/steer-run-time-budget",
-    statuses: {
-      200: true,
-      401: true,
-    },
-  },
-};
-
-export const cronSyncSkillsContract: ClientDescriptor<
-  typeof OriginalCronSyncSkillsContract
-> = {
-  sync: {
-    method: "GET",
-    path: "/api/cron/sync-skills",
     statuses: {
       200: true,
       401: true,
