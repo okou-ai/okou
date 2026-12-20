@@ -7,6 +7,7 @@ import process from "node:process";
 import { test } from "node:test";
 
 import { build } from "esbuild";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { bundleWorker } from "./worker-modules.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
 import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
@@ -119,6 +120,53 @@ test("Worker SDK imports load each real module on first synchronous use", async 
   assert.equal(typeof worker.zip().append, "function");
   await emit("yjs.js");
   assert.ok(worker.emptyDraft() instanceof Uint8Array);
+
+  // Node supplies import.meta.url. Exercise the same emitted files in
+  // workerd, where the module registry resolves siblings from the root.
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "worker-sdk",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat"],
+      cf: false,
+      telemetry: { enabled: false },
+      modulesRoot: dir,
+      modules: [
+        {
+          type: "ESModule",
+          path: resolve(dir, "entry.js"),
+          contents: `
+            import { slack, zip, emptyDraft } from "./worker.js";
+            export default {
+              fetch() {
+                return Response.json([
+                  typeof slack().chat.postMessage,
+                  typeof zip().append,
+                  emptyDraft() instanceof Uint8Array,
+                ]);
+              },
+            };
+          `,
+        },
+        ...files
+          .filter((file) => {
+            return file.path.endsWith(".js");
+          })
+          .map((file) => {
+            return {
+              type: "ESModule",
+              path: resolve(dir, basename(file.path)),
+            };
+          }),
+      ],
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://worker.test/");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), ["function", "function", true]);
 });
 
 test("Worker pg shim preserves real JS client initialization without connecting", () => {
