@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import {
-  runnerHomeBackupsContract,
-  type HomeBackupRequest,
-} from "@okouai/api-contracts/contracts/runner-home-backups";
+  runnerSessionBackupsContract,
+  type SessionBackupRequest,
+} from "@okouai/api-contracts/contracts/runner-session-backups";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
@@ -18,7 +18,7 @@ import { env } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { runnerHomeBackupRoutes } from "../runner-home-backups";
+import { runnerSessionBackupRoutes } from "../runner-session-backups";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
   createChatEventsFixture,
@@ -31,11 +31,11 @@ const context = testContext();
 const chat = createChatEventsFixture(context);
 const runs = createRunsApi(context);
 
-const backups = setupApp({ context, routes: runnerHomeBackupRoutes })(
-  runnerHomeBackupsContract,
+const backups = setupApp({ context, routes: runnerSessionBackupRoutes })(
+  runnerSessionBackupsContract,
 );
 
-const sampleArchive = Buffer.from("compressed Home");
+const sampleArchive = Buffer.from("compressed Session");
 
 function archiveDescriptor(data: Buffer) {
   return {
@@ -44,7 +44,7 @@ function archiveDescriptor(data: Buffer) {
   };
 }
 
-function access(body: HomeBackupRequest, client = backups) {
+function access(body: SessionBackupRequest, client = backups) {
   return client.access({
     body,
     headers: {
@@ -86,7 +86,7 @@ function headResponse(object: {
   return new HttpResponse(null, { status: 200, headers });
 }
 
-function homeStorage(key: string) {
+function sessionStorage(key: string) {
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
   const origin = `https://${bucket}.${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`;
   const objectUrl = `${origin}/${key}`;
@@ -113,7 +113,6 @@ function homeStorage(key: string) {
           ]),
           unhoistableHeaders: new Set([
             "x-amz-meta-source-run-id",
-            "x-amz-meta-backup-kind",
             "x-amz-checksum-sha256",
           ]),
         });
@@ -175,7 +174,6 @@ function homeStorage(key: string) {
         "content-length": String(data.length),
         "x-amz-checksum-sha256": digest,
         "x-amz-meta-source-run-id": metadata["source-run-id"] ?? "",
-        "x-amz-meta-backup-kind": metadata["backup-kind"] ?? "",
         ...(input.IfNoneMatch
           ? { "if-none-match": input.IfNoneMatch }
           : { "if-match": input.IfMatch ?? "" }),
@@ -204,7 +202,7 @@ function homeStorage(key: string) {
   };
 }
 
-async function completedHome(entitled: EntitledChatActor) {
+async function completedSession(entitled: EntitledChatActor) {
   const { actor, runnerGroup } = entitled;
   const orgId = requireOrgId(actor);
   const owner = publicRunOwner(context, actor);
@@ -222,8 +220,8 @@ async function completedHome(entitled: EntitledChatActor) {
   );
   await flushWaitUntilForTest();
 
-  const key = `home-backups/${orgId}/${actor.userId}/${threadId}.tar.zst`;
-  const storage = homeStorage(key);
+  const key = `session-backups/${orgId}/${actor.userId}/${threadId}.tar.zst`;
+  const storage = sessionStorage(key);
   const producer = {
     threadId,
     sourceRunId: runId,
@@ -233,19 +231,17 @@ async function completedHome(entitled: EntitledChatActor) {
   };
   const uploadRequest = {
     action: "upload" as const,
-    kind: "full" as const,
     ...producer,
     ...archiveDescriptor(sampleArchive),
   };
 
   async function requestUpload(
-    kind: "session" | "full" = "full",
     source = producer,
-    data = Buffer.from(`${kind}:${source.sourceRunId}`),
+    data = Buffer.from(`session:${source.sourceRunId}`),
   ) {
     const descriptor = archiveDescriptor(data);
     const grant = await accept(
-      access({ action: "upload", ...source, kind, ...descriptor }),
+      access({ action: "upload", ...source, ...descriptor }),
       [200],
     );
     if (grant.body.action !== "upload") {
@@ -329,29 +325,29 @@ async function completedHome(entitled: EntitledChatActor) {
   };
 }
 
-describe("Runner Home backups", () => {
+describe("Runner Session backups", () => {
   let entitled: EntitledChatActor;
   beforeEach(async () => {
     entitled = await chat.entitledChatActor();
   });
 
   it(
-    "authorizes only the assigned successor to read a completed Home without calling Clerk",
+    "authorizes only the assigned successor to read a completed Session backup without calling Clerk",
     {
       timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
     },
     async () => {
-      const home = await completedHome(entitled);
+      const session = await completedSession(entitled);
       const clerkCallsBeforeUpload =
         context.mocks.clerk.organizations.getOrganizationMembershipList.mock
           .calls.length;
-      const first = await home.requestUpload();
+      const first = await session.requestUpload();
       expect(
         context.mocks.clerk.organizations.getOrganizationMembershipList.mock
           .calls,
       ).toHaveLength(clerkCallsBeforeUpload);
       expect(first.put().status).toBe(200);
-      const read = await home.startReader();
+      const read = await session.startReader();
       const clerkCallsBeforeRead =
         context.mocks.clerk.organizations.getOrganizationMembershipList.mock
           .calls.length;
@@ -364,17 +360,16 @@ describe("Runner Home backups", () => {
       if (result.body.action !== "read") {
         throw new Error("Expected a download grant");
       }
-      expect(home.storage.current()?.Metadata).toStrictEqual({
-        "source-run-id": home.producer.sourceRunId,
-        "backup-kind": "full",
+      expect(session.storage.current()?.Metadata).toStrictEqual({
+        "source-run-id": session.producer.sourceRunId,
       });
       expect(result.body.metadata).toStrictEqual({
-        sourceRunId: home.producer.sourceRunId,
+        sourceRunId: session.producer.sourceRunId,
       });
-      const ifMatch = home.storage.current()?.ETag;
+      const ifMatch = session.storage.current()?.ETag;
       expect(ifMatch).toBeDefined();
       expect(result.body.headers).toStrictEqual({ "if-match": ifMatch });
-      expect(home.storage.downloads).toMatchObject([
+      expect(session.storage.downloads).toMatchObject([
         { Key: first.key, IfMatch: ifMatch },
       ]);
       expect(new URL(result.body.url).searchParams.get("object")).toBe(
@@ -382,7 +377,7 @@ describe("Runner Home backups", () => {
       );
       await accept(access({ ...read, profile: "another-profile" }), [404]);
       await accept(
-        access({ ...read, runnerId: home.producer.runnerId }),
+        access({ ...read, runnerId: session.producer.runnerId }),
         [404],
       );
       await accept(
@@ -402,10 +397,10 @@ describe("Runner Home backups", () => {
       timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
     },
     async () => {
-      const home = await completedHome(entitled);
-      const first = await home.requestUpload();
+      const session = await completedSession(entitled);
+      const first = await session.requestUpload();
       expect(first.put().status).toBe(200);
-      const read = await home.startReader();
+      const read = await session.startReader();
 
       await runs.registerDirectRunner(entitled.runnerGroup, {
         runnerIdentity: {
@@ -439,79 +434,31 @@ describe("Runner Home backups", () => {
   );
 
   it(
-    "grants the previous Home across a framework switch without continuing the old CLI session",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const home = await completedHome(entitled);
-      const producer = runs.dispatchedRun(home.producer.sourceRunId);
-      expect(producer.executionContext.cliAgentType).toBe("claude-code");
-      const file = await home.requestUpload();
-      expect(file.put().status).toBe(200);
-
-      await chat.connectCodexSubscription(entitled.actor);
-      await chat.chat.updateThreadModelSelection(
-        entitled.actor,
-        home.producer.threadId,
-        "gpt-6-astra",
-      );
-      const read = await home.startReader();
-      expect(runs.dispatchedRun(read.runId).executionContext).toMatchObject({
-        cliAgentType: "codex",
-        continueSession: false,
-      });
-      const result = await accept(access(read), [200]);
-      expect(result.body).toMatchObject({
-        action: "read",
-        metadata: { sourceRunId: home.producer.sourceRunId },
-      });
-    },
-  );
-
-  it(
-    "treats existing full backups as satisfying retries and session fallbacks, and allows upgrading session to full",
+    "returns exists on idempotent retry for the same source Run and denies uploads after a successor completes",
     {
       timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
     },
     async () => {
-      const home = await completedHome(entitled);
-      const sessionUpload = await home.requestUpload("session");
-      expect(sessionUpload.put().status).toBe(200);
-      expect(home.storage.puts.at(-1)?.IfNoneMatch).toBe("*");
-      const sessionEtag = home.storage.current()?.ETag;
-
-      // Retrying the same session backup returns exists without another PUT.
-      const retrySession = await accept(
-        access({ ...home.uploadRequest, kind: "session" }),
-        [200],
-      );
-      expect(retrySession.body).toStrictEqual({ action: "exists" });
-
-      // Upgrading from session to full pins the observed ETag via If-Match.
-      const fullUpgrade = await home.requestUpload("full");
-      expect(fullUpgrade.put().status).toBe(200);
-      expect(home.storage.puts.at(-1)).toMatchObject({
-        Key: home.key,
-        IfMatch: sessionEtag,
+      const session = await completedSession(entitled);
+      const firstUpload = await session.requestUpload();
+      expect(firstUpload.put().status).toBe(200);
+      expect(session.storage.puts.at(-1)).toMatchObject({
+        Key: session.key,
+        IfNoneMatch: "*",
         Metadata: {
-          "source-run-id": home.producer.sourceRunId,
-          "backup-kind": "full",
+          "source-run-id": session.producer.sourceRunId,
         },
       });
 
-      // Full backup satisfies both full retries and emergency session fallbacks.
-      const retryFull = await accept(access(home.uploadRequest), [200]);
-      expect(retryFull.body).toStrictEqual({ action: "exists" });
-      const fallbackSession = await accept(
-        access({ ...home.uploadRequest, kind: "session" }),
-        [200],
-      );
-      expect(fallbackSession.body).toStrictEqual({ action: "exists" });
-      expect(home.storage.puts).toHaveLength(2);
+      // Retrying the same source Run returns exists without another PUT.
+      const retry = await accept(access(session.uploadRequest), [200]);
+      expect(retry.body).toStrictEqual({ action: "exists" });
+      expect(session.storage.puts).toHaveLength(1);
 
       // Once a successor finishes, the old producer can no longer upload.
-      const read = await home.startReader();
-      await home.completeReader(read.runId);
-      await accept(access(home.uploadRequest), [404]);
+      const read = await session.startReader();
+      await session.completeReader(read.runId);
+      await accept(access(session.uploadRequest), [404]);
     },
   );
 
@@ -519,13 +466,13 @@ describe("Runner Home backups", () => {
     "allows same-host collection after %s even when the original process stopped heartbeating",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async (transition) => {
-      const home = await completedHome(entitled);
-      const { producer } = home;
+      const session = await completedSession(entitled);
+      const { producer } = session;
       const hostname = `runner-${producer.runnerId}.okou.app`;
       await withMockNowForTest(now() + 48 * 60 * 60 * 1000, async () => {
-        await accept(access(home.uploadRequest), [404]);
+        await accept(access(session.uploadRequest), [404]);
         const elsewhere = await runs.registerDirectRunner(entitled.runnerGroup);
-        await accept(access({ ...home.uploadRequest, ...elsewhere }), [404]);
+        await accept(access({ ...session.uploadRequest, ...elsewhere }), [404]);
         const replacement = await runs.registerDirectRunner(
           entitled.runnerGroup,
           {
@@ -542,13 +489,13 @@ describe("Runner Home backups", () => {
             heartbeat: { heldHomeStates: [], admittableProfiles: [] },
           },
         );
-        await accept(access(home.uploadRequest), [404]);
-        const file = await home.requestUpload("full", {
+        await accept(access(session.uploadRequest), [404]);
+        const file = await session.requestUpload({
           ...producer,
           ...replacement,
         });
         expect(file.put().status).toBe(200);
-        expect(home.storage.current()?.Metadata["source-run-id"]).toBe(
+        expect(session.storage.current()?.Metadata["source-run-id"]).toBe(
           producer.sourceRunId,
         );
       });
@@ -559,12 +506,12 @@ describe("Runner Home backups", () => {
     "checks collector host, group and mode, allowing draining runners to back up on foreground pressure",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const home = await completedHome(entitled);
-      const hostname = `runner-${home.producer.runnerId}.okou.app`;
+      const session = await completedSession(entitled);
+      const hostname = `runner-${session.producer.runnerId}.okou.app`;
       const otherGroup = await runs.registerDirectRunner("vm0/another-group", {
         hostname,
       });
-      await accept(access({ ...home.uploadRequest, ...otherGroup }), [404]);
+      await accept(access({ ...session.uploadRequest, ...otherGroup }), [404]);
       const collector = await runs.registerDirectRunner(entitled.runnerGroup, {
         hostname,
       });
@@ -573,8 +520,8 @@ describe("Runner Home backups", () => {
         hostname,
         heartbeat: { snapshotSequence: 2, mode: "draining" },
       });
-      const drainingGrant = await home.requestUpload("full", {
-        ...home.producer,
+      const drainingGrant = await session.requestUpload({
+        ...session.producer,
         ...collector,
       });
       expect(drainingGrant.headers["if-none-match"]).toBe("*");
@@ -584,15 +531,15 @@ describe("Runner Home backups", () => {
         hostname,
         heartbeat: { snapshotSequence: 3, mode: "stopping" },
       });
-      await accept(access({ ...home.uploadRequest, ...collector }), [404]);
+      await accept(access({ ...session.uploadRequest, ...collector }), [404]);
 
       await runs.registerDirectRunner(entitled.runnerGroup, {
         runnerIdentity: collector,
         hostname: "other-host.okou.app",
         heartbeat: { snapshotSequence: 4, mode: "running" },
       });
-      await accept(access({ ...home.uploadRequest, ...collector }), [404]);
-      expect(home.storage.current()).toBeUndefined();
+      await accept(access({ ...session.uploadRequest, ...collector }), [404]);
+      expect(session.storage.current()).toBeUndefined();
     },
   );
 
@@ -602,11 +549,11 @@ describe("Runner Home backups", () => {
       timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
     },
     async () => {
-      const home = await completedHome(entitled);
-      const { uploadRequest } = home;
+      const session = await completedSession(entitled);
+      const { uploadRequest } = session;
       const sandbox = await accept(
         backups.access({
-          headers: { authorization: `Bearer ${home.sandboxToken}` },
+          headers: { authorization: `Bearer ${session.sandboxToken}` },
           body: uploadRequest,
         }),
         [401],
@@ -641,38 +588,37 @@ describe("Runner Home backups", () => {
     "the third Run can read the replacement only after its predecessor writes via If-Match and stale PUTs fail with 412",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const home = await completedHome(entitled);
-      const first = await home.requestUpload();
-      const racingFirst = await home.requestUpload(
-        "full",
-        home.producer,
+      const session = await completedSession(entitled);
+      const first = await session.requestUpload();
+      const racingFirst = await session.requestUpload(
+        session.producer,
         Buffer.from("racing first"),
       );
       expect(first.put().status).toBe(200);
       expect(racingFirst.put().status).toBe(412);
 
-      const read = await home.startReader();
+      const read = await session.startReader();
       await accept(access(read), [200]);
-      const previous = home.storage.downloads[0]?.IfMatch;
-      const producer = await home.completeReader(read.runId);
-      const second = await home.requestUpload("session", producer);
+      const previous = session.storage.downloads[0]?.IfMatch;
+      const producer = await session.completeReader(read.runId);
+      const second = await session.requestUpload(producer);
 
-      const third = await home.startReader(producer);
+      const third = await session.startReader(producer);
       await accept(access(third), [404]);
-      expect(home.storage.downloads).toHaveLength(1);
-      expect(home.storage.current()?.ETag).toBe(previous);
+      expect(session.storage.downloads).toHaveLength(1);
+      expect(session.storage.current()?.ETag).toBe(previous);
 
       expect(second.put().status).toBe(200);
-      expect(home.storage.puts).toMatchObject([
-        { Key: home.key, IfNoneMatch: "*" },
-        { Key: home.key, IfMatch: previous },
+      expect(session.storage.puts).toMatchObject([
+        { Key: session.key, IfNoneMatch: "*" },
+        { Key: session.key, IfMatch: previous },
       ]);
-      expect(home.storage.current()?.ETag).not.toBe(previous);
+      expect(session.storage.current()?.ETag).not.toBe(previous);
 
       const restored = await accept(access(third), [200]);
       expect(restored.body).toMatchObject({
         metadata: { sourceRunId: read.runId },
-        headers: { "if-match": home.storage.current()?.ETag },
+        headers: { "if-match": session.storage.current()?.ETag },
       });
       // Replaying the earlier grant cannot overwrite the newer backup.
       expect(first.put().status).toBe(412);
@@ -683,69 +629,56 @@ describe("Runner Home backups", () => {
     "treats corrupt metadata, missing ETag, lifecycle removal and Thread deletion as misses",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const home = await completedHome(entitled);
-      const file = await home.requestUpload("session");
-      const read = await home.startReader();
+      const session = await completedSession(entitled);
+      const file = await session.requestUpload();
+      const read = await session.startReader();
       await accept(access(read), [404]);
       expect(file.put().status).toBe(200);
       await accept(access(read), [200]);
 
-      const head = home.storage.current();
-      home.storage.overrideNextHead(() => {
+      const head = session.storage.current();
+      session.storage.overrideNextHead(() => {
         return headResponse({ ...head, Metadata: {} });
       });
       await accept(access(read), [404]);
-      home.storage.overrideNextHead(() => {
-        return headResponse({
-          ...head,
-          Metadata: { ...head?.Metadata, "backup-kind": "unknown" },
-        });
+      session.storage.overrideNextHead(() => {
+        return headResponse({ ...head, Metadata: {} });
       });
-      await accept(access(read), [404]);
-      home.storage.overrideNextHead(() => {
-        return headResponse({
-          ...head,
-          Metadata: { ...head?.Metadata, "backup-kind": "unknown" },
-        });
-      });
-      const repairGrant = await accept(
-        access({ ...home.uploadRequest, kind: "session" }),
-        [200],
-      );
+      const repairGrant = await accept(access(session.uploadRequest), [200]);
       expect(repairGrant.body).toMatchObject({
         action: "upload",
         headers: { "if-match": head?.ETag },
       });
-      home.storage.overrideNextHead(() => {
+      session.storage.overrideNextHead(() => {
         return headResponse({
           ...head,
           Metadata: { ...head?.Metadata, "source-run-id": randomUUID() },
         });
       });
       await accept(access(read), [404]);
-      home.storage.overrideNextHead(() => {
+      session.storage.overrideNextHead(() => {
         return headResponse({ ...head, ETag: undefined });
       });
       await accept(access(read), [404]);
-      home.storage.overrideNextHead(() => {
+      session.storage.overrideNextHead(() => {
         return headResponse({ ...head, ETag: "" });
       });
       await accept(access(read), [404]);
-      home.storage.overrideNextHead(() => {
+      session.storage.overrideNextHead(() => {
         return headResponse({ ...head, ETag: "" });
       });
-      await accept(access({ ...home.uploadRequest, kind: "session" }), [404]);
-      home.storage.overrideNextHead(() => {
+      await accept(access(session.uploadRequest), [404]);
+      session.storage.overrideNextHead(() => {
         return new HttpResponse(null, { status: 404 });
       });
       await accept(access(read), [404]);
 
-      await home.remove();
+      await session.remove();
       await accept(access(read), [404]);
-      await accept(access(home.uploadRequest), [404]);
-      expect(home.storage.downloads).toHaveLength(1);
+      await accept(access(session.uploadRequest), [404]);
+      expect(session.storage.downloads).toHaveLength(1);
       // Thread deletion revokes grants immediately; R2 lifecycle expires the private object.
-      expect(home.storage.current()?.ETag).toBe(head?.ETag);
+      expect(session.storage.current()?.ETag).toBe(head?.ETag);
     },
   );
 
@@ -753,29 +686,31 @@ describe("Runner Home backups", () => {
     "a recreated Thread cannot read a deleted Thread's backup and replaces it via If-Match",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const home = await completedHome(entitled);
-      const previous = await home.requestUpload();
+      const session = await completedSession(entitled);
+      const previous = await session.requestUpload();
       expect(previous.put().status).toBe(200);
-      await home.remove();
-      const stale = home.storage.current();
-      expect(stale?.Metadata["source-run-id"]).toBe(home.producer.sourceRunId);
+      await session.remove();
+      const stale = session.storage.current();
+      expect(stale?.Metadata["source-run-id"]).toBe(
+        session.producer.sourceRunId,
+      );
 
       const { threadId, runId } = await chat.sendChatRun(entitled.actor, {
-        clientThreadId: home.producer.threadId,
+        clientThreadId: session.producer.threadId,
         prompt: "Start a new workspace",
       });
-      expect(threadId).toBe(home.producer.threadId);
-      const firstRead = home.readRequest(runId);
+      expect(threadId).toBe(session.producer.threadId);
+      const firstRead = session.readRequest(runId);
       await accept(access(firstRead), [404]);
 
-      const producer = await home.completeReader(runId);
-      const replacement = await home.requestUpload("full", producer);
-      const read = await home.startReader(producer);
+      const producer = await session.completeReader(runId);
+      const replacement = await session.requestUpload(producer);
+      const read = await session.startReader(producer);
       await accept(access(read), [404]);
-      expect(home.storage.downloads).toHaveLength(0);
+      expect(session.storage.downloads).toHaveLength(0);
 
       expect(replacement.put().status).toBe(200);
-      expect(home.storage.puts.at(-1)?.IfMatch).toBe(stale?.ETag);
+      expect(session.storage.puts.at(-1)?.IfMatch).toBe(stale?.ETag);
       const restored = await accept(access(read), [200]);
       expect(restored.body).toMatchObject({ metadata: { sourceRunId: runId } });
     },

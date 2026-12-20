@@ -1617,8 +1617,8 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "runner-home-backups",
-    contracts: ["runnerHomeBackupsContract"],
+    module: "runner-session-backups",
+    contracts: ["runnerSessionBackupsContract"],
     bindings: [],
   },
   {
