@@ -146,7 +146,6 @@ class ArtifactSqlitePreviewStoreTest {
             assertTrue(
                 model.previewStore.openRootSqliteTableOverlay(
                     artifactId = id,
-                    databaseName = "analytics.sqlite",
                     schemaObject = usersTable,
                 ),
             )
@@ -218,6 +217,65 @@ class ArtifactSqlitePreviewStoreTest {
     }
 
     @Test
+    fun preservesSaveWhenPromotingNeighborOversizedAndEmptySqlite() {
+        val firstId = sqliteId(7)
+        val hugeId = sqliteId(8)
+        val emptyId = sqliteId(9)
+        val firstBytes = createSqliteBytes("CREATE TABLE t (id INT)")
+        val emptyBytes = createSqliteBytes("CREATE TABLE tmp (id INT)", "DROP TABLE tmp")
+        val hugeDownloads = AtomicInteger()
+        withSqliteCatalog(
+            setup = {
+                database(firstId, "first.sqlite", firstBytes, "sqlfst0001.sqlite")
+                database(
+                    id = hugeId,
+                    file = "huge.sqlite",
+                    bytes = firstBytes,
+                    ref = "sqlbig0002.sqlite",
+                    size = MAX_SQLITE_BYTES + 1L,
+                ) {
+                    hugeDownloads.incrementAndGet()
+                    MockResponse().setBody(Buffer().write(firstBytes))
+                }
+                database(emptyId, "empty.sqlite", emptyBytes, "sqlemp0002.sqlite")
+            },
+        ) { model ->
+            val firstItem = ArtifactItem(firstId, "first.sqlite", ArtifactKind.File, null)
+            val hugeItem = ArtifactItem(hugeId, "huge.sqlite", ArtifactKind.File, null)
+            val emptyItem = ArtifactItem(emptyId, "empty.sqlite", ArtifactKind.File, null)
+
+            // Seed empty.sqlite into the disk cache first so neighbor lookup hits cache.
+            model.select(emptyId, emptyItem)
+            assertNotNull(model.await<ArtifactContent.SqliteEmpty>(emptyId).access?.save)
+
+            val entries =
+                listOf(emptyItem, firstItem, hugeItem).map {
+                    ArtifactPreviewEntry(it.id, it.title, item = it)
+                }
+            val visit = ArtifactPreviewVisit(CHAT_PERSONAL, entries, start = 1)
+            model.showArtifactVisit(visit)
+            model.select(firstId, firstItem)
+            model.await<ArtifactContent.Sqlite>(firstId)
+
+            model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
+            assertNull(model.await<ArtifactContent.PreparedSqlite>(hugeId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedSqlite>(emptyId).access?.save)
+            assertEquals(0, hugeDownloads.get())
+
+            visit.selectedIndex = 2
+            model.select(hugeId, hugeItem)
+            val hugeState = model.await<ArtifactContent.SqliteOversized>(hugeId)
+            assertNotNull(hugeState.access?.save)
+            assertEquals(0, hugeDownloads.get())
+
+            visit.selectedIndex = 0
+            model.select(emptyId, emptyItem)
+            val emptyState = model.await<ArtifactContent.SqliteEmpty>(emptyId)
+            assertNotNull(emptyState.access?.save)
+        }
+    }
+
+    @Test
     fun handlesEmptyAndCorruptRemoteSqliteDatabases() {
         val emptyId = sqliteId(4)
         val corruptId = sqliteId(5)
@@ -261,7 +319,6 @@ class ArtifactSqlitePreviewStoreTest {
             assertTrue(
                 model.previewStore.openRootSqliteTableOverlay(
                     artifactId = id,
-                    databaseName = "logs.sqlite",
                     schemaObject = sqlite.index.tables.single(),
                 ),
             )

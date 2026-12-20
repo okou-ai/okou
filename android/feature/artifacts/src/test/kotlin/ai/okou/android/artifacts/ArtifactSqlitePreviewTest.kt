@@ -66,7 +66,6 @@ class ArtifactSqlitePreviewTest {
         SqliteTableOverlay(
             openerArtifactId = "artifact-1",
             parentOverlayId = null,
-            databaseName = file.name,
             databaseFile = file,
             schemaObject = schemaObject,
             canExport = canExport,

@@ -105,13 +105,12 @@ internal fun ZipEntrySequenceScreen(
         ) -> Unit,
     onOpenSqliteObject:
         (
-            databaseName: String,
             databaseFile: File,
             schemaObject: SqliteSchemaObject,
             canExport: Boolean,
             expanded: Boolean,
         ) -> Unit =
-        { _, _, _, _, _ ->
+        { _, _, _, _ ->
         },
     returnFocus: ZipReturnFocus? = null,
     onConsumeReturnFocus: (ZipReturnFocus) -> Unit = {},
@@ -639,7 +638,6 @@ internal fun ZipEntrySequenceScreen(
                         onOpenSqliteObject = { file, schemaObject ->
                             export.cancelHandoff()
                             onOpenSqliteObject(
-                                entry.filename,
                                 file,
                                 schemaObject,
                                 archiveExportable && !entry.isEncrypted,

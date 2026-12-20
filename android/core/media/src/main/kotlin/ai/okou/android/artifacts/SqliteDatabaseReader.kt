@@ -382,7 +382,6 @@ object SqliteDatabaseReader {
     private fun checkSqliteHeader(file: File, maxBytes: Long): SqliteHeaderCheck {
         if (!file.isFile || !file.canRead()) return SqliteHeaderCheck.Corrupt
         val length = file.length()
-        if (length > maxBytes) return SqliteHeaderCheck.Oversized
         val header = ByteArray(sqliteHeaderMagic.size)
         val read =
             try {
@@ -403,6 +402,7 @@ object SqliteDatabaseReader {
         if (read < sqliteHeaderMagic.size || !header.contentEquals(sqliteHeaderMagic)) {
             return SqliteHeaderCheck.NotSqlite
         }
+        if (length > maxBytes) return SqliteHeaderCheck.Oversized
         if (length < MIN_SQLITE_BYTES) return SqliteHeaderCheck.Corrupt
         return SqliteHeaderCheck.Valid(length)
     }

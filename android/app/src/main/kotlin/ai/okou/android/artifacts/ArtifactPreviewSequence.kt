@@ -722,11 +722,10 @@ private fun ArtifactPreviewSequenceContent(
                                         model.previewStore.consumeZipReturnFocus(pendingZipReturn)
                                     }
                                 },
-                                onOpenSqliteObject = { databaseName, schemaObject ->
+                                onOpenSqliteObject = { schemaObject ->
                                     if (
                                         model.previewStore.openRootSqliteTableOverlay(
                                             artifactId = entry.source,
-                                            databaseName = databaseName,
                                             schemaObject = schemaObject,
                                             initiallyExpanded = expanded.value,
                                         )

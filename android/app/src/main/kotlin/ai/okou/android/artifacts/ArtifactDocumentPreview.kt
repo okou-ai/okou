@@ -207,10 +207,9 @@ internal fun ArtifactDocumentHost(
                         initiallyExpanded = expanded,
                     )
                 },
-                onOpenSqliteObject = { name, file, schemaObject, canExport, expanded ->
+                onOpenSqliteObject = { file, schemaObject, canExport, expanded ->
                     model.previewStore.openZipSqliteTableOverlay(
                         parent = entry,
-                        databaseName = name,
                         databaseFile = file,
                         schemaObject = schemaObject,
                         canExport = canExport,

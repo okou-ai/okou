@@ -328,6 +328,13 @@ class SqliteDatabaseReaderTest {
             SqliteTableReadResult.Failed,
             SqliteDatabaseReader.readTablePage(db, table, maxBytes = 100L),
         )
+
+        val largeNonSqlite =
+            temporary.newFile("large_legacy.db").apply { writeBytes(ByteArray(256) { 0x41 }) }
+        assertEquals(
+            SqliteInspectResult.NotSqlite,
+            SqliteDatabaseReader.inspectSchema(largeNonSqlite, maxBytes = 100L),
+        )
     }
 
     @Test

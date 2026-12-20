@@ -216,7 +216,7 @@ fun ArtifactPreview(
         null,
     zipReturnFocusKey: String? = null,
     onConsumeZipReturnFocus: () -> Unit = {},
-    onOpenSqliteObject: ((databaseName: String, schemaObject: SqliteSchemaObject) -> Unit)? = null,
+    onOpenSqliteObject: ((SqliteSchemaObject) -> Unit)? = null,
     sqliteReturnFocusKey: String? = null,
     onConsumeSqliteReturnFocus: () -> Unit = {},
     onOpenWith: (() -> Unit)? = null,
@@ -439,7 +439,7 @@ private fun PreviewContent(
     onOpenZipEntry: ((archiveName: String, index: ZipArchiveIndex, entryIndex: Int) -> Unit)?,
     zipReturnFocusKey: String?,
     onConsumeZipReturnFocus: () -> Unit,
-    onOpenSqliteObject: ((databaseName: String, schemaObject: SqliteSchemaObject) -> Unit)?,
+    onOpenSqliteObject: ((SqliteSchemaObject) -> Unit)?,
     sqliteReturnFocusKey: String?,
     onConsumeSqliteReturnFocus: () -> Unit,
     onOpenWith: (() -> Unit)?,
@@ -580,16 +580,10 @@ private fun PreviewContent(
                     is ArtifactContent.Sqlite -> content.index
                     is ArtifactContent.LocalSqlite -> content.index
                 }
-            val databaseName =
-                preview.item?.title?.takeIf { it.isNotBlank() }
-                    ?: preview.access?.name?.takeIf { it.isNotBlank() }
-                    ?: stringResource(R.string.artifact_database)
             ArtifactSqliteOverviewBody(
                 index = dbIndex,
                 active = active,
-                onOpenObject = { schemaObject ->
-                    onOpenSqliteObject?.invoke(databaseName, schemaObject)
-                },
+                onOpenObject = { schemaObject -> onOpenSqliteObject?.invoke(schemaObject) },
                 modifier = surface,
                 returnFocusKey = sqliteReturnFocusKey,
                 onReturnFocusConsumed = onConsumeSqliteReturnFocus,

@@ -59,12 +59,9 @@ data class ZipReturnFocus(
 
 private val nextSqliteOverlayNumber = AtomicLong(1L)
 
-fun nextSqliteOverlayId(): Long = nextSqliteOverlayNumber.getAndIncrement()
-
 class SqliteTableOverlay(
     val openerArtifactId: String,
     val parentOverlayId: Long?,
-    val databaseName: String,
     val databaseFile: File,
     val schemaObject: SqliteSchemaObject,
     val canExport: Boolean,
@@ -706,7 +703,6 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     fun openRootSqliteTableOverlay(
         artifactId: String,
-        databaseName: String,
         schemaObject: SqliteSchemaObject,
         initiallyExpanded: Boolean = false,
     ): Boolean {
@@ -736,7 +732,6 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             SqliteTableOverlay(
                 openerArtifactId = artifactId,
                 parentOverlayId = null,
-                databaseName = databaseName,
                 databaseFile = databaseFile,
                 schemaObject = schemaObject,
                 canExport = canExport,
@@ -748,7 +743,6 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     fun openZipSqliteTableOverlay(
         parent: ZipEntryOverlay,
-        databaseName: String,
         databaseFile: File,
         schemaObject: SqliteSchemaObject,
         canExport: Boolean,
@@ -762,7 +756,6 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             SqliteTableOverlay(
                 openerArtifactId = parent.openerArtifactId,
                 parentOverlayId = parent.overlayId,
-                databaseName = databaseName,
                 databaseFile = databaseFile,
                 schemaObject = schemaObject,
                 canExport = canExport,
@@ -2035,7 +2028,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 inspectedLocal
             } else null
         if (localZipContent != null) return localZipContent
-        val localSqlite = if (sqlite) localPreviewSqlite(id) else null
+        val localSqlite = if (sqlite && !prepareSqlite) localPreviewSqlite(id) else null
         var demoteLocalNonSqlite = false
         val localSqliteContent: ArtifactContent? =
             if (localSqlite != null && sqlite) {
@@ -2210,7 +2203,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         } else if (sqlite) {
             val knownSize = access.sizeBytes ?: resource.sizeBytes
             if (knownSize != null && knownSize > MAX_SQLITE_BYTES) {
-                return ArtifactContent.SqliteOversized
+                return if (prepareSqlite) ArtifactContent.PreparedSqlite
+                else ArtifactContent.SqliteOversized
             }
             var terminalSqliteContent: ArtifactContent? = null
             var demoteNonSqlite = false
@@ -2257,22 +2251,31 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                             awaitCancellation()
                         }
                         SqliteInspectResult.Empty ->
-                            terminalSqliteContent = ArtifactContent.SqliteEmpty
+                            if (!prepareSqlite) {
+                                terminalSqliteContent = ArtifactContent.SqliteEmpty
+                            }
                         SqliteInspectResult.Oversized ->
-                            terminalSqliteContent = ArtifactContent.SqliteOversized
+                            if (!prepareSqlite) {
+                                terminalSqliteContent = ArtifactContent.SqliteOversized
+                            }
                         SqliteInspectResult.NotSqlite -> {
                             file.discardUnreadable()
-                            demoteNonSqlite = true
-                            terminalSqliteContent = ArtifactContent.Unsupported
+                            if (!prepareSqlite) {
+                                demoteNonSqlite = true
+                                terminalSqliteContent = ArtifactContent.Unsupported
+                            }
                         }
                         SqliteInspectResult.Corrupt -> {
                             file.discardUnreadable()
-                            terminalSqliteContent = ArtifactContent.SqliteInvalid
+                            if (!prepareSqlite) {
+                                terminalSqliteContent = ArtifactContent.SqliteInvalid
+                            }
                         }
                     }
                 }
             } catch (_: ResponseLimitExceeded) {
-                return ArtifactContent.SqliteOversized
+                return if (prepareSqlite) ArtifactContent.PreparedSqlite
+                else ArtifactContent.SqliteOversized
             }
             if (demoteNonSqlite) {
                 updatePreview(id) {

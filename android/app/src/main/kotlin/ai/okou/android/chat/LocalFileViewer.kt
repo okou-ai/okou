@@ -26,7 +26,6 @@ import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.artifacts.LocalFileState
-import ai.okou.android.artifacts.MAX_SQLITE_BYTES
 import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.MAX_ZIP_BYTES
 import ai.okou.android.artifacts.PdfViewerPage
@@ -366,7 +365,6 @@ internal fun LocalFileViewer(
     fun openLocalSqliteOverlay(
         accessKey: String,
         parentOverlayId: Long?,
-        databaseName: String,
         databaseFile: File,
         schemaObject: SqliteSchemaObject,
         canExport: Boolean,
@@ -378,7 +376,6 @@ internal fun LocalFileViewer(
             SqliteTableOverlay(
                 openerArtifactId = accessKey,
                 parentOverlayId = parentOverlayId,
-                databaseName = databaseName,
                 databaseFile = databaseFile,
                 schemaObject = schemaObject,
                 canExport = canExport,
@@ -812,7 +809,6 @@ internal fun LocalFileViewer(
                                 openLocalSqliteOverlay(
                                     accessKey = item.accessKey,
                                     parentOverlayId = null,
-                                    databaseName = item.filename,
                                     databaseFile = readyFile,
                                     schemaObject = schemaObject,
                                     canExport = canExport(item.accessKey),
@@ -899,12 +895,11 @@ internal fun LocalFileViewer(
                                 initiallyExpanded = expanded,
                             )
                         },
-                        onOpenSqliteObject = { name, file, schemaObject, entryCanExport, expanded ->
+                        onOpenSqliteObject = { file, schemaObject, entryCanExport, expanded ->
                             if (zipStack.lastOrNull() === entry) {
                                 openLocalSqliteOverlay(
                                     accessKey = entry.openerArtifactId,
                                     parentOverlayId = entry.overlayId,
-                                    databaseName = name,
                                     databaseFile = file,
                                     schemaObject = schemaObject,
                                     canExport = entryCanExport,
@@ -1520,10 +1515,6 @@ private fun LocalSqlitePreviewPage(
                         withContext(Dispatchers.IO) { file.file.isFile && file.file.canRead() }
                     if (!readable) {
                         LocalSqliteLoadState.Unavailable
-                    } else if (
-                        withContext(Dispatchers.IO) { file.file.length() > MAX_SQLITE_BYTES }
-                    ) {
-                        LocalSqliteLoadState.Oversized
                     } else {
                         when (val inspected = SqliteDatabaseReader.inspectSchema(file.file)) {
                             is SqliteInspectResult.Ready ->
