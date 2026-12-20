@@ -1,3 +1,4 @@
+import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
@@ -25,7 +26,7 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { TemplateImportCard } from "./chat-composer.tsx";
 import { ComposerRail } from "./composer-rail.tsx";
-import { templateCardSkeletons } from "./template-card.tsx";
+import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
 import { DocumentTemplateCover } from "./document-template-cover.tsx";
 import {
   composerTemplatePreviews,
@@ -70,11 +71,21 @@ const TASK_TEMPLATE_SHELF = {
   }
 >;
 
-/**
- * One cover. Selecting it attaches the template to the composer the same way
- * the slash panel does; the catalog already pairs each preview with the
- * attachment its chip stores.
- */
+function BrandGuideCaption({ title }: { readonly title: string }) {
+  const separator = title.indexOf(" · ");
+  if (separator === -1) {
+    return <span className="text-wrap text-xs">{title}</span>;
+  }
+  return (
+    <span className="min-w-0 text-wrap text-xs font-medium leading-5 text-foreground">
+      <span className="font-normal text-muted-foreground">
+        {title.slice(0, separator)} ·{" "}
+      </span>
+      {title.slice(separator + 3)}
+    </span>
+  );
+}
+
 function ComposerTemplateCover({
   page,
   title,
@@ -82,6 +93,8 @@ function ComposerTemplateCover({
   previewVideoUrl,
   ratio,
   documentPage,
+  brandGuide,
+  previewOnly,
   onSelect,
   onPreview,
 }: {
@@ -90,6 +103,8 @@ function ComposerTemplateCover({
   readonly coverUrl: string | null;
   readonly previewVideoUrl?: string;
   readonly ratio: string;
+  readonly brandGuide?: boolean;
+  readonly previewOnly?: boolean;
   /**
    * A document's first page sits on the tile's ground, cropped at the bottom.
    */
@@ -98,6 +113,29 @@ function ComposerTemplateCover({
   readonly onPreview?: () => void;
 }) {
   const { t } = useTranslation();
+  if (previewOnly && onPreview) {
+    return (
+      <TemplateCard
+        title={title}
+        caption={brandGuide ? <BrandGuideCaption title={title} /> : undefined}
+        label={t(
+          ($) => {
+            return $.chat.templates.previewTemplate;
+          },
+          { title },
+        )}
+        ratio={ratio}
+        opensDialog
+        onSelect={onPreview}
+      >
+        {coverUrl ? (
+          <TemplateCoverImage coverUrl={coverUrl} />
+        ) : (
+          <Image size={24} aria-hidden />
+        )}
+      </TemplateCard>
+    );
+  }
   return (
     <TemplateSuggestionCard
       page={page}
@@ -181,7 +219,8 @@ type ImageCategory =
   | "poster"
   | "illustration"
   | "technical"
-  | "productMaterial";
+  | "productMaterial"
+  | "brandGuides";
 
 const TECHNICAL_IMAGE_SHELF = {
   width: 200,
@@ -213,7 +252,7 @@ function ComposerTemplateRail({
   page,
   signals,
   task,
-  category = "all",
+  category,
   templates,
   previews,
   isLoading = false,
@@ -233,7 +272,8 @@ function ComposerTemplateRail({
       : TASK_TEMPLATE_SHELF[task];
   const { width, columns } = shelf;
   const ratio = category === "poster" ? "aspect-[3/4]" : shelf.ratio;
-  const showImport = task === "image" && category === "all";
+  const showImport = task === "image" && (!category || category === "all");
+  const previewFirst = category !== undefined && !page;
   const leadingCount = templates.length + (showImport ? 1 : 0);
   const setMode = useSet(signals.create.setMode$);
   const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);
@@ -263,11 +303,12 @@ function ComposerTemplateRail({
             <ComposerTemplateCover
               page={page}
               key={template.id}
+              previewOnly={previewFirst}
               title={template.title}
               coverUrl={item.url}
               ratio={ratio}
               onPreview={
-                page
+                page || previewFirst
                   ? () => {
                       previewRecommendation({ type: "image", item });
                     }
@@ -287,6 +328,8 @@ function ComposerTemplateRail({
                 <ComposerTemplateCover
                   page={page}
                   key={preview.slug}
+                  brandGuide={!!preview.pages}
+                  previewOnly={previewFirst || !!preview.pages}
                   title={preview.title}
                   coverUrl={preview.coverUrl}
                   previewVideoUrl={websiteItem?.previewVideoUrl}
@@ -296,7 +339,7 @@ function ComposerTemplateRail({
                       : ratio
                   }
                   onPreview={
-                    websiteItem || page
+                    websiteItem || page || previewFirst
                       ? () => {
                           if (websiteItem) {
                             previewRecommendation({
@@ -308,6 +351,7 @@ function ComposerTemplateRail({
                               type: "image",
                               item: {
                                 url: preview.imageUrl,
+                                pages: preview.pages,
                                 template: preview.template,
                                 attachment: preview.attachment,
                               },
@@ -344,6 +388,54 @@ function useSocialImagePreviews(signals: ComposerSignals) {
   });
 }
 
+function useBrandGuidePreviews() {
+  const { t } = useTranslation();
+  return BRAND_GUIDES.map((guide) => {
+    const title = t(($) => {
+      return $.chat.templates.brandGuides[guide.slug];
+    });
+    return {
+      ...illustrationPreview({
+        slug: guide.id,
+        title,
+        illustrationStyleId: guide.id,
+        cardPreviewImage: guide.cover,
+      }),
+      pages: guide.pages,
+    };
+  });
+}
+
+function useImageCategoryLabels() {
+  const { t } = useTranslation();
+  return {
+    brandGuides: t(($) => {
+      return $.chat.templates.categories.brandGuides;
+    }),
+    all: t(($) => {
+      return $.ideation.all;
+    }),
+    custom: t(($) => {
+      return $.templates.custom;
+    }),
+    social: t(($) => {
+      return $.chat.templates.categories.social;
+    }),
+    poster: t(($) => {
+      return $.chat.templates.categories.poster;
+    }),
+    illustration: t(($) => {
+      return $.chat.templates.categories.illustration;
+    }),
+    technical: t(($) => {
+      return $.chat.templates.categories.technical;
+    }),
+    productMaterial: t(($) => {
+      return $.chat.templates.categories.productMaterial;
+    }),
+  };
+}
+
 export function ComposerImageTemplateCategories({
   page,
   signals,
@@ -363,6 +455,7 @@ export function ComposerImageTemplateCategories({
   const technical = catalog?.technicalImages.map(illustrationPreview) ?? [];
   const productMaterial =
     catalog?.productMaterialImages.map(illustrationPreview) ?? [];
+  const guides = useBrandGuidePreviews();
   const panels = [
     {
       category: "all" as const,
@@ -373,6 +466,7 @@ export function ComposerImageTemplateCategories({
         ...illustrations,
         ...technical,
         ...productMaterial,
+        ...guides,
       ],
       isLoading,
     },
@@ -404,30 +498,9 @@ export function ComposerImageTemplateCategories({
           },
         ]
       : []),
+    { category: "brandGuides" as const, templates: [], previews: guides },
   ];
-  const labels = {
-    all: t(($) => {
-      return $.ideation.all;
-    }),
-    custom: t(($) => {
-      return $.templates.custom;
-    }),
-    social: t(($) => {
-      return $.chat.templates.categories.social;
-    }),
-    poster: t(($) => {
-      return $.chat.templates.categories.poster;
-    }),
-    illustration: t(($) => {
-      return $.chat.templates.categories.illustration;
-    }),
-    technical: t(($) => {
-      return $.chat.templates.categories.technical;
-    }),
-    productMaterial: t(($) => {
-      return $.chat.templates.categories.productMaterial;
-    }),
-  };
+  const labels = useImageCategoryLabels();
   return (
     <div
       role="group"
