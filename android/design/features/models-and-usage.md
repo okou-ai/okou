@@ -159,9 +159,12 @@ icon).
   in place with smooth height animation). Confirmed loss of administrator access
   clears cached member balances, exits `Member balances` back to `Credit
   balance`, and hides administrator cards.
-- **Cache & refresh:** Restore persisted balance snapshots immediately, refresh
-  on open and foreground return, and show `Couldn’t refresh the balance. Showing
-  the last loaded balance.` in a Snackbar on cached refresh failure.
+- **Cache & refresh:** Restore persisted personal usage-pack and administrator
+  workspace balance snapshots immediately, keep administrator member balances
+  and the member directory strictly in the ten-minute memory cache, refresh on
+  open and foreground return, and show `Couldn’t refresh the balance. Showing
+  the last loaded balance.` in a Snackbar only when cached page content remains
+  visible on refresh failure.
 
 ## Credit usage
 

@@ -662,20 +662,26 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 assertFalse(unconfirmed.showMemberCreditBalances)
                 assertNotNull(unconfirmed.refreshFailure)
 
-                // On MemberCreditBalances itself, cold memberCredits failure produces
-                // initialFailure without raising a cached-refresh Snackbar notice.
+                // On MemberCreditBalances itself, when memberCredits is still cold-failing, even
+                // a failing refresh of already-cached orgMembers must not raise a cached-refresh
+                // Snackbar alongside the full-page SettingsReadError().
                 val readsBeforeMembersPage = fixture.usagePackReads.get()
+                fixture.orgMembersStatus = 400
                 admin.visible(Dest.MemberCreditBalances)
                 val failedMembersPage = admin.awaitCredit {
                     fixture.usagePackReads.get() > readsBeforeMembersPage &&
                         it.memberCredits.initialFailure &&
-                        !it.memberCredits.refreshing
+                        !it.memberCredits.refreshing &&
+                        it.orgMembers.unavailable &&
+                        !it.orgMembers.refreshing
                 }
                 assertNull(failedMembersPage.memberCredits.value)
+                assertEquals(2, failedMembersPage.orgMembers.value?.size)
                 assertNull(failedMembersPage.refreshFailure)
 
                 // Reopening MemberCreditBalances clears memberCredits.unavailable immediately and
                 // stamps initialReadStartedAt while the retry is in flight.
+                fixture.orgMembersStatus = 200
                 fixture.usagePackStatus = 200
                 holdRetry = true
                 admin.reopen(Dest.MemberCreditBalances)

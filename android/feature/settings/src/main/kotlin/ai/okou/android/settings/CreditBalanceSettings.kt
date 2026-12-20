@@ -360,10 +360,17 @@ class CreditBalanceSettings(
                                 SettingsRead(value = null, unavailable = true)
                             }
                         }
-                    mutable.update {
-                        it.copy(
+                    mutable.update { current ->
+                        current.copy(
                             usagePack = SettingsRead(response.personal, readAt = readAt),
                             memberCredits = nextMemberCredits,
+                            refreshFailure =
+                                if (
+                                    visible == SettingsDestination.MemberCreditBalances &&
+                                        nextMemberCredits.initialFailure
+                                ) {
+                                    null
+                                } else current.refreshFailure,
                         )
                     }
                 } catch (cancelled: CancellationException) {
@@ -384,14 +391,13 @@ class CreditBalanceSettings(
                         )
                         memberCreditsSnapshots.clear()
                     }
-                    val current = mutable.value
-                    val packValue = current.usagePack.value.takeUnless { denied }
-                    val membersValue =
-                        current.memberCredits.value.takeUnless {
-                            denied || !current.showWorkspaceCredits
-                        }
-                    mutable.update {
-                        it.copy(
+                    mutable.update { current ->
+                        val packValue = current.usagePack.value.takeUnless { denied }
+                        val membersValue =
+                            current.memberCredits.value.takeUnless {
+                                denied || !current.showWorkspaceCredits
+                            }
+                        current.copy(
                             usagePack =
                                 SettingsRead(
                                     value = packValue,
@@ -402,12 +408,19 @@ class CreditBalanceSettings(
                                 if (current.showWorkspaceCredits) {
                                     SettingsRead(value = membersValue, unavailable = true)
                                 } else SettingsRead(),
+                            refreshFailure =
+                                if (
+                                    visible == SettingsDestination.MemberCreditBalances &&
+                                        membersValue == null
+                                ) {
+                                    null
+                                } else current.refreshFailure,
                         )
                     }
+                    val after = mutable.value
                     if (
-                        (visible == SettingsDestination.CreditBalance && packValue != null) ||
-                            (visible == SettingsDestination.MemberCreditBalances &&
-                                membersValue != null)
+                        (visible == SettingsDestination.CreditBalance &&
+                            after.usagePack.value != null) || memberBalancesContentVisible(after)
                     ) {
                         reportRefreshFailure()
                     }
@@ -567,10 +580,11 @@ class CreditBalanceSettings(
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    val before = mutable.value.orgMembers
-                    if (mutable.value.showWorkspaceCredits) {
-                        mutable.update {
-                            it.copy(
+                    mutable.update { current ->
+                        val before = current.orgMembers
+                        if (!current.showWorkspaceCredits) current
+                        else {
+                            current.copy(
                                 orgMembers =
                                     (if (before.initialFailure) SettingsRead() else before).copy(
                                         refreshing = before.value != null && !freshOnStart,
@@ -608,20 +622,17 @@ class CreditBalanceSettings(
                     }
                     onSessionFailure(error)
                     if (!authorized()) return@launch
-                    val current = mutable.value.orgMembers
-                    mutable.update {
-                        it.copy(
+                    mutable.update { current ->
+                        current.copy(
                             orgMembers =
                                 SettingsRead(
-                                    value = current.value,
+                                    value = current.orgMembers.value,
                                     unavailable = true,
                                     refreshing = false,
                                 ),
                         )
                     }
-                    if (
-                        current.value != null && visible == SettingsDestination.MemberCreditBalances
-                    ) {
+                    if (memberBalancesContentVisible()) {
                         reportRefreshFailure()
                     }
                 } finally {
@@ -708,6 +719,13 @@ class CreditBalanceSettings(
             if (members == current.orgMembers) current else current.copy(orgMembers = members)
         }
     }
+
+    private fun memberBalancesContentVisible(
+        state: CreditBalanceState = mutable.value,
+    ): Boolean =
+        visible == SettingsDestination.MemberCreditBalances &&
+            state.orgMembers.value != null &&
+            state.memberCredits.value != null
 
     private fun reportRefreshFailure() {
         if (visible !in creditBalanceDestinations || failureReportedForVisit) return
