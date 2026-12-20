@@ -1,0 +1,188 @@
+package ai.okou.android.chat
+
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.remotedevices.R as RemoteR
+import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.feature.workflows.R as WorkflowsR
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun WorkflowRecapCard(
+    recap: HistoryWorkflowRecap,
+    messageId: String,
+    links: ConversationLinkActions?,
+) {
+    val key = triggerFocusKey(messageId)
+    val link = recap.workflowId?.let { ConversationLink.Workflow(it) }
+    val open: (() -> Unit)? =
+        if (link != null && links != null && links.canOpen(link) && links.canOpenTrigger(link)) {
+            { links.open(link, key) }
+        } else null
+    val focus = remember(key) { FocusRequester() }
+    if (links?.restoreKey == key) {
+        LaunchedWhenInteractive(key) {
+            if (focus.requestFocus()) links.restored()
+        }
+    }
+    ConversationResourceCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentModifier = Modifier.focusRequester(focus),
+        onClick = open,
+    ) { header ->
+        Column {
+            ConversationResourceCardHeader(
+                leading = {
+                    Icon(
+                        painterResource(workflowIcon(recap.icon)),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailing = {
+                    if (open != null)
+                        ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_chevron_right)
+                },
+                modifier = if (links != null) header else Modifier,
+            ) {
+                ConversationResourceCardTitle(recap.title)
+                recap.subtitle?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Column(
+                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (recap.connectors.isNotEmpty()) RecapLabels(recap.connectors)
+                for ((index, step) in recap.steps.withIndex()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "${index + 1}.",
+                            style =
+                                MaterialTheme.typography.bodyMedium.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                step.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (!step.connectors.isNullOrEmpty())
+                                RecapLabels(step.connectors, compact = true)
+                            step.description?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (recap.outputs.isNotEmpty()) {
+                    HorizontalDivider()
+                    RecapLabels(recap.outputs, outputs = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecapLabels(values: List<String>, compact: Boolean = false, outputs: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (value in values) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = if (outputs) colors.secondaryContainer else colors.surfaceContainerHigh,
+                contentColor =
+                    if (outputs) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            ) {
+                Row(
+                    Modifier.padding(
+                        horizontal = if (compact) 4.dp else 8.dp,
+                        vertical = if (compact) 2.dp else 4.dp,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (outputs)
+                        Icon(
+                            painterResource(UiR.drawable.okou_ic_check),
+                            null,
+                            Modifier.size(16.dp),
+                        )
+                    Text(
+                        if (outputs) value else connectorLabel(value),
+                        style =
+                            if (compact) MaterialTheme.typography.bodySmall
+                            else MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@DrawableRes
+private fun workflowIcon(icon: String?): Int =
+    when (icon) {
+        "bell" -> UiR.drawable.okou_ic_notifications
+        "bot" -> R.drawable.ic_smart_toy
+        "calendar" -> UiR.drawable.okou_ic_event
+        "chart-column" -> SettingsR.drawable.ic_bar_chart
+        "code" -> R.drawable.ic_code
+        "database" -> UiR.drawable.okou_ic_database
+        "file-text" -> UiR.drawable.okou_ic_description
+        "globe" -> UiR.drawable.okou_ic_language
+        "layout-grid" -> R.drawable.ic_grid_view
+        "mail" -> UiR.drawable.okou_ic_mail
+        "message-square" -> UiR.drawable.okou_ic_chat_bubble
+        "palette" -> SettingsR.drawable.ic_palette
+        "search" -> UiR.drawable.okou_ic_search
+        "sparkles" -> R.drawable.ic_auto_awesome
+        "trending-up" -> UiR.drawable.okou_ic_monitoring
+        "users" -> RemoteR.drawable.ic_group
+        "zap" -> WorkflowsR.drawable.ic_bolt
+        else -> UiR.drawable.okou_ic_account_tree
+    }

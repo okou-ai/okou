@@ -167,7 +167,7 @@ internal fun HistoryMessage.canFork() =
         !streaming &&
         !queued &&
         !rejected &&
-        blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
+        hasCopyableReplyText()
 
 internal fun HistoryMessage.isOutputReply() = status == null && hasReplyBody()
 
@@ -243,10 +243,12 @@ internal fun conversationTurns(
                     add(
                         ConversationMessage(
                             message,
-                            replies.dropLast(1),
+                            replies.filterNot { it === latestReply || it.isWorkflowRecap },
                             summary = summary.takeIf { runId != null },
                         ),
                     )
+                } else if (message.isWorkflowRecap) {
+                    add(ConversationMessage(message))
                 } else if (!message.hasReplyBody()) {
                     val display =
                         if (failure != null && message.isFailureFeedback()) {

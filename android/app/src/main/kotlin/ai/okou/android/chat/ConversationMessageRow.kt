@@ -494,7 +494,9 @@ private fun MessageBody(
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
-    val markdownHighlight = findHighlight?.takeIf { message.role == HistoryRole.Assistant }
+    val markdownHighlight = findHighlight?.takeIf {
+        message.role == HistoryRole.Assistant && !message.isWorkflowRecap
+    }
     val bodyHighlight = findHighlight.takeUnless { markdownHighlight != null }
     val sourceFocus = artifactActions?.restoreKey ?: links?.restoreKey
     val imageRestore = imageFocusReply(sourceFocus) == message.id
@@ -738,6 +740,8 @@ private fun MessageBody(
                                 mutedForeground = mutedForeground,
                             )
                         HistoryBlockKind.Voice -> VoiceMessagePlayer(block.voiceClipIds)
+                        HistoryBlockKind.WorkflowRecap ->
+                            WorkflowRecapCard(checkNotNull(block.workflowRecap), message.id, links)
                         HistoryBlockKind.Attachment -> Unit
                         HistoryBlockKind.Error ->
                             Text(block.text, style = style, color = foreground)

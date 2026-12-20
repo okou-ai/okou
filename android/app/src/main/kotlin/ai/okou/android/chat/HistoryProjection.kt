@@ -22,6 +22,7 @@ enum class HistoryBlockKind {
     Reference,
     Feedback,
     QuestionAnswer,
+    WorkflowRecap,
     Voice,
     Attachment,
     Unsupported,
@@ -88,6 +89,7 @@ data class HistoryBlock(
     val questionAnswer: HistoryQuestionAnswer? = null,
     internal val annotatedFileId: String? = null,
     internal val voiceClipIds: List<String> = emptyList(),
+    val workflowRecap: HistoryWorkflowRecap? = null,
 ) {
     init {
         require(kind != HistoryBlockKind.Feedback || feedback != null) {
@@ -96,6 +98,7 @@ data class HistoryBlock(
         require(kind != HistoryBlockKind.QuestionAnswer || questionAnswer != null) {
             "QuestionAnswer blocks require a HistoryQuestionAnswer payload"
         }
+        require(kind != HistoryBlockKind.WorkflowRecap || workflowRecap != null)
     }
 }
 
@@ -137,6 +140,12 @@ internal fun HistoryMessage.continuesDisplayTurn(previousRunId: String?) =
 internal fun HistoryMessage.hasReplyBody() =
     role == HistoryRole.Assistant &&
         blocks.any { it.kind != HistoryBlockKind.Text || it.text.isNotBlank() }
+
+internal val HistoryMessage.isWorkflowRecap: Boolean
+    get() = blocks.singleOrNull()?.kind == HistoryBlockKind.WorkflowRecap
+
+internal fun HistoryMessage.hasCopyableReplyText(): Boolean =
+    isWorkflowRecap || blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
 
 internal fun HistoryMessage.visibleInConversation() =
     when (status) {
@@ -260,7 +269,11 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     val pending = controls.pendingInputIds
     // Manual prompts remain in the transcript; only automation occupies Web's queued groups.
     val queued = pending.intersect(automationInputs).ifEmpty { emptySet() }
+    // A steer starts another display turn but does not start another run.
+    val latestRecaps = mutableMapOf<Pair<String, String>, String>()
     val visible = rows.filter { row ->
+        val workflowId = row.workflowRecap?.workflowId
+        if (workflowId != null) row.runId?.let { latestRecaps[it to workflowId] = row.id }
         when (row.type) {
             "control.revoke",
             "input.budget",
@@ -343,10 +356,25 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     HistoryRole.User
                 }
                 "output.message" -> {
-                    row.content?.let { blocks.add(HistoryBlock(HistoryBlockKind.Text, it)) }
-                        ?: blocks.add(
-                            HistoryBlock(HistoryBlockKind.Unsupported, row.archiveJson()),
+                    val recap = row.workflowRecap
+                    val runId = row.runId
+                    if (recap != null) {
+                        if (
+                            runId != null &&
+                                recap.workflowId != null &&
+                                latestRecaps[runId to recap.workflowId] != row.id
                         )
+                            return@mapNotNull null
+                        blocks.add(
+                            HistoryBlock(
+                                HistoryBlockKind.WorkflowRecap,
+                                recap.plainText(),
+                                workflowRecap = recap,
+                            ),
+                        )
+                    } else if (row.content != null) {
+                        blocks.add(HistoryBlock(HistoryBlockKind.Text, row.content))
+                    } else blocks.add(HistoryBlock(HistoryBlockKind.Unsupported, row.archiveJson()))
                     HistoryRole.Assistant
                 }
                 "run.failed" -> HistoryRole.System

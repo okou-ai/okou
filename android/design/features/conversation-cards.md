@@ -55,6 +55,26 @@ frame), single clickable target with ripple and `2dp` focus outline.
   Browser card slots with the `250ms` static skeleton (no open action) until
   workspace access settles.
 
+### Workflow recaps
+
+Keep a saved workflow visible in the reply stream even when a later message
+finishes the turn. Within one run, a later save of the same workflow replaces
+its previous recap, including across follow-up prompts. Keep other workflows,
+unidentified recaps and earlier runs intact.
+
+- Use the resource card surface. Only the header opens the workflow, using
+  the same detail and Back behavior as a workflow trigger. Show a workflow
+  symbol, the saved title and, when different, the short name in monospace.
+  Omit the chevron and action when the workflow is unavailable or unidentified
+  and in share selection and review.
+- Show each connector once in a wrapping row of chips. Follow with numbered
+  steps, their connector badges and optional descriptions. Separate distinct
+  outputs with a divider and show each with a check mark. Wrap long labels and
+  descriptions at narrow widths and large font sizes.
+- Find and Copy use readable saved text, including steps and outputs. Keep
+  diagrams and internal identifiers out of that text. User examples and
+  incomplete or invalid summaries keep their ordinary message formatting.
+
 ## Conversation action cards
 
 Inline approval and action cards (and failure recovery cards) share one

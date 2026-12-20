@@ -1,0 +1,133 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.WORKFLOW_RELEASE
+import ai.okou.android.textLayoutResult
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp", application = TestOkouApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WorkflowRecapCardTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun onlyTheAvailableWorkflowHeaderOpensDetailAndShareIsReadOnly() {
+        val history = recapHistory(recapEvent(1))
+        val entry = conversationTurns(history.messages, emptySet()).messages.single()
+        val available = mutableStateOf(true)
+        val share = mutableStateOf(false)
+        var opened: ConversationLink? = null
+        compose.setContent {
+            OkouTheme {
+                if (share.value) ConversationShareMessage(entry.message)
+                else
+                    ConversationMessageRow(
+                        entry,
+                        links =
+                            ConversationLinkActions(
+                                open = { link, _ -> opened = link },
+                                restoreKey = null,
+                                restored = {},
+                                canOpenTrigger = { available.value },
+                            ),
+                    )
+            }
+        }
+        val header = compose.onNodeWithText("Morning digest")
+        header.assertHasClickAction().performClick()
+        assertEquals(ConversationLink.Workflow(WORKFLOW_RELEASE), opened)
+        compose.onNodeWithText("Fetch changes").assertHasNoClickAction()
+        available.value = false
+        header.assertHasNoClickAction()
+        share.value = true
+        header.assertHasNoClickAction()
+        compose.onNodeWithText("Notify").assertIsDisplayed()
+    }
+
+    @Test
+    fun idlessRecapsWrapAtDoubleFontScaleInBothThemes() {
+        val recap = checkNotNull(recapEvent(1).workflowRecap).copy(workflowId = null)
+        val dark = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 2f),
+            ) {
+                OkouTheme(dark = dark.value) {
+                    Column(
+                        Modifier.width(320.dp).verticalScroll(rememberScrollState()).padding(24.dp),
+                    ) {
+                        WorkflowRecapCard(
+                            recap,
+                            "idless",
+                            ConversationLinkActions({ _, _ -> error("No workflow") }, null, {}),
+                        )
+                    }
+                }
+            }
+        }
+        for (night in listOf(false, true)) {
+            dark.value = night
+            compose.onNodeWithText("Morning digest").assertHasNoClickAction()
+            compose.onAllNodesWithText("GitHub").assertCountEquals(2)
+            compose.onAllNodesWithText("Gmail").assertCountEquals(2)
+            for (label in
+                listOf(
+                    "Morning digest",
+                    "daily-digest",
+                    "1.",
+                    "Fetch changes",
+                    "Read the latest release notes",
+                    "2.",
+                    "Notify",
+                    "Email",
+                )) {
+                val text = compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+                // Semantics can rebuild the paragraph at the available width. Check actual lines.
+                val layout = text.textLayoutResult()
+                assertFalse(label, layout.didOverflowHeight)
+                for (line in 0 until layout.lineCount) {
+                    assertFalse(label, layout.isLineEllipsized(line))
+                    assertTrue(label, layout.getLineRight(line) <= layout.size.width + 1f)
+                    assertTrue(label, layout.getLineLeft(line) >= -1f)
+                }
+                assertEquals(
+                    label.length,
+                    layout.getLineEnd(layout.lineCount - 1, visibleEnd = true),
+                )
+                val bounds = text.fetchSemanticsNode().boundsInRoot
+                assertEquals(label, layout.size.width.toFloat(), bounds.width, 1f)
+                assertEquals(label, layout.size.height.toFloat(), bounds.height, 1f)
+            }
+        }
+    }
+}

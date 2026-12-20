@@ -192,7 +192,8 @@ silently.
 
 Each manual message starts a visible turn (including follow-ups to active
 runs); automation triggers start a turn on delivery. Keep each turn's latest
-reply visible and collapse distinct earlier replies into an expandable timeline.
+reply and [saved workflow recaps](conversation-cards.md#workflow-recaps) visible.
+Collapse other earlier replies into an expandable timeline.
 
 ### Reply identity
 

@@ -187,6 +187,12 @@ internal fun ConversationShareMessage(
         } else {
             for ((index, block) in message.blocks.withIndex()) {
                 when (block.kind) {
+                    HistoryBlockKind.WorkflowRecap ->
+                        WorkflowRecapCard(
+                            checkNotNull(block.workflowRecap),
+                            message.id,
+                            links = null,
+                        )
                     HistoryBlockKind.Text ->
                         if (message.role == HistoryRole.Assistant) {
                             HistoryMarkdown(

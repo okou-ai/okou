@@ -183,7 +183,7 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
                     }
                 }
             HistoryRole.Assistant ->
-                blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
+                hasCopyableReplyText() && (!isWorkflowRecap || runId !in history.liveRunIds)
             HistoryRole.System -> false
         }
 

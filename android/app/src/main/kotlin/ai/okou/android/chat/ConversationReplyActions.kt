@@ -99,10 +99,6 @@ private enum class ReplyPanel {
     Usage,
 }
 
-internal fun HistoryMessage.hasCopyableReplyText(): Boolean = blocks.any { block ->
-    block.kind == HistoryBlockKind.Text && block.text.isNotBlank()
-}
-
 internal data class ResolvedTurnActions(
     val debugRunId: String? = null,
     val copyReply: HistoryMessage? = null,
@@ -405,12 +401,13 @@ private fun ReplyIconButton(
     }
 }
 
-private suspend fun HistoryMessage.copyText(
+internal suspend fun HistoryMessage.copyText(
     imageLabel: String,
     artifacts: ChatArtifactActions?,
     timeFormat: MarkdownTimeFormat?,
 ): String =
     withCurrentCopyImages(artifacts) { authorized ->
+        if (isWorkflowRecap) return@withCurrentCopyImages blocks.single().text
         blocks
             .filter { it.kind == HistoryBlockKind.Text }
             .joinToString("\n\n") { block ->
