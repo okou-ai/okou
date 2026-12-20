@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">チャットの資料はまだありません</string>
+    <string name="chat_resources">チャットの資料</string>
+    <string name="chat_resources_back">チャットの資料に戻る</string>
+    <string name="artifact_title">成果物</string>
+    <string name="chat_resources_syncing">チャットの資料を同期中</string>
+    <string name="chat_resources_related">関連するチャット</string>
+    <string name="chat_resources_related_access_lost">関連するチャットは利用できなくなりました</string>
+    <string name="chat_resources_origin">ソース</string>
+    <string name="chat_resources_workflows">過去に起動したワークフロー</string>
     <string name="artifact_scope_document_media">ドキュメント内のメディア</string>
     <string name="artifact_type_filter">成果物の種類で絞り込む</string>
     <string name="artifact_filter_files">ファイル</string>
