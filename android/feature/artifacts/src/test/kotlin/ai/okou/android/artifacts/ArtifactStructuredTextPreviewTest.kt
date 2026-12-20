@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.OkouTheme
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -20,12 +21,16 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.moveBy
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -33,6 +38,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -40,10 +46,14 @@ import androidx.compose.ui.test.up
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -54,6 +64,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
@@ -399,6 +410,187 @@ class ArtifactStructuredTextPreviewTest {
 
         compose.onNodeWithTag("artifact_csv_table").assertIsDisplayed()
         copyButton(UiR.string.conversation_table_copy).assertDoesNotExist()
+        assertFalse(
+            SemanticsActions.OnClick in
+                compose.onNodeWithTag("artifact_csv_header_0").fetchSemanticsNode().config,
+        )
+    }
+
+    @Test
+    fun csvTableSortsColumnsCyclesDirectionsPreservesWidthsAndCopiesFullTable() {
+        val raw = "Owner,Score\nCara,10\nDan,\nAda,2\nBob,-5"
+        val structured = parseStructured(ArtifactDocumentFormat.Csv, raw)
+        showPreview(title = "scores.csv", text = raw, structured = structured)
+
+        val ownerHeader = compose.onNodeWithTag("artifact_csv_header_0")
+        val scoreHeader = compose.onNodeWithTag("artifact_csv_header_1")
+        val initialOwnerWidth = ownerHeader.getUnclippedBoundsInRoot().width
+        val initialScoreWidth = scoreHeader.getUnclippedBoundsInRoot().width
+
+        // 1st click on Score: ascending (-5, 2, 10, blank last).
+        scoreHeader.performClick()
+        compose.waitUntil(5_000) {
+            val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
+            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
+            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
+            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
+            bobTop < adaTop && adaTop < caraTop && caraTop < danTop
+        }
+        scoreHeader.assert(
+            hasStateDescription(
+                compose.activity.getString(R.string.artifact_table_sorted_ascending),
+            ),
+        )
+        assertEquals(initialOwnerWidth, ownerHeader.getUnclippedBoundsInRoot().width)
+        assertEquals(initialScoreWidth, scoreHeader.getUnclippedBoundsInRoot().width)
+
+        // 2nd click on Score: descending (10, 2, -5, blank still last).
+        scoreHeader.performClick()
+        compose.waitUntil(5_000) {
+            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
+            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
+            val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
+            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
+            caraTop < adaTop && adaTop < bobTop && bobTop < danTop
+        }
+        scoreHeader.assert(
+            hasStateDescription(
+                compose.activity.getString(R.string.artifact_table_sorted_descending),
+            ),
+        )
+
+        // Copy table while sorted still copies full table in original order.
+        copyButton(UiR.string.conversation_table_copy).performClick()
+        compose.waitUntil(5_000) { clipboard() != null }
+        assertEquals("Owner\tScore\nCara\t10\nDan\t\nAda\t2\nBob\t-5", clipboard())
+
+        // 3rd click on Score: clears sort back to original order (Cara, Dan, Ada, Bob).
+        scoreHeader.performClick()
+        compose.waitUntil(5_000) {
+            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
+            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
+            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
+            caraTop < danTop && danTop < adaTop
+        }
+        scoreHeader.assert(
+            hasStateDescription(compose.activity.getString(R.string.artifact_table_not_sorted)),
+        )
+
+        // Clicking a different column starts immediately at ascending.
+        ownerHeader.performClick()
+        compose.waitUntil(5_000) {
+            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
+            val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
+            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
+            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
+            adaTop < bobTop && bobTop < caraTop && caraTop < danTop
+        }
+        ownerHeader.assert(
+            hasStateDescription(
+                compose.activity.getString(R.string.artifact_table_sorted_ascending),
+            ),
+        )
+    }
+
+    @Test
+    fun csvTableAppliesTabularNumeralsToNumericCellsAndComposesFilterWithSort() {
+        val raw = "Owner,Score,Team\nCara,10,Core\nAda,2,Core\nBob,30,Mobile"
+        val structured = parseStructured(ArtifactDocumentFormat.Csv, raw)
+        lateinit var find: PreviewFindController
+        setThemedContent {
+            find = rememberPreviewFindController(pageKey = "csv-sort-find")
+            Column(Modifier.fillMaxSize()) {
+                PreviewFindToolbarHost(
+                    find = find,
+                    wide = false,
+                    expanded = false,
+                    wideDetailInset = false,
+                ) {}
+                StructuredPreview(
+                    id = "csv-sort-find",
+                    title = "metrics.csv",
+                    text = raw,
+                    structured = structured,
+                    modifier = Modifier.weight(1f),
+                    find = find,
+                )
+            }
+        }
+
+        assertEquals(
+            "tnum",
+            textLayoutOf(compose.onNodeWithText("10")).layoutInput.style.fontFeatureSettings,
+        )
+        assertNull(
+            textLayoutOf(compose.onNodeWithText("Cara")).layoutInput.style.fontFeatureSettings,
+        )
+
+        // Filter to "Core" (Cara=10, Ada=2), then sort ascending by Score -> Ada above Cara.
+        compose.runOnIdle { find.open() }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("core")
+        compose.waitUntilExactlyOneExists(hasText("2 / 3"), 5_000)
+        compose.onNodeWithText("Bob").assertDoesNotExist()
+
+        compose.onNodeWithTag("artifact_csv_header_1").performClick()
+        compose.waitUntil(5_000) {
+            compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top <
+                compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
+        }
+
+        // Closing Find preserves the active ascending sort across all 3 rows.
+        compose
+            .onNodeWithContentDescription(
+                compose.activity.getString(R.string.artifact_find_close),
+            )
+            .performClick()
+        compose.waitUntil(5_000) {
+            runCatching {
+                    val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
+                    val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
+                    val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
+                    adaTop < caraTop && caraTop < bobTop
+                }
+                .getOrDefault(false)
+        }
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun csvTableSortableHeadersKeep48dpMinimumHeightAt320dp200PercentScale() {
+        val raw = "ID,Monthly recurring revenue total\n1,200\n2,100"
+        showPreview(
+            title = "large.csv",
+            text = raw,
+            structured = parseStructured(ArtifactDocumentFormat.Csv, raw),
+            dark = true,
+        )
+        val header0 = compose.onNodeWithTag("artifact_csv_header_0")
+        val header1 = compose.onNodeWithTag("artifact_csv_header_1")
+        val initial0 = header0.getUnclippedBoundsInRoot()
+        val initial1 = header1.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected >= 48dp header height, got ${initial0.height}",
+            initial0.height >= 48.dp,
+        )
+        assertEquals(initial1.height, initial0.height)
+
+        header1.performClick()
+        compose.waitUntil(5_000) {
+            runCatching {
+                    header1.assert(
+                        hasStateDescription(
+                            compose.activity.getString(R.string.artifact_table_sorted_ascending),
+                        ),
+                    )
+                    true
+                }
+                .getOrDefault(false)
+        }
+        val sorted1 = header1.getUnclippedBoundsInRoot()
+        assertEquals(initial1.width, sorted1.width)
+        assertEquals(initial1.height, sorted1.height)
+        assertEquals(sorted1.height, header0.getUnclippedBoundsInRoot().height)
     }
 
     @Test
@@ -735,6 +927,7 @@ class ArtifactStructuredTextPreviewTest {
         modifier: Modifier = Modifier,
         active: Boolean = true,
         onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
+        find: PreviewFindController? = null,
     ) {
         val item = ArtifactItem(id, title, ArtifactKind.File, null)
         val preview =
@@ -755,6 +948,7 @@ class ArtifactStructuredTextPreviewTest {
             onBrowserLaunchFailure = null,
             modifier = modifier,
             active = active,
+            find = find,
         )
     }
 

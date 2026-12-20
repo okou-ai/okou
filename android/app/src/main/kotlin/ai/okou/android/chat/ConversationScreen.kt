@@ -2108,7 +2108,7 @@ private fun ConversationJump(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painterResource(R.drawable.ic_arrow_downward),
+                painterResource(UiR.drawable.okou_ic_arrow_downward),
                 null,
                 Modifier.size(if (iconOnly) 20.dp else 16.dp),
             )

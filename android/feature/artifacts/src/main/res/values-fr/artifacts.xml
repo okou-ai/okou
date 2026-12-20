@@ -162,4 +162,10 @@
     <string name="artifact_sqlite_truncated_columns_exportable">Affichage des %1$s premières colonnes. Enregistrez ou ouvrez le fichier pour voir le tableau complet.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns">Affichage des %1$s premières lignes et %2$s premières colonnes.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Affichage des %1$s premières lignes et %2$s premières colonnes. Enregistrez ou ouvrez le fichier pour voir le tableau complet.</string>
+    <string name="artifact_table_sort_ascending">Trier par ordre croissant</string>
+    <string name="artifact_table_sort_descending">Trier par ordre décroissant</string>
+    <string name="artifact_table_sort_clear">Effacer le tri</string>
+    <string name="artifact_table_sorted_ascending">Trié par ordre croissant</string>
+    <string name="artifact_table_sorted_descending">Trié par ordre décroissant</string>
+    <string name="artifact_table_not_sorted">Non trié</string>
 </resources>

@@ -146,4 +146,10 @@
     <string name="artifact_sqlite_truncated_columns_exportable">Menampilkan %1$s kolom pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns">Menampilkan %1$s baris dan %2$s kolom pertama.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Menampilkan %1$s baris dan %2$s kolom pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
+    <string name="artifact_table_sort_ascending">Urutkan naik</string>
+    <string name="artifact_table_sort_descending">Urutkan turun</string>
+    <string name="artifact_table_sort_clear">Hapus urutan</string>
+    <string name="artifact_table_sorted_ascending">Diurutkan naik</string>
+    <string name="artifact_table_sorted_descending">Diurutkan turun</string>
+    <string name="artifact_table_not_sorted">Tidak diurutkan</string>
 </resources>

@@ -221,7 +221,7 @@ internal fun ComposerActionButton(
                 // A graphics layer on each icon would expose child semantics and separate the
                 // Android accessibility label from the clickable button.
                 val mic = painterResource(R.drawable.ic_mic)
-                val send = painterResource(R.drawable.ic_arrow_upward)
+                val send = painterResource(UiR.drawable.okou_ic_arrow_upward)
                 val tint = ColorFilter.tint(LocalContentColor.current)
                 Canvas(Modifier.size(24.dp)) {
                     val fraction = progress?.value ?: target
@@ -536,7 +536,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 VoiceBubble(
                     targets.send,
                     targets.radius,
-                    R.drawable.ic_arrow_upward,
+                    UiR.drawable.okou_ic_arrow_upward,
                     UiR.string.composer_send,
                     capture.action == VoiceAction.Send,
                 )

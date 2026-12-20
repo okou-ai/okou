@@ -838,8 +838,8 @@ internal fun ChatListScreen(
                                                     if (up) R.string.chat_project_move_up
                                                     else R.string.chat_project_move_down,
                                                 ),
-                                                if (up) R.drawable.ic_arrow_upward
-                                                else R.drawable.ic_arrow_downward,
+                                                if (up) UiR.drawable.okou_ic_arrow_upward
+                                                else UiR.drawable.okou_ic_arrow_downward,
                                                 enabled =
                                                     canOrganize &&
                                                         index >= 0 &&
@@ -2214,8 +2214,8 @@ internal fun ChatRowAction.icon(): Int =
         ChatRowAction.MoveProject -> R.drawable.ic_folder_open
         ChatRowAction.Pin -> R.drawable.ic_keep
         ChatRowAction.Unpin -> R.drawable.ic_keep_off
-        ChatRowAction.MovePinUp -> R.drawable.ic_arrow_upward
-        ChatRowAction.MovePinDown -> R.drawable.ic_arrow_downward
+        ChatRowAction.MovePinUp -> UiR.drawable.okou_ic_arrow_upward
+        ChatRowAction.MovePinDown -> UiR.drawable.okou_ic_arrow_downward
     }
 
 @Composable

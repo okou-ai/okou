@@ -158,4 +158,10 @@
     <string name="artifact_sqlite_truncated_columns_exportable">Showing first %1$s columns. Save or open the file for the full table.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns">Showing first %1$s rows and %2$s columns.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Showing first %1$s rows and %2$s columns. Save or open the file for the full table.</string>
+    <string name="artifact_table_sort_ascending">Sort ascending</string>
+    <string name="artifact_table_sort_descending">Sort descending</string>
+    <string name="artifact_table_sort_clear">Clear sort</string>
+    <string name="artifact_table_sorted_ascending">Sorted ascending</string>
+    <string name="artifact_table_sorted_descending">Sorted descending</string>
+    <string name="artifact_table_not_sorted">Not sorted</string>
 </resources>
