@@ -58,16 +58,15 @@ public struct DesktopPermissions: Sendable {
     self.promptScreenRecording = promptScreenRecording
   }
 
-  public func state() -> JSONValue {
+  @concurrent public func state() async -> JSONValue {
     read().json
   }
 
-  public func request(screenRecording: Bool) async -> JSONValue {
+  @concurrent public func request(screenRecording: Bool) async {
     if screenRecording {
       await promptScreenRecording()
     } else {
       promptAccessibility()
     }
-    return read().json
   }
 }

@@ -276,13 +276,6 @@ pub(crate) fn open_private_config(path: &Path) -> io::Result<Option<(File, NodeC
     Ok(Some((file, config)))
 }
 
-pub fn config_dir() -> io::Result<PathBuf> {
-    let path = config_path()?;
-    path.parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Config path has no parent"))
-}
-
 #[cfg(target_os = "macos")]
 const TARGET_OPEN_FILES: libc::rlim_t = 10_240;
 #[cfg(not(target_os = "macos"))]

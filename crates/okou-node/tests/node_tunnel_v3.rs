@@ -616,7 +616,7 @@ async fn desktop_node_emits_iroh_transport() {
         "type": "configure",
         "hostId": "desktop-v3-on",
         "installationId": "install-desktop-v3",
-        "workspaces": [],
+        "workspaces": [{"id": "project", "path": "/tmp/project"}],
         "permissions": { "accessibility": false, "screenRecording": false }
     });
     v3_stdin
@@ -669,6 +669,7 @@ async fn desktop_node_emits_iroh_transport() {
     let meta: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(meta["kind"], "desktop");
     assert_eq!(meta["nodeId"], "desktop-v3-on");
+    assert_eq!(meta["workspaces"], configure["workspaces"]);
 
     // Request an on-demand proof refresh and verify fresh proofTimestamp emission.
     let initial_ts = transport["proofTimestamp"].as_u64().unwrap();
@@ -815,6 +816,69 @@ async fn desktop_node_emits_iroh_transport() {
         );
         reconnected.close();
         dialer.close().await;
+        // Exercise the real child IPC boundary, including a relay rejection
+        // and the parent's replacement grant, with the original direct session open.
+        let rejected = httpmock::MockServer::start_async().await;
+        rejected
+            .mock_async(|when, then| {
+                when.path("/ping");
+                then.status(200);
+            })
+            .await;
+        rejected
+            .mock_async(|when, then| {
+                when.path("/relay");
+                then.status(401);
+            })
+            .await;
+        let mut cfg = configure.clone();
+        cfg["irohRelays"] = json!([rejected.base_url()]);
+        cfg["irohRelayToken"] = json!("okr1.expired");
+        v3_stdin
+            .write_all(format!("{cfg}\n").as_bytes())
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let line = v3_lines.next_line().await.unwrap().unwrap();
+                let message: Value = serde_json::from_str(&line).unwrap();
+                if message["type"] == "irohRelayRefresh" {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("relay rejection must reach Desktop");
+        cfg["irohRelays"] = json!([standby.url()]);
+        cfg["irohRelayToken"] = json!("okr1.renewed");
+        v3_stdin
+            .write_all(format!("{cfg}\n").as_bytes())
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let line = v3_lines.next_line().await.unwrap().unwrap();
+                let message: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(message["type"], "irohTransport");
+                let renewed = &message["irohTransport"];
+                if renewed["relayUrls"] == cfg["irohRelays"]
+                    && renewed["directAddrs"] != transport["directAddrs"]
+                {
+                    assert_eq!(renewed["endpointId"], endpoint_id_hex);
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("replacement endpoint must advertise its new address");
+        assert_eq!(
+            session
+                .http_request("svc:meta", "GET", "/v1/meta", None, None)
+                .await
+                .unwrap()
+                .0,
+            200
+        );
         let _ = standby.shutdown().await;
     }
 

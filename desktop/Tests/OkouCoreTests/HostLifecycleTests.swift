@@ -69,9 +69,9 @@ private func hostTestRuntime(
     api: APIClient(
       baseURL: URL(string: "https://api.example.test")!, version: "0.52.0", session: session,
       now: now, awakeNow: awakeNow),
-    executor: CommandExecutor(node: NodeProcessManager(launcher: { output, exit in
+    node: NodeProcessManager(launcher: { output, exit in
       recorder.launch(onOutputLine: output, onExit: exit)
-    })),
+    }),
     installationId: UUID().uuidString, hostName: "Test Mac", version: "0.52.0",
     enableRemoteAccessSync: enableRemoteAccessSync,
     requestUpdate: requestUpdate, tokenProvider: tokenProvider, onChange: onChange)
@@ -92,7 +92,7 @@ private func nodeTestRuntime(
   return HostRuntime(
     api: APIClient(
       baseURL: URL(string: "https://api.example.test")!, version: "0.56.0", session: session),
-    executor: CommandExecutor(node: node),
+    node: node,
     installationId: UUID().uuidString, hostName: "Test Mac", version: "0.56.0",
     tokenProvider: { _ in "clerk-session" }, onChange: onChange)
 }
@@ -233,7 +233,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.49.72", session: session),
-      executor: CommandExecutor(),
+      node: NodeProcessManager(),
       installationId: UUID().uuidString, hostName: "Test Mac", version: "0.49.72",
       tokenProvider: { _ in "clerk-session" },
       onChange: { state in
@@ -283,7 +283,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.50.1", session: session),
-      executor: CommandExecutor(),
+      node: NodeProcessManager(),
       installationId: UUID().uuidString, hostName: "Test Mac", version: "0.50.1",
       tokenProvider: { _ in "clerk-session" },
       onChange: { state in
@@ -716,7 +716,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "1.9.1", session: session),
-      executor: CommandExecutor(),
+      node: NodeProcessManager(),
       installationId: UUID().uuidString, hostName: "Mac", version: "1.9.1",
       tokenProvider: { _ in "clerk-session" },
       onChange: { state in
@@ -744,7 +744,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.50.0", session: session),
-      executor: CommandExecutor(),
+      node: NodeProcessManager(),
       installationId: UUID().uuidString, hostName: "Mac", version: "0.50.0",
       tokenProvider: { _ in "clerk-session" },
       onChange: { state in if state.status == "error" { unavailable.fulfill() } })

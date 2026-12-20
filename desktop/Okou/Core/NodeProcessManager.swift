@@ -116,6 +116,11 @@ public typealias NodeLauncher =
 /// tunnel and services, and handles presence and revocation. If Desktop
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
+  public static let capabilities = [
+    "node.resources.v1",
+    "node.service.v1",
+    "node.terminal.v1",
+  ]
   public static let nodeTunnelV3Capability = "node.tunnel.v3"
   private static let readyPollInterval: Duration = .milliseconds(100)
   private static let readyTimeout: Duration = .seconds(5)
@@ -147,6 +152,31 @@ public actor NodeProcessManager {
   ])
   private var readinessObserver: (@Sendable () async -> Void)?
   private var relayRefreshObserver: (@Sendable () async -> Void)?
+
+  /// Raises the process soft `RLIMIT_NOFILE` up to `min(rlim_max, OPEN_MAX)` so
+  /// macOS GUI launches (which inherit a 256-FD soft limit) do not hit `EMFILE`.
+  public static func raiseOpenFileLimit() -> Int? {
+    var rl = rlimit()
+    guard getrlimit(RLIMIT_NOFILE, &rl) == 0 else { return nil }
+    // macOS rejects RLIMIT_NOFILE above OPEN_MAX (10,240) even when rlim_max is RLIM_INFINITY.
+    let cap = rlim_t(OPEN_MAX)
+    let target = rl.rlim_max < cap ? rl.rlim_max : cap
+    if rl.rlim_cur >= target { return Int(rl.rlim_cur) }
+    rl.rlim_cur = target
+    guard setrlimit(RLIMIT_NOFILE, &rl) == 0 else { return nil }
+    return Int(rl.rlim_cur)
+  }
+
+  /// Device authorization grants every capability; there is no separate shell switch.
+  public func supportedCapabilities() -> [String] {
+    guard isAvailable, isReady else { return [] }
+    var capabilities = Self.capabilities
+    if nativeScreenEnabled { capabilities.append("node.screen.v2") }
+    if irohTransport != nil {
+      capabilities.append(NodeProcessManager.nodeTunnelV3Capability)
+    }
+    return capabilities
+  }
 
   public init(
     helpersDirectory: URL? = nil,

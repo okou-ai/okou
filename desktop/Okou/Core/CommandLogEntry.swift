@@ -1,4 +1,4 @@
-import CoreServices
+import Darwin
 import Foundation
 
 public struct CommandLogDetailRow: Identifiable, Equatable, Sendable {
@@ -223,22 +223,6 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
     return isMonospaceTitle ? title : nil
   }
 
-  public var commandLineCount: Int {
-    let source = (displayCommand ?? title).trimmingCharacters(in: .newlines)
-    guard !source.isEmpty else { return 0 }
-    return source.components(separatedBy: .newlines).count
-  }
-
-  public var canExpandCommand: Bool {
-    guard let source = displayCommand else { return false }
-    return commandLineCount > 2 || source.count > 140
-  }
-
-  public var shouldShowCommandSection: Bool {
-    guard let source = displayCommand, !source.isEmpty else { return false }
-    return !isMonospaceTitle || canExpandCommand
-  }
-
   public var copyableText: String {
     switch content {
     case .output(let text, let errorText, _):
@@ -293,11 +277,6 @@ public struct CommandLogEntry: Identifiable, Equatable, Sendable {
 }
 
 public enum TerminalOutputFormatter {
-  public static func decodeBase64(_ base64: String) -> String {
-    guard let data = Data(base64Encoded: base64) else { return "" }
-    return String(decoding: data, as: UTF8.self)
-  }
-
   /// Strips ANSI/VT terminal escape sequences and normalizes carriage returns so
   /// captured PTY output reads cleanly in a native log view.
   public static func clean(_ raw: String) -> String {
@@ -750,64 +729,66 @@ public enum RemoteActivityReader {
   }
 }
 
-/// Watches `~/.okou/pipe` for updates to `activity.jsonl`.
-public final class RemoteActivityWatcher: @unchecked Sendable {
-  private let lock = NSLock()
-  private let queue = DispatchQueue(label: "ai.okou.desktop.remote-activity-watch")
-  private var stream: FSEventStreamRef?
-  private let onChange: @Sendable () -> Void
+/// Follow the log inode, reopening the path when the writer rotates it.
+@MainActor
+public final class RemoteActivityWatcher {
+  private let url: URL
+  private let onChange: ([CommandLogEntry]) -> Void
+  private var source: DispatchSourceFileSystemObject?
+  private var refreshTask: Task<Void, Never>?
 
-  public init(directoryURL: URL = RemoteActivityReader.defaultDirectoryURL, onChange: @escaping @Sendable () -> Void) {
+  public init(
+    url: URL = RemoteActivityReader.defaultLogURL,
+    onChange: @escaping ([CommandLogEntry]) -> Void
+  ) {
+    self.url = url
     self.onChange = onChange
-    let path = directoryURL.path
-    guard FileManager.default.fileExists(atPath: path) else { return }
-    var context = FSEventStreamContext(
-      version: 0,
-      info: Unmanaged.passUnretained(self).toOpaque(),
-      retain: nil,
-      release: nil,
-      copyDescription: nil)
-    let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
-      guard let info else { return }
-      let watcher = Unmanaged<RemoteActivityWatcher>.fromOpaque(info).takeUnretainedValue()
-      watcher.onChange()
-    }
-    let flags = FSEventStreamCreateFlags(
-      kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents
-        | kFSEventStreamCreateFlagNoDefer)
-    if let stream = FSEventStreamCreate(
-      kCFAllocatorDefault,
-      callback,
-      &context,
-      [path] as CFArray,
-      FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
-      0.25,
-      flags)
-    {
-      FSEventStreamSetDispatchQueue(stream, queue)
-      FSEventStreamStart(stream)
-      self.stream = stream
+  }
+
+  /// Called at startup and on the local permission tick. If the directory or
+  /// log does not exist yet, retry opening it on the next tick.
+  public func refreshIfUnwatched() {
+    if source == nil { refresh() }
+  }
+
+  public func refresh() {
+    if source == nil { watch() }
+    refreshTask?.cancel()
+    refreshTask = Task { [weak self, url] in
+      let entries = await Task.detached(priority: .utility) {
+        RemoteActivityReader.load(from: url)
+      }.value
+      guard !Task.isCancelled else { return }
+      self?.onChange(entries)
     }
   }
 
-  public var isWatching: Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    return stream != nil
+  private func watch() {
+    let descriptor = open(url.path, O_EVTONLY | O_CLOEXEC)
+    guard descriptor >= 0 else { return }
+    let invalidated: DispatchSource.FileSystemEvent = [.delete, .rename, .revoke]
+    let watcher = DispatchSource.makeFileSystemObjectSource(
+      fileDescriptor: descriptor, eventMask: invalidated.union([.write, .extend]), queue: .main)
+    watcher.setCancelHandler { close(descriptor) }
+    watcher.setEventHandler { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, let source = self.source else { return }
+        if !source.data.isDisjoint(with: invalidated) {
+          source.cancel()
+          self.source = nil
+        }
+        self.refresh()
+      }
+    }
+    source = watcher
+    watcher.activate()
   }
 
   public func stop() {
-    lock.lock()
-    let activeStream = stream
-    stream = nil
-    lock.unlock()
-    guard let activeStream else { return }
-    FSEventStreamStop(activeStream)
-    FSEventStreamInvalidate(activeStream)
-    FSEventStreamRelease(activeStream)
+    refreshTask?.cancel()
+    source?.cancel()
+    source = nil
   }
 
-  deinit {
-    stop()
-  }
+  isolated deinit { stop() }
 }

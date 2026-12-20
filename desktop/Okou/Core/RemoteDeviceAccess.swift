@@ -244,11 +244,6 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
     return "\(minutes)m"
   }
 
-  public func menuBarTitle(at now: Date = Date()) -> String? {
-    guard case .timed(_, _, let label) = phase(at: now) else { return nil }
-    return label
-  }
-
   public func menuItemTitle(at now: Date = Date()) -> String {
     if services != nil { return "Agent access · \(accessLabel(at: now))" }
     switch phase(at: now) {

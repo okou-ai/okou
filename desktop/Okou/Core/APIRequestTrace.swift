@@ -144,3 +144,7 @@ struct APIRequestDiagnostic: Sendable {
     return fields
   }
 }
+
+extension Duration {
+  public var seconds: Double { Double(components.seconds) + Double(components.attoseconds) / 1e18 }
+}

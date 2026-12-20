@@ -7,6 +7,7 @@
 pub mod cli;
 pub mod client;
 pub mod endpoint;
+pub(crate) mod host;
 pub mod identity;
 pub(crate) mod loopback;
 #[cfg(feature = "dev-relay")]
