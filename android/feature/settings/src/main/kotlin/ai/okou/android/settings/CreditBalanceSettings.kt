@@ -50,7 +50,7 @@ data class CreditBalanceState(
     val orgMembers: SettingsRead<List<WorkspaceMemberProfile>> = SettingsRead(),
     val showWorkspaceCredits: Boolean = false,
     val destination: SettingsDestination? = null,
-    private val dismissedOrder: Long? = null,
+    internal val dismissedOrder: Long? = null,
 ) {
     val showMemberCreditBalances: Boolean
         get() =
@@ -60,7 +60,7 @@ data class CreditBalanceState(
         get() = memberCredits.value != null && orgMembers.value != null
 
     // Both reads on a page share one receipt until the last failed read recovers.
-    private val visibleFailure: SettingsRefreshFailure?
+    val refreshFailure: SettingsRefreshFailure?
         get() =
             when (destination) {
                 SettingsDestination.CreditBalance ->
@@ -73,38 +73,29 @@ data class CreditBalanceState(
                 else -> null
             }
 
-    internal fun balanceNotice() =
-        if (destination == SettingsDestination.CreditBalance)
-            visibleFailure ?: SettingsRefreshFailure()
-        else null
+    // A dismissal covers reads already in flight. A later refresh can report its own failure
+    // even if the other card is still finishing an earlier request.
+    private fun notice(dismissedAtStart: Long?) =
+        if (dismissedOrder != null && dismissedOrder != dismissedAtStart) null
+        else refreshFailure ?: SettingsRefreshFailure()
 
-    internal fun memberNotice() =
+    internal fun balanceNotice(dismissedAtStart: Long?) =
+        if (destination == SettingsDestination.CreditBalance) notice(dismissedAtStart) else null
+
+    internal fun memberNotice(dismissedAtStart: Long?) =
         if (destination == SettingsDestination.MemberCreditBalances && memberContentVisible)
-            visibleFailure ?: SettingsRefreshFailure()
+            notice(dismissedAtStart)
         else null
 
-    val refreshFailure: SettingsRefreshFailure?
-        get() = visibleFailure?.takeUnless { it.order == dismissedOrder }
-
-    // Acknowledging a Snackbar leaves the failed reads intact. A late failure from the
-    // same refresh will share their receipt, so it cannot display the message again.
-    internal fun dismiss(failure: SettingsRefreshFailure): CreditBalanceState =
-        if (refreshFailure === failure) copy(dismissedOrder = failure.order) else this
-
-    internal fun clearNotices(destination: SettingsDestination? = this.destination) =
+    internal fun clearNotices(destination: SettingsDestination?, dismissedOrder: Long? = null) =
         copy(
             destination = destination,
-            dismissedOrder = null,
+            dismissedOrder = dismissedOrder,
             usagePack = usagePack.clearNotice(),
             workspaceCredits = workspaceCredits.clearNotice(),
             memberCredits = memberCredits.clearNotice(),
             orgMembers = orgMembers.clearNotice(),
         )
-
-    // A new billing read can report a new failure. Keep an undismissed notice until recovery.
-    internal fun startingRefresh() =
-        if (dismissedOrder != null && dismissedOrder == visibleFailure?.order) clearNotices()
-        else this
 }
 
 private fun <T> SettingsRead<T>.clearNotice(): SettingsRead<T> =
@@ -198,7 +189,10 @@ class CreditBalanceSettings(
     }
 
     fun dismissRefreshFailure(failure: SettingsRefreshFailure) {
-        mutable.update { it.dismiss(failure) }
+        mutable.update {
+            if (it.refreshFailure === failure) it.clearNotices(it.destination, failure.order)
+            else it
+        }
     }
 
     fun evictSnapshots() {
@@ -308,11 +302,11 @@ class CreditBalanceSettings(
     }
 
     private fun refreshUsagePack() {
+        val dismissedAtStart = mutable.value.dismissedOrder
         usagePackRead.start(
             onStart = {
                 val membersStale = memberCreditsSnapshots.getFresh(Unit) == null
-                mutable.update { state ->
-                    val current = state.startingRefresh()
+                mutable.update { current ->
                     current.copy(
                         usagePack =
                             current.usagePack.startingRead(
@@ -339,10 +333,13 @@ class CreditBalanceSettings(
                     memberCreditsSnapshots.clear()
                 }
                 val current = mutable.value
-                val pack = current.usagePack.failedRead(denied, current::balanceNotice)
+                val pack =
+                    current.usagePack.failedRead(denied) { current.balanceNotice(dismissedAtStart) }
                 val members =
                     if (current.showWorkspaceCredits)
-                        current.memberCredits.failedRead(denied, current::memberNotice)
+                        current.memberCredits.failedRead(denied) {
+                            current.memberNotice(dismissedAtStart)
+                        }
                     else SettingsRead()
                 publishPackReads(pack, members)
             },
@@ -397,11 +394,11 @@ class CreditBalanceSettings(
     }
 
     private fun refreshWorkspaceCredits() {
+        val dismissedAtStart = mutable.value.dismissedOrder
         var accessConfirmed = false
         workspaceCreditsRead.start(
             onStart = {
-                mutable.update {
-                    val current = it.startingRefresh()
+                mutable.update { current ->
                     val credits = current.workspaceCredits
                     current.copy(
                         workspaceCredits =
@@ -440,13 +437,17 @@ class CreditBalanceSettings(
             onFailure = { denied ->
                 if (denied) saveWorkspaceCredits(null)
                 val current = mutable.value
-                val failed = current.workspaceCredits.failedRead(denied, current::balanceNotice)
+                val failed =
+                    current.workspaceCredits.failedRead(denied) {
+                        current.balanceNotice(dismissedAtStart)
+                    }
                 mutable.update { it.copy(workspaceCredits = failed) }
             },
         )
     }
 
     private fun refreshOrgMembers(skipAdminCheck: Boolean) {
+        val dismissedAtStart = mutable.value.dismissedOrder
         var accessConfirmed = skipAdminCheck
         orgMembersRead.start(
             onStart = {
@@ -479,7 +480,8 @@ class CreditBalanceSettings(
             onFailure = { denied ->
                 if (denied) orgMembersSnapshots.clear()
                 val current = mutable.value
-                val failed = current.orgMembers.failedRead(denied, current::memberNotice)
+                val failed =
+                    current.orgMembers.failedRead(denied) { current.memberNotice(dismissedAtStart) }
                 mutable.update { it.copy(orgMembers = failed) }
             },
             onForbidden = ::revokeAdminAccess,
