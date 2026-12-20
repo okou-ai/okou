@@ -14,6 +14,36 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1333.0](https://github.com/okou-ai/okou/compare/app-v0.1332.0...app-v0.1333.0) (2026-12-20)
+
+
+### Features
+
+* **api:** use workers for previews, add lab routing and fix app store connect signing ([#57936](https://github.com/okou-ai/okou/issues/57936)) ([2f15667](https://github.com/okou-ai/okou/commit/2f15667d817dff79edd7cf024f76602ddd297c07))
+* **app:** preview image templates and create six-page brand guides ([#57972](https://github.com/okou-ai/okou/issues/57972)) ([6224934](https://github.com/okou-ai/okou/commit/6224934d27fd429feda49168037b42e06a664774))
+* **app:** roll out the enterprise plan card to everyone ([#57966](https://github.com/okou-ai/okou/issues/57966)) ([7f72b04](https://github.com/okou-ai/okou/commit/7f72b046afebf5447478ec3f9b3264a24e50d21e))
+* **app:** roll out the tools settings cards to everyone ([#57968](https://github.com/okou-ai/okou/issues/57968)) ([85f3a3c](https://github.com/okou-ai/okou/commit/85f3a3cdd24b43dcaa10282d1de7f8185bbb713a))
+
+
+### Bug Fixes
+
+* load shared website covers in favorites with viewer access ([#57974](https://github.com/okou-ai/okou/issues/57974)) ([42a495e](https://github.com/okou-ai/okou/commit/42a495ea7330a007776d7fc8ea1d9ab98f75df58))
+
+
+### Performance Improvements
+
+* load system guides on demand instead of mounting startup skills ([#57967](https://github.com/okou-ai/okou/issues/57967)) ([a85b883](https://github.com/okou-ai/okou/commit/a85b883f6be35516bf40996d1e388b88ca7f8701))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.84.0
+    * @okouai/connectors bumped to 3.36.0
+    * @okouai/core bumped to 8.1009.0
+    * @okouai/ui bumped to 1.32.28
+
 ## [0.1332.0](https://github.com/okou-ai/okou/compare/app-v0.1331.8...app-v0.1332.0) (2026-12-20)
 
 

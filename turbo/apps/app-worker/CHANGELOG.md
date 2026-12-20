@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.18.0](https://github.com/okou-ai/okou/compare/app-worker-v1.17.12...app-worker-v1.18.0) (2026-12-20)
+
+
+### Features
+
+* **api:** use workers for previews, add lab routing and fix app store connect signing ([#57936](https://github.com/okou-ai/okou/issues/57936)) ([2f15667](https://github.com/okou-ai/okou/commit/2f15667d817dff79edd7cf024f76602ddd297c07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.84.0
+    * @okouai/core bumped to 8.1009.0
+
 ## [1.17.12](https://github.com/okou-ai/okou/compare/app-worker-v1.17.11...app-worker-v1.17.12) (2026-12-20)
 
 

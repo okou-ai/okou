@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.115.0](https://github.com/okou-ai/okou/compare/ios-v0.114.3...ios-v0.115.0) (2026-12-20)
+
+
+### Features
+
+* **api:** use workers for previews, add lab routing and fix app store connect signing ([#57936](https://github.com/okou-ai/okou/issues/57936)) ([2f15667](https://github.com/okou-ai/okou/commit/2f15667d817dff79edd7cf024f76602ddd297c07))
+
 ## [0.114.3](https://github.com/okou-ai/okou/compare/ios-v0.114.2...ios-v0.114.3) (2026-12-20)
 
 

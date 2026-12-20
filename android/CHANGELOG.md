@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.180.0](https://github.com/okou-ai/okou/compare/android-v0.179.0...android-v0.180.0) (2026-12-20)
+
+
+### Features
+
+* **android:** add column sorting, tabular numerals, and sqlite row filtering ([#57935](https://github.com/okou-ai/okou/issues/57935)) ([71aba93](https://github.com/okou-ai/okou/commit/71aba937754e9dbc4d20c64f11bc107ecbdde641))
+* **android:** find text in markdown artifact previews ([#57965](https://github.com/okou-ai/okou/issues/57965)) ([5a369bd](https://github.com/okou-ai/okou/commit/5a369bd6b4146acd1893b1cb6d1947f0dd0bb971))
+
+
+### Bug Fixes
+
+* **android:** close recent feature drift across cards, connectors, hub, widgets, and fork ([#57959](https://github.com/okou-ai/okou/issues/57959)) ([ab83213](https://github.com/okou-ai/okou/commit/ab83213572d5794d7eb4c25a798d67409680be21))
+
+
+### Refactoring
+
+* **android:** move mcp member confirmation transport into connectors ([#57962](https://github.com/okou-ai/okou/issues/57962)) ([bb45762](https://github.com/okou-ai/okou/commit/bb457622d81f1205a4d391bdd0ad093c6e0f937d))
+
+
+### Performance Improvements
+
+* load system guides on demand instead of mounting startup skills ([#57967](https://github.com/okou-ai/okou/issues/57967)) ([a85b883](https://github.com/okou-ai/okou/commit/a85b883f6be35516bf40996d1e388b88ca7f8701))
+
 ## [0.179.0](https://github.com/okou-ai/okou/compare/android-v0.178.0...android-v0.179.0) (2026-12-20)
 
 
