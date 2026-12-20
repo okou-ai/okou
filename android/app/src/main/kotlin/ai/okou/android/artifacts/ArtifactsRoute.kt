@@ -41,6 +41,7 @@ internal fun ArtifactDetailPane(
     modifier: Modifier = Modifier,
     startupRecovery: (@Composable () -> Unit)? = null,
     chatReturn: ArtifactChatReturnChannel? = null,
+    quoteHandler: ArtifactQuoteHandler? = null,
 ) {
     val openingFullViewport = openingMode.isFullViewport
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
@@ -123,6 +124,7 @@ internal fun ArtifactDetailPane(
                     startupBackFocus = startupBackFocus,
                     openingMode = openingMode,
                     chatReturn = chatReturn,
+                    quoteHandler = quoteHandler,
                 )
             } else {
                 ImageViewerToolbar(
@@ -210,6 +212,8 @@ internal fun ArtifactSelectionPreview(
     openingMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
     chatReturn: ArtifactChatReturnChannel? = null,
     retainedPreviewVisit: ArtifactPreviewVisit? = null,
+    quoteHandler: ArtifactQuoteHandler? = null,
+    forwardQuoteToDocumentOverlay: Boolean = false,
 ) {
     // Back clears the shared selection before the outgoing preview finishes drawing.
     val interactive = LocalDestinationInteractive.current
@@ -232,6 +236,8 @@ internal fun ArtifactSelectionPreview(
                 onSource = onSource,
                 scopeTitle = scopeTitle.takeIf { gallery.scopeTitleRes == null },
                 chatReturn = chatReturn,
+                quoteHandler = quoteHandler,
+                forwardQuoteToDocumentOverlay = forwardQuoteToDocumentOverlay,
             )
         }
         return
@@ -263,6 +269,8 @@ internal fun ArtifactSelectionPreview(
                     startupLoading = startupLoading,
                     startupBackFocus = startupBackFocus,
                 ),
+            quoteHandler = quoteHandler,
+            forwardQuoteToDocumentOverlay = forwardQuoteToDocumentOverlay,
         )
     }
 }

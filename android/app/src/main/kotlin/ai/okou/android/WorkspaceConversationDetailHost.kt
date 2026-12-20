@@ -3,6 +3,8 @@ package ai.okou.android
 import ai.okou.android.artifacts.ChatArtifactLinkPreview
 import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ChatArtifactSequence
+import ai.okou.android.artifacts.isComposerDraftAttachmentPreview
+import ai.okou.android.artifacts.rememberChatArtifactQuoteHandler
 import ai.okou.android.chat.AssistantRecoveryPanel
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatComposerField
@@ -606,6 +608,31 @@ internal fun WorkspaceConversationSubpageHost(
                 val allowSource =
                     retainLivePageContent(LocalDestinationInteractive.current, frame.thread != null)
                 val inlineSource = actions::showArtifactSource.takeIf { allowSource }
+                val inlineChatId =
+                    frame.thread?.id?.takeIf { page.threadId == null || page.threadId == it }
+                val canQuoteInline =
+                    inlineChatId != null &&
+                        !session.conversationMissing &&
+                        session.shareVisit == null &&
+                        session.replyShare == null &&
+                        !isComposerDraftAttachmentPreview(
+                            link = page.link,
+                            visit = page.visit,
+                            focusKey = frame.navigation.chatArtifactFocusKey,
+                            parseArtifact = chatArtifacts.service::parseArtifact,
+                        )
+                val quoteHandler =
+                    rememberChatArtifactQuoteHandler(
+                        enabled = canQuoteInline,
+                        chatId = inlineChatId,
+                        composer = models.composer,
+                        composerInput = models.composerInput,
+                        parseArtifact = chatArtifacts.service::parseArtifact,
+                        onQuoteAccepted = {
+                            state.platform.cancelNotificationRouting()
+                            actions.closeResources(returnToActions = false, returnToCard = false)
+                        },
+                    )
                 if (page.visit != null) {
                     ChatArtifactSequence(
                         chatArtifacts,
@@ -616,6 +643,7 @@ internal fun WorkspaceConversationSubpageHost(
                         onSource = inlineSource,
                         handleSystemBack = detailBackAction == null,
                         chatReturn = chrome.chatDocumentReturn,
+                        quoteHandler = quoteHandler,
                     )
                 } else {
                     ChatArtifactLinkPreview(
@@ -628,6 +656,7 @@ internal fun WorkspaceConversationSubpageHost(
                         onSource = inlineSource,
                         handleSystemBack = detailBackAction == null,
                         chatReturn = chrome.chatDocumentReturn,
+                        quoteHandler = quoteHandler,
                     )
                 }
             }
@@ -660,6 +689,23 @@ internal fun WorkspaceConversationSubpageHost(
                 remember(threads) {
                     threads.filter { it.hidden != true }.associate { it.id to it.title }
                 }
+            val resourcesChatId = threads.visibleChat(resourcesId)?.id
+            val quoteHandler =
+                rememberChatArtifactQuoteHandler(
+                    enabled =
+                        resourcesChatId != null &&
+                            resourcesHistory.phase != HistoryPhase.Missing &&
+                            session.shareVisit == null &&
+                            session.replyShare == null,
+                    chatId = resourcesChatId,
+                    composer = models.composer,
+                    composerInput = models.composerInput,
+                    parseArtifact = chatArtifacts.service::parseArtifact,
+                    onQuoteAccepted = {
+                        state.platform.cancelNotificationRouting()
+                        actions.closeResources(returnToActions = false, returnToCard = false)
+                    },
+                )
             chrome.resourcesPageState.Content(
                 resourcesPageKey(resourcesId),
                 retain = { actions.retainResourcesPage(resourcesId) },
@@ -688,6 +734,7 @@ internal fun WorkspaceConversationSubpageHost(
                     handleRootBack = detailBackAction == null,
                     chatReturn = chrome.chatDocumentReturn,
                     retainedPreviewVisit = page.retainedPreviewVisit,
+                    quoteHandler = quoteHandler,
                 )
             }
         }

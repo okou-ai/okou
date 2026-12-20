@@ -49,6 +49,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -218,6 +219,7 @@ fun ArtifactPreview(
     onOpenWith: (() -> Unit)? = null,
     openWithEnabled: Boolean = true,
     find: PreviewFindController? = null,
+    textSelectionModifier: (@Composable (SelectionState) -> Modifier)? = null,
 ) {
     val preview = source.preview
     val dates = rememberLocalActivityDates()
@@ -359,6 +361,7 @@ fun ArtifactPreview(
             onOpenWith = onOpenWith,
             openWithEnabled = openWithEnabled,
             find = find,
+            textSelectionModifier = textSelectionModifier,
         )
         if (preview?.hasReadableContent == true) {
             preview.problem?.let { PreviewFeedback(it.previewLabel()) }
@@ -433,6 +436,7 @@ private fun PreviewContent(
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
     find: PreviewFindController?,
+    textSelectionModifier: (@Composable (SelectionState) -> Modifier)?,
 ) {
     val preview = source.preview
     val content = preview?.content
@@ -496,6 +500,8 @@ private fun PreviewContent(
                 wrapDocument = { body -> documentState.SaveableStateProvider("document", body) },
                 active = active,
                 find = find,
+                selectionKey = preview.id,
+                selectionModifier = textSelectionModifier,
             )
         content is ArtifactContent.Image ->
             Image(
@@ -619,9 +625,16 @@ fun ArtifactTextPreviewBody(
     wrapDocument: @Composable (@Composable () -> Unit) -> Unit = { it() },
     active: Boolean = interactiveActive,
     find: PreviewFindController? = null,
+    selectionKey: Any? = null,
+    selectionModifier: (@Composable (SelectionState) -> Modifier)? = null,
 ) {
+    val selectionState = remember(selectionKey) { SelectionState() }
     val content: @Composable (Modifier) -> Unit = { bodyModifier ->
-        SelectionContainer(bodyModifier) {
+        val contextMenuModifier = selectionModifier?.invoke(selectionState) ?: Modifier
+        SelectionContainer(
+            state = selectionState,
+            modifier = bodyModifier.then(contextMenuModifier),
+        ) {
             val style = MaterialTheme.typography.bodyLarge
             when {
                 markdown != null -> {

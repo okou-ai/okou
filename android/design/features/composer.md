@@ -96,10 +96,12 @@ New Chat, Project New Chat, conversation replies, reply forks, and For You
 
 ## Quoted passages
 
-When a draft includes one or more quoted passages, stack a bounded scrollable
-quote region above the bottom action row (`+`, optional compact attachment
-count, localized multi-quote count when `>= 2` quotes exist, and `Send`),
-keeping the shared composer card frame.
+When a draft includes one or more quoted passages (from assistant replies,
+reviewed mail drafts, or
+[eligible artifact previews](artifacts-and-viewers.md#text-selection-quoting-into-chat)),
+stack a bounded scrollable quote region above the bottom action row (`+`,
+optional compact attachment count, localized multi-quote count when `>= 2`
+quotes exist, and `Send`), keeping the shared composer card frame.
 
 - Each quote header has a `2dp` RTL-aware `OutlineVariant` start border, `12dp`
   start padding, optional single-line `labelSmall` source label (mail or

@@ -70,6 +70,7 @@ internal fun ChatArtifactSequence(
     onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
     handleSystemBack: Boolean = true,
     chatReturn: ArtifactChatReturnChannel? = null,
+    quoteHandler: ArtifactQuoteHandler? = null,
 ) {
     LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onBack)
     val entry = visit.entries.singleOrNull()
@@ -107,6 +108,8 @@ internal fun ChatArtifactSequence(
         threads,
         onSource,
         chatReturn = chatReturn,
+        quoteHandler = quoteHandler,
+        forwardQuoteToDocumentOverlay = quoteHandler != null,
     )
 }
 
@@ -133,6 +136,8 @@ internal fun ArtifactPreviewSequence(
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)? = null,
     chatReturn: ArtifactChatReturnChannel? = null,
     standalone: StandalonePreviewOptions? = null,
+    quoteHandler: ArtifactQuoteHandler? = null,
+    forwardQuoteToDocumentOverlay: Boolean = false,
 ) {
     val findStore = remember(visit) { PreviewFindStore() }
     val content: @Composable () -> Unit = {
@@ -153,10 +158,16 @@ internal fun ArtifactPreviewSequence(
             chatReturn = chatReturn,
             standalone = standalone,
             findStore = findStore,
+            quoteHandler = quoteHandler,
         )
     }
     if (allowDocumentOverlay && (standalone != null || visit.canHostDocumentOverlay)) {
-        ArtifactDocumentHost(model, wide, content)
+        ArtifactDocumentHost(
+            model = model,
+            wide = wide,
+            quoteHandler = quoteHandler.takeIf { forwardQuoteToDocumentOverlay },
+            root = content,
+        )
     } else {
         content()
     }
@@ -180,6 +191,7 @@ private fun ArtifactPreviewSequenceContent(
     chatReturn: ArtifactChatReturnChannel?,
     standalone: StandalonePreviewOptions?,
     findStore: PreviewFindStore,
+    quoteHandler: ArtifactQuoteHandler?,
 ) {
     val isStandalone = standalone != null
     // The preview slot can host another visit. Resume only this visit's settled page.
@@ -463,6 +475,15 @@ private fun ArtifactPreviewSequenceContent(
                         onFeedback = export.onLinkCopyFeedback.takeIf { active },
                     )
                 renderPage(index) {
+                    val quoteTarget =
+                        if (active && LocalDestinationInteractive.current) {
+                            quoteHandler?.rememberTarget(preview)
+                        } else null
+                    val leaveForQuote = {
+                        export.leavePreview()
+                        page.restoreSourceArtifactId = null
+                        model.previewStore.clearDocumentReturn()
+                    }
                     Box(modifier) {
                         if (entryMode.isFullViewport) {
                             val id = entry.source
@@ -551,6 +572,13 @@ private fun ArtifactPreviewSequenceContent(
                                     if (active) pdfPagingLocked = locked
                                 },
                                 find = find.takeIf { active },
+                                pdfSelectionQuote =
+                                    if (entryMode == ArtifactPreviewMode.Pdf) {
+                                        rememberArtifactPdfSelectionQuoteAction(
+                                            quoteTarget,
+                                            leaveForQuote,
+                                        )
+                                    } else null,
                             )
                         } else {
                             val label = preview?.item?.title ?: entry.description
@@ -688,6 +716,11 @@ private fun ArtifactPreviewSequenceContent(
                                 onOpenWith = toolbarOpenWith.takeIf { active },
                                 openWithEnabled = export.enabled,
                                 find = find.takeIf { active },
+                                textSelectionModifier =
+                                    rememberArtifactTextSelectionModifier(
+                                        quoteTarget,
+                                        leaveForQuote,
+                                    ),
                             )
                         }
                         if (showEdgeFeedback && entryMode != ArtifactPreviewMode.Video) {
