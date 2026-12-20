@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.feature.updates.R as UpdatesR
 import android.app.Instrumentation
 import android.app.LocaleManager
 import android.app.UiModeManager
@@ -132,11 +133,11 @@ class NativeShellTest {
             }
             launch()
             device.openChatListSettings(app)
-            button(R.string.updates_title).click()
-            text(R.string.updates_check)
+            button(UpdatesR.string.updates_title).click()
+            text(UpdatesR.string.updates_check)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             await("Update details are dismissed") {
-                findCurrent(label(R.string.updates_check)) == null
+                findCurrent(label(UpdatesR.string.updates_check)) == null
             }
             openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_default)
             option(SettingsR.string.palette_blue_horizon, SettingsR.string.palette_default).click()

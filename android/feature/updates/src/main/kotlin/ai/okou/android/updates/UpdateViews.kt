@@ -6,18 +6,17 @@ import ai.okou.android.EntryContentWidth
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.R
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.AndroidUpdatesRelease
-import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entrySpacing
 import ai.okou.android.entryTitleStyle
 import ai.okou.android.entryTopPadding
+import ai.okou.android.feature.updates.R
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.keyboardReadingScroll
 import ai.okou.android.measureEntryBrandHeight
@@ -96,12 +95,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.NumberFormat
 
-internal data class UpdateToolbarAction(
+data class UpdateToolbarAction(
     val label: String,
     val activate: (() -> Unit)?,
     val progress: String? = null,
     val installsPackage: Boolean = false,
-    @DrawableRes val icon: Int = R.drawable.ic_update,
+    @DrawableRes val icon: Int = UiR.drawable.okou_ic_update,
     val opensDetails: Boolean = false,
     val detailsOpen: Boolean = false,
 )
@@ -129,7 +128,7 @@ private val UpdateUiState.requiresNewerAndroid
     get() = offeredRelease?.let { it.minimumSdk > sdk } == true
 
 @Composable
-internal fun updateToolbarAction(
+fun updateToolbarAction(
     state: UpdateUiState,
     download: (AndroidUpdatesRelease) -> Unit,
     install: (AndroidUpdatesRelease) -> Unit,
@@ -161,7 +160,7 @@ internal fun updateToolbarAction(
                     else R.string.updates_download_failed,
                 ),
                 openDetails,
-                icon = MediaR.drawable.ic_download,
+                icon = UiR.drawable.okou_ic_download,
                 opensDetails = true,
             )
         state.canDownload -> {
@@ -169,7 +168,7 @@ internal fun updateToolbarAction(
             UpdateToolbarAction(
                 stringResource(R.string.updates_download),
                 { download(release) },
-                icon = MediaR.drawable.ic_download,
+                icon = UiR.drawable.okou_ic_download,
             )
         }
         else ->
@@ -185,7 +184,7 @@ internal fun updateToolbarAction(
 }
 
 @Composable
-internal fun UpdateToolbarButton(action: UpdateToolbarAction, height: Dp) {
+fun UpdateToolbarButton(action: UpdateToolbarAction, height: Dp) {
     val shape = RoundedCornerShape(12.dp)
     val colors = MaterialTheme.colorScheme
     val focus = rememberUpdateControlFocus(away = action.activate == null || action.detailsOpen)
@@ -234,7 +233,7 @@ internal fun UpdateToolbarButton(action: UpdateToolbarAction, height: Dp) {
 }
 
 @Composable
-internal fun UpdateHost(
+fun UpdateHost(
     state: UpdateUiState,
     check: () -> Unit,
     download: (AndroidUpdatesRelease) -> Unit,
@@ -282,7 +281,7 @@ internal fun UpdateHost(
 }
 
 @Composable
-internal fun AppUpdateSettings(
+fun AppUpdateSettings(
     state: UpdateUiState,
     open: () -> Unit,
     detailsOpen: Boolean = false,
@@ -307,7 +306,7 @@ internal fun AppUpdateSettings(
     }
     SettingsRow(
         stringResource(R.string.updates_title),
-        leading = { SettingsIcon(R.drawable.ic_update) },
+        leading = { SettingsIcon(UiR.drawable.okou_ic_update) },
         modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         value = status?.let { stringResource(it) },
         valueMaxLines = 1,
@@ -329,7 +328,7 @@ internal fun AppUpdateSettings(
 }
 
 @Composable
-internal fun UpdateSheet(
+fun UpdateSheet(
     state: UpdateUiState,
     check: () -> Unit,
     download: (AndroidUpdatesRelease) -> Unit,

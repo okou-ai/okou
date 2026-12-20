@@ -626,6 +626,7 @@ assert core_count_step['run'] == (
     'android/feature/mail/build/test-results/testDebugUnitTest '
     'android/feature/remote-devices/build/test-results/testDebugUnitTest '
     'android/feature/settings/build/test-results/testDebugUnitTest '
+    'android/feature/updates/build/test-results/testDebugUnitTest '
     'android/feature/workflows/build/test-results/testDebugUnitTest'
 )
 assert build_steps.index(build_step) < build_steps.index(core_count_step)
@@ -786,14 +787,15 @@ fi
         ':feature:artifacts:testDebugUnitTest', ':feature:banking:testDebugUnitTest',
         ':feature:browser:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
         ':feature:mail:testDebugUnitTest', ':feature:remote-devices:testDebugUnitTest',
-        ':feature:settings:testDebugUnitTest', ':feature:workflows:testDebugUnitTest',
+        ':feature:settings:testDebugUnitTest', ':feature:updates:testDebugUnitTest',
+        ':feature:workflows:testDebugUnitTest',
     ]
     module_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
         ':core:media:lintDebug', ':core:push:lintDebug', ':core:realtime:lintDebug', ':core:ui:lintDebug',
         ':feature:artifacts:lintDebug', ':feature:banking:lintDebug', ':feature:browser:lintDebug',
         ':feature:connectors:lintDebug', ':feature:mail:lintDebug', ':feature:remote-devices:lintDebug',
-        ':feature:settings:lintDebug', ':feature:workflows:lintDebug',
+        ':feature:settings:lintDebug', ':feature:updates:lintDebug', ':feature:workflows:lintDebug',
     ]
     ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')
     for step, expected in [

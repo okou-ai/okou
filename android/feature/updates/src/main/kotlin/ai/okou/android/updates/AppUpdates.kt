@@ -289,13 +289,13 @@ class AppUpdates(
     }
 
     @MainThread
-    internal fun windowStarted() {
+    fun windowStarted() {
         visibleWindows++
         if (visibleWindows == 1) scheduleVisibleCheck()
     }
 
     @MainThread
-    internal fun windowStopped() {
+    fun windowStopped() {
         visibleWindows--
         if (visibleWindows == 0) cancelVisibleCheck()
     }

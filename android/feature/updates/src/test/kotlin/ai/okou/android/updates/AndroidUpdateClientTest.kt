@@ -321,6 +321,24 @@ class AndroidUpdateClientTest {
         }
     }
 
+    @Test
+    fun loopbackCleartextOriginsRequireExplicitOptIn() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val directory = files.newFolder()
+        assertThrows(IllegalArgumentException::class.java) {
+            AndroidUpdateClient(context, "http://127.0.0.1/".toHttpUrl(), "0.12.0", directory)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AndroidUpdateClient(
+                context,
+                "https://api.okou.ai/".toHttpUrl(),
+                "0.12.0",
+                directory,
+                artifactOrigin = "http://127.0.0.1/".toHttpUrl(),
+            )
+        }
+    }
+
     private suspend fun withUpdateServer(block: suspend (MockWebServer, File) -> Unit) {
         MockWebServer().use { server ->
             server.start()
@@ -340,6 +358,7 @@ class AndroidUpdateClientTest {
                 "0.12.0",
                 directory,
                 artifactOrigin = server.url("/"),
+                allowLoopbackCleartext = true,
             )
         } else {
             AndroidUpdateClient(
@@ -347,6 +366,7 @@ class AndroidUpdateClientTest {
                 server.url("/"),
                 "0.12.0",
                 directory,
+                allowLoopbackCleartext = true,
             )
         }
 

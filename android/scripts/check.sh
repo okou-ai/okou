@@ -9,7 +9,7 @@ module_lint=(
   :core:push:lintDebug :core:realtime:lintDebug :core:ui:lintDebug :feature:artifacts:lintDebug
   :feature:banking:lintDebug :feature:browser:lintDebug :feature:connectors:lintDebug
   :feature:mail:lintDebug :feature:remote-devices:lintDebug :feature:settings:lintDebug
-  :feature:workflows:lintDebug
+  :feature:updates:lintDebug :feature:workflows:lintDebug
 )
 if [[ ${1:-} == --ci-lint ]]; then
   shift
@@ -42,7 +42,8 @@ checks=(
   :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:banking:testDebugUnitTest
   :feature:browser:testDebugUnitTest :feature:connectors:testDebugUnitTest
   :feature:mail:testDebugUnitTest :feature:remote-devices:testDebugUnitTest
-  :feature:settings:testDebugUnitTest :feature:workflows:testDebugUnitTest
+  :feature:settings:testDebugUnitTest :feature:updates:testDebugUnitTest
+  :feature:workflows:testDebugUnitTest
 )
 if [[ ${1:-} == --ci-build ]]; then
   # Separate CI jobs own app tests, lint and APK assembly.

@@ -9,6 +9,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
+import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.foryou.*
 import ai.okou.android.state.*
 import ai.okou.android.updates.AppUpdateSettings
@@ -412,7 +413,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         }
         compose.onNodeWithTag("settings_trigger").assertIsFocused()
 
-        val updatesTitle = compose.activity.getString(R.string.updates_title)
+        val updatesTitle = compose.activity.getString(UpdatesR.string.updates_title)
         compose
             .onNodeWithText(updatesTitle)
             .performSemanticsAction(SemanticsActions.RequestFocus)

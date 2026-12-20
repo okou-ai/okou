@@ -67,7 +67,7 @@ internal fun ConversationTriggerSource(
                         WorkflowTriggerKind.Scheduled ->
                             R.string.workflow_history_scheduled to UiR.drawable.okou_ic_event
                         WorkflowTriggerKind.Loop ->
-                            R.string.conversation_trigger_loop to R.drawable.ic_update
+                            R.string.conversation_trigger_loop to UiR.drawable.okou_ic_update
                         WorkflowTriggerKind.Once ->
                             R.string.conversation_trigger_once to UiR.drawable.okou_ic_event
                         WorkflowTriggerKind.Manual ->
