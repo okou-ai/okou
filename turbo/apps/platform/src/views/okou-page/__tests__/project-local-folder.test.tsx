@@ -345,14 +345,14 @@ test("a new folder request gets a fresh ticket after the previous session closes
   ]);
 });
 
-test("a folder that timed out can be opened by retrying the same path", async () => {
+test("a missing folder can be opened by retrying the same path after it becomes available", async () => {
   installDesktopDevice();
   let available = false;
   mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
     fs: (request) => {
       return !available && request.query.get("path") === `${HOME}/dev`
-        ? null
+        ? { status: 404, body: { error: { code: "not_found" } } }
         : homeFolderFs(request);
     },
   });
@@ -361,7 +361,7 @@ test("a folder that timed out can be opened by retrying the same path", async ()
   click(await findFastControl("button", "dev", dialog));
 
   await expect(
-    within(dialog).findByText("Timed out reading folders."),
+    within(dialog).findByText("Folder not found."),
   ).resolves.toBeInTheDocument();
 
   available = true;

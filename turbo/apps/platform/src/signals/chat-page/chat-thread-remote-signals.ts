@@ -29,7 +29,6 @@ import {
   debounceCommand,
   resetSignal,
   throttleCommand,
-  waitForToken,
 } from "../utils.ts";
 import { collectSuccessfulAttachmentInfos } from "./resolve-draft-attachments.ts";
 import type { ModelSettingsPatch } from "@okouai/api-contracts/contracts/model-reasoning-effort";
@@ -445,7 +444,8 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
         !active.signal.aborted &&
         !get(draft.composerDraftHandoff$)
       ) {
-        await waitForToken(active.promise, signal);
+        await active.promise;
+        signal.throwIfAborted();
         return;
       }
       const owner = set(subscription$, signal);
@@ -478,7 +478,7 @@ function createLiveDraft(draft: DraftSignals, threadId: string | null) {
       const sync =
         get(snapshot$) ??
         (opening && !opening.signal.aborted
-          ? await waitForToken(opening.promise, signal)
+          ? await opening.promise
           : await set(read$, signal)
         ).sync;
       signal.throwIfAborted();

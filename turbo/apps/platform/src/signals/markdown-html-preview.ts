@@ -30,7 +30,6 @@ import {
   onRef,
   resetSignal,
   onDomEventFn,
-  waitForToken,
 } from "./utils.ts";
 
 export interface MarkdownHtmlPreviewSignals {
@@ -205,7 +204,7 @@ const restorePreviewScroll$ = command(
       );
     });
     if (transition) {
-      await waitForToken(Promise.allSettled([transition.finished]), signal);
+      await Promise.allSettled([transition.finished]);
       signal.throwIfAborted();
     }
     for (const thread$ of [currentLeftThread$, currentRightThread$]) {

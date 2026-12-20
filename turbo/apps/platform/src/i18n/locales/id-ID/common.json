@@ -2934,7 +2934,6 @@
     "workspace": {
       "back": "Kembali",
       "browseFailed": "Gagal memuat folder.",
-      "browseTimeout": "Waktu membaca folder habis.",
       "chooseComputer": "Pilih komputer",
       "computerOffline": "Komputer sedang offline.",
       "enterPath": "Masukkan jalur",

@@ -3001,7 +3001,6 @@
     "workspace": {
       "back": "Indietro",
       "browseFailed": "Impossibile caricare le cartelle.",
-      "browseTimeout": "Tempo scaduto durante la lettura delle cartelle.",
       "chooseComputer": "Scegli computer",
       "computerOffline": "Il computer è offline.",
       "enterPath": "Inserisci percorso",

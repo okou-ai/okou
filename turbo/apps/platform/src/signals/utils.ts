@@ -1,5 +1,5 @@
 import { command, computed, state, type Command } from "ccstate";
-import { delay, timeout } from "signal-timers";
+import { delay } from "signal-timers";
 import { IN_VITEST } from "../env.ts";
 import { now } from "../lib/time.ts";
 import { ApiError } from "../lib/api-error.ts";
@@ -316,27 +316,6 @@ async function internalSetLoop(
   }
 }
 
-/** Disposing the deadline stops the timer without aborting a successful request. */
-export function requestDeadline(ms: number, owner: AbortSignal) {
-  const deadline = new AbortController();
-  const timer = new AbortController();
-  timeout(
-    () => {
-      deadline.abort(
-        new DOMException("The operation timed out.", "TimeoutError"),
-      );
-    },
-    ms,
-    { signal: AbortSignal.any([owner, timer.signal]) },
-  );
-  return {
-    signal: AbortSignal.any([owner, deadline.signal]),
-    [Symbol.dispose]() {
-      timer.abort();
-    },
-  };
-}
-
 export function resetSignal(): Command<AbortSignal, AbortSignal[]> {
   const controller$ = state<AbortController | undefined>(undefined);
 
@@ -466,20 +445,6 @@ export function createDeferredPromise<T>(
 // Shared asynchronous operation and command helpers
 // ---------------------------------------------------------------------------
 
-export function waitForToken<T>(
-  token: Promise<T>,
-  signal: AbortSignal,
-): Promise<T> {
-  signal.throwIfAborted();
-  const aborted = createDeferredPromise<never>(signal);
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-  return withCleanup(Promise.race([token, aborted.promise]), () => {
-    if (!aborted.settled()) {
-      aborted.reject(new DOMException("Token read settled", "AbortError"));
-    }
-  });
-}
-
 export function waitForAnimationFrame(signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
   if (
@@ -551,28 +516,19 @@ export function debounceCommand<T, Args extends unknown[]>(
   });
 }
 
-type Completion<T> = ReturnType<typeof createDeferredPromise<T>>;
-
 type ThrottleBucketKey = string | number | symbol;
 
 const DEFAULT_THROTTLE_BUCKET = Symbol("default");
 
-interface ThrottleBucket<T, Args extends unknown[]> {
-  lastStartedAt: number | null;
-  active: Completion<T> | null;
-  trailing: {
-    readonly completion: Completion<T>;
-    args: [...Args, AbortSignal];
-  } | null;
+interface ThrottleRun<T, Args extends unknown[]> {
+  readonly promise: Promise<T>;
+  args: [...Args, AbortSignal];
 }
 
-interface ScheduledThrottleRun<T, Args extends unknown[]> {
-  readonly buckets: Map<ThrottleBucketKey, ThrottleBucket<T, Args>>;
-  readonly key: ThrottleBucketKey;
-  readonly bucket: ThrottleBucket<T, Args>;
-  readonly completion: Completion<T>;
-  readonly args: [...Args, AbortSignal];
-  readonly previous: Promise<T> | null;
+interface ThrottleBucket<T, Args extends unknown[]> {
+  lastStartedAt: number | null;
+  active: Promise<T> | null;
+  trailing: ThrottleRun<T, Args> | null;
 }
 
 function commandBusinessArgs<Args extends unknown[]>(
@@ -580,28 +536,6 @@ function commandBusinessArgs<Args extends unknown[]>(
 ): Args {
   // TypeScript cannot slice a generic variadic tuple from the end.
   return args.slice(0, -1) as Args;
-}
-
-function withCommandSignal<Args extends unknown[]>(
-  args: readonly [...Args, AbortSignal],
-  signal: AbortSignal,
-): [...Args, AbortSignal] {
-  const next: [...Args, AbortSignal] = [...args];
-  next[next.length - 1] = signal;
-  return next;
-}
-
-export async function awaitWithCallerAbort<T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-): Promise<T> {
-  signal.throwIfAborted();
-  const aborted = createDeferredPromise<never>({ rejection: "owner" }, signal);
-  return await Promise.race([promise, aborted.promise]).finally(() => {
-    if (!aborted.settled()) {
-      aborted.reject(new DOMException("Wait settled", "AbortError"));
-    }
-  });
 }
 
 function isThrottleBucketExpired<T, Args extends unknown[]>(
@@ -644,34 +578,6 @@ function getOrCreateThrottleBucket<T, Args extends unknown[]>(
   return created;
 }
 
-function releaseThrottleBucket<T, Args extends unknown[]>(
-  run: ScheduledThrottleRun<T, Args>,
-  intervalMs: number,
-): void {
-  const { buckets, key, bucket, completion } = run;
-  if (bucket.active === completion) {
-    bucket.active = null;
-  }
-  if (bucket.trailing?.completion === completion) {
-    bucket.trailing = null;
-  }
-  if (
-    isThrottleBucketExpired(bucket, intervalMs, now()) &&
-    buckets.get(key) === bucket
-  ) {
-    buckets.delete(key);
-  }
-}
-
-function createThrottleCompletion<T>(
-  executionSignal: AbortSignal,
-  hasOwnerSignal: boolean,
-): Completion<T> {
-  return hasOwnerSignal
-    ? createDeferredPromise<T>({ rejection: "owner" }, executionSignal)
-    : createDeferredPromise<T>(executionSignal);
-}
-
 function throttleBucketMapCommand<T, Args extends unknown[]>() {
   const buckets$ = state<Map<
     ThrottleBucketKey,
@@ -695,30 +601,26 @@ function throttleBucketMapCommand<T, Args extends unknown[]>() {
  * which uses the latest args without extending the interval. Every caller can
  * await its execution's result or error.
  *
- * Pass `bucketKey` to partition scheduling state by key (idle buckets are
- * removed once their cooldown elapses). Pass `ownerSignal` to bind underlying
- * executions to an owner lifecycle while letting each caller's AbortSignal
- * cancel only its own await. Different Stores always have independent state.
+ * Pass `bucketKey` to partition scheduling state by key. Calls within a bucket
+ * share the execution owner's signal. Each Store has independent buckets.
  */
 export function throttleCommand<T, Args extends unknown[]>(
   command$: Command<T, [...Args, AbortSignal]>,
   intervalMs: number,
   bucketKey?: NoInfer<(...args: Args) => ThrottleBucketKey>,
-  ownerSignal?: AbortSignal,
 ): Command<Promise<Awaited<T>>, [...Args, AbortSignal]> {
   const getBuckets$ = throttleBucketMapCommand<Awaited<T>, Args>();
 
   const executeScheduled$ = command(
     async (
       { set },
-      run: ScheduledThrottleRun<Awaited<T>, Args>,
+      bucket: ThrottleBucket<Awaited<T>, Args>,
+      run: ThrottleRun<Awaited<T>, Args>,
       signal: AbortSignal,
     ): Promise<Awaited<T>> => {
-      const { bucket, completion, args, previous } = run;
-      signal.throwIfAborted();
-      if (previous) {
-        // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-        await settle(previous, signal);
+      if (bucket.active) {
+        await Promise.allSettled([bucket.active]);
+        signal.throwIfAborted();
       }
       const { lastStartedAt } = bucket;
       const remaining =
@@ -729,102 +631,52 @@ export function throttleCommand<T, Args extends unknown[]>(
         await delay(remaining, { signal });
       }
       signal.throwIfAborted();
-
-      const { trailing } = bucket;
-      const invocationArgs =
-        trailing?.completion === completion ? trailing.args : args;
-      if (trailing?.completion === completion) {
-        bucket.trailing = null;
-      }
-      bucket.active = completion;
+      bucket.trailing = null;
+      bucket.active = run.promise;
       bucket.lastStartedAt = now();
-      return await set(command$, ...invocationArgs);
-    },
-  );
-
-  const runScheduled$ = command(
-    async (
-      { set },
-      run: ScheduledThrottleRun<Awaited<T>, Args>,
-      signal: AbortSignal,
-    ): Promise<Awaited<T>> => {
-      const { completion } = run;
-      // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: propagate execution failure to the shared completion.
-      const result = await onRejection(
-        // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-        withCleanup(set(executeScheduled$, run, signal), () => {
-          releaseThrottleBucket(run, intervalMs);
-        }),
-        (error) => {
-          if (!completion.settled()) {
-            completion.reject(error);
-          }
-        },
-      );
+      const result = await set(command$, ...run.args);
       signal.throwIfAborted();
-      completion.resolve(result);
       return result;
     },
   );
 
+  const schedule$ = command(
+    async (
+      { set },
+      args: [...Args, AbortSignal],
+      signal: AbortSignal,
+    ): Promise<Awaited<T>> => {
+      signal.throwIfAborted();
+      const buckets = set(getBuckets$);
+      const key = bucketKey
+        ? bucketKey(...commandBusinessArgs(args))
+        : DEFAULT_THROTTLE_BUCKET;
+      const bucket = getOrCreateThrottleBucket(buckets, key, intervalMs);
+      if (bucket.trailing) {
+        bucket.trailing.args = args;
+        return bucket.trailing.promise;
+      }
+
+      // Publish the shared result before a synchronous command can re-enter.
+      const { promise, resolve } = Promise.withResolvers<Awaited<T>>();
+      const run = { args, promise };
+      bucket.trailing = run;
+      resolve(set(executeScheduled$, bucket, run, signal));
+      return await promise.finally(() => {
+        if (bucket.active === promise) {
+          bucket.active = null;
+        }
+        if (bucket.trailing === run) {
+          bucket.trailing = null;
+        }
+        if (isThrottleBucketExpired(bucket, intervalMs, now())) {
+          buckets.delete(key);
+        }
+      });
+    },
+  );
+
   return command(({ set }, ...args: [...Args, AbortSignal]) => {
-    const callerSignal = commandSignal(args);
-    callerSignal.throwIfAborted();
-    ownerSignal?.throwIfAborted();
-
-    const executionSignal = ownerSignal ?? callerSignal;
-    const executionArgs = ownerSignal
-      ? withCommandSignal(args, ownerSignal)
-      : args;
-
-    const buckets = set(getBuckets$);
-    const key = bucketKey
-      ? bucketKey(...commandBusinessArgs(args))
-      : DEFAULT_THROTTLE_BUCKET;
-    const bucket = getOrCreateThrottleBucket(buckets, key, intervalMs);
-
-    const { trailing } = bucket;
-    if (trailing) {
-      trailing.args = executionArgs;
-      return ownerSignal
-        ? awaitWithCallerAbort(trailing.completion.promise, callerSignal)
-        : trailing.completion.promise;
-    }
-
-    const { active, lastStartedAt } = bucket;
-    const leading =
-      active === null &&
-      (lastStartedAt === null || now() - lastStartedAt >= intervalMs);
-    const completion = createThrottleCompletion<Awaited<T>>(
-      executionSignal,
-      ownerSignal !== undefined,
-    );
-    // Publish ownership before execution, including when the delay reaches zero.
-    if (leading) {
-      bucket.active = completion;
-    } else {
-      bucket.trailing = { completion, args: executionArgs };
-    }
-    const runPromise = set(
-      runScheduled$,
-      {
-        buckets,
-        key,
-        bucket,
-        completion,
-        args: executionArgs,
-        previous: active?.promise ?? null,
-      },
-      executionSignal,
-    );
-    if (ownerSignal) {
-      detach(
-        Promise.allSettled([runPromise]),
-        Reason.Daemon,
-        "throttled command",
-      );
-      return awaitWithCallerAbort(completion.promise, callerSignal);
-    }
-    return runPromise;
+    return set(schedule$, args, commandSignal(args));
   });
 }

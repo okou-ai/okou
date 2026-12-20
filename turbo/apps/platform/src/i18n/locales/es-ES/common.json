@@ -3001,7 +3001,6 @@
     "workspace": {
       "back": "Atrás",
       "browseFailed": "No se pudieron cargar las carpetas.",
-      "browseTimeout": "Se agotó el tiempo al leer las carpetas.",
       "chooseComputer": "Elegir ordenador",
       "computerOffline": "El ordenador está sin conexión.",
       "enterPath": "Introducir ruta",

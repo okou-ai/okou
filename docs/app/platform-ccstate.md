@@ -155,9 +155,10 @@ const throttledCatchUp$ = throttleCommand(catchUp$, 1000);
 - `throttleCommand` runs an idle call immediately and serializes subsequent
   calls. Calls during a busy interval share one trailing execution with the
   latest arguments and a fixed deadline. Each caller can await its result.
-  Use the third argument to partition by key. By default callers in a bucket
-  share a lifetime. An explicit fourth-argument owner signal lets each caller
-  cancel its own wait independently of the shared execution.
+  Use the third argument to partition by key. Pass the same owner's signal
+  for all calls in a bucket. When readers share a longer-lived operation,
+  pass its owner's signal to the command and check the reader's signal
+  after awaiting the result, before applying it.
 
 ## Active module state
 

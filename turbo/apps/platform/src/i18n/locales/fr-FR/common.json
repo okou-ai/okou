@@ -3001,7 +3001,6 @@
     "workspace": {
       "back": "Retour",
       "browseFailed": "Impossible de charger les dossiers.",
-      "browseTimeout": "Délai dépassé lors de la lecture des dossiers.",
       "chooseComputer": "Choisir un ordinateur",
       "computerOffline": "L’ordinateur est hors ligne.",
       "enterPath": "Saisir le chemin",

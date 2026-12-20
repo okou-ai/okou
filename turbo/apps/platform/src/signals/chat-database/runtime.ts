@@ -598,7 +598,8 @@ export class ChatDatabaseRuntime {
       return await this.readChatEventCache(dataKey, afterSeqId, signal);
     }
     this.recordChatEventSyncTarget(dataKey.threadId, syncThroughSeqId);
-    const remoteRows = await syncChatEvents(dataKey, signal);
+    // Readers can leave independently. The database owns the shared sync.
+    const remoteRows = await syncChatEvents(dataKey, this.rootSignal);
     signal.throwIfAborted();
     const cached = await this.readChatEventCache(dataKey, afterSeqId, signal);
     const requestedRemoteRows = remoteRows.filter((row) => {

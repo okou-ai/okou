@@ -48,8 +48,7 @@ interface NodeOptions {
   ) => void;
   readonly resources?: readonly unknown[];
   readonly direct?: boolean;
-  /** Answers one `svc:fs` GET; `null` leaves it unanswered. */
-  readonly fs: (request: NodeFsRequest) => NodeFsResponse | null;
+  readonly fs: (request: NodeFsRequest) => NodeFsResponse;
   /** Lifetime of the tickets the API issues; five minutes by default. */
   readonly ticketTtlSeconds?: number;
 }
@@ -230,9 +229,6 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
           const { readable, writable } = stream.body();
           const request = await new Response(readable).text();
           const response = serve(connection, request);
-          if (response === null) {
-            return;
-          }
           await answer(response).pipeTo(writable);
         },
       },
@@ -244,10 +240,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
    * Runs one request head through `fs`, unless its bearer is not the
    * session's current ticket or that ticket has expired.
    */
-  function serve(
-    connection: NodeConnection,
-    head: string,
-  ): NodeFsResponse | null {
+  function serve(connection: NodeConnection, head: string): NodeFsResponse {
     const target = /^GET (\S+) HTTP\/1\.1\r\n/u.exec(head)?.[1];
     if (target === undefined) {
       throw new Error(`The fake node only serves GET, got "${head}"`);
