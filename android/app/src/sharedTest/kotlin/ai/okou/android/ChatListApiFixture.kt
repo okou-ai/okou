@@ -22,23 +22,6 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 
-const val CHAT_PROJECT = "44444444-4444-4444-8444-444444444444"
-const val CHAT_PERSONAL = "11111111-1111-4111-8111-111111111111"
-const val CHAT_IN_PROJECT = "55555555-5555-4555-8555-555555555555"
-const val CHAT_EVENT = "66666666-6666-4666-8666-666666666666"
-const val CHAT_DATE = "2026-11-13T00:00:00.000Z"
-
-fun chatEventWire(
-    id: String = CHAT_EVENT,
-    seq: Long = 17,
-    thread: String = CHAT_PERSONAL,
-    kind: String = "created",
-    extra: String = "",
-    title: String = "Personal chat",
-): String {
-    return """{"id":"$id","seqId":$seq,"kind":"$kind","chatThreadId":"$thread","title":"$title","selectedModel":null,"serviceTier":null,"computerUseHostId":null,"createdAt":"$CHAT_DATE"$extra}"""
-}
-
 internal fun ChatListApiFixture.rowEventTail(
     beforeReadback: (Long) -> Unit = {},
 ): MutableList<Pair<Long, String>> {

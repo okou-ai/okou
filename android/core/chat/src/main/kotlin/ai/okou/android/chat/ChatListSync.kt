@@ -18,7 +18,7 @@ private const val CHAT_THREAD_SNAPSHOT_REBASE_THRESHOLD = 100
 
 /** A refresh publishes only a completely checked tail, with Web's forward-progress rules. */
 class ChatListSync(
-    private val service: ChatListService,
+    private val service: ChatMetadataReader,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
     data class Result(

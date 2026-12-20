@@ -32,7 +32,7 @@ data class ChatCheckpoint(
 ) {
     @Transient @Volatile private var validated = false
 
-    internal fun containsEvent(eventId: String): Boolean =
+    fun containsEvent(eventId: String): Boolean =
         snapshotCursor.eventId == eventId || events.any { it.cursor().eventId == eventId }
 
     fun validate() {
@@ -93,19 +93,19 @@ internal fun validateChatEvent(
 
 internal fun requireChatId(value: String) = requireChatWire(isChatId(value))
 
-internal fun ChatEventsEventsItem.cursor(): ChatCursor =
+fun ChatEventsEventsItem.cursor(): ChatCursor =
     when (this) {
         is ChatEventsEventsItemVariant1 -> ChatCursor(id, seqId)
         is ChatEventsEventsItemVariant2 -> ChatCursor(id, seqId)
     }
 
-internal fun ChatEventsEventsItem.threadId(): String =
+private fun ChatEventsEventsItem.threadId(): String =
     when (this) {
         is ChatEventsEventsItemVariant1 -> chatThreadId
         is ChatEventsEventsItemVariant2 -> chatThreadId
     }
 
-internal data class ChatTimestamp(val milliseconds: Long, val subMillisecond: String) :
+data class ChatTimestamp(val milliseconds: Long, val subMillisecond: String) :
     Comparable<ChatTimestamp> {
     override fun compareTo(other: ChatTimestamp): Int =
         milliseconds.compareTo(other.milliseconds).takeIf { it != 0 }
@@ -113,10 +113,10 @@ internal data class ChatTimestamp(val milliseconds: Long, val subMillisecond: St
 }
 
 /** Only historical pin keys truncate to milliseconds, matching JS Date.parse. */
-internal fun chatTime(value: String): Long = parseApiTimestampMillis(value)
+fun chatTime(value: String): Long = parseApiTimestampMillis(value)
 
 /** SQL times without a suffix are UTC; recency retains sub-millisecond precision. */
-internal fun chatTimestamp(value: String): ChatTimestamp {
+fun chatTimestamp(value: String): ChatTimestamp {
     val millis = parseApiTimestampMillis(value)
     val subMillisecond = extractSubMillisecond(value)
     return ChatTimestamp(millis, subMillisecond)
@@ -132,11 +132,18 @@ private fun extractSubMillisecond(value: String): String {
     return if (end > 23) value.substring(23, end) else ""
 }
 
-internal data class ReplayedChats(
+@ConsistentCopyVisibility
+data class ReplayedChats
+internal constructor(
     val threads: List<ConfirmedChat>,
     val byRecency: List<ConfirmedChat>,
-    val pending: Map<String, List<ChatEventsEventsItem>> = emptyMap(),
-)
+    internal val pending: Map<String, List<ChatEventsEventsItem>>,
+) {
+    constructor(
+        threads: List<ConfirmedChat>,
+        byRecency: List<ConfirmedChat>,
+    ) : this(threads, byRecency, emptyMap())
+}
 
 private const val INCREMENTAL_REPLAY_MAX_TOUCHED = 64
 
@@ -144,7 +151,7 @@ fun replayChats(checkpoint: ChatCheckpoint): List<ConfirmedChat> =
     replayChatList(checkpoint).threads
 
 /** Full-tail replay preserves metadata updates that precede a thread's creation. */
-internal fun replayChatList(
+fun replayChatList(
     checkpoint: ChatCheckpoint,
     baseline: ChatCheckpoint? = null,
     baselineRows: ReplayedChats? = null,
@@ -483,7 +490,7 @@ private fun applyChatEvent(
     rows[id] = updated.copy(updatedAt = event.createdAt)
 }
 
-internal fun orderChatPins(byRecency: List<ConfirmedChat>): List<ConfirmedChat> {
+fun orderChatPins(byRecency: List<ConfirmedChat>): List<ConfirmedChat> {
     var firstPin = -1
     for (index in byRecency.indices) {
         if (byRecency[index].pinnedAt != null) {
@@ -512,33 +519,4 @@ internal fun orderChatPins(byRecency: List<ConfirmedChat>): List<ConfirmedChat> 
         if (row.pinnedAt == null) result.add(row)
     }
     return result
-}
-
-internal fun findChatsByIds(
-    rows: List<ConfirmedChat>,
-    ids: Set<String>,
-): Map<String, ConfirmedChat> {
-    if (ids.isEmpty() || rows.isEmpty()) return emptyMap()
-    val found = HashMap<String, ConfirmedChat>(ids.size * 2)
-    val targetCount = ids.size
-    for (row in rows) {
-        if (row.id in ids) {
-            found[row.id] = row
-            if (found.size == targetCount) break
-        }
-    }
-    return found
-}
-
-internal fun findPresentChatIds(
-    rows: List<ConfirmedChat>,
-    ids: Set<String>,
-): Set<String> {
-    if (ids.isEmpty() || rows.isEmpty()) return emptySet()
-    val found = HashSet<String>(ids.size * 2)
-    val targetCount = ids.size
-    for (row in rows) {
-        if (row.id in ids && found.add(row.id) && found.size == targetCount) break
-    }
-    return found
 }
