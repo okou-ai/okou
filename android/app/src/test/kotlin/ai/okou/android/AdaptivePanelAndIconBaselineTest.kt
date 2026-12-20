@@ -457,6 +457,7 @@ class AdaptivePanelAndIconBaselineTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.LEGACY)
     fun illustratedGroupFitsTheResultViewportOrFallsBackToText() {
         val height = mutableStateOf(360.dp)
         setOkouContent {

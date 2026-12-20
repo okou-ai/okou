@@ -42,7 +42,7 @@ import org.robolectric.shadows.ShadowDialog
 internal fun testWorkflowDetail(
     id: String = "wf-1",
     name: String = "release-check",
-    displayName: String = "Release Check",
+    displayName: String? = "Release Check",
     description: String? = null,
     ownerUserId: String = "user-1",
     createdAt: String = "2026-04-01T12:00:00.000Z",

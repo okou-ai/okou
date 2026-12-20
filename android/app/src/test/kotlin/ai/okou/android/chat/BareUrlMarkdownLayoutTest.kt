@@ -514,13 +514,28 @@ class BareUrlMarkdownLayoutTest {
     fun emphasisWrappersAndEscapedProseDecodeCleanlyAroundBareUrls() {
         val promoted = "https://a.okou.io/j0cekeay38.png"
         val embedded = "https://a.okou.io/bbbbbbbbbb.png"
+        var messageId by mutableStateOf("bold-url")
         var source by mutableStateOf("**$promoted**")
         var requireTerminator by mutableStateOf(true)
-        setMarkdown("url-wrappers", { source }, requireUrlTerminator = { requireTerminator })
+        compose.setContent {
+            OkouTheme {
+                HistoryMarkdown(
+                    source = source,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = artifactActions(),
+                    messageId = messageId,
+                    artifactTurnKey = messageId,
+                    links = linkActions(),
+                    requireUrlTerminator = requireTerminator,
+                    actionContext = actionContext,
+                )
+            }
+        }
         assertCardDisplayed("j0cekeay38.png")
         assertNoText("**")
 
         compose.runOnIdle {
+            messageId = "escaped-prose"
             requireTerminator = false
             source = "Q&amp;A \\*note\\*: type \\<img src=\" then open $promoted &amp; done."
         }
@@ -530,6 +545,7 @@ class BareUrlMarkdownLayoutTest {
         assertNoText("&amp;", substring = true)
 
         compose.runOnIdle {
+            messageId = "nested-emphasis"
             requireTerminator = true
             source = "***$promoted***\n\nfoo***$embedded***"
         }
