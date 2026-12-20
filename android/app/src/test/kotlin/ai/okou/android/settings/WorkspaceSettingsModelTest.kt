@@ -1040,7 +1040,7 @@ internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture
             val holdReset = CompletableDeferred<Unit>()
             val service =
                 object : WorkspaceSession by api.service {
-                    override suspend fun recoverySubscriptions(): ModelAccountDirectory {
+                    override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         val read = ++accountReads
                         if (read == 2) {
                             read2Started.complete(Unit)
