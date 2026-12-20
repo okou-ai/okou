@@ -14,4 +14,7 @@
     <string name="conversation_code_loading">コードを読み込み中…</string>
     <string name="conversation_code_expand">コードビューアを拡大</string>
     <string name="conversation_code_collapse">コードビューアを縮小</string>
+    <string name="conversation_table">表</string>
+    <string name="conversation_task_completed">完了</string>
+    <string name="conversation_task_incomplete">未完了</string>
 </resources>

@@ -89,40 +89,15 @@ internal sealed interface ConversationActionBlock {
     }
 }
 
-private const val ComputerUseAuthorizationPath = "/computer-use/authorize/"
-private const val DesktopShellAuthorizationPath = "/computer-use/shell/authorize/"
-
 private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_FILE_PATH)
-private val relativeUrlHints =
-    (TrustedPlatformUrls.relativePrefixes + BankingAccessPath).joinToString("|") {
-        Regex.escape(it)
-    }
-private val urlHintRegex = Regex("[Hh][Tt][Tt][Pp][Ss]?://|[Ww][Ww][Ww]\\.|$relativeUrlHints")
 
 private val artifactHintRegex =
     Regex(
         "[\\[<]|[Hh][Tt][Tt][Pp][Ss]?://|/(?:artifacts|f)/|$escapedChatUploadedFilePath\\?",
     )
 
-internal fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.containsMatchIn(source)
-
 internal fun mayContainArtifactCandidate(source: String): Boolean =
     artifactHintRegex.containsMatchIn(source)
-
-internal fun isRetiredRemoteAuthorizationUrl(url: HttpUrl): Boolean =
-    url.encodedPath.startsWith(DesktopShellAuthorizationPath) ||
-        url.encodedPath.startsWith(ComputerUseAuthorizationPath)
-
-internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
-    val path = url.encodedPath
-    if (path == RemoteBatchPath) return true
-    if (!remoteDeviceApprovalPath.matches(path)) return false
-    val params = url.withFormQuerySpaces().queryParameterNames
-    return "remoteConnectionApproval" in params || "remoteDeviceApproval" in params
-}
-
-internal fun isGmailAttachmentFragment(url: HttpUrl): Boolean =
-    url.encodedFragment == GmailAttachmentFragment
 
 private fun parseRemoteService(value: String?): RemoteDeviceService? =
     when (value) {
@@ -149,9 +124,7 @@ private val connectorActionPath =
     Regex("^/connectors/([^/]+)/(authorize|connect|reconnect/([^/]+))$")
 private val connectorAccountActionPath =
     Regex("^/connectors/accounts/([^/]+)/(select|member-approval)$")
-private val remoteDeviceApprovalPath = Regex("^/chats/([^/]+)/?$")
 private val gmailAttachmentPath = Regex("^/chats/([^/]+)$")
-private const val GmailAttachmentFragment = "gmail-attachment"
 private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
 private val browserUserActionTokenPattern = Regex("^vm0_browser_user_action_[A-Za-z0-9_-]{43}$")
 private val permissionExpiresInValues = setOf("1h", "24h", "7d", "always")
@@ -663,8 +636,6 @@ private fun permissionBatchItems(raw: String?): List<Permission>? {
     }
     return items.distinct().sortedWith(compareBy(Permission::slug, Permission::name))
 }
-
-private const val RemoteBatchPath = "/remote/permissions/batch"
 
 private fun remoteItems(raw: String): List<RemoteBatchItem>? {
     val rows =

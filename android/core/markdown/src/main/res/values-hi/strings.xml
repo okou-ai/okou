@@ -15,4 +15,7 @@
     <string name="conversation_code_loading">कोड लोड हो रहा है…</string>
     <string name="conversation_code_expand">कोड व्यूअर बड़ा करें</string>
     <string name="conversation_code_collapse">कोड व्यूअर छोटा करें</string>
+    <string name="conversation_table">टेबल</string>
+    <string name="conversation_task_completed">पूरा हुआ</string>
+    <string name="conversation_task_incomplete">पूरा नहीं हुआ</string>
 </resources>

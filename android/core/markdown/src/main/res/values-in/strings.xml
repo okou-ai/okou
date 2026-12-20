@@ -14,4 +14,7 @@
     <string name="conversation_code_loading">Memuat kode…</string>
     <string name="conversation_code_expand">Perluas tampilan kode</string>
     <string name="conversation_code_collapse">Perkecil tampilan kode</string>
+    <string name="conversation_table">Tabel</string>
+    <string name="conversation_task_completed">Selesai</string>
+    <string name="conversation_task_incomplete">Belum selesai</string>
 </resources>
