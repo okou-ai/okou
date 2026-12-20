@@ -127,13 +127,10 @@ private suspend fun DefaultModelSettings.assertStandardCleared(
     assertNull(store.load(identity).confirmed.serviceTier)
 }
 
-class DefaultModelSettingsTest {
-    private val DefaultModelSettings.notices
-        get() = state.mapNotNull { it.saveFeedback }.distinctUntilChanged().mapNotNull { it.value }
-
+internal abstract class DefaultModelSettingsTestFixture {
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun TestScope.model(
+    protected fun TestScope.model(
         api: ChatListApiFixture,
         store: DefaultModelStore = temporary.modelStore(backgroundScope),
         scope: CoroutineScope = backgroundScope,
@@ -151,6 +148,11 @@ class DefaultModelSettingsTest {
             clock = TimeSource.Monotonic,
             onFailure = onFailure,
         )
+}
+
+internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
+    private val DefaultModelSettings.notices
+        get() = state.mapNotNull { it.saveFeedback }.distinctUntilChanged().mapNotNull { it.value }
 
     @Test
     fun conversationLoadsDisplayNamesWithoutOpeningTheModelPickerAndReusesItsRead() =
@@ -732,7 +734,9 @@ class DefaultModelSettingsTest {
             )
         }
     }
+}
 
+internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture() {
     @Test
     fun reopenedCatalogUpdatesAPreviouslySyncedDefaultWithoutAnotherNotice() =
         withDefaultModel { api, fixture ->
