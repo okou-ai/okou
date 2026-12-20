@@ -77,10 +77,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-class WorkspaceSearchScreenTest {
-    private val animationScale = mutableFloatStateOf(1f)
+internal abstract class WorkspaceSearchScreenTestFixture {
+    protected val animationScale = mutableFloatStateOf(1f)
     private val motion =
         object : MotionDurationScale {
             override val scaleFactor: Float
@@ -88,25 +86,25 @@ class WorkspaceSearchScreenTest {
         }
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
-    private fun tag(name: String) = compose.onNodeWithTag(name)
+    protected fun tag(name: String) = compose.onNodeWithTag(name)
 
-    private fun typeTab(type: String) = tag("search_type_$type")
+    protected fun typeTab(type: String) = tag("search_type_$type")
 
-    private fun text(value: String, useUnmergedTree: Boolean = false) =
+    protected fun text(value: String, useUnmergedTree: Boolean = false) =
         compose.onNodeWithText(value, useUnmergedTree = useUnmergedTree)
 
-    private fun desc(value: String) = compose.onNodeWithContentDescription(value)
+    protected fun desc(value: String) = compose.onNodeWithContentDescription(value)
 
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+    protected fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 
-    private fun SemanticsNodeInteraction.requestFocus() =
+    protected fun SemanticsNodeInteraction.requestFocus() =
         performSemanticsAction(SemanticsActions.RequestFocus)
 
-    private fun advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
+    protected fun advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
 
-    private fun advanceFrame() = compose.mainClock.advanceTimeByFrame()
+    protected fun advanceFrame() = compose.mainClock.advanceTimeByFrame()
 
-    private fun updateFrame(notify: Boolean = false, block: () -> Unit) {
+    protected fun updateFrame(notify: Boolean = false, block: () -> Unit) {
         compose.runOnIdle {
             block()
             if (notify) Snapshot.sendApplyNotifications()
@@ -114,26 +112,26 @@ class WorkspaceSearchScreenTest {
         advanceFrame()
     }
 
-    private fun <T> ready(
+    protected fun <T> ready(
         rows: List<T> = emptyList(),
         nextCursor: String? = null,
         refresh: SearchRefresh = SearchRefresh.Idle,
     ) = SearchRead.Ready(rows, nextCursor, refresh)
 
-    private fun <T> readyOf(
+    protected fun <T> readyOf(
         vararg rows: T,
         nextCursor: String? = null,
         refresh: SearchRefresh = SearchRefresh.Idle,
     ) = SearchRead.Ready(rows.toList(), nextCursor, refresh)
 
-    private fun remoteResults(
+    protected fun remoteResults(
         keyword: String,
         messages: SearchRead<SearchMessageHit> = SearchRead.Scheduled,
         artifacts: SearchRead<SearchArtifactHit> = SearchRead.Scheduled,
         messagesReadStartedAt: TimeMark? = null,
     ) = WorkspaceSearchResults(keyword, messages, artifacts, messagesReadStartedAt)
 
-    private fun connectorHit(
+    protected fun connectorHit(
         slug: String,
         name: String,
         description: String,
@@ -141,7 +139,7 @@ class WorkspaceSearchScreenTest {
         rank: Long? = null,
     ) = SearchConnectorHit(ConnectorEntry(slug, name, description, category, rank, icon = null))
 
-    private fun confirmedChat(
+    protected fun confirmedChat(
         id: String = "chat",
         title: String = "Launch plan",
         date: String = "2026-11-30T00:00:00Z",
@@ -157,7 +155,7 @@ class WorkspaceSearchScreenTest {
             renamedAt = null,
         )
 
-    private fun setSearchContent(
+    protected fun setSearchContent(
         search: ChatSearchState,
         state: () -> ChatListUiState = { ChatListUiState(confirmedAt = 1) },
         focusOnEntry: Boolean = false,
@@ -224,6 +222,11 @@ class WorkspaceSearchScreenTest {
             }
         }
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -344,6 +347,11 @@ class WorkspaceSearchScreenTest {
             style.item.color,
         )
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+internal class WorkspaceSearchReturnTest : WorkspaceSearchScreenTestFixture() {
 
     @Test
     fun aLateResultDoesNotTakeFocusFromTheSearchField() {
@@ -489,6 +497,11 @@ class WorkspaceSearchScreenTest {
         text(next.title).assertIsDisplayed().assertIsFocused()
         tag("chat_search_query").assertTextContains("Release")
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
 
     @Test
     fun allScopeShowsConnectorsAndUpdatesPlaceholderPerTab() {
