@@ -527,8 +527,7 @@ class ConnectorAccountNamingUiTest {
         waitText("Name your Billing API account")
     }
 
-    private fun namingInput() =
-        compose.onNode(hasTestTag(NAMING_UI_INPUT_TAG) and hasSetTextAction() and onSheet)
+    private fun namingInput() = compose.onNode(hasTestTag(NAMING_UI_INPUT_TAG) and onSheet)
 
     private fun sheetText(label: String) = compose.onNode(hasText(label) and onSheet)
 
