@@ -269,7 +269,7 @@ class ConnectorAccountNamingUiTest {
             // Pristine prompt auto-closes silently when another client names the account.
             connectGmailToNaming(fixture)
             fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox")
-            compose.runOnIdle { model.resume() }
+            pauseAndResume(model)
             waitGoneTag(NAMING_UI_SHEET_TAG)
             waitText("Remote Inbox")
             assertEquals(0, fixture.renameRequests.get())
@@ -286,7 +286,7 @@ class ConnectorAccountNamingUiTest {
             save.assertIsEnabled()
 
             fixture.setAccountName(customAccountId, "Remote Billing")
-            compose.runOnIdle { model.resume() }
+            pauseAndResume(model)
             compose.waitUntil(10_000) {
                 compose.runOnIdle {
                     model.uiState.value.accounts.data?.singleOrNull()?.displayName ==
@@ -314,7 +314,7 @@ class ConnectorAccountNamingUiTest {
             // Remote deletion detected on refresh closes naming without an unavailable error modal.
             connectGmailToNaming(fixture)
             fixture.removeAccount(CONNECTOR_GMAIL_ACCOUNT)
-            compose.runOnIdle { model.resume() }
+            pauseAndResume(model)
             waitGoneTag(NAMING_UI_SHEET_TAG)
             waitText("Connect account")
             compose.onNodeWithText("This account is no longer available.").assertDoesNotExist()
@@ -483,6 +483,13 @@ class ConnectorAccountNamingUiTest {
     private fun waitTag(tag: String) = compose.waitUntilAtLeastOneExists(hasTestTag(tag), 10_000)
 
     private fun waitGoneTag(tag: String) = compose.waitUntilDoesNotExist(hasTestTag(tag), 10_000)
+
+    private fun pauseAndResume(model: ConnectorModel) {
+        compose.runOnIdle {
+            model.pause()
+            model.resume()
+        }
+    }
 
     private fun withHub(
         restoration: StateRestorationTester? = null,
