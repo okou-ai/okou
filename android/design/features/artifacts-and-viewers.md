@@ -30,6 +30,10 @@ Use identical preview and permission rules from catalog, search, Conversation
 Resources, and chat cards (recognizing canonical artifact links, authenticated
 uploads, hosted/published sites, and official template previews while rejecting
 path traversal and serving published/public files without account credentials).
+Recognize official templates by complete catalog URL. Show social images,
+brand guide covers and pages, and illustration references as images. Open
+official HTML embeds as published sites. Other files on the same static host
+remain ordinary links.
 Show a static server cover plus `Open in browser` for published static HTML
 sites without an embedded web view.
 
