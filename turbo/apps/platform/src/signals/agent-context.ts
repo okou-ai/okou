@@ -45,14 +45,17 @@ const issue$ = command(
       signal.throwIfAborted();
       if (response.status === 200) {
         const { target } = response.body;
-        if (target.nodeId !== threadId || target.runId !== runId) return;
+        if (target.nodeId !== threadId || target.runId !== runId) {
+          return;
+        }
         return { connect: response.body, service: "svc:agent:context" };
       }
       if (
         response.status !== 409 ||
         response.body.error.code !== "LEGACY_CONTEXT"
-      )
+      ) {
         return;
+      }
     }
     const response = await accept(
       get(apiClient$)(nodeTunnelContract).openAgentContext({
@@ -84,7 +87,9 @@ const connect$ = command(
     const { activity, frame$ } = target;
     const issued = await set(issue$, target, signal);
     signal.throwIfAborted();
-    if (!issued) return;
+    if (!issued) {
+      return;
+    }
     const client = { kind: "web" as const, version: __OKOU_APP_VERSION__ };
     const session = (
       await connectNodeTunnelV3({

@@ -46,7 +46,9 @@ export async function openThreadTunnel(
   const source = uuid().safeParse(decodeSandboxTokenPayload()?.runId);
   if (!source.success)
     throw new Error("Use --thread-id from a running Sandbox.");
-  const issue = () => connectThreadNode(threadId, target);
+  const issue = () => {
+    return connectThreadNode(threadId, target);
+  };
   const issued = await issue();
   const session = await (dialV3 ?? dialGuestIrohV3(source.data))({
     target: issued.target,

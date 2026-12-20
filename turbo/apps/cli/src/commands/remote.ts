@@ -576,6 +576,33 @@ function parsePositiveInt(value: string, label: string): number {
   return parsed;
 }
 
+interface PipeOptions {
+  readonly connectionId?: string;
+  readonly runId?: string;
+  readonly threadId?: string;
+  readonly service?: string;
+  readonly reason: string;
+  readonly remoteHost: string;
+  readonly remotePort?: number;
+}
+
+function validatePipeTarget(options: PipeOptions) {
+  if (options.threadId !== undefined && options.runId !== undefined)
+    throw new Error("Choose either --thread-id or --run-id.");
+  if (options.service !== undefined) {
+    if (options.threadId !== undefined) {
+      if (
+        options.service !== "svc:agent" &&
+        options.service !== "svc:agent:context"
+      )
+        throw new Error("Use svc:agent or svc:agent:context with --thread-id.");
+    } else if (options.service !== "svc:agent" || options.runId === undefined)
+      throw new Error("Use --service svc:agent with --run-id or --thread-id.");
+    if (options.remotePort !== undefined)
+      throw new Error("Choose either --service or --remote-port.");
+  }
+}
+
 function parseRemoteHost(value: string): string {
   const ip =
     value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1) : value;
@@ -1084,101 +1111,70 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       parsePort,
     )
     .action(
-      withErrorHandler(
-        async (
-          port: number,
-          options: {
-            readonly connectionId?: string;
-            readonly runId?: string;
-            readonly threadId?: string;
-            readonly service?: string;
-            readonly reason: string;
-            readonly remoteHost: string;
-            readonly remotePort?: number;
-          },
-        ) => {
-          if (options.threadId !== undefined && options.runId !== undefined)
-            throw new Error("Choose either --thread-id or --run-id.");
-          if (options.service !== undefined) {
-            if (options.threadId !== undefined) {
-              if (
-                options.service !== "svc:agent" &&
-                options.service !== "svc:agent:context"
-              )
-                throw new Error(
-                  "Use svc:agent or svc:agent:context with --thread-id.",
-                );
-            } else if (
-              options.service !== "svc:agent" ||
-              options.runId === undefined
-            )
-              throw new Error(
-                "Use --service svc:agent with --run-id or --thread-id.",
-              );
-            if (options.remotePort !== undefined)
-              throw new Error("Choose either --service or --remote-port.");
-          }
-          const destination = options.remotePort ?? port;
-          const address =
-            options.service ?? `${options.remoteHost}:${destination}`;
-          const log = (message: string) => {
-            console.error(`okou remote pipe: ${message}`);
-          };
-          const peerId = options.threadId ?? options.runId;
-          if (peerId !== undefined) {
-            if (options.connectionId !== undefined)
-              throw new Error(
-                "Choose one of --thread-id, --run-id or --connection-id.",
-              );
-            if (options.remoteHost !== "127.0.0.1")
-              throw new Error("Sandbox pipes only support 127.0.0.1.");
-            if (!uuid().safeParse(peerId).success)
-              throw new Error(
-                options.threadId !== undefined
-                  ? "Expected a Thread UUID for --thread-id."
-                  : "Expected a Run UUID for --run-id.",
-              );
-            assertCapability(
-              options.service ? "chat-event:write" : "sandbox-node:publish",
-              "Sandbox pipe",
-            );
-            const peer =
-              options.threadId !== undefined
-                ? await openThreadTunnel(
-                    peerId.toLowerCase(),
-                    options.service ?? "tcp://" + address,
-                  )
-                : await openSandboxTunnel(
-                    peerId,
-                    options.service ? "svc:agent" : destination,
-                  );
-            return runTunnelForward(
-              peer,
-              "sandbox",
-              port,
-              address,
-              log,
-              options.reason,
-            );
-          }
-          if (!options.connectionId)
+      withErrorHandler(async (port: number, options: PipeOptions) => {
+        validatePipeTarget(options);
+        const destination = options.remotePort ?? port;
+        const address =
+          options.service ?? `${options.remoteHost}:${destination}`;
+        const log = (message: string) => {
+          console.error(`okou remote pipe: ${message}`);
+        };
+        const peerId = options.threadId ?? options.runId;
+        if (peerId !== undefined) {
+          if (options.connectionId !== undefined)
             throw new Error(
-              "Specify --thread-id, --run-id or --connection-id.",
+              options.threadId !== undefined
+                ? "Choose either --thread-id or --connection-id."
+                : "Choose either --run-id or --connection-id.",
             );
-          const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved, "forward");
-          assertCapability("computer-use:shell:write", "Desktop remote pipe");
-          await requestDaemon(
-            resolved.id,
-            { type: "forward", port, address, reason: options.reason },
-            () => {
-              log(
-                `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
-              );
-            },
+          if (options.remoteHost !== "127.0.0.1")
+            throw new Error("Sandbox pipes only support 127.0.0.1.");
+          if (!uuid().safeParse(peerId).success)
+            throw new Error(
+              options.threadId !== undefined
+                ? "Expected a Thread UUID for --thread-id."
+                : "Expected a Run UUID for --run-id.",
+            );
+          if (options.threadId !== undefined && options.service)
+            assertCapability("sandbox-node:publish", "Thread pipe");
+          assertCapability(
+            options.service ? "chat-event:write" : "sandbox-node:publish",
+            "Sandbox pipe",
           );
-        },
-      ),
+          const peer =
+            options.threadId !== undefined
+              ? await openThreadTunnel(
+                  peerId.toLowerCase(),
+                  options.service ?? "tcp://" + address,
+                )
+              : await openSandboxTunnel(
+                  peerId,
+                  options.service ? "svc:agent" : destination,
+                );
+          return runTunnelForward(
+            peer,
+            "sandbox",
+            port,
+            address,
+            log,
+            options.reason,
+          );
+        }
+        if (!options.connectionId)
+          throw new Error("Specify --thread-id, --run-id or --connection-id.");
+        const resolved = await resolveConnection(options.connectionId);
+        assertDeviceAccess(resolved, "forward");
+        assertCapability("computer-use:shell:write", "Desktop remote pipe");
+        await requestDaemon(
+          resolved.id,
+          { type: "forward", port, address, reason: options.reason },
+          () => {
+            log(
+              `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
+            );
+          },
+        );
+      }),
     );
 
   remote

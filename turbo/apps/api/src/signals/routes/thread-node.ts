@@ -1,5 +1,15 @@
 import { command, computed } from "ccstate";
-import { and, eq, exists, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  gt,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import {
   type ThreadNodeConnectRequest,
   threadNodeBrowserConnectSchema,
@@ -187,6 +197,49 @@ const realtimeToken$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: token };
 });
 
+const legacyContext$ = command(
+  async ({ get }, threadId: string, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const db = get(db$);
+    // During activation only an actual outgoing Context publisher can
+    // direct the Web client to its Run-scoped claim. Never downgrade an
+    // offline Thread endpoint or a rejected authorization.
+
+    const [legacy] = await db
+      .select({ runId: runs.runId })
+      .from(runs)
+      .innerJoin(
+        sandboxNodes,
+        and(
+          eq(sandboxNodes.runId, runs.runId),
+          eq(sandboxNodes.runnerId, runs.runnerId),
+          eq(sandboxNodes.runnerGeneration, runs.runnerHeartbeatGeneration),
+        ),
+      )
+      .where(
+        and(
+          ownedRun(auth, { threadId }),
+          isNull(runs.irohTransport),
+          gt(sandboxNodes.leaseUntil, new Date(now())),
+          eq(sandboxNodes.targets, ["svc:agent:context"]),
+        ),
+      );
+    signal.throwIfAborted();
+    if (legacy) {
+      return {
+        status: 409,
+        body: {
+          error: {
+            code: "LEGACY_CONTEXT",
+            message: "Use the Run's Context publication",
+          },
+        },
+      } as const;
+    }
+    return missing;
+  },
+);
+
 export const connectThreadNode$ = command(
   async (
     { get, set },
@@ -238,42 +291,7 @@ export const connectThreadNode$ = command(
       .where(eligible);
     signal.throwIfAborted();
     if (!node?.transport || !node.runnerId || node.generation === null) {
-      // During activation only an actual outgoing Context publisher can
-      // direct the Web client to its Run-scoped claim. Never downgrade an
-      // offline Thread endpoint or a rejected authorization.
-      if (browser) {
-        const [legacy] = await db
-          .select({ runId: runs.runId })
-          .from(runs)
-          .innerJoin(
-            sandboxNodes,
-            and(
-              eq(sandboxNodes.runId, runs.runId),
-              eq(sandboxNodes.runnerId, runs.runnerId),
-              eq(sandboxNodes.runnerGeneration, runs.runnerHeartbeatGeneration),
-            ),
-          )
-          .where(
-            and(
-              ownedRun(auth, { threadId }),
-              isNull(runs.irohTransport),
-              eq(sandboxNodes.targets, ["svc:agent:context"]),
-            ),
-          );
-        signal.throwIfAborted();
-        if (legacy) {
-          return {
-            status: 409,
-            body: {
-              error: {
-                code: "LEGACY_CONTEXT",
-                message: "Use the Run's Context publication",
-              },
-            },
-          } as const;
-        }
-      }
-      return missing;
+      return browser ? set(legacyContext$, threadId, signal) : missing;
     }
     const { endpointId, relayUrls, directAddrs } = node.transport;
     const epoch = await threadNodeEpoch(

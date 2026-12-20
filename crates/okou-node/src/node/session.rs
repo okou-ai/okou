@@ -414,12 +414,21 @@ async fn serve_session(
                         let stream = tokio::io::join(recv, send);
                         if let LinkKind::Sandbox(publication) = policy.link() {
                             let ctx_stream = ctx.clone();
-                            tasks.spawn(publication.clone().serve(
-                                stream,
-                                policy.clone(),
-                                draining,
-                                move || ctx_stream.now_unix(),
-                            ));
+                            let forward = publication.clone().serve(
+                                stream, policy.clone(), draining, move || ctx_stream.now_unix(),
+                            );
+                            let owner = withdrawal.clone();
+                            tasks.spawn(async move {
+                                if let Some(owner) = owner {
+                                    tokio::select! {
+                                        biased;
+                                        _ = owner.cancelled() => Ok(()),
+                                        result = forward => result,
+                                    }
+                                } else {
+                                    forward.await
+                                }
+                            });
                             continue;
                         }
                         tracing::info!(streams=tasks.len()+1,service=?policy.claims().service,"Opening tunnel stream");
@@ -435,6 +444,16 @@ async fn serve_session(
                 }
             };
             let reply = match ctx.verify_ticket(&ticket).await {
+                // An unrelated publisher can rotate the epoch. A renewed
+                // ticket must be current and the session stays pinned to its owner.
+                Ok(next)
+                    if ctx
+                        .thread_services
+                        .get()
+                        .is_some_and(|services| services.resolve(&next).is_none()) =>
+                {
+                    error("ticket_invalid", "Stale Thread publication")
+                }
                 Ok(next) => match policy.apply_reauth(next) {
                     Ok(ticket_exp) => Control::ReauthOk { ticket_exp },
                     Err(err) => error(err.code, &err.message),
@@ -458,7 +477,7 @@ async fn serve_session(
             reason = session => reason,
         }
     };
-    if let Some(withdrawal) = withdrawal {
+    if let Some(withdrawal) = &withdrawal {
         return tokio::select! {
             biased;
             _ = withdrawal.cancelled() => "publication_withdrawn".into(),

@@ -46,7 +46,7 @@ impl Drop for GuestEndpoint {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Publication {
-    binding: Option<super::ticket::ThreadBinding>,
+    run_id: Option<Uuid>,
     subject: String,
     targets: Vec<String>,
     agent_port: Option<u16>,
@@ -79,8 +79,8 @@ pub(super) fn published_port(target: &str) -> Option<u16> {
 }
 
 impl Publication {
-    pub(super) fn binding(&self) -> Option<&super::ticket::ThreadBinding> {
-        self.binding.as_ref()
+    pub(super) fn run_id(&self) -> Option<Uuid> {
+        self.run_id
     }
 
     pub(crate) fn subject(&self) -> &str {
@@ -137,7 +137,7 @@ impl Publication {
                 return reject(&mut stream, "refused", "Local service unavailable").await;
             };
             write_json(&mut stream, &Control::Opened).await?;
-            if self.binding.is_some() {
+            if self.run_id.is_some() {
                 // Context is output-only except for a single diagnostics selector.
                 let (mut input, mut output) = tokio::io::split(stream);
                 let (mut snapshots, mut selector) = local.split();
@@ -306,7 +306,7 @@ impl Node {
             let _owner = services.publish(&registration, &targets)?;
             write_json(
                 &mut control,
-                &json!({"runId":self.run_id,"threadId":self.dispatch().ok_or("Missing Thread assignment")?.chat_thread_id,"targets":targets}),
+                &json!({"runId":self.run_id,"threadId":services.dispatch.chat_thread_id,"targets":targets}),
             )
             .await
             .map_err(|_| "Publisher closed")?;
@@ -439,7 +439,7 @@ impl Node {
             });
             ctx.update_state(|s| s.endpoint_id = Some(identity.endpoint_id_hex()));
             let publication = Publication {
-                binding: None,
+                run_id: None,
                 subject,
                 targets: if registration.context {
                     vec!["svc:agent".into()]
@@ -525,6 +525,11 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|_| "HTTP client unavailable")?;
+    let services = if std::env::var("OKOU_THREAD_NODE").as_deref() == Ok("1") {
+        Some(Services::from_token(run_id, &token).ok_or("Missing Thread assignment")?)
+    } else {
+        None
+    };
     let node = Node {
         shutdown: CancellationToken::new(),
         client,
@@ -532,8 +537,7 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         token,
         run_id,
         iroh_relay_urls: Vec::new(),
-        services: (std::env::var("OKOU_THREAD_NODE").as_deref() == Ok("1"))
-            .then(|| Services::new(run_id)),
+        services,
     };
     let path = format!("/tmp/okou-node-{run_id}.sock");
     let listener = UnixListener::bind(&path).map_err(|_| "Cannot bind Run socket")?;
@@ -543,16 +547,16 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
     let mut stdin = tokio::io::stdin();
     let node = Arc::new(node);
     let mut clients = JoinSet::new();
-    let host = node.services.as_ref().map(|services| {
+    if let Some(services) = &node.services {
         let services = services.clone();
         let node = node.clone();
-        tokio::spawn(async move {
+        clients.spawn(async move {
             if let Err(message) = node.host_thread(services).await {
                 tracing::warn!(%message, "Thread host stopped");
                 node.shutdown.cancel();
             }
-        })
-    });
+        });
+    }
     let publisher = Arc::new(tokio::sync::Semaphore::new(32));
     loop {
         tokio::select! {
@@ -570,11 +574,8 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         }
     }
     node.shutdown.cancel();
-    // The Guest waits two seconds. A Run deletion also cascades all leases.
+    // The Guest waits two seconds. Run finalization clears any remaining transport.
     let _ = timeout(Duration::from_secs(1), async {
-        if let Some(host) = host {
-            let _ = host.await;
-        }
         while clients.join_next().await.is_some() {}
     })
     .await;
@@ -653,7 +654,7 @@ mod tests {
     async fn serve_reports_distinct_errors_for_draining_expired_and_refused_targets() {
         let missing_sock = format!("/tmp/okou-missing-{}.sock", Uuid::new_v4());
         let pub_ctx = Arc::new(Publication {
-            binding: None,
+            run_id: None,
             subject: "org_1:user_1".into(),
             targets: vec!["svc:agent".into()],
             agent_port: None,
@@ -711,7 +712,7 @@ mod tests {
         );
 
         let pub_no_port = Arc::new(Publication {
-            binding: None,
+            run_id: None,
             subject: "org_1:user_1".into(),
             targets: vec!["svc:agent".into()],
             agent_port: None,

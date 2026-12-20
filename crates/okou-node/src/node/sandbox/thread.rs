@@ -4,10 +4,10 @@ use crate::directories::DirectoryBrowser;
 use crate::node::{
     context::{NodeContext, NodeContextOptions, NodeKind},
     iroh::{
-        host::IrohHost,
+        host::{HostEvent, IrohHost},
         identity::{IrohIdentity, IrohTransportRegistration},
     },
-    ticket::{PublicKeySet, ThreadBinding, TicketClaims, TicketKeys, now_unix, parse_key_set},
+    ticket::{PublicKeySet, TicketClaims, TicketKeys, now_unix, parse_key_set},
 };
 use ably_subscriber::SubscribeConfig;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -15,12 +15,16 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+fn new_epoch() -> Value {
+    json!({"epoch": Uuid::new_v4().simple().to_string()})
+}
 
 struct Local {
     agent_port: Option<u16>,
@@ -29,8 +33,8 @@ struct Local {
 }
 
 pub(crate) struct Services {
-    run_id: Uuid,
-    subject: OnceLock<String>,
+    pub(super) dispatch: Dispatch,
+    subject: String,
     local: Mutex<HashMap<String, Arc<Local>>>,
     epoch: watch::Sender<Value>,
 }
@@ -50,12 +54,19 @@ impl Drop for Owner {
 }
 
 impl Services {
-    pub(super) fn new(run_id: Uuid) -> Arc<Self> {
-        Arc::new(Self {
-            run_id,
-            subject: OnceLock::new(),
-            local: Mutex::default(),
-            epoch: watch::channel(Value::Null).0,
+    // Only the proxy has the signature. The API verifies the assignment
+    // and returns its authenticated subject before the listener starts.
+    pub(super) fn from_token(run_id: Uuid, token: &str) -> Option<Arc<Self>> {
+        let payload = token.strip_prefix("vm0_sandbox_")?.split('.').nth(1)?;
+        let dispatch: Dispatch =
+            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
+        (dispatch.run_id == run_id).then(|| {
+            Arc::new(Self {
+                subject: format!("{}:{}", dispatch.org_id, dispatch.user_id),
+                dispatch,
+                local: Mutex::default(),
+                epoch: watch::channel(new_epoch()).0,
+            })
         })
     }
 
@@ -78,8 +89,7 @@ impl Services {
         }
         // Fence even unused tickets minted before this publication. No clocks,
         // service names or port inventory cross the presence boundary.
-        self.epoch
-            .send_replace(json!({"epoch": Uuid::new_v4().simple().to_string()}));
+        self.epoch.send_replace(new_epoch());
         Ok(Owner {
             services: self.clone(),
             local,
@@ -96,23 +106,20 @@ impl Services {
         let binding = claims.thread.as_ref()?;
         let entries = self.local.lock().ok()?;
         let local = entries.get(target)?;
-        if binding.run_id != self.run_id
+        if binding.run_id != self.dispatch.run_id
             || self.epoch.borrow().get("epoch")?.as_str()? != binding.epoch.simple().to_string()
         {
             return None;
         }
         Some((
             Publication {
-                binding: Some(ThreadBinding {
-                    run_id: self.run_id,
-                    epoch: binding.epoch,
-                }),
-                subject: self.subject.get()?.clone(),
+                run_id: Some(self.dispatch.run_id),
+                subject: self.subject.clone(),
                 targets: vec![target.clone()],
                 agent_port: local.agent_port,
                 context: local
                     .context
-                    .then(|| format!("/tmp/okou-context-{}.sock", self.run_id)),
+                    .then(|| format!("/tmp/okou-context-{}.sock", self.dispatch.run_id)),
                 endpoint_id: None,
                 transport_path: None,
             },
@@ -124,6 +131,8 @@ impl Services {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Dispatch {
+    org_id: String,
+    user_id: String,
     run_id: Uuid,
     pub(super) chat_thread_id: Uuid,
     node_assignment: Assignment,
@@ -150,15 +159,6 @@ struct Registered {
 }
 
 impl Node {
-    // The proxy retains the signature. These fields construct the proof only;
-    // registration verifies the signed assignment and returns the trusted subject.
-    pub(super) fn dispatch(&self) -> Option<Dispatch> {
-        let payload = self.token.strip_prefix("vm0_sandbox_")?.split('.').nth(1)?;
-        let claims: Dispatch =
-            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
-        (claims.run_id == self.run_id).then_some(claims)
-    }
-
     async fn v3<T: DeserializeOwned>(&self, route: &str, body: Value) -> Result<T, String> {
         self.client
             .post(format!("{}/api/node-tunnel/v3/{route}", self.base))
@@ -173,13 +173,72 @@ impl Node {
             .map_err(|_| format!("Invalid Thread {route} response"))
     }
 
+    async fn register(
+        &self,
+        services: &Services,
+        transport: &IrohTransportRegistration,
+    ) -> Result<Registered, String> {
+        let reply: Registered = self
+            .v3("register", json!({"irohTransport":transport}))
+            .await?;
+        if reply.run_id != self.run_id
+            || reply.node_id != services.dispatch.chat_thread_id
+            || reply.subject != services.subject
+            || reply.v3_channel.is_empty()
+            || reply.iroh_relays.is_empty()
+            || reply.iroh_relay_token.is_empty()
+        {
+            return Err("Wrong Thread registration".into());
+        }
+        Ok(reply)
+    }
+
+    async fn refresh(
+        &self,
+        host: &mut IrohHost,
+        services: &Services,
+        binding: &str,
+        mut published: IrohTransportRegistration,
+        mut current: Registered,
+    ) -> Result<(), String> {
+        loop {
+            let changed = host
+                .configure(
+                    &current.iroh_relays,
+                    Some(current.iroh_relay_token),
+                    Duration::from_secs(2),
+                )
+                .await?;
+            let mut event = if changed {
+                HostEvent::AddressChanged
+            } else {
+                host.next_event().await.ok_or("Thread endpoint stopped")?
+            };
+            loop {
+                let next = host.registration(binding);
+                if matches!(event, HostEvent::RefreshCredentials)
+                    || next.direct_addrs != published.direct_addrs
+                    || next.relay_urls != published.relay_urls
+                {
+                    published = next;
+                    break;
+                }
+                event = host.next_event().await.ok_or("Thread endpoint stopped")?;
+            }
+            let next = self.register(services, &published).await?;
+            if next.v3_channel != current.v3_channel {
+                return Err("Thread assignment changed".into());
+            }
+            current = next;
+        }
+    }
+
     pub(super) async fn host_thread(
         self: &Arc<Self>,
         services: Arc<Services>,
     ) -> Result<(), String> {
-        let dispatch = self.dispatch().ok_or("Missing Thread assignment")?;
-        let thread_id = dispatch.chat_thread_id;
-        let assignment = dispatch.node_assignment;
+        let thread_id = services.dispatch.chat_thread_id;
+        let assignment = &services.dispatch.node_assignment;
         let binding = format!(
             "thread:{thread_id}:{}:{}:{}",
             self.run_id, assignment.runner_id, assignment.heartbeat_generation
@@ -194,20 +253,8 @@ impl Node {
             direct_addrs: vec![],
             relay_urls: vec![],
         };
-        let run = async {
-            let registered: Registered = self
-                .v3("register", json!({"irohTransport":initial}))
-                .await?;
-            if registered.run_id != self.run_id
-                || registered.node_id != thread_id
-                || registered.subject.is_empty()
-            {
-                return Err("Wrong Thread assignment".into());
-            }
-            services
-                .subject
-                .set(registered.subject.clone())
-                .map_err(|_| "Already registered")?;
+        let start = async {
+            let registered = self.register(&services, &initial).await?;
             let ctx = NodeContext::new(NodeContextOptions {
                 kind: NodeKind::Sandbox,
                 desktop_version: None,
@@ -221,57 +268,32 @@ impl Node {
             ctx.thread_services
                 .set(services.clone())
                 .map_err(|_| "Already serving")?;
-            let mut host =
-                IrohHost::bind(identity, ctx.clone(), self.shutdown.child_token()).await?;
-            let serve = async {
-                let mut current = registered;
-                let channel = current.v3_channel.clone();
-                let refresh = async {
-                    loop {
-                        if current.run_id != self.run_id
-                            || current.node_id != thread_id
-                            || Some(&current.subject) != services.subject.get()
-                            || current.v3_channel != channel
-                            || current.iroh_relays.is_empty()
-                            || current.iroh_relay_token.is_empty()
-                        {
-                            return Err("Wrong Thread registration".to_string());
-                        }
-                        let changed = host
-                            .configure(
-                                &current.iroh_relays,
-                                Some(current.iroh_relay_token),
-                                Duration::from_secs(2),
-                            )
-                            .await?;
-                        if !changed && host.next_event().await.is_none() {
-                            return Err("Thread endpoint stopped".into());
-                        }
-                        current = self
-                            .v3(
-                                "register",
-                                json!({"irohTransport":host.registration(&binding)}),
-                            )
-                            .await?;
-                    }
-                };
-                tokio::select! {
-                    result = refresh => result,
-                    result = self.presence(channel.clone(),endpoint_id.clone(),services.epoch.subscribe()) => result,
-                    _ = self.shutdown.cancelled() => Ok(()),
-                }
-            };
-            let result = serve.await;
-            ctx.shutdown();
-            self.shutdown.cancel();
-            host.shutdown().await;
-            result
+            let host = IrohHost::bind(identity, ctx.clone(), self.shutdown.child_token()).await?;
+            Ok::<_, String>((registered, ctx, host))
         };
-        let result = run.await;
-        let _ = self
-            .v3::<Value>("unregister", json!({"endpointId":endpoint_id}))
-            .await;
-        result
+        let unregister = self.v3::<Value>("unregister", json!({"endpointId":endpoint_id}));
+        let (registered, ctx, mut host) = match start.await {
+            Ok(state) => state,
+            Err(error) => {
+                let _ = unregister.await;
+                return Err(error);
+            }
+        };
+        let presence = self.presence(
+            registered.v3_channel.clone(),
+            endpoint_id,
+            services.epoch.subscribe(),
+        );
+        let result = tokio::select! {
+            result = self.refresh(&mut host,&services,&binding, initial, registered) => result,
+            result = presence => result,
+            _ = self.shutdown.cancelled() => Ok(()),
+        };
+        ctx.shutdown();
+        self.shutdown.cancel();
+        // Start the exact withdrawal immediately, even when QUIC close drains slowly.
+        let (_, withdrawn) = tokio::join!(host.shutdown(), unregister);
+        result.and(withdrawn.map(|_| ()))
     }
 
     async fn presence(
@@ -298,3 +320,6 @@ impl Node {
         Err("Thread presence ended".into())
     }
 }
+
+#[cfg(test)]
+mod tests;
