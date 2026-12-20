@@ -14,4 +14,7 @@
     <string name="options_action_confirming">सबमिट हो रहा है…</string>
     <string name="options_action_read_failed">इस अनुरोध की जाँच नहीं हो सकी। आप फिर भी सबमिट कर सकते हैं।</string>
     <string name="options_action_write_failed">आपका चयन सबमिट नहीं हो सका। कृपया पुनः प्रयास करें।</string>
+    <string name="gmail_attachment_title">Gmail अटैचमेंट जोड़ें</string>
+    <string name="gmail_attachment_hint">सेव की हुई फ़ाइल चुनें और भेजने से पहले चैट में जाँचें।</string>
+    <string name="gmail_attachment_choose_file">फ़ाइल चुनें</string>
 </resources>
