@@ -65,6 +65,7 @@ import {
 } from "zod";
 
 import { requestValidationError } from "@okouai/api-contracts/contracts/errors";
+import { singleton } from "../../lib/singleton";
 import { onRejection, settleIncludingAbort } from "../utils";
 
 interface McpChatAccess {
@@ -244,6 +245,67 @@ function assertJsonRepresentable(type: string): void {
   }
 }
 
+// Only static contract descriptions live across requests. The SDK supplies
+// the target, and the converter consumes no other caller options.
+type SchemaDescriptions = Map<string, Record<string, unknown>>;
+const schemaDescriptions = singleton(() => {
+  return new WeakMap<ZodType, SchemaDescriptions>();
+});
+
+function freezeJson(value: unknown): void {
+  if (isJsonObject(value) || Array.isArray(value)) {
+    for (const child of Object.values(value)) {
+      freezeJson(child);
+    }
+    Object.freeze(value);
+  }
+}
+
+function describeSchema(
+  schema: ZodType,
+  io: "input" | "output",
+  target: string,
+): Record<string, unknown> {
+  const key = `${io}:${target}`;
+  const descriptions = schemaDescriptions();
+  const variants =
+    descriptions.get(schema) ?? new Map<string, Record<string, unknown>>();
+  const cached = variants.get(key);
+  if (cached) {
+    return cached;
+  }
+  const description = inlineJsonSchema(
+    toJSONSchema(schema, {
+      target,
+      io,
+      unrepresentable: "any",
+      override: ({ zodSchema, jsonSchema }) => {
+        assertJsonRepresentable(zodSchema._zod.def.type);
+        // Undefined has no JSON value: an optional undefined field must
+        // be absent, not advertised as an unconstrained property.
+        if (zodSchema._zod.def.type === "undefined") {
+          jsonSchema.not = {};
+        }
+        if (
+          io === "input" &&
+          ((zodSchema instanceof ZodNumber && zodSchema.def.coerce) ||
+            (zodSchema instanceof ZodPipe &&
+              zodSchema.in instanceof ZodNumber &&
+              zodSchema.in.def.coerce))
+        ) {
+          const normalized = toJSONSchema(zodSchema, { target, io: "output" });
+          delete normalized.$schema;
+          Object.assign(jsonSchema, normalized);
+        }
+      },
+    }),
+  );
+  freezeJson(description);
+  variants.set(key, description);
+  descriptions.set(schema, variants);
+  return description;
+}
+
 function inlineZodSchema<Schema extends ZodType>(
   schema: Schema,
 ): StandardSchemaWithJSON<zInput<Schema>, output<Schema>> {
@@ -259,49 +321,10 @@ function inlineZodSchema<Schema extends ZodType>(
       },
       jsonSchema: {
         input: (options) => {
-          return inlineJsonSchema(
-            toJSONSchema(schema, {
-              target: options.target,
-              io: "input",
-              unrepresentable: "any",
-              override: ({ zodSchema, jsonSchema }) => {
-                assertJsonRepresentable(zodSchema._zod.def.type);
-                // Undefined has no JSON value: an optional undefined field must
-                // be absent, not advertised as an unconstrained property.
-                if (zodSchema._zod.def.type === "undefined") {
-                  jsonSchema.not = {};
-                }
-                if (
-                  (zodSchema instanceof ZodNumber && zodSchema.def.coerce) ||
-                  (zodSchema instanceof ZodPipe &&
-                    zodSchema.in instanceof ZodNumber &&
-                    zodSchema.in.def.coerce)
-                ) {
-                  const normalized = toJSONSchema(zodSchema, {
-                    target: options.target,
-                    io: "output",
-                  });
-                  delete normalized.$schema;
-                  Object.assign(jsonSchema, normalized);
-                }
-              },
-            }),
-          );
+          return describeSchema(schema, "input", options.target);
         },
         output: (options) => {
-          return inlineJsonSchema(
-            toJSONSchema(schema, {
-              target: options.target,
-              io: "output",
-              unrepresentable: "any",
-              override: ({ zodSchema, jsonSchema }) => {
-                assertJsonRepresentable(zodSchema._zod.def.type);
-                if (zodSchema._zod.def.type === "undefined") {
-                  jsonSchema.not = {};
-                }
-              },
-            }),
-          );
+          return describeSchema(schema, "output", options.target);
         },
       },
     },
@@ -324,13 +347,13 @@ function uncheckedInputSchema<Input extends Record<string, unknown>>(
             // Web URL-query coercion normalizes values before validation.
             // Advertise those JSON values, including paired-cursor constraints;
             // the original Web Zod schema still handles every invocation.
-            ...inlineZodSchema(schema)["~standard"].jsonSchema.input(options),
+            ...describeSchema(schema, "input", options.target),
             type: "object",
           };
         },
         output: (options) => {
           return {
-            ...inlineZodSchema(schema)["~standard"].jsonSchema.output(options),
+            ...describeSchema(schema, "output", options.target),
             type: "object",
           };
         },
@@ -392,18 +415,24 @@ async function requestWebApi(
   return await access.requestWebApi(request, signal);
 }
 
-interface WebToolConfig<InputSchema extends ZodType<Record<string, unknown>>> {
+interface WebToolSchemas<InputSchema extends ZodType<Record<string, unknown>>> {
+  readonly inputSchema: InputSchema;
+  readonly outputSchema?: ZodType<Record<string, unknown>>;
+}
+
+type WebToolConfig<InputSchema extends ZodType<Record<string, unknown>>> = {
   readonly name: string;
   readonly requiredScopes: readonly string[];
   readonly description: string;
-  readonly inputSchema: InputSchema;
-  readonly outputSchema?: ZodType<Record<string, unknown>>;
   readonly annotations: ToolAnnotations;
   readonly operation: (
     input: output<InputSchema>,
     signal: AbortSignal,
   ) => Promise<Response | CallToolResult>;
-}
+} & (
+  | WebToolSchemas<InputSchema>
+  | { readonly schemas: () => WebToolSchemas<InputSchema> }
+);
 
 function registerWebTool<InputSchema extends ZodType<Record<string, unknown>>>(
   server: McpServer,
@@ -411,15 +440,7 @@ function registerWebTool<InputSchema extends ZodType<Record<string, unknown>>>(
   config: WebToolConfig<InputSchema>,
   requestSignal: AbortSignal,
 ): void {
-  const {
-    name,
-    requiredScopes,
-    description,
-    inputSchema,
-    outputSchema,
-    annotations,
-    operation,
-  } = config;
+  const { name, requiredScopes, description, annotations, operation } = config;
   if (
     !requiredScopes.every((scope) => {
       return access.scopes.includes(scope);
@@ -427,6 +448,8 @@ function registerWebTool<InputSchema extends ZodType<Record<string, unknown>>>(
   ) {
     return;
   }
+  const { inputSchema, outputSchema } =
+    "schemas" in config ? config.schemas() : config;
   server.registerTool(
     name,
     {
@@ -591,6 +614,19 @@ function registerInputStatusTool(
   );
 }
 
+const listProjectThreadsSchemas = singleton(() => {
+  return {
+    inputSchema: projectsContract.threads.query
+      .extend({
+        projectId: projectsContract.threads.pathParams.shape.id,
+      })
+      .strict(),
+    outputSchema: projectsContract.threads.responses[200].extend({
+      threads: array(mcpChatThreadSchema),
+    }),
+  };
+});
+
 function registerProjectTools(
   server: McpServer,
   access: McpChatAccess,
@@ -620,14 +656,7 @@ function registerProjectTools(
       requiredScopes: ["okou:project:read"],
       description:
         "List Chats currently in your Project. Pass nextAfter as after to read the next page.",
-      inputSchema: projectsContract.threads.query
-        .extend({
-          projectId: projectsContract.threads.pathParams.shape.id,
-        })
-        .strict(),
-      outputSchema: projectsContract.threads.responses[200].extend({
-        threads: array(mcpChatThreadSchema),
-      }),
+      schemas: listProjectThreadsSchemas,
       annotations: readAnnotations,
       operation: async ({ projectId, ...query }, signal) => {
         const response = await requestWebApi(
@@ -960,6 +989,17 @@ function registerMutationTools(
   );
 }
 
+const createChatThreadSchemas = singleton(() => {
+  return {
+    inputSchema: chatThreadsContract.create.body
+      .pick({ clientThreadId: true, title: true, projectId: true })
+      .required({ clientThreadId: true }),
+    outputSchema: object({
+      threadId: mcpSendChatMessageOutputSchema.shape.threadId,
+    }),
+  };
+});
+
 function registerDeviceChatTools(
   server: McpServer,
   access: McpChatAccess,
@@ -973,12 +1013,7 @@ function registerDeviceChatTools(
       requiredScopes: ["okou:chat:send"],
       description:
         "Create an empty Chat. Reuse clientThreadId to recover the same thread after a lost response.",
-      inputSchema: chatThreadsContract.create.body
-        .pick({ clientThreadId: true, title: true, projectId: true })
-        .required({ clientThreadId: true }),
-      outputSchema: object({
-        threadId: mcpSendChatMessageOutputSchema.shape.threadId,
-      }),
+      schemas: createChatThreadSchemas,
       annotations: writeAnnotations,
       operation: async (input, signal) => {
         const response = await requestWebApi(
@@ -1023,6 +1058,32 @@ function registerDeviceChatTools(
   registerDeviceVoiceTools(server, access, requestSignal);
 }
 
+const prepareVoiceUploadSchemas = singleton(() => {
+  return {
+    inputSchema: uploadsContract.preparePrivate.body
+      .pick({ filename: true, size: true })
+      .extend({ contentType: deviceVoiceContentTypeSchema.optional() })
+      .strict(),
+    outputSchema: directUploadResponseSchema.extend({
+      supportedContentTypes: array(deviceVoiceContentTypeSchema),
+    }),
+  };
+});
+
+const completeVoiceUploadSchemas = singleton(() => {
+  return {
+    inputSchema: uploadsContract.complete.body.pick({ id: true }).strict(),
+    outputSchema: uploadsContract.complete.responses[200],
+  };
+});
+
+const getVoicePlaybackUrlSchemas = singleton(() => {
+  return {
+    inputSchema: transcribeContract.playback.pathParams.strict(),
+    outputSchema: transcribeContract.playback.responses[200],
+  };
+});
+
 function registerDeviceVoiceTools(
   server: McpServer,
   access: McpChatAccess,
@@ -1036,13 +1097,7 @@ function registerDeviceVoiceTools(
       requiredScopes: ["okou:chat:send"],
       description:
         "Prepare a private WAV or FLAC upload. Omitting contentType selects WAV. PUT the audio to uploadUrl with uploadHeaders, then call complete_voice_upload with the returned id.",
-      inputSchema: uploadsContract.preparePrivate.body
-        .pick({ filename: true, size: true })
-        .extend({ contentType: deviceVoiceContentTypeSchema.optional() })
-        .strict(),
-      outputSchema: directUploadResponseSchema.extend({
-        supportedContentTypes: array(deviceVoiceContentTypeSchema),
-      }),
+      schemas: prepareVoiceUploadSchemas,
       annotations: writeAnnotations,
       operation: async (input, signal) => {
         const response = await requestWebApi(
@@ -1070,8 +1125,7 @@ function registerDeviceVoiceTools(
       requiredScopes: ["okou:chat:send"],
       description:
         "Complete an owned WAV or FLAC upload after its PUT succeeds. Use the returned id as a voice clip fileId in send_chat_message.",
-      inputSchema: uploadsContract.complete.body.pick({ id: true }).strict(),
-      outputSchema: uploadsContract.complete.responses[200],
+      schemas: completeVoiceUploadSchemas,
       annotations: writeAnnotations,
       operation: (input, signal) => {
         return requestWebApi(
@@ -1092,8 +1146,7 @@ function registerDeviceVoiceTools(
       requiredScopes: ["okou:chat:read"],
       description:
         "Get a temporary playback URL for an owned WAV or FLAC voice clip.",
-      inputSchema: transcribeContract.playback.pathParams.strict(),
-      outputSchema: transcribeContract.playback.responses[200],
+      schemas: getVoicePlaybackUrlSchemas,
       annotations: readAnnotations,
       operation: (input, signal) => {
         return requestWebApi(
