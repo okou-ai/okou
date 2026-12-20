@@ -110,4 +110,27 @@
         <item quantity="one">%d Mitglied</item>
         <item quantity="other">%d Mitglieder</item>
     </plurals>
+    <string name="computer_viewer_terminal">Remote-Terminal</string>
+    <string name="computer_viewer_connecting">Verbindung wird hergestellt…</string>
+    <string name="computer_viewer_disconnected">Verbindung getrennt</string>
+    <string name="computer_viewer_reconnect">Erneut verbinden</string>
+    <string name="computer_viewer_denied">Du hast keinen Zugriff auf diese Sitzung.</string>
+    <string name="computer_viewer_unsupported">Dieses Gerät unterstützt diese Sitzung nicht.</string>
+    <string name="computer_viewer_offline">Dieser Computer ist offline.</string>
+    <string name="computer_viewer_watching">Nur ansehen</string>
+    <string name="computer_viewer_control">Steuerung aktiv</string>
+    <string name="computer_viewer_take">Steuerung übernehmen</string>
+    <string name="computer_viewer_sessions">Terminalsitzungen</string>
+    <string name="computer_viewer_new">Neues Terminal</string>
+    <string name="computer_viewer_end">Terminal beenden</string>
+    <string name="computer_viewer_end_title">%1$s beenden?</string>
+    <string name="computer_viewer_end_body">Laufende Befehle werden für alle Benutzer dieses Terminals beendet.</string>
+    <string name="computer_viewer_shell">Terminal %1$d</string>
+    <string name="computer_viewer_missing">Dieses Terminal ist nicht verfügbar.</string>
+    <string name="computer_viewer_fullscreen">Vollbild</string>
+    <string name="computer_viewer_exit_fullscreen">Vollbild verlassen</string>
+    <string name="computer_viewer_fit">An Bildschirm anpassen</string>
+    <string name="computer_viewer_keyboard">Tastatur</string>
+    <string name="computer_viewer_touchpad">Touchpad</string>
+    <string name="computer_viewer_touchpad_help">Zum Klicken tippen, für Rechtsklick gedrückt halten, mit zwei Fingern scrollen.</string>
 </resources>

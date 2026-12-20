@@ -107,4 +107,27 @@
     <plurals name="computers_sharing_members_count">
         <item quantity="other">%d 人のメンバー</item>
     </plurals>
+    <string name="computer_viewer_terminal">リモートターミナル</string>
+    <string name="computer_viewer_connecting">接続中…</string>
+    <string name="computer_viewer_disconnected">接続が切れました</string>
+    <string name="computer_viewer_reconnect">再接続</string>
+    <string name="computer_viewer_denied">このセッションへのアクセス権がありません。</string>
+    <string name="computer_viewer_unsupported">このデバイスではこの種類のセッションを開けません。</string>
+    <string name="computer_viewer_offline">このコンピュータはオフラインです。</string>
+    <string name="computer_viewer_watching">表示のみ</string>
+    <string name="computer_viewer_control">操作中</string>
+    <string name="computer_viewer_take">操作権を取得</string>
+    <string name="computer_viewer_sessions">ターミナルセッション</string>
+    <string name="computer_viewer_new">新規ターミナル</string>
+    <string name="computer_viewer_end">ターミナルを終了</string>
+    <string name="computer_viewer_end_title">「%1$s」を終了しますか？</string>
+    <string name="computer_viewer_end_body">このターミナルを使用しているすべてのユーザーの実行中のコマンドが停止します。</string>
+    <string name="computer_viewer_shell">ターミナル %1$d</string>
+    <string name="computer_viewer_missing">このターミナルは使用できません。</string>
+    <string name="computer_viewer_fullscreen">全画面表示</string>
+    <string name="computer_viewer_exit_fullscreen">全画面表示を終了</string>
+    <string name="computer_viewer_fit">画面に合わせる</string>
+    <string name="computer_viewer_keyboard">キーボード</string>
+    <string name="computer_viewer_touchpad">タッチパッド</string>
+    <string name="computer_viewer_touchpad_help">タップでクリック、長押しで右クリック、2 本指でスクロールできます。</string>
 </resources>

@@ -2,6 +2,9 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:kotlin
 package ai.okou.android.api.generated.remotedevices
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -11,8 +14,28 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.QueryMap
 
 interface RemoteDevicesApi {
+    @POST("/api/node-tunnel/v3/connect")
+    suspend fun `connectComputerWire`(
+        @Header("Authorization") token: String,
+        @Body body: ConnectComputerRequest,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<ComputerConnection>
+
+    @POST("/api/node-tunnel/v3/authorize-stream")
+    suspend fun `authorizeComputerStream`(
+        @Header("Authorization") token: String,
+        @Body body: ComputerStreamRequest,
+    ): Response<ComputerStreamGrant>
+
+    @POST("/api/node-tunnel/pair-stream")
+    suspend fun `pairComputerStream`(
+        @Header("Authorization") token: String,
+        @Body body: PairComputerStreamRequest,
+    ): Response<ComputerStreamPair>
+
     @GET("/api/remote-devices/directory")
     suspend fun `remoteDeviceDirectory`(
         @Header("Authorization") token: String,
@@ -75,4 +98,34 @@ interface RemoteDevicesApi {
         @Header("Authorization") token: String,
         @Path("hostId") `pathHostId`: String,
     ): Response<ComputerUseHostStatus>
+}
+
+suspend fun RemoteDevicesApi.`connectComputer`(
+    token: String,
+    body: ConnectComputerRequest,
+    query: ConnectComputerQuery,
+): Response<ComputerConnection> = `connectComputerWire`(token, body, query.toQueryParameters())
+
+fun ConnectComputerQuery.toQueryParameters(): Map<String, String> {
+    val value = Json.encodeToJsonElement(ConnectComputerQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("service", "renewEndpoint") } &&
+                    value["service"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content in setOf("control", "network"))
+                    } &&
+                    (!value.containsKey("renewEndpoint") ||
+                        value["renewEndpoint"].let { field ->
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                Regex("^[0-9a-f]{64}\$").containsMatchIn(field.content))
+                        })),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid ConnectComputerQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

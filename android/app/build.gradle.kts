@@ -102,6 +102,13 @@ val gitCommitSha =
         }
 
 android {
+    // The shared iroh JVM bindings also ship desktop binaries. Android loads the AAR's JNI libs.
+    packaging.resources.excludes +=
+        setOf(
+            "darwin-*/libiroh_ffi.dylib",
+            "linux-*/libiroh_ffi.so",
+            "win32-*/iroh_ffi.dll",
+        )
     namespace = "ai.okou.android"
     compileSdk = 37
     compileSdkMinor = 2
@@ -613,6 +620,7 @@ dependencies {
     testImplementation(libs.lifecycle.runtime.testing)
     debugImplementation(libs.compose.ui.test.manifest)
     androidTestImplementation(testFixtures(project(":core:network")))
+    if (captureScenarioDir != null) androidTestImplementation(libs.iroh.android)
     androidTestImplementation(libs.androidx.pdf.document.service)
     androidTestImplementation(libs.test.core.ktx)
     androidTestImplementation(libs.test.ext.junit)

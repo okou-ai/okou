@@ -320,6 +320,20 @@ class LicenseCatalogTest(unittest.TestCase):
                     [Module("example:blocked:1", None, [], [pom(license_name)])]
                 )
 
+    def test_remote_native_libraries_elect_only_explicit_apache_alternatives(self):
+        metadata = generator["module_metadata"]
+        for coordinate, licenses in generator["APACHE_ALTERNATIVES"].items():
+            declaration = replace(pom(), licenses=sorted(licenses))
+            module = Module(coordinate, None, [], [declaration])
+            self.assertEqual(["Apache-2.0"], metadata(module, set()).licenses)
+        jna = Module("net.java.dev.jna:jna:5.15.0", None, [], [pom("LGPL-2.1-or-later")])
+        with self.assertRaisesRegex(ValueError, "unapproved license"):
+            metadata(jna, set())
+        native = Module("org.connectbot:termlib:0.4.0", None, [], [pom("Apache-2.0")])
+        (self.licenses / "libvterm.txt").write_text("Terminal terms.", encoding="utf-8")
+        attribution = LicenseCatalog(self.licenses, self.bundled).attribution(native, ["Apache-2.0"])
+        self.assertEqual(["Apache-2.0", "MIT"], [item[0] for item in attribution.licenses])
+
     def test_namespaced_pom_inherits_license_properties_authors_and_website(self):
         child = read_maven_pom(b"""<project xmlns="http://maven.apache.org/POM/4.0.0">
           <name>Library ${project.version}</name>

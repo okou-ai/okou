@@ -1,0 +1,113 @@
+package ai.okou.android.remotedevices
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+internal class TerminalSessionTest {
+    private val empty = json("""{"type":"list","ids":[]}""")
+    private val shells =
+        json("""{"type":"list","ids":["first","second"],"titles":{"second":"build"}}""")
+    private val snapshot = json("""{"type":"snapshot","id":"second","cols":80,"rows":24}""")
+    private val control = json("""{"type":"control","control":true}""")
+    private val watch = json("""{"type":"control","control":false}""")
+
+    private suspend fun TerminalSession.next() =
+        WireFixture().let {
+            writeNext(it)
+            if (it.sent.isEmpty()) null else WireFixture(it.sent).readFrame()
+        }
+
+    @Test
+    fun onlyFirstEntryCreatesWhenEmptyAndNeverReplaysUncertainCreate() = runTest {
+        val session = TerminalSession(null, true)
+        session.receive(empty)
+        assertEquals("create", session.next()?.string("type"))
+        session.receive(json("""{"type":"unavailable"}"""))
+        assertEquals("list", session.next()?.string("type"))
+        session.receive(empty)
+        assertFalse(session.state.value.pending)
+        assertTrue(session.state.value.unavailable)
+        val reconnected = TerminalSession(null, false)
+        reconnected.receive(empty)
+        assertFalse(reconnected.state.value.pending)
+        reconnected.receive(shells)
+        assertEquals("build", reconnected.state.value.shells?.last()?.title)
+    }
+
+    @Test
+    fun explicitSelectionForMultipleShellsAndReattachPreviousOnReconnect() = runTest {
+        val selection = TerminalSession(null, true)
+        selection.receive(shells)
+        assertFalse(selection.state.value.pending)
+        selection.attach("first")
+        assertEquals(json("""{"type":"attach","id":"first"}"""), selection.next())
+        val reconnect = TerminalSession("second", false)
+        reconnect.receive(shells)
+        assertEquals(json("""{"type":"attach","id":"second"}"""), reconnect.next())
+        val missing = TerminalSession("gone", false)
+        missing.receive(json("""{"type":"list","ids":["first"]}"""))
+        assertFalse(missing.state.value.pending)
+    }
+
+    @Test
+    fun watcherCannotWriteAndQueuedInputExpiresWhenControlMoves() = runTest {
+        val session = TerminalSession(null, true)
+        session.receive(json("""{"type":"list","ids":["second"]}"""))
+        assertEquals("attach", session.next()?.string("type"))
+        session.receive(snapshot)
+        assertEquals("list", session.next()?.string("type"))
+        val screen = checkNotNull(session.state.value.screen)
+        session.receive(watch)
+        session.input(screen, "ignored")
+        session.resize(screen, 50, 120)
+        session.take()
+        assertEquals(json("""{"type":"take","id":"second"}"""), session.next())
+        session.receive(control)
+        session.input(screen, "stale")
+        session.receive(watch)
+        session.receive(control)
+        assertNull(session.next())
+        session.input(screen, "ls\r")
+        assertEquals(json("""{"type":"input","id":"second","data":"ls\r"}"""), session.next())
+        session.resize(screen, 500, 800)
+        assertEquals(
+            json("""{"type":"resize","id":"second","rows":160,"cols":400}"""),
+            session.next(),
+        )
+        session.receive(snapshot)
+        session.receive(control)
+        session.input(screen, "old emulator")
+        session.end("old")
+        session.end("second")
+        assertEquals(json("""{"type":"end","id":"second"}"""), session.next())
+        session.receive(json("""{"type":"ended","id":"second"}"""))
+        assertNull(session.state.value.screen)
+        assertNull(session.state.value.control)
+    }
+
+    @Test
+    fun sizeBoundsAndLargeUnicodePastePreserveCommandAndFrameBoundaries() = runTest {
+        val session = TerminalSession(null, true)
+        session.receive(snapshot)
+        assertEquals("list", session.next()?.string("type"))
+        session.receive(control)
+        val data = "\u0001".repeat(8191) + "😀\r"
+        session.input(checkNotNull(session.state.value.screen), data)
+        assertEquals(
+            data,
+            checkNotNull(session.next()).string("data") +
+                checkNotNull(session.next()).string("data"),
+        )
+        assertTrue(
+            runCatching { session.receive(json("""{"type":"size","cols":400,"rows":161}""")) }
+                .isFailure,
+        )
+        session.receive(json("""{"type":"detached"}"""))
+        assertNull(session.state.value.screen)
+        assertFalse(session.state.value.pending)
+    }
+}

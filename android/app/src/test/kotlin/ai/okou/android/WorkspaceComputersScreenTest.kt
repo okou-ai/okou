@@ -29,7 +29,9 @@ import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.computerRowKey
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -38,6 +40,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -50,6 +53,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
 import java.io.IOException
 import java.util.Locale
 import kotlin.math.abs
@@ -339,6 +343,74 @@ class WorkspaceComputersScreenTest {
         compose.onNodeWithTag("computer-sharing-row").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("computer-rename-row").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("computer-delete-row").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h700dp")
+    fun sessionButtonsWrapOnNarrowDetailAndRequirePresenceForTheirOwnHost() {
+        val device =
+            ownedDevice()
+                .copy(
+                    supportsTunnelV3 = true,
+                    serviceSessions = true,
+                    accessAllowed = false,
+                    connections =
+                        listOf(
+                            RemoteDeviceConnectionInfo(
+                                "shell",
+                                "Shell",
+                                null,
+                                supportsTerminal = true,
+                            ),
+                            RemoteDeviceConnectionInfo(
+                                "screen",
+                                "Screen",
+                                null,
+                                supportsRemoteDesktop = true,
+                            ),
+                        ),
+                )
+        val service =
+            StubDirectoryService(
+                devices = listOf(device),
+                hostPresenceHandler = { host ->
+                    RemoteDeviceHostPresence(
+                        if (host == "shell") RemoteDeviceHostLiveState.Online
+                        else RemoteDeviceHostLiveState.Offline,
+                    )
+                },
+            )
+        val model = buildModel(service)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 1.35f),
+            ) {
+                OkouTheme(false) {
+                    WorkspaceHubStandalone(
+                        initialType = WorkspaceSearchType.Computers,
+                        computers = model,
+                        initialComputerId = device.id,
+                        currentUserId = "user-1",
+                    )
+                }
+            }
+        }
+        val desktop =
+            compose.onNodeWithText("Remote desktop").assertIsDisplayed().assertIsNotEnabled()
+        val terminal =
+            compose.onNodeWithText("Remote terminal").assertIsDisplayed().assertIsEnabled()
+        assertTrue(
+            terminal.getUnclippedBoundsInRoot().top >= desktop.getUnclippedBoundsInRoot().bottom,
+        )
+        terminal.performClick()
+        // A directory without a session backend keeps failed connection recovery in the viewer.
+        compose.onNodeWithText("Reconnect").assertIsDisplayed()
+        compose
+            .onNode(hasAnyAncestor(isDialog()) and hasText("Remote terminal"))
+            .assertIsDisplayed()
+        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("Reconnect").assertDoesNotExist()
+        terminal.assertIsDisplayed()
     }
 
     @Test

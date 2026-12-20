@@ -1,0 +1,64 @@
+package ai.okou.android.remotedevices
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+internal class DesktopWireTest {
+    @Test
+    fun videoNegotiatesOnlySupportedCodecsAndDoesNotAcknowledgeAnEncodedPicture() = runTest {
+        val prefix = "OKS2".encodeToByteArray()
+        val display = byteArrayOf(7, -128, 4, 56, 2, 1)
+        val probe = byteArrayOf(0, 0, 0, 0, 0)
+        val key = byteArrayOf(1, 0, 0, 0, 4, 0, 0, 0, 1)
+        val channel = WireFixture(prefix + display + probe + key)
+        assertEquals(DisplaySpec(1920, 1080, Hevc), channel.negotiateDesktop(Avc or Hevc))
+        assertArrayEquals(byteArrayOf(11, 0, 0, 0, 0), channel.sent)
+        var acks = 0
+        val frame = channel.readVideoFrame { acks++ }
+        assertTrue(frame.key)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 1), frame.bytes)
+        assertEquals(1, acks)
+        assertTrue(runCatching { WireFixture(prefix + display).negotiateDesktop(Avc) }.isFailure)
+        val invalid = WireFixture(byteArrayOf(2, 1, 0, 0, 1))
+        assertTrue(runCatching { invalid.readVideoFrame {} }.exceptionOrNull() is SessionException)
+    }
+
+    @Test
+    fun viewOnlyInvalidatesQueuedInputButKeepsDecoderAcknowledgements() = runTest {
+        val input = DesktopInput(DisplaySpec(1280, 720, Avc), true)
+        val wire = WireFixture()
+        input.text("a")
+        input.setControl(false)
+        input.tap(0, 0, false)
+        input.scroll(3, 8)
+        input.acknowledge()
+        input.setControl(true)
+        repeat(2) { input.writeNext(wire) }
+        assertArrayEquals(byteArrayOf(0), wire.sent)
+        input.text("中")
+        input.writeNext(wire)
+        assertArrayEquals(byteArrayOf(0, 2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45), wire.sent)
+    }
+
+    @Test
+    fun clickReleasesAtClampedPositionAndWheelMatchesHostFeature() = runTest {
+        val display = DisplaySpec(300, 200, Avc)
+        val input = DesktopInput(display, true)
+        val wire = WireFixture()
+        input.tap(400, -2, true)
+        input.scroll(-2, 3)
+        repeat(2) { input.writeNext(wire) }
+        assertArrayEquals(
+            byteArrayOf(3, 4, 1, 43, 0, 0, 3, 0, 1, 43, 0, 0, 5, 1, 43, 0, 0, -1, -2, 0, 3),
+            wire.sent,
+        )
+        val linux = DesktopInput(display, false)
+        val wheel = WireFixture()
+        linux.scroll(0, -3)
+        linux.writeNext(wheel)
+        assertArrayEquals(byteArrayOf(3, 8, 0, -106, 0, 100, 3, 0, 0, -106, 0, 100), wheel.sent)
+    }
+}

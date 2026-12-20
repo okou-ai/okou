@@ -15,6 +15,102 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
+data class ConnectComputerRequestBridge(
+    val `hostId`: String,
+    val `nonce`: String,
+    val `signature`: String,
+    val `challenge`: String,
+)
+
+@Serializable
+enum class ConnectComputerRequestServicesItem {
+    @SerialName("svc:resources") SVC_RESOURCES,
+    @SerialName("svc:meta") SVC_META,
+    @SerialName("svc:fs") SVC_FS,
+    @SerialName("svc:exec") SVC_EXEC,
+    @SerialName("tcp") TCP,
+}
+
+@Serializable
+data class ConnectComputerRequest(
+    val `bridge`: ConnectComputerRequestBridge? = null,
+    val `connectionId`: String,
+    val `services`: List<ConnectComputerRequestServicesItem>,
+)
+
+@Serializable
+enum class ComputerConnectionService {
+    @SerialName("control") CONTROL,
+    @SerialName("network") NETWORK,
+}
+
+@Serializable
+data class ComputerConnectionTarget(
+    val `nodeId`: String,
+    val `endpointId`: String,
+    val `relayUrls`: List<String>,
+    val `relayRegions`: Map<String, String>? = null,
+    val `relayToken`: String? = null,
+    val `directAddrs`: List<String>,
+)
+
+@Serializable
+data class ComputerConnection(
+    val `bridgeNonce`: String? = null,
+    val `service`: ComputerConnectionService,
+    val `ticket`: String,
+    val `ticketExp`: Long,
+    val `target`: ComputerConnectionTarget,
+    val `managed`: CanonicalTrue? = null,
+    val `threadId`: String? = null,
+    val `threadTitle`: String? = null,
+)
+
+@Serializable
+enum class ComputerStreamRequestOperation {
+    @SerialName("terminal") TERMINAL,
+    @SerialName("desktop") DESKTOP,
+}
+
+@Serializable
+data class ComputerStreamRequest(
+    val `connectionId`: String,
+    val `sessionId`: String,
+    val `operation`: ComputerStreamRequestOperation,
+)
+
+@Serializable
+data class ComputerStreamGrant(
+    val `id`: String,
+    val `ticket`: String,
+)
+
+@Serializable
+enum class PairComputerStreamRequestOperation {
+    @SerialName("terminal") TERMINAL,
+    @SerialName("desktop") DESKTOP,
+}
+
+@Serializable
+enum class PairComputerStreamRequestTransport {
+    @SerialName("iroh") IROH,
+}
+
+@Serializable
+data class PairComputerStreamRequest(
+    val `connectionId`: String,
+    val `sessionId`: String,
+    val `operation`: PairComputerStreamRequestOperation,
+    val `transport`: PairComputerStreamRequestTransport,
+)
+
+@Serializable
+data class ComputerStreamPair(
+    val `pairId`: String,
+    val `pairingKey`: String,
+)
+
+@Serializable
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
 }
@@ -594,4 +690,16 @@ data class ComputerUseHostStatus(
     val `osVersion`: String,
     val `status`: ComputerUseHostStatusStatus,
     val `lastSeenAt`: String,
+)
+
+@Serializable
+enum class ConnectComputerQueryService {
+    @SerialName("control") CONTROL,
+    @SerialName("network") NETWORK,
+}
+
+@Serializable
+data class ConnectComputerQuery(
+    val `service`: ConnectComputerQueryService,
+    val `renewEndpoint`: String? = null,
 )

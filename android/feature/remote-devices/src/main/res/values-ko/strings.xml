@@ -107,4 +107,27 @@
     <plurals name="computers_sharing_members_count">
         <item quantity="other">멤버 %d명</item>
     </plurals>
+    <string name="computer_viewer_terminal">원격 터미널</string>
+    <string name="computer_viewer_connecting">연결 중…</string>
+    <string name="computer_viewer_disconnected">연결 끊김</string>
+    <string name="computer_viewer_reconnect">다시 연결</string>
+    <string name="computer_viewer_denied">이 세션에 액세스할 권한이 없습니다.</string>
+    <string name="computer_viewer_unsupported">이 기기에서는 이 유형의 세션을 열 수 없습니다.</string>
+    <string name="computer_viewer_offline">이 컴퓨터가 오프라인 상태입니다.</string>
+    <string name="computer_viewer_watching">보기 전용</string>
+    <string name="computer_viewer_control">제어 중</string>
+    <string name="computer_viewer_take">제어권 가져오기</string>
+    <string name="computer_viewer_sessions">터미널 세션</string>
+    <string name="computer_viewer_new">새 터미널</string>
+    <string name="computer_viewer_end">터미널 종료</string>
+    <string name="computer_viewer_end_title">%1$s 종료할까요?</string>
+    <string name="computer_viewer_end_body">이 터미널을 사용하는 모든 사용자의 실행 중인 명령이 중지됩니다.</string>
+    <string name="computer_viewer_shell">터미널 %1$d</string>
+    <string name="computer_viewer_missing">이 터미널을 사용할 수 없습니다.</string>
+    <string name="computer_viewer_fullscreen">전체 화면</string>
+    <string name="computer_viewer_exit_fullscreen">전체 화면 종료</string>
+    <string name="computer_viewer_fit">화면에 맞추기</string>
+    <string name="computer_viewer_keyboard">키보드</string>
+    <string name="computer_viewer_touchpad">터치패드</string>
+    <string name="computer_viewer_touchpad_help">탭하여 클릭하고 길게 눌러 오른쪽 클릭하거나 두 손가락으로 스크롤하세요.</string>
 </resources>

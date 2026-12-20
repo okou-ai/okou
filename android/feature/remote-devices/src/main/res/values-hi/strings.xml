@@ -110,4 +110,27 @@
         <item quantity="one">%d सदस्य</item>
         <item quantity="other">%d सदस्य</item>
     </plurals>
+    <string name="computer_viewer_terminal">रिमोट टर्मिनल</string>
+    <string name="computer_viewer_connecting">कनेक्ट हो रहा है…</string>
+    <string name="computer_viewer_disconnected">कनेक्शन टूट गया</string>
+    <string name="computer_viewer_reconnect">फिर से कनेक्ट करें</string>
+    <string name="computer_viewer_denied">आपके पास इस सत्र का ऐक्सेस नहीं है।</string>
+    <string name="computer_viewer_unsupported">इस डिवाइस पर इस तरह का सत्र नहीं खुल सकता।</string>
+    <string name="computer_viewer_offline">यह कंप्यूटर ऑफ़लाइन है।</string>
+    <string name="computer_viewer_watching">सिर्फ़ देखें</string>
+    <string name="computer_viewer_control">नियंत्रण आपके पास है</string>
+    <string name="computer_viewer_take">नियंत्रण लें</string>
+    <string name="computer_viewer_sessions">टर्मिनल सत्र</string>
+    <string name="computer_viewer_new">नया टर्मिनल</string>
+    <string name="computer_viewer_end">टर्मिनल बंद करें</string>
+    <string name="computer_viewer_end_title">%1$s बंद करें?</string>
+    <string name="computer_viewer_end_body">इस टर्मिनल के सभी उपयोगकर्ताओं के लिए चल रहे कमांड रुक जाएंगे।</string>
+    <string name="computer_viewer_shell">टर्मिनल %1$d</string>
+    <string name="computer_viewer_missing">यह टर्मिनल उपलब्ध नहीं है।</string>
+    <string name="computer_viewer_fullscreen">फ़ुल स्क्रीन</string>
+    <string name="computer_viewer_exit_fullscreen">फ़ुल स्क्रीन से बाहर निकलें</string>
+    <string name="computer_viewer_fit">स्क्रीन के हिसाब से फ़िट करें</string>
+    <string name="computer_viewer_keyboard">कीबोर्ड</string>
+    <string name="computer_viewer_touchpad">टचपैड</string>
+    <string name="computer_viewer_touchpad_help">क्लिक करने के लिए टैप करें, राइट क्लिक के लिए दबाकर रखें या दो उंगलियों से स्क्रोल करें।</string>
 </resources>

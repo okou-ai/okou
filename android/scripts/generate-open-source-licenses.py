@@ -16,6 +16,13 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 ANDROID_SDK = "Android-SDK"
+# These releases expressly offer Apache 2.0 as an alternative. Match both the
+# coordinate and the full declaration so changes still go through review.
+APACHE_ALTERNATIVES = {
+    "computer.iroh:iroh:1.2.0": {"Apache-2.0", "MIT"},
+    "computer.iroh:iroh-android:1.2.0": {"Apache-2.0", "MIT"},
+    "net.java.dev.jna:jna:5.15.0": {"Apache-2.0", "LGPL-2.1-or-later"},
+}
 LICENSE_NAMES = {
     "apache-2.0": "Apache-2.0",
     "apache 2.0": "Apache-2.0",
@@ -141,6 +148,8 @@ def module_metadata(module: Module, approved_sdk: set[str]) -> Metadata:
     declared = next((pom.licenses for pom in module.poms if pom.licenses), [])
     if not declared:
         raise ValueError(f"{module.coordinate} does not declare a Maven license")
+    if APACHE_ALTERNATIVES.get(module.coordinate) == set(declared):
+        declared = ["Apache-2.0"]
     ids = set()
     for declaration in declared:
         name = expand_pom_property(declaration, properties)
@@ -329,7 +338,8 @@ class LicenseCatalog:
         licensed = []
         upstream = self.upstream_licenses.get(module.coordinate)
         mermaid_native = module.coordinate.startswith("build.raft.mermaid:")
-        if len(ids) == 1 and archive_licenses:
+        # JNA's archive contains a choice-of-license notice, not the Apache terms.
+        if len(ids) == 1 and archive_licenses and module.coordinate not in APACHE_ALTERNATIVES:
             licensed.extend(
                 self.license_text(ids[0], text) for text in archive_licenses
             )
@@ -370,6 +380,8 @@ class LicenseCatalog:
                 )
             )
             notices.append(read_text(self.bundled / "KaTeX-fonts-NOTICE.txt"))
+        if module.coordinate == "org.connectbot:termlib:0.4.0":
+            licensed.append(self.license_text("MIT", read_text(self.licenses / "libvterm.txt")))
         return Attribution(
             tuple(sorted(set(licensed))),
             tuple(sorted({self.store_text(text) for text in notices})),

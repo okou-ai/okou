@@ -38,6 +38,8 @@ dependencies {
     api(project(":core:ui"))
     implementation(project(":core:api-remote-devices"))
     implementation(libs.coroutines.android)
+    implementation(libs.iroh.android)
+    implementation(libs.termlib)
     testImplementation(testFixtures(project(":core:network")))
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)
