@@ -26,6 +26,7 @@ import {
   installHostedUploadTransport,
   uploadHostedTextFiles,
 } from "./helpers/api-bdd-host-files";
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import {
   chatThreadByIdContract,
   chatThreadMetadataContract,
@@ -2254,8 +2255,7 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
 
   it("chat-threads.bdd-077 distinguishes account-scope 403s from other upload refusals and preserves retry safety", async () => {
     const actor = fixture.bdd.user();
-    const storage = fixture.chatCallbacks.acceptChatObjectStorage();
-    installHostedUploadTransport(context, storage);
+    installArtifactStorageHttp(context);
     const [thread] = await Promise.all([
       createThread(actor),
       connectDrive(actor, "upload-403-owner"),
