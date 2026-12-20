@@ -417,16 +417,14 @@ function CreditBalanceItem({
   );
 }
 
-function UnifiedSettingsGroup({
+function AppSettingsGroup({
   labEnabled,
   onAccountAction,
   onOpenSettings,
-  onOpenAccountSettings,
 }: {
   labEnabled: boolean;
   onAccountAction: (action: AccountAction) => void;
   onOpenSettings: () => void;
-  onOpenAccountSettings?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -439,19 +437,6 @@ function UnifiedSettingsGroup({
           })}
         </span>
       </DropdownMenuItem>
-      {onOpenAccountSettings && (
-        <DropdownMenuItem
-          onClick={onOpenAccountSettings}
-          className="gap-3 px-3"
-        >
-          <UserRoundCog size={18} />
-          <span>
-            {t(($) => {
-              return $.settings.accountMenu.accountSettings;
-            })}
-          </span>
-        </DropdownMenuItem>
-      )}
       {labEnabled && (
         <DropdownMenuItem
           onClick={() => {
@@ -467,8 +452,25 @@ function UnifiedSettingsGroup({
           </span>
         </DropdownMenuItem>
       )}
-      <DropdownMenuSeparator />
     </>
+  );
+}
+
+function AccountSettingsItem({
+  onOpenAccountSettings,
+}: {
+  onOpenAccountSettings: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenuItem onClick={onOpenAccountSettings} className="gap-3 px-3">
+      <UserRoundCog size={18} />
+      <span>
+        {t(($) => {
+          return $.settings.accountMenu.accountSettings;
+        })}
+      </span>
+    </DropdownMenuItem>
   );
 }
 
@@ -869,24 +871,24 @@ export function AccountDropdown({
             subscriptionRowsCacheKey={subscriptionRowsCacheKey}
             showSubscriptions={!showSubscriptionEntry}
           />
-          <UnifiedSettingsGroup
+          <AppSettingsGroup
             labEnabled={labEnabled}
             onAccountAction={handleAccountAction}
             onOpenSettings={handleOpenSettings}
-            onOpenAccountSettings={
-              profile.accountSettingsEnabled
-                ? handleOpenAccountSettings
-                : undefined
-            }
           />
+          <ExtraAccountActions />
+          <AccountHelpMenu showKeyboardShortcuts={showKeyboardShortcuts} />
+          <DropdownMenuSeparator />
+          {profile.accountSettingsEnabled && (
+            <AccountSettingsItem
+              onOpenAccountSettings={handleOpenAccountSettings}
+            />
+          )}
           <AccountManagementGroup
             others={others}
             onSwitchSession={handleSwitchSession}
             onAddAccount={handleAddAccount}
           />
-          <ExtraAccountActions />
-          <AccountHelpMenu showKeyboardShortcuts={showKeyboardShortcuts} />
-          <DropdownMenuSeparator />
           <SignOutItem onAccountAction={handleAccountAction} />
         </DropdownMenuContent>
       </DropdownMenu>
