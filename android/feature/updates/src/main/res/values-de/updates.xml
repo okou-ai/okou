@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="updates_title">App-Updates</string>
+    <string name="updates_installed">Aktuelle Version: %1$s</string>
+    <string name="updates_current">Du verwendest die neueste Version</string>
+    <string name="updates_preparing">Vorbereitung…</string>
+    <string name="updates_installing">Installation…</string>
+    <string name="updates_check">Nach Updates suchen</string>
+    <string name="updates_toolbar">Update</string>
+    <string name="updates_download">Update herunterladen</string>
+    <string name="updates_download_failed">Download fehlgeschlagen</string>
+    <string name="updates_check_compatible">Versionen prüfen</string>
+    <string name="updates_required_incompatible">Okou kann auf diesem Gerät nicht aktualisiert werden</string>
+    <string name="updates_newer_android_required">Dieses Update erfordert eine neuere Android-Version.</string>
+    <string name="updates_required_incompatible_description">Diese Version von Okou wird nicht mehr unterstützt. Aktualisiere Android und suche dann erneut nach einer verfügbaren Version.</string>
+    <string name="updates_required_incompatible_short">Aktualisierung nicht möglich</string>
+    <string name="updates_required_short">Update erforderlich</string>
+    <string name="updates_ready">Installation fortsetzen</string>
+    <string name="updates_required">Okou aktualisieren</string>
+    <string name="updates_required_description">Diese Version wird nicht mehr unterstützt. Aktualisiere die App, um weiterzuarbeiten.</string>
+    <string name="updates_downloading">Download läuft · %1$s</string>
+    <string name="updates_needed">Update verfügbar</string>
+    <string name="updates_not_needed">Auf dem neuesten Stand</string>
+    <string name="updates_status_check_failed">Prüfung fehlgeschlagen</string>
+    <string name="updates_package_size">Paket: %1$s</string>
+    <string name="updates_check_in_progress">Wird geprüft…</string>
+    <string name="updates_version">Neue Version: %1$s</string>
+    <string name="updates_error_check">Updates konnten nicht geprüft werden.</string>
+    <string name="updates_error_download">Der Download wurde nicht abgeschlossen.</string>
+    <string name="updates_error_integrity">Das Paket konnte nicht überprüft werden.</string>
+    <string name="updates_error_identity">Dieses Paket kann die installierte Okou-App nicht aktualisieren.</string>
+    <string name="updates_error_storage">Update konnte nicht gespeichert werden.</string>
+    <string name="updates_error_interrupted">Der Download wurde unterbrochen.</string>
+    <string name="updates_error_install">Android konnte das Update nicht installieren.</string>
+    <string name="updates_unavailable">Ein passendes Update ist noch nicht verfügbar.</string>
+    <string name="updates_android_unsupported">Aktualisiere Android und prüfe danach erneut.</string>
+    <string name="updates_waiting_to_install">Warte auf Installation</string>
+    <string name="updates_retry_download">Download wiederholen</string>
+    <string name="updates_retry_check">Erneut prüfen</string>
+</resources>

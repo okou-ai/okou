@@ -37,6 +37,7 @@ import ai.okou.android.chat.cursor
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.preferences.MemberColorTheme
 import ai.okou.android.preferences.MemberPreferences
@@ -512,7 +513,7 @@ class PendingWorkspaceRootTest {
         val search = tag("workspace_search_entry")
         val startupBounds = search.bounds()
         val release = updateRelease("99.0.0")
-        val action = str(R.string.updates_download)
+        val action = str(UpdatesR.string.updates_download)
         val button = desc(action)
         val previousService = app.updateService
         try {

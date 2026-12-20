@@ -410,9 +410,6 @@ internal fun rememberDismissedComposerOptions(): MutableState<List<String>> =
         mutableStateOf(emptyList())
     }
 
-@Composable
-internal fun rememberUpdateWorkspaceState(): SaveableStateHolder = rememberSaveableStateHolder()
-
 /** Evict closed visits after their provider has saved the last frame and detached. */
 internal class WorkspacePageState(private val holder: SaveableStateHolder) {
     private val mounted = mutableSetOf<String>()

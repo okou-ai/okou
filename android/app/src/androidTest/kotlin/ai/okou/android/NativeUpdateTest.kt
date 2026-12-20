@@ -5,6 +5,7 @@ import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateRecord
@@ -95,15 +96,15 @@ class NativeUpdateTest {
                 checkNotNull(device.waitObject(selector)) { "Expected update state $selector" }
 
             device.awaitChatList(app)
-            val update = device.enabledUpdateControl(app.pkgDesc(R.string.updates_download))
+            val update = device.enabledUpdateControl(app.pkgDesc(UpdatesR.string.updates_download))
             val toolbarBounds = update.visibleBounds
             update.click()
             device
                 .enabledUpdateControl(
-                    app.pkgDesc(app.getString(R.string.updates_downloading, "0%")),
+                    app.pkgDesc(app.getString(UpdatesR.string.updates_downloading, "0%")),
                 )
                 .click()
-            find(app.pkgText(R.string.updates_preparing))
+            find(app.pkgText(UpdatesR.string.updates_preparing))
             instrumentation.setInTouchMode(false)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
             device.awaitKeyboardFocus(app.pkgText(UiR.string.updates_close))
@@ -114,7 +115,7 @@ class NativeUpdateTest {
                 assertEquals(Lifecycle.State.STARTED, it.lifecycle.currentState)
             }
             download.complete(Unit)
-            val waiting = app.pkgText(R.string.updates_waiting_to_install)
+            val waiting = app.pkgText(UpdatesR.string.updates_waiting_to_install)
             fun assertNoWaitAction(control: UiObject2) {
                 assertFalse(
                     generateSequence(control) { it.parent }.any { it.isClickable && it.isEnabled },
@@ -124,13 +125,13 @@ class NativeUpdateTest {
             device.awaitKeyboardFocus(app.pkgText(UiR.string.updates_close))
             captureUpdate(device, "details-waiting-to-install")
             assertTrue(device.pressDPadCenter())
-            val toolbar = find(app.pkgDesc(R.string.updates_waiting_to_install))
+            val toolbar = find(app.pkgDesc(UpdatesR.string.updates_waiting_to_install))
             assertNoWaitAction(toolbar)
             assertEquals(toolbarBounds, toolbar.visibleBounds)
             captureUpdate(device, "toolbar-waiting-to-install")
 
             owner.requireUpdate(RequiredUpdate(release.version))
-            find(app.pkgText(R.string.updates_required))
+            find(app.pkgText(UpdatesR.string.updates_required))
             assertNoWaitAction(find(waiting))
             captureUpdate(device, "required-waiting-to-install")
         }
@@ -213,7 +214,7 @@ class NativeUpdateTest {
             fun click(label: Int) = button(app.pkgText(label)).click()
             fun exists(label: Int) = assertNotNull(text(app.getString(label)))
             val settingsSelector = app.pkgSelector().scrollable(true)
-            val updateTitle = app.pkgText(R.string.updates_title)
+            val updateTitle = app.pkgText(UpdatesR.string.updates_title)
             fun canScroll(container: UiObject2, direction: Direction): Boolean {
                 val actionId =
                     if (direction == Direction.DOWN) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
@@ -495,9 +496,9 @@ class NativeUpdateTest {
             )
             assertFalse(device.hasObject(moreAction))
             captureState("toolbar-current")
-            val updateTarget = app.getString(R.string.updates_version, "99.0.0")
+            val updateTarget = app.getString(UpdatesR.string.updates_version, "99.0.0")
             val installedVersion =
-                app.getString(R.string.updates_installed, app.installedVersion.name)
+                app.getString(UpdatesR.string.updates_installed, app.installedVersion.name)
             val close = app.pkgText(UiR.string.updates_close)
             fun detailsBounds() =
                 checkNotNull(text(installedVersion)).visibleBounds to button(close).visibleBounds
@@ -511,11 +512,12 @@ class NativeUpdateTest {
                 device.awaitChatList(app)
             }
             device.openChatListSettings(app)
-            val noUpdateNeeded = app.getString(R.string.updates_not_needed)
-            val updateNeeded = app.getString(R.string.updates_needed)
-            val checking = app.getString(R.string.updates_check_in_progress)
-            val checkFailed = app.getString(R.string.updates_status_check_failed)
-            val initialSettingsUpdate = revealSettingsUpdate(app.getString(R.string.updates_title))
+            val noUpdateNeeded = app.getString(UpdatesR.string.updates_not_needed)
+            val updateNeeded = app.getString(UpdatesR.string.updates_needed)
+            val checking = app.getString(UpdatesR.string.updates_check_in_progress)
+            val checkFailed = app.getString(UpdatesR.string.updates_status_check_failed)
+            val initialSettingsUpdate =
+                revealSettingsUpdate(app.getString(UpdatesR.string.updates_title))
             val settingsUpdateBounds = initialSettingsUpdate.bounds
             fun assertSettingsRowSize() {
                 device.waitForIdle()
@@ -550,14 +552,15 @@ class NativeUpdateTest {
             }
             assertFalse(device.hasObject(app.pkgText(noUpdateNeeded)))
             captureState("settings-unchecked")
-            click(R.string.updates_title)
-            button(app.pkgText(R.string.updates_check))
-            assertFalse(device.hasObject(app.pkgText(R.string.updates_current)))
+            click(UpdatesR.string.updates_title)
+            button(app.pkgText(UpdatesR.string.updates_check))
+            assertFalse(device.hasObject(app.pkgText(UpdatesR.string.updates_current)))
             captureState("details-unchecked")
             val initialDetailsBounds = detailsBounds()
             closeDetails()
             withShortWindowAndLargeText(width = 1000, height = 1600) {
-                val rowBounds = revealSettingsUpdate(app.getString(R.string.updates_title)).bounds
+                val rowBounds =
+                    revealSettingsUpdate(app.getString(UpdatesR.string.updates_title)).bounds
                 val titleBounds = checkNotNull(find(updateTitle)).visibleBounds
                 assertFalse(device.hasObject(app.pkgText(checking)))
                 captureState("settings-unchecked-large-text")
@@ -570,31 +573,31 @@ class NativeUpdateTest {
                 captureState("settings-checking-large-text")
             }
             revealSettingsUpdate(checking)
-            click(R.string.updates_title)
-            exists(R.string.updates_check_in_progress)
+            click(UpdatesR.string.updates_title)
+            exists(UpdatesR.string.updates_check_in_progress)
             captureState("details-checking")
             assertEquals(initialDetailsBounds, detailsBounds())
             closeDetails()
             revealSettingsUpdate(checking)
             assertSettingsRowSize()
             captureState("settings-checking")
-            click(R.string.updates_title)
-            exists(R.string.updates_check_in_progress)
+            click(UpdatesR.string.updates_title)
+            exists(UpdatesR.string.updates_check_in_progress)
             gate.complete(Unit)
-            exists(R.string.updates_error_check)
-            button(app.pkgText(R.string.updates_retry_check))
+            exists(UpdatesR.string.updates_error_check)
+            button(app.pkgText(UpdatesR.string.updates_retry_check))
             captureState("details-check-failed")
             assertEquals(initialDetailsBounds, detailsBounds())
             closeDetails()
             assertNotNull(text(checkFailed))
             assertSettingsRowSize()
             captureState("settings-check-failed")
-            click(R.string.updates_title)
-            exists(R.string.updates_error_check)
+            click(UpdatesR.string.updates_title)
+            exists(UpdatesR.string.updates_error_check)
             assertEquals(initialDetailsBounds, detailsBounds())
             captureState("details-reopened-check-failed")
-            click(R.string.updates_retry_check)
-            exists(R.string.updates_current)
+            click(UpdatesR.string.updates_retry_check)
+            exists(UpdatesR.string.updates_current)
             captureState("details-up-to-date")
             assertEquals(initialDetailsBounds, detailsBounds())
             closeDetails()
@@ -604,20 +607,20 @@ class NativeUpdateTest {
             candidate.set(release.copy(minimumSdk = 36))
             val recheck = CompletableDeferred<Unit>()
             heldCheck.set(recheck)
-            click(R.string.updates_title)
-            exists(R.string.updates_current)
+            click(UpdatesR.string.updates_title)
+            exists(UpdatesR.string.updates_current)
             assertEquals(initialDetailsBounds, detailsBounds())
-            click(R.string.updates_check)
-            exists(R.string.updates_check_in_progress)
+            click(UpdatesR.string.updates_check)
+            exists(UpdatesR.string.updates_check_in_progress)
             assertEquals(initialDetailsBounds, detailsBounds())
             captureState("details-manual-checking")
             recheck.complete(Unit)
-            exists(R.string.updates_android_unsupported)
+            exists(UpdatesR.string.updates_android_unsupported)
             assertNotNull(text(updateTarget))
             assertNotNull(
                 text(
                     app.getString(
-                        R.string.updates_package_size,
+                        UpdatesR.string.updates_package_size,
                         Formatter.formatShortFileSize(app, release.size),
                     ),
                 ),
@@ -625,23 +628,23 @@ class NativeUpdateTest {
             captureState("details-incompatible")
             closeDetails()
             backToChatList()
-            val incompatibleToolbar = app.pkgDesc(R.string.updates_android_unsupported)
+            val incompatibleToolbar = app.pkgDesc(UpdatesR.string.updates_android_unsupported)
             button(incompatibleToolbar)
             captureState("toolbar-incompatible")
             button(incompatibleToolbar).click()
-            exists(R.string.updates_check_compatible)
+            exists(UpdatesR.string.updates_check_compatible)
             captureState("toolbar-incompatible-details")
 
             candidate.set(release)
-            click(R.string.updates_check_compatible)
-            exists(R.string.updates_download)
+            click(UpdatesR.string.updates_check_compatible)
+            exists(UpdatesR.string.updates_download)
             assertNotNull(text(updateTarget))
             device.waitForIdle()
             assertEquals(initialDetailsBounds, detailsBounds())
 
-            val downloadLabel = app.pkgText(R.string.updates_download)
+            val downloadLabel = app.pkgText(UpdatesR.string.updates_download)
             val downloadBounds = button(downloadLabel).visibleBounds
-            val checkError = app.pkgText(R.string.updates_error_check)
+            val checkError = app.pkgText(UpdatesR.string.updates_error_check)
             failNextCheck.set(true)
             instrumentation.runOnMainSync { owner.check() }
             val latestError = checkNotNull(device.waitObject(checkError))
@@ -655,7 +658,7 @@ class NativeUpdateTest {
             click(UiR.string.updates_close)
             assertTrue(device.waitGone(close))
 
-            val updateAction = app.getString(R.string.updates_download)
+            val updateAction = app.getString(UpdatesR.string.updates_download)
             val updateSelector = app.pkgDesc(updateAction)
             val updateBounds = button(updateSelector).visibleBounds
             fun captureAlignedUpdate(name: String, bounds: Rect, searchField: Rect) {
@@ -745,15 +748,15 @@ class NativeUpdateTest {
             revealSettingsUpdate(updateNeeded)
             assertSettingsRowSize()
             captureState("settings-available")
-            click(R.string.updates_title)
+            click(UpdatesR.string.updates_title)
             assertNotNull(text(updateTarget))
             captureState("details-available")
             closeDetails()
             backToChatList()
             button(app.pkgDesc(updateAction)).click()
-            val preparing = app.getString(R.string.updates_preparing)
+            val preparing = app.getString(UpdatesR.string.updates_preparing)
             val zeroPercent = "0%"
-            val initialProgress = app.getString(R.string.updates_downloading, zeroPercent)
+            val initialProgress = app.getString(UpdatesR.string.updates_downloading, zeroPercent)
             val progressAtStart = button(app.pkgDesc(initialProgress))
             assertEquals(updateBounds, progressAtStart.visibleBounds)
             assertNotNull(text(zeroPercent))
@@ -764,7 +767,7 @@ class NativeUpdateTest {
             captureState("details-preparing")
             firstProgress.complete(Unit)
             val percent = "53%"
-            val progressLabel = app.getString(R.string.updates_downloading, percent)
+            val progressLabel = app.getString(UpdatesR.string.updates_downloading, percent)
             assertNotNull(text(progressLabel))
             captureState("details-progress")
             click(UiR.string.updates_close)
@@ -787,13 +790,14 @@ class NativeUpdateTest {
             backToChatList()
 
             download.get().completeExceptionally(IOException("fixture download failed"))
-            val failed = button(app.pkgDesc(R.string.updates_download_failed))
+            val failed = button(app.pkgDesc(UpdatesR.string.updates_download_failed))
             assertEquals(updateBounds, failed.visibleBounds)
             captureState("toolbar-failed")
             failed.click()
             val targetBounds = checkNotNull(text(updateTarget)).visibleBounds
             val errorBounds =
-                checkNotNull(text(app.getString(R.string.updates_error_download))).visibleBounds
+                checkNotNull(text(app.getString(UpdatesR.string.updates_error_download)))
+                    .visibleBounds
             assertTrue(errorBounds.top >= targetBounds.bottom)
             captureState("details-download-failed")
             failNextCheck.set(true)
@@ -801,36 +805,36 @@ class NativeUpdateTest {
                 owner.check()
                 assertEquals(UpdateCheck.Failed, owner.state.value.check)
             }
-            exists(R.string.updates_error_download)
+            exists(UpdatesR.string.updates_error_download)
             assertFalse(device.hasObject(checkError))
             assertEquals(initialDetailsBounds, detailsBounds())
             candidate.set(release.copy(version = "99.1.0", minimumSdk = 36))
             instrumentation.runOnMainSync { owner.check() }
-            exists(R.string.updates_android_unsupported)
-            assertNotNull(text(app.getString(R.string.updates_version, "99.1.0")))
-            val downloadError = app.pkgText(R.string.updates_error_download)
+            exists(UpdatesR.string.updates_android_unsupported)
+            assertNotNull(text(app.getString(UpdatesR.string.updates_version, "99.1.0")))
+            val downloadError = app.pkgText(UpdatesR.string.updates_error_download)
             assertFalse(device.hasObject(downloadError))
             assertEquals(initialDetailsBounds, detailsBounds())
             captureState("details-replacement-incompatible")
             candidate.set(release)
-            click(R.string.updates_check_compatible)
-            exists(R.string.updates_download)
+            click(UpdatesR.string.updates_check_compatible)
+            exists(UpdatesR.string.updates_download)
             assertNotNull(text(updateTarget))
             assertFalse(device.hasObject(downloadError))
             captureState("details-replacement-download")
 
             download.set(CompletableDeferred())
-            click(R.string.updates_download)
+            click(UpdatesR.string.updates_download)
             assertNotNull(text(progressLabel))
             val rateLimited = download.getAndSet(CompletableDeferred())
             rateLimited.completeExceptionally(ApiFailure.Http(429, null, null, 60))
-            val waiting = checkNotNull(text(app.getString(R.string.updates_retry_download)))
+            val waiting = checkNotNull(text(app.getString(UpdatesR.string.updates_retry_download)))
             assertTrue(
                 generateSequence(waiting) { it.parent }.any { it.isClickable && it.isEnabled },
             )
             captureState("details-retry-waiting")
             assertEquals(initialDetailsBounds, detailsBounds())
-            val retry = app.pkgText(R.string.updates_retry_download)
+            val retry = app.pkgText(UpdatesR.string.updates_retry_download)
             withShortWindowAndLargeText(width = 780, detailsOpen = true) {
                 awaitFocusedWindowShowing(retry)
                 captureState("details-short-retry-waiting")
@@ -883,7 +887,7 @@ class NativeUpdateTest {
                 )
                 captureState("details-extreme-short-recovery")
             }
-            click(R.string.updates_retry_download)
+            click(UpdatesR.string.updates_retry_download)
             assertNotNull(text(progressLabel))
             click(UiR.string.updates_close)
 
@@ -931,7 +935,7 @@ class NativeUpdateTest {
             awaitFocusedWindowShowing(searchWithQuery)
             button(back).click()
             device.awaitChatList(app)
-            val ready = button(app.pkgDesc(R.string.updates_ready))
+            val ready = button(app.pkgDesc(UpdatesR.string.updates_ready))
             captureState("toolbar-ready")
             ready.click()
             val normalDialog = awaitFocusedWindowShowing(permissionHeading)
@@ -944,7 +948,7 @@ class NativeUpdateTest {
             revealSettingsUpdate(updateNeeded)
             assertSettingsRowSize()
             captureState("settings-ready")
-            click(R.string.updates_title)
+            click(UpdatesR.string.updates_title)
             assertNotNull(text(updateTarget))
             captureState("details-ready")
             closeDetails()
@@ -954,7 +958,7 @@ class NativeUpdateTest {
             val belowMinimum = release.copy(minimumSdk = 36)
             candidate.set(belowMinimum)
             owner.requireUpdate(RequiredUpdate("99.1.0"))
-            val checkVersions = app.pkgText(R.string.updates_check_compatible)
+            val checkVersions = app.pkgText(UpdatesR.string.updates_check_compatible)
             assertTrue(
                 device.waitCondition {
                     owner.state.value.let {
@@ -964,34 +968,36 @@ class NativeUpdateTest {
                     }
                 },
             )
-            exists(R.string.updates_unavailable)
+            exists(UpdatesR.string.updates_unavailable)
             assertFalse(device.hasObject(app.pkgText(updateTarget)))
-            assertFalse(device.hasObject(app.pkgText(R.string.updates_required_incompatible)))
+            assertFalse(
+                device.hasObject(app.pkgText(UpdatesR.string.updates_required_incompatible)),
+            )
             val checkVersionsBounds = button(checkVersions).visibleBounds
             captureState("required-no-eligible-version")
             candidate.set(release.copy(version = "99.1.0", minimumSdk = 36))
             button(checkVersions).click()
-            exists(R.string.updates_required_incompatible)
-            exists(R.string.updates_newer_android_required)
-            exists(R.string.updates_required_incompatible_description)
-            assertNotNull(text(app.getString(R.string.updates_version, "99.1.0")))
+            exists(UpdatesR.string.updates_required_incompatible)
+            exists(UpdatesR.string.updates_newer_android_required)
+            exists(UpdatesR.string.updates_required_incompatible_description)
+            assertNotNull(text(app.getString(UpdatesR.string.updates_version, "99.1.0")))
             assertEquals(checkVersionsBounds, button(checkVersions).visibleBounds)
             captureState("required-incompatible")
             withShortWindowAndLargeText(width = 1000) {
-                exists(R.string.updates_required_incompatible_short)
+                exists(UpdatesR.string.updates_required_incompatible_short)
                 val action = button(checkVersions)
                 assertTrue(action.visibleBounds.height() >= (48 * density).roundToInt() - 1)
                 focusReadingRegion(checkVersions)
                 captureState("required-incompatible-short")
                 candidate.set(release.copy(version = "99.1.0"))
                 action.click()
-                exists(R.string.updates_download)
+                exists(UpdatesR.string.updates_download)
             }
-            exists(R.string.updates_required)
-            exists(R.string.updates_download)
+            exists(UpdatesR.string.updates_required)
+            exists(UpdatesR.string.updates_download)
             captureState("update-required")
             scenario.recreate()
-            exists(R.string.updates_required)
+            exists(UpdatesR.string.updates_required)
             assertEquals(activeLocale, app.resources.configuration.locales.toLanguageTags())
             assertTrue(owner.state.value.required)
             takeScreenshot().writeToTestStorage("android-update-required-restored")
@@ -999,8 +1005,8 @@ class NativeUpdateTest {
             assertTrue(device.waitGone(app.pkgSelector()))
             scenario.close()
             scenario = ActivityScenario.launch(MainActivity::class.java)
-            exists(R.string.updates_required)
-            click(R.string.updates_download)
+            exists(UpdatesR.string.updates_required)
+            click(UpdatesR.string.updates_download)
             assertNotNull(text(progressLabel))
             captureState("required-progress")
 
@@ -1013,7 +1019,7 @@ class NativeUpdateTest {
                         Configuration.UI_MODE_NIGHT_YES
                 },
             )
-            exists(R.string.updates_required)
+            exists(UpdatesR.string.updates_required)
             assertNotNull(text(progressLabel))
             captureState("required-progress-dark")
         }

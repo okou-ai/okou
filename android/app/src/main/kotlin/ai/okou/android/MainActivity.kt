@@ -7,6 +7,7 @@ import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceSessionFactory
 import ai.okou.android.entry.clearAppEntryExtras
 import ai.okou.android.entry.extractAppEntryRequest
+import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
 import ai.okou.android.preferences.toUiColorPalette
@@ -585,8 +586,8 @@ private class UpdateInstallModel(private val updates: AppUpdates) : ViewModel() 
         if (!state.canInstall) return null
         val current = attempt
         if (current is UpdateInstallAttempt.Installer && current.release == state.selectedRelease)
-            return R.string.updates_installing
-        return R.string.updates_waiting_to_install.takeIf {
+            return UpdatesR.string.updates_installing
+        return UpdatesR.string.updates_waiting_to_install.takeIf {
             current != UpdateInstallAttempt.Idle || automaticRelease == state.selectedRelease
         }
     }

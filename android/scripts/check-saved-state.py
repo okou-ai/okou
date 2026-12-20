@@ -16,6 +16,7 @@ BOUNDARIES = frozenset(
         Path("feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt"),
         Path("feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt"),
         Path("feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt"),
+        Path("feature/updates/src/main/kotlin/ai/okou/android/state/UpdatesSavedState.kt"),
         Path("feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt"),
     }
 )

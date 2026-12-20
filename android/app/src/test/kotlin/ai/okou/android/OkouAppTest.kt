@@ -23,6 +23,7 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.preferences.MemberPreferences
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.MemberPreferencesSettings
@@ -546,7 +547,7 @@ class OkouAppTest {
         val action =
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(R.string.updates_downloading, percent),
+                    compose.activity.getString(UpdatesR.string.updates_downloading, percent),
                 )
                 .assertWidthIsEqualTo(48.dp)
         val bounds = action.getUnclippedBoundsInRoot()
@@ -571,7 +572,7 @@ class OkouAppTest {
         val retry =
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(R.string.updates_download_failed),
+                    compose.activity.getString(UpdatesR.string.updates_download_failed),
                 )
                 .assertIsDisplayed()
         val actionBounds = retry.getUnclippedBoundsInRoot()
@@ -589,20 +590,21 @@ class OkouAppTest {
         fun progressCase(bytes: Long?, expectedFraction: Double) =
             UpdateTransfer.Downloading(largeRelease, bytes) to
                 compose.activity.getString(
-                    R.string.updates_downloading,
+                    UpdatesR.string.updates_downloading,
                     percentFormat.format(expectedFraction),
                 )
 
         listOf(
-                UpdateTransfer.Idle to compose.activity.getString(R.string.updates_download),
+                UpdateTransfer.Idle to compose.activity.getString(UpdatesR.string.updates_download),
                 UpdateTransfer.Interrupted to
-                    compose.activity.getString(R.string.updates_error_interrupted),
+                    compose.activity.getString(UpdatesR.string.updates_error_interrupted),
                 progressCase(null, 0.0),
                 progressCase(1_060_000_000L, 0.53),
                 progressCase(1_180_000_000L, 0.59),
                 progressCase(largeRelease.size - 1, 0.99),
                 progressCase(largeRelease.size, 1.0),
-                UpdateTransfer.Ready(release) to compose.activity.getString(R.string.updates_ready),
+                UpdateTransfer.Ready(release) to
+                    compose.activity.getString(UpdatesR.string.updates_ready),
             )
             .forEach { (transfer, label) ->
                 compose.runOnIdle { update.value = availableUpdate.copy(transfer = transfer) }

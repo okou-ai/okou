@@ -1,6 +1,5 @@
 package ai.okou.android.updates
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.bounded
@@ -44,13 +43,18 @@ class AndroidUpdateClient(
     private val directory: File,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val artifactOrigin: HttpUrl = "https://static.okou.io/".toHttpUrl(),
+    private val allowLoopbackCleartext: Boolean = false,
 ) : UpdateService {
     private val json = Json { ignoreUnknownKeys = true }
     private val apkFileName = Regex("[a-f0-9]{64}\\.apk")
     private val sessionId = UUID.randomUUID().toString()
     private val closed = AtomicBoolean(false)
     private val transfers =
-        SignedTransferClient(dispatcher, 10.minutes, allowLoopbackCleartext = BuildConfig.DEBUG)
+        SignedTransferClient(
+            dispatcher,
+            10.minutes,
+            allowLoopbackCleartext = allowLoopbackCleartext,
+        )
     private val http =
         httpClient()
             .addInterceptor { chain ->
@@ -71,8 +75,8 @@ class AndroidUpdateClient(
     private val api: CanonicalApi
 
     init {
-        validateTransportUrl(origin, allowLoopbackCleartext = BuildConfig.DEBUG)
-        validateTransportUrl(artifactOrigin, allowLoopbackCleartext = BuildConfig.DEBUG)
+        validateTransportUrl(origin, allowLoopbackCleartext = allowLoopbackCleartext)
+        validateTransportUrl(artifactOrigin, allowLoopbackCleartext = allowLoopbackCleartext)
         require(origin.encodedPath == "/" && origin.query == null && origin.fragment == null)
         require(
             artifactOrigin.encodedPath == "/" &&

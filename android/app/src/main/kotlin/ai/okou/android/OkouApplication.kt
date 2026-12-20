@@ -224,6 +224,7 @@ open class OkouApplication :
                 BuildConfig.API_ORIGIN.toHttpUrl(),
                 installedVersion.name,
                 File(cacheDir, "updates"),
+                allowLoopbackCleartext = BuildConfig.DEBUG,
             ),
             FileUpdateStore(
                 File(noBackupFilesDir, "updates"),

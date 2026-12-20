@@ -517,7 +517,7 @@ fun ImageViewerToolbar(
                                 if (imageActions) R.string.artifact_save_image
                                 else R.string.artifact_save,
                             ),
-                            R.drawable.ic_download,
+                            UiR.drawable.okou_ic_download,
                             enabled = saveEnabled,
                             onClick = onSave,
                         ),

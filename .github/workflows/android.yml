@@ -250,6 +250,7 @@ jobs:
           android/feature/mail/build/test-results/testDebugUnitTest
           android/feature/remote-devices/build/test-results/testDebugUnitTest
           android/feature/settings/build/test-results/testDebugUnitTest
+          android/feature/updates/build/test-results/testDebugUnitTest
           android/feature/workflows/build/test-results/testDebugUnitTest
 
   lint:

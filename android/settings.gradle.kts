@@ -76,4 +76,6 @@ include(":feature:remote-devices")
 
 include(":feature:settings")
 
+include(":feature:updates")
+
 include(":feature:workflows")
