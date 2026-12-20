@@ -360,17 +360,17 @@ class ConversationHandoffCardTest {
             assertCustomTabLaunched(paywallUrl)
 
             compose.runOnIdle {
-                tier.set("free")
-                check(changes.tryEmit(ChatChanges(billing = true)))
-            }
-            compose.waitForCardText("Current plan: Free")
-            compose.onNodeWithText("Compare plans").assertIsEnabled()
-
-            compose.runOnIdle {
                 tier.set("pro")
                 check(changes.tryEmit(ChatChanges(billing = true)))
             }
             compose.waitForCardText("Current plan: Pro")
+            compose.onNodeWithText("Compare plans").assertIsEnabled()
+
+            compose.runOnIdle {
+                tier.set("free")
+                check(changes.tryEmit(ChatChanges(billing = true)))
+            }
+            compose.waitForCardText("Current plan: Free")
             compose.onNodeWithText("Compare plans").assertIsEnabled()
 
             compose.runOnIdle {
