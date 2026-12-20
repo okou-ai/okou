@@ -511,7 +511,6 @@ class DefaultModelSettings(
                     }
                 }
             currentCoroutineContext().ensureActive()
-            accountRefreshPending = false
             if (failure != null) {
                 val denied = failure.isAccessDeniedFailure()
                 if (denied) {
@@ -537,6 +536,8 @@ class DefaultModelSettings(
                     )
                 return
             }
+            // After a failed refresh the next catalog read still needs the server's selection.
+            accountRefreshPending = false
         } while (currentCoroutineContext().isActive && authorized() && pendingCatalogRefresh)
     }
 
@@ -663,6 +664,7 @@ class DefaultModelSettings(
             deniedSinceLoad = true
             pendingCatalogRefresh = false
             realtimePreferenceRefresh = false
+            accountRefreshPending = false
         }
         val retiringCatalog = catalogRead?.takeIf { it !== callerJob }
         if (retiringCatalog != null) catalogRead = null

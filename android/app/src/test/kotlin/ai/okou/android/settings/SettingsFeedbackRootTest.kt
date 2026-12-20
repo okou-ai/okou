@@ -261,6 +261,7 @@ class SettingsFeedbackRootTest {
     fun connectInBrowserThenDisconnectTheOnlyModelAccount() {
         val linked = AtomicBoolean(false)
         val rejected = AtomicBoolean(false)
+        val failNextCatalog = AtomicBoolean(false)
         val previous = app.transport.commandResponse
         val route = "/api/model-providers/claude-code/device-auth/sessions"
         fun authUrl(token: String) = "https://claude.example/approve?state=$token"
@@ -271,7 +272,11 @@ class SettingsFeedbackRootTest {
             """{"id":"$id","type":"claude-code-oauth-token","framework":"claude-code","isActive":true,"accountEmail":"claude@example.com","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null}"""
         app.transport.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
-                "/api/v2/models" -> jsonResponse(if (linked.get()) claude else auto)
+                "/api/v2/models" ->
+                    if (failNextCatalog.getAndSet(false)) {
+                        jsonResponse("""{"error":{"code":"BAD_REQUEST","message":"Unavailable"}}""")
+                            .setResponseCode(400)
+                    } else jsonResponse(if (linked.get()) claude else auto)
                 "/api/me/3rd-party-subscriptions" ->
                     jsonResponse("""{"subscriptions":[${if (linked.get()) item else ""}]}""")
                 route -> {
@@ -298,6 +303,7 @@ class SettingsFeedbackRootTest {
                 "/api/me/model-provider-accounts/$id" -> {
                     check(request.method == "DELETE")
                     linked.set(false)
+                    failNextCatalog.set(true)
                     MockResponse().setResponseCode(204)
                 }
                 else -> previous(request)
@@ -339,10 +345,16 @@ class SettingsFeedbackRootTest {
         compose.onNode(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()
         await("No model accounts connected")
         assertFalse(linked.get())
-        clickBack()
-        awaitIdle("Disconnect refreshes the default even when the previous choice was cached") {
+        awaitIdle("The failed catalog refresh keeps the last confirmed model") {
             val current = models.state.value
-            isAutoDefaultModel(current.selectedModel) && current.options?.choices?.isEmpty() == true
+            current.catalogUnavailable && current.selectedModel == "claude-test"
+        }
+        clickBack()
+        awaitIdle("Returning to Settings recovers the server selection after disconnect") {
+            val current = models.state.value
+            !current.catalogUnavailable &&
+                isAutoDefaultModel(current.selectedModel) &&
+                current.options?.choices?.isEmpty() == true
         }
     }
 

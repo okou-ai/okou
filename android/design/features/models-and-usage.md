@@ -59,9 +59,11 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   or sign-in panel. An already submitted request can cause that refresh.
   Wait for its receipt before reporting success or offering another attempt.
 - **Empty & refresh:** Display cached accounts/quotas immediately and refresh
-  on open, foreground return and confirmed changes. Keep the illustrated
-  empty state and offer `Connect account` with a provider picker. In a
-  populated list, show a provider action below its accounts (`Connect account`
+  on open, foreground return and confirmed changes. After a confirmed change,
+  refresh the available models and default selection together. If that read
+  fails, keep the last authorized selection until the next successful refresh.
+  In the illustrated empty state, offer `Connect account` with a provider picker.
+  In a populated list, show a provider action below its accounts (`Connect account`
   when empty, `Add account` otherwise) when adding is allowed.
 - **Authorization:** Open one adaptive panel titled by action and provider.
   Explain that signing in with a different account replaces the selected
