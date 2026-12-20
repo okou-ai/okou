@@ -104,7 +104,9 @@ class ArtifactMarkdownFindTest {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
         compose.waitUntil(5_000) {
             val layouts = mutableListOf<TextLayoutResult>()
-            target.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            target.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             val layout = layouts.singleOrNull() ?: return@waitUntil false
             val text = layout.layoutInput.text
             val active =
