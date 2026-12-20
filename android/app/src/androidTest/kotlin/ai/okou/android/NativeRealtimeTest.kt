@@ -231,7 +231,7 @@ class NativeRealtimeTest {
             step = "Load conversation history while realtime is connecting"
             val reply = app.pkgSelector().textContains("Native history")
             assertNotNull(device.waitObject(reply))
-            assertFalse(device.hasObject(label(app.getString(UiR.string.retry))))
+            assertFalse(device.hasObject(label(app.getString(UiR.string.okou_retry))))
             val editor = checkNotNull(device.waitObject(editText().enabled(true)))
             editor.click()
             editor.text = "Keep this draft"
@@ -251,7 +251,7 @@ class NativeRealtimeTest {
             condition("Disconnect keeps the conversation visible without a retry action") {
                 chats?.updates?.phase?.value == RealtimePhase.Unavailable &&
                     device.findObject(reply)?.visibleBounds == replyBounds &&
-                    !device.hasObject(label(app.getString(UiR.string.retry)))
+                    !device.hasObject(label(app.getString(UiR.string.okou_retry)))
             }
 
             val sequence = AtomicLong(41)

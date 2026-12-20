@@ -7,7 +7,6 @@
     <string name="mail_review_draft_status">ड्राफ़्ट</string>
     <string name="mail_review_queued">कतार में</string>
     <string name="mail_review_queued_detail">शीघ्र भेजने के लिए कतार में है। भेजे जाने के बाद स्थिति अपने आप अपडेट हो जाएगी।</string>
-    <string name="mail_review_sending">भेजा जा रहा है…</string>
     <string name="mail_review_sent">भेजा गया</string>
     <string name="mail_review_bounced">वापस आया</string>
     <string name="mail_review_bounce_address_not_found">पता नहीं मिला</string>
@@ -41,7 +40,6 @@
     <string name="mail_review_changed">यह ड्राफ़्ट बदल गया है। आगे बढ़ने से पहले नया वर्शन देखें।</string>
     <string name="mail_review_send_unconfirmed">पुष्टि नहीं कर सके कि यह ईमेल भेजा गया या नहीं। आगे बढ़ने से पहले स्थिति जाँचें।</string>
     <string name="mail_review_delete_unconfirmed">पुष्टि नहीं कर सके कि यह ड्राफ़्ट मिटाया गया या नहीं। आगे बढ़ने से पहले स्थिति जाँचें।</string>
-    <string name="mail_review_reconnect">फिर से कनेक्ट करें</string>
     <string name="mail_review_no_recipients">कोई पाने वाला नहीं</string>
     <string name="mail_review_to_summary">%1$s को</string>
     <string name="mail_review_to_more">%1$s और %2$d अन्य को</string>
@@ -54,7 +52,6 @@
         <item quantity="one">%2$d में से %1$d भेजा गया</item>
         <item quantity="other">%2$d में से %1$d भेजे गए</item>
     </plurals>
-    <string name="mail_review_delete">मिटाएँ</string>
     <string name="mail_review_delete_title">ईमेल का ड्राफ़्ट मिटाएँ?</string>
     <string name="mail_review_delete_description">इससे आपके ईमेल खाते से ड्राफ़्ट हट जाएगा।</string>
     <string name="mail_review_detail_unavailable">ड्राफ़्ट की जानकारी उपलब्ध नहीं है।</string>
@@ -64,7 +61,6 @@
         <item quantity="other">%d ईमेल</item>
     </plurals>
     <string name="mail_review_sent_email">भेजा गया ईमेल</string>
-    <string name="mail_review_deleting">मिटाया जा रहा है…</string>
     <string name="mail_review_sent_detail_unavailable">ईमेल का विवरण उपलब्ध नहीं है।</string>
     <string name="mail_review_open_provider">%1$s में खोलें</string>
     <string name="mail_review_previous_page">पिछला</string>

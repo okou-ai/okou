@@ -102,7 +102,7 @@ internal fun ChatArtifactSequence(
         visit,
         wide,
         onBack,
-        UiR.string.back,
+        UiR.string.okou_back,
         page,
         saveLauncher,
         threads,

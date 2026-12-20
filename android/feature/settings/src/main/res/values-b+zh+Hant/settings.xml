@@ -214,7 +214,6 @@
     <string name="settings_push_diagnostics">推播診斷</string>
     <string name="settings_push_diagnostics_registration">註冊結果</string>
     <string name="settings_push_diagnostics_receipt">推播處理</string>
-    <string name="settings_push_diagnostics_checking">正在檢查…</string>
     <string name="settings_push_diagnostics_play_services">Google Play 服務</string>
     <string name="settings_push_diagnostics_app_permission">應用程式通知</string>
     <string name="settings_push_diagnostics_channel">聊天執行通知管道</string>

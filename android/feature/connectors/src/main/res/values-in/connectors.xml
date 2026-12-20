@@ -5,7 +5,6 @@
     <string name="connector_connected">Terhubung</string>
     <string name="connector_filter">Filter konektor</string>
     <string name="connector_connected_only">Hanya yang terhubung</string>
-    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">Semua kategori</string>
     <string name="connector_clear_category">Hapus filter kategori</string>
     <string name="connector_recommended">Rekomendasi</string>
@@ -76,7 +75,6 @@
     <string name="connector_account_unavailable">Akun ini tidak lagi tersedia.</string>
     <string name="connector_unavailable">Otorisasi tidak tersedia untuk akun ini.</string>
     <string name="connector_no_method">Penyiapan akun untuk layanan ini tidak tersedia di sini.</string>
-    <string name="connector_authorization">%1$s · %2$s</string>
     <string name="connector_authorize_browser">Pilih akun dan tinjau akses di halaman penyedia.</string>
     <string name="connector_authorize_no_auth">Layanan ini dapat diaktifkan tanpa masuk ke akun penyedia.</string>
     <string name="connector_google_warning">Google mungkin meminta Anda meninjau pemberitahuan keamanan aplikasi sebelum melanjutkan.</string>
@@ -88,12 +86,10 @@
     <string name="connector_verify_pending">Hasil belum dikonfirmasi.</string>
     <string name="connector_verify_network">Hasil belum dikonfirmasi. Periksa koneksi Anda.</string>
     <string name="connector_authorization_unconfirmed">Otorisasi belum dikonfirmasi. Periksa akun layanan sebelum mencoba lagi.</string>
-    <string name="connector_submitting">Mengirim…</string>
     <string name="connector_waiting_authorization">Menunggu otorisasi…</string>
     <string name="connector_change_failed">Tindakan ini belum selesai. Periksa akun dan coba lagi.</string>
     <string name="connector_device_code">Masukkan kode ini di halaman penyedia</string>
     <string name="connector_external_code">Kode otorisasi</string>
-    <string name="connector_checking_code">Memeriksa…</string>
     <string name="connector_external_code_too_long">Panjang maksimum kode adalah %1$d.</string>
     <string name="connector_external_code_failed">Verifikasi kode gagal.</string>
     <string name="connector_external_instructions">Selesaikan otorisasi di halaman penyedia, lalu masukkan kodenya di sini.</string>
@@ -139,8 +135,6 @@
     <string name="connector_empty_custom">Belum ada konektor kustom</string>
     <string name="connector_needs_setup">Penyiapan belum lengkap</string>
     <string name="connector_setup_unavailable">Penyiapan tidak tersedia</string>
-    <string name="connector_reconnect">Hubungkan ulang</string>
-    <string name="connector_custom_access_private">Hanya saya</string>
     <string name="connector_custom_access_viewer">Ruang kerja · Dapat melihat</string>
     <string name="connector_custom_access_editor">Ruang kerja · Dapat mengedit</string>
     <string name="connector_basic_auth_toggle">Enkode nama pengguna dan kata sandi</string>
@@ -148,14 +142,11 @@
     <string name="connector_basic_auth_username">Nama pengguna</string>
     <string name="connector_basic_auth_username_colon_error">Nama pengguna tidak boleh berisi titik dua (:).</string>
     <string name="connector_custom_share">Bagikan</string>
-    <string name="connector_custom_delete">Hapus</string>
-    <string name="connector_custom_deleting">Menghapus…</string>
     <string name="connector_custom_share_title">Bagikan %1$s</string>
     <string name="connector_custom_share_help">Hanya pengaturan yang dibagikan. Setiap anggota menghubungkan akunnya sendiri.</string>
-    <string name="connector_custom_share_who_can_access">Siapa yang dapat mengakses</string>
-    <string name="connector_custom_share_private_description">Hanya Anda yang dapat melihat pengaturan atau menghubungkan akun</string>
-    <string name="connector_custom_share_viewer_description">Lihat pengaturan dan hubungkan akun</string>
-    <string name="connector_custom_share_editor_description">Juga edit pengaturan konektor</string>
+    <string name="connector_custom_share_private_description">Hanya Anda yang dapat melihat pengaturan atau menghubungkan akun.</string>
+    <string name="connector_custom_share_viewer_description">Lihat pengaturan dan hubungkan akun.</string>
+    <string name="connector_custom_share_editor_description">Juga edit pengaturan konektor.</string>
     <string name="connector_custom_share_revoke">Anggota lain akan kehilangan akses. Alur kerja mereka mungkin terhenti.</string>
     <string name="connector_custom_share_failed">Gagal menyimpan akses. Coba lagi.</string>
     <string name="connector_custom_unavailable">Konektor kustom ini tidak lagi tersedia.</string>
@@ -163,11 +154,8 @@
     <string name="connector_custom_delete_copy">Menghapus konektor ini langsung mencabut akses dan menghapus rahasia yang disimpan oleh semua anggota ruang kerja. Tindakan ini tidak dapat dibatalkan.</string>
     <string name="connector_custom_delete_failed">Gagal menghapus konektor kustom ini. Coba lagi.</string>
     <string name="connector_custom_new">Baru</string>
-    <string name="connector_custom_new_content_description">Konektor kustom baru</string>
     <string name="connector_custom_create_title">Konektor kustom baru</string>
     <string name="connector_custom_edit_title">Edit konektor kustom</string>
-    <string name="connector_custom_create">Buat</string>
-    <string name="connector_custom_creating">Membuat…</string>
     <string name="connector_custom_discard_create_detail">Draf konektor kustom baru Anda di perangkat ini akan dibuang.</string>
     <string name="connector_custom_type">Jenis konektor</string>
     <string name="connector_custom_display_name">Nama tampilan</string>
@@ -237,7 +225,6 @@
     <string name="connector_custom_oauth_disconnect_confirm">Simpan dan putuskan</string>
     <string name="connector_custom_create_failed">Tidak dapat membuat konektor kustom ini. Draf Anda tetap tersimpan.</string>
     <string name="connector_custom_edit_forbidden">Anda tidak memiliki izin untuk mengedit konektor kustom ini.</string>
-    <string name="connector_custom_field_required">Kolom ini wajib diisi.</string>
     <string name="connector_custom_field_too_long">Maksimal %1$d karakter.</string>
     <string name="connector_custom_oauth_scopes_too_many">Masukkan maksimal %1$d cakupan.</string>
     <string name="connector_custom_injection_secret_missing">Sertakan {{secret}} di setidaknya satu header atau parameter kueri.</string>

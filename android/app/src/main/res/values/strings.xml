@@ -13,7 +13,6 @@
     <string name="auth_no_workspace_detail">Ask your administrator for access or check again after you receive an invitation.</string>
     <string name="auth_access_removed">Workspace access lost</string>
     <string name="auth_access_removed_detail">Check which workspaces this account can still access.</string>
-    <string name="auth_update_required">Update Okou to continue</string>
     <string name="auth_unavailable">Couldn’t load your session or workspace</string>
     <string name="auth_check_workspace">Check workspaces</string>
     <string name="auth_check_access">Check access</string>
@@ -22,16 +21,16 @@
     <string name="auth_signing_out">Signing out…</string>
     <string name="auth_workspace">Current workspace</string>
     <string name="auth_switch_workspace">Switch workspace</string>
-    <string name="auth_switch_workspace_pending">Switching workspace</string>
+    <string name="auth_switch_workspace_pending">Switching workspace…</string>
     <string name="auth_switch_workspace_failed">Couldn’t switch to this workspace.</string>
     <string name="auth_default_workspace_name">My Workspace</string>
     <string name="auth_invitations_section">Pending invitations</string>
     <string name="auth_workspaces_section">Workspaces</string>
     <string name="auth_join_workspace">Join</string>
-    <string name="auth_join_workspace_pending">Joining workspace</string>
+    <string name="auth_join_workspace_pending">Joining workspace…</string>
     <string name="auth_join_workspace_failed">Couldn’t join this workspace.</string>
     <string name="auth_create_workspace">Create workspace</string>
-    <string name="auth_create_workspace_pending">Creating workspace</string>
+    <string name="auth_create_workspace_pending">Creating workspace…</string>
     <string name="auth_create_workspace_failed">Couldn’t create a workspace.</string>
     <string name="composer_new_project">New chat in this Project</string>
     <string name="composer_message">Message</string>
@@ -62,11 +61,9 @@
     <string name="elicitation_cancel_request">Cancel request</string>
     <string name="elicitation_submit">Submit</string>
     <string name="elicitation_submitted">Response submitted</string>
-    <string name="elicitation_submitting">Submitting…</string>
     <string name="elicitation_select">Select an option</string>
     <string name="elicitation_write_failed">Couldn’t submit your response. Try again.</string>
     <string name="elicitation_date_time_format" translatable="false">YYYY-MM-DDTHH:MM:SSZ</string>
-    <string name="elicitation_required">This field is required.</string>
     <string name="elicitation_invalid_value">Enter a valid value.</string>
     <string name="elicitation_invalid_date">Must be a valid date.</string>
     <string name="elicitation_invalid_date_time">Must be a valid date and time.</string>
@@ -83,7 +80,7 @@
     <string name="elicitation_min_number">Must be at least %1$s.</string>
     <string name="elicitation_select_at_least_one">Select at least one option.</string>
     <string name="elicitation_view_details">View details</string>
-    <string name="elicitation_load_failed">Could not load this request.</string>
+    <string name="elicitation_load_failed">Couldn’t load this request.</string>
     <string name="elicitation_notify_approval">Send saved approval to chat</string>
     <string name="elicitation_notify_refusal">Send saved refusal to chat</string>
     <string name="elicitation_yes">Yes</string>

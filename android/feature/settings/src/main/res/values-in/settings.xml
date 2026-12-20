@@ -214,7 +214,6 @@
     <string name="settings_push_diagnostics">Diagnostik push</string>
     <string name="settings_push_diagnostics_registration">Hasil pendaftaran</string>
     <string name="settings_push_diagnostics_receipt">Pemrosesan push</string>
-    <string name="settings_push_diagnostics_checking">Memeriksa…</string>
     <string name="settings_push_diagnostics_play_services">Layanan Google Play</string>
     <string name="settings_push_diagnostics_app_permission">Notifikasi aplikasi</string>
     <string name="settings_push_diagnostics_channel">Saluran proses chat</string>

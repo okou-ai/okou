@@ -525,7 +525,7 @@ private fun ConnectorCatalogHeaderRow(
     focusRequester: FocusRequester,
     onCreate: () -> Unit,
 ) {
-    val newDescription = stringResource(R.string.connector_custom_new_content_description)
+    val newDescription = stringResource(R.string.connector_custom_create_title)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1222,7 +1222,7 @@ fun ConnectorFilterButton(
     val filterStateLabel =
         when {
             scope == ConnectorDirectoryScope.Connected && categoryLabel != null ->
-                stringResource(R.string.connector_filter_state, connectedOnlyLabel, categoryLabel)
+                stringResource(UiR.string.artifact_metadata, connectedOnlyLabel, categoryLabel)
             scope == ConnectorDirectoryScope.Connected -> connectedOnlyLabel
             scope == ConnectorDirectoryScope.Custom -> customLabel
             categoryLabel != null -> categoryLabel
@@ -1334,7 +1334,7 @@ fun customConnectorSubtitle(entry: ConnectorEntry): String? {
         } else {
             primary
         }
-    return stringResource(R.string.connector_custom_target_summary, kindLabel, targetText)
+    return stringResource(UiR.string.artifact_metadata, kindLabel, targetText)
 }
 
 internal fun formatCustomTargetDisplay(raw: String): String =

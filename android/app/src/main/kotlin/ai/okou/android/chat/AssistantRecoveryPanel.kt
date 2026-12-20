@@ -338,7 +338,7 @@ fun AssistantRecoveryPanel(
                                     FailureKind.Retryable,
                                     FailureKind.Capacity,
                                     FailureKind.Unavailable -> R.string.recovery_retry
-                                    else -> R.string.recovery_continue
+                                    else -> UiR.string.conversation_action_continue
                                 },
                             )
                         val preparing = recoveryProgress == RecoveryOperationPhase.Preparing

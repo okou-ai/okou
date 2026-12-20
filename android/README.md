@@ -556,6 +556,9 @@ catalog and preview metadata (`ArtifactCatalogOpening`, `ArtifactPageState`,
 `feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt` for
 connectors UI metadata (`ConnectorDirectoryState`, `rememberConnectorDirectory`,
 `rememberConnectorPermissionsOpen`),
+`feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt` for
+Computers directory metadata (`ComputersDirectoryScope`, `ComputersDirectoryState`,
+`rememberComputersDirectory`),
 `feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt` for settings
 destinations, open-source license metadata, and the Personal Instructions journal text-field
 adapter (`SettingsDestination`, `rememberLicenseDetailId`, `rememberLicenseSearchInput`,
@@ -602,10 +605,12 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
   `import ai.okou.android.core.ui.R as UiR`. Shared `:core:ui` drawables use the `okou_` prefix
   (`okou_ic_*`, `okou_entry_mark`, `okou_content_empty`, `okou_load_failed`) so flat Android
   resource merging cannot collide with third-party AAR drawables (such as `clerk-android-ui`).
-- Shared media viewer/export resources (viewer icons, export/playback strings, and
+- Shared media viewer/export resources (`okou_ic_*` viewer icons, export/playback strings, and
   `artifact_share_paths.xml`) live in `core/media/src/main/res/` under namespace
   `ai.okou.android.core.media`. Other modules reference them via
-  `import ai.okou.android.core.media.R as MediaR`.
+  `import ai.okou.android.core.media.R as MediaR`. Like `:core:ui`, `:core:media` drawables use the
+  `okou_ic_*` prefix so flat Android resource merging cannot collide with third-party AAR drawables
+  (such as `androidx.media3`).
 - Shared Markdown/code/Mermaid viewer resources live in `core/markdown/src/main/res/` under
   namespace `ai.okou.android.core.markdown`. Other modules reference them via
   `import ai.okou.android.core.markdown.R as MarkdownR`.

@@ -25,5 +25,4 @@
     <string name="banking_revoke">取り消す</string>
     <string name="banking_revoke_title">銀行アクセスを取り消しますか？</string>
     <string name="banking_revoke_body">このワークスペースで選択した口座に Okou がアクセスできなくなります。銀行接続は保持されます。</string>
-    <string name="banking_month">30 日間</string>
 </resources>

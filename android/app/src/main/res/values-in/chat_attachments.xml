@@ -15,6 +15,5 @@
     <string name="chat_attachment_too_large">File melebihi 512 MiB</string>
     <string name="chat_attachment_type_image">Gambar</string>
     <string name="chat_attachment_type_text">Teks</string>
-    <string name="chat_attachment_type_size">%1$s · %2$s</string>
     <string name="chat_attachment_preview_unavailable">Pratinjau tidak tersedia</string>
 </resources>

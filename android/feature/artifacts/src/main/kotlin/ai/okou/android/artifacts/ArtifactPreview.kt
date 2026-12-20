@@ -407,7 +407,7 @@ private fun ArtifactSourceAction(
                 color = color,
             )
             Icon(
-                painterResource(MediaR.drawable.ic_arrow_forward),
+                painterResource(MediaR.drawable.okou_ic_arrow_forward),
                 null,
                 Modifier.size(16.dp),
                 tint = color,

@@ -100,7 +100,7 @@ class MailAttachmentPreviewTest : MailAppPanelFixture() {
 
     private fun attachmentSummary(typeResId: Int, bytes: Long) =
         compose.activity.getString(
-            R.string.chat_attachment_type_size,
+            UiR.string.artifact_metadata,
             str(typeResId),
             Formatter.formatShortFileSize(compose.activity, bytes),
         )

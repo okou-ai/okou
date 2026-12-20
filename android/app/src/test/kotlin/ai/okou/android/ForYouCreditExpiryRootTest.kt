@@ -91,7 +91,7 @@ class ForYouCreditExpiryRootTest {
         compose
             .onNodeWithText(label(R.string.for_you_credit_expiry_acknowledge_failed))
             .assertIsDisplayed()
-        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
         compose.onNodeWithText(title).assertIsDisplayed()
         acknowledge.assertIsDisplayed().assertIsEnabled()
         assertEquals(bounds, acknowledge.getUnclippedBoundsInRoot())

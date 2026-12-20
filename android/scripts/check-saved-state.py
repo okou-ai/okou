@@ -25,9 +25,12 @@ ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
 RESTRICTED = re.compile(
     r"\bandroidx\s*\.\s*compose\s*\.\s*runtime\s*\.\s*saveable\b"
     r"|\bandroidx\s*\.\s*lifecycle\s*\.\s*(?:SavedStateHandle|createSavedStateHandle)\b"
+    r"|\bandroidx\s*\.\s*savedstate\s*\.\s*(?:compose|serialization)\b"
     r"|\bandroidx\s*\.\s*savedstate\s*\.\s*SavedStateRegistry(?:Owner|Controller)?\b"
     r"|\bimport\s+androidx\s*\.\s*(?:lifecycle|savedstate)\s*\.\s*\*"
-    r"|\b(?:registerSavedStateProvider|setSavedStateProvider)\b"
+    r"|\b(?:registerSavedStateProvider|setSavedStateProvider"
+    r"|rememberSerializable|LocalSavedStateRegistryOwner"
+    r"|encodeToSavedState|decodeFromSavedState)\b"
 )
 
 

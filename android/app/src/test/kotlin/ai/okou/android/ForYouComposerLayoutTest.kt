@@ -66,7 +66,7 @@ class ForYouComposerLayoutTest {
         val chat = hasTestTag("chat_$CHAT_PERSONAL")
         compose.waitUntilExactlyOneExists(chat, 10_000)
         val card = compose.onNodeWithTag("chat_input_card")
-        val back = compose.onNodeWithContentDescription(app.getString(UiR.string.back))
+        val back = compose.onNodeWithContentDescription(app.getString(UiR.string.okou_back))
 
         fun frame(action: Int): DpRect {
             val bounds = card.assertIsDisplayed().getUnclippedBoundsInRoot()

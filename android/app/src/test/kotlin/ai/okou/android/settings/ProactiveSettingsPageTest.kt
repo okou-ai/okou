@@ -171,7 +171,7 @@ class ProactiveSettingsPageTest {
                 write.countDown()
 
                 waitForNode(hasText("Couldn’t confirm the change to Offers.")).assertIsDisplayed()
-                compose.onNodeWithText(app.getString(UiR.string.retry)).assertDoesNotExist()
+                compose.onNodeWithText(app.getString(UiR.string.okou_retry)).assertDoesNotExist()
                 offers.assertIsOn().assertIsFocused().assertTextContains(detail)
                 assertEquals(listOf(ProactiveSetting.Offers to false), fixture.writes)
                 compose.onNodeWithContentDescription("Back").performClick()
@@ -339,7 +339,7 @@ class ProactiveSettingsPageTest {
         val notice =
             hasText(app.getString(SettingsR.string.settings_timezone_schedule_update_failed))
         compose.onNode(notice).assertIsDisplayed()
-        compose.onNodeWithText(app.getString(UiR.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(UiR.string.okou_retry)).assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Time zone").performScrollTo().performClick()
         timezoneChoice("Kathmandu (UTC+5:45)").assertIsSelected().performClick()

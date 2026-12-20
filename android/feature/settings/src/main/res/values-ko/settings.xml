@@ -214,7 +214,6 @@
     <string name="settings_push_diagnostics">푸시 진단</string>
     <string name="settings_push_diagnostics_registration">등록 결과</string>
     <string name="settings_push_diagnostics_receipt">푸시 처리</string>
-    <string name="settings_push_diagnostics_checking">확인 중…</string>
     <string name="settings_push_diagnostics_play_services">Google Play 서비스</string>
     <string name="settings_push_diagnostics_app_permission">앱 알림</string>
     <string name="settings_push_diagnostics_channel">채팅 실행 알림 채널</string>

@@ -216,7 +216,6 @@
     <string name="settings_push_diagnostics">पुश निदान</string>
     <string name="settings_push_diagnostics_registration">पंजीकरण परिणाम</string>
     <string name="settings_push_diagnostics_receipt">पुश प्रक्रिया</string>
-    <string name="settings_push_diagnostics_checking">जाँच हो रही है…</string>
     <string name="settings_push_diagnostics_play_services">Google Play सेवाएँ</string>
     <string name="settings_push_diagnostics_app_permission">ऐप सूचनाएँ</string>
     <string name="settings_push_diagnostics_channel">चैट रन का सूचना चैनल</string>

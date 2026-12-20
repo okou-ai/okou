@@ -14,7 +14,6 @@
     <string name="chat_remote_service_resources">Resources</string>
     <string name="chat_remote_review">Review</string>
     <string name="chat_remote_fortnight">14 days</string>
-    <string name="chat_remote_month">30 days</string>
     <plurals name="chat_remote_devices">
         <item quantity="one">%1$d device</item>
         <item quantity="other">%1$d devices</item>

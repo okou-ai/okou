@@ -44,7 +44,7 @@ internal fun ElicitationActionSheet(
         else emptyMap()
     val locked = entry == FollowupState.Sending
     val submit = stringResource(R.string.elicitation_submit)
-    val submitting = stringResource(R.string.elicitation_submitting)
+    val submitting = stringResource(UiR.string.okou_action_submitting)
     val questionLabels =
         ChatQuestionAnswerLabels(
             yes = stringResource(R.string.elicitation_yes),

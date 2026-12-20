@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workflow_add_automation">자동화 추가</string>
-    <string name="workflow_all">전체</string>
     <string name="workflow_automations">자동화</string>
     <string name="workflow_last_run">마지막 실행 · %1$s</string>
     <string name="workflow_view_rule">규칙 보기</string>
@@ -91,7 +90,6 @@
     <string name="workflow_notion_updated">Notion 페이지 업데이트됨</string>
     <string name="workflow_pause">일시 중지</string>
     <string name="workflow_paused">자동화 일시 중지됨</string>
-    <string name="workflow_private">나만</string>
     <string name="workflow_purpose">목적</string>
     <string name="workflow_resume_provider">%1$s 연결 후 이 규칙이 다시 실행됩니다.</string>
     <string name="workflow_refresh_failed">새로 고치지 못했습니다. 마지막으로 불러온 데이터를 표시합니다.</string>

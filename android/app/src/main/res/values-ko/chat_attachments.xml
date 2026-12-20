@@ -15,6 +15,5 @@
     <string name="chat_attachment_too_large">파일이 512 MiB를 초과합니다</string>
     <string name="chat_attachment_type_image">이미지</string>
     <string name="chat_attachment_type_text">텍스트</string>
-    <string name="chat_attachment_type_size">%1$s · %2$s</string>
     <string name="chat_attachment_preview_unavailable">미리보기를 사용할 수 없습니다</string>
 </resources>

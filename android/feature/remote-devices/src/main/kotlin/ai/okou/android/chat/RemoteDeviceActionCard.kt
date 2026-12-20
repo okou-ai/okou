@@ -395,7 +395,7 @@ private fun durationLabel(value: RemoteDeviceDuration): Int =
         RemoteDeviceDuration.HOURS_24 -> UiR.string.access_duration_day
         RemoteDeviceDuration.DAYS_7 -> UiR.string.access_duration_week
         RemoteDeviceDuration.DAYS_14 -> RemoteDevicesR.string.chat_remote_fortnight
-        RemoteDeviceDuration.DAYS_30 -> RemoteDevicesR.string.chat_remote_month
+        RemoteDeviceDuration.DAYS_30 -> UiR.string.access_duration_month
         RemoteDeviceDuration.ALWAYS -> UiR.string.access_duration_always
     }
 

@@ -547,7 +547,7 @@ fun ArtifactReadNotice(@StringRes label: Int, modifier: Modifier = Modifier) {
 
 fun ArtifactFilter.label(): Int =
     when (this) {
-        ArtifactFilter.All -> R.string.artifact_all
+        ArtifactFilter.All -> UiR.string.chat_search_all
         ArtifactFilter.Files -> R.string.artifact_filter_files
         ArtifactFilter.Websites -> R.string.artifact_filter_sites
         ArtifactFilter.Images -> R.string.artifact_filter_images
@@ -581,7 +581,7 @@ fun ArtifactKind.icon(): Int =
         ArtifactKind.Presentation,
         ArtifactKind.PresentationFile -> UiR.drawable.okou_ic_slideshow
         ArtifactKind.Video,
-        ArtifactKind.Avatar -> MediaR.drawable.ic_videocam
+        ArtifactKind.Avatar -> MediaR.drawable.okou_ic_videocam
         ArtifactKind.SharedConversation -> UiR.drawable.okou_ic_chat
         ArtifactKind.Audio -> UiR.drawable.okou_ic_audio_file
     }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="back">返回</string>
+    <string name="okou_back">返回</string>
     <string name="settings_cancel">取消</string>
     <string name="on_this_device">此设备</string>
     <string name="settings_models">模型</string>
@@ -56,15 +56,16 @@
     <string name="conversation_action_continue">继续</string>
     <string name="composer_sending">正在发送…</string>
     <string name="access_duration">授权时长</string>
-    <string name="retry">重试</string>
+    <string name="okou_retry">重试</string>
     <string name="composer_send">发送</string>
     <string name="conversation_action_check_status">检查状态</string>
-    <string name="chat_project_checking">正在核对…</string>
+    <string name="chat_project_checking">正在检查…</string>
     <string name="settings_account_reconnect">需要重新连接</string>
     <string name="settings_timezone">时区</string>
     <string name="access_duration_hour">1 小时</string>
     <string name="access_duration_day">24 小时</string>
     <string name="access_duration_week">7 天</string>
+    <string name="access_duration_month">30 天</string>
     <string name="access_duration_always">永久</string>
     <string name="access_allow">允许</string>
     <string name="access_deny">拒绝</string>
@@ -73,4 +74,13 @@
     <string name="okou_action_open">打开</string>
     <string name="chat_connector_followup_failed">无法发送后续消息。</string>
     <string name="settings_account">账户</string>
+    <string name="okou_field_required">此项为必填。</string>
+    <string name="okou_action_submitting">正在提交…</string>
+    <string name="okou_action_delete">删除</string>
+    <string name="okou_action_deleting">正在删除…</string>
+    <string name="okou_action_create">创建</string>
+    <string name="okou_action_creating">正在创建…</string>
+    <string name="okou_access_only_me">仅自己</string>
+    <string name="okou_access_who_can_access">谁可以访问</string>
+    <string name="okou_action_reconnect">重新连接</string>
 </resources>

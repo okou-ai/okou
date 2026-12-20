@@ -11,7 +11,6 @@
     <string name="conversation_share_create">建立連結</string>
     <string name="conversation_share_creating">正在建立連結…</string>
     <string name="conversation_share_link_ready">連結已建立</string>
-    <string name="conversation_share_private">僅自己</string>
     <string name="conversation_share_workspace">工作區成員</string>
     <string name="conversation_share_who_can_view">誰可以查看</string>
     <string name="conversation_share_named_workspace_hint">「%1$s」的成員可以開啟</string>

@@ -136,7 +136,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasContentDescription(expandLabel), 10_000)
             compose.onNodeWithTag("chat_list").assertIsDisplayed()
 
-            compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
+            compose.onNodeWithContentDescription(app.getString(UiR.string.okou_back)).performClick()
             awaitPreviewClosed()
             compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
 
@@ -167,7 +167,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                 hasText(settingsLabel) and hasClickAction().not(),
                 10_000,
             )
-            compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
+            compose.onNodeWithContentDescription(app.getString(UiR.string.okou_back)).performClick()
             compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
             compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
 

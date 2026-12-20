@@ -551,7 +551,7 @@ private fun ShareAudienceOptions(
             listOf(
                 ShareLinkChoice(
                     ConversationShareVisibilityAudience.PRIVATE,
-                    R.string.conversation_share_private,
+                    UiR.string.okou_access_only_me,
                     stringResource(R.string.conversation_share_private_hint),
                 ),
                 ShareLinkChoice(
@@ -662,7 +662,7 @@ private fun ConversationShareResult(
 private fun ConversationShareLink.scopeLabel(workspaceName: String?): String {
     val label =
         when (audience) {
-            ConversationShareVisibilityAudience.PRIVATE -> R.string.conversation_share_private
+            ConversationShareVisibilityAudience.PRIVATE -> UiR.string.okou_access_only_me
             ConversationShareVisibilityAudience.ORGANIZATION ->
                 R.string.conversation_share_workspace
             ConversationShareVisibilityAudience.PUBLIC -> ArtifactsR.string.artifact_link_public

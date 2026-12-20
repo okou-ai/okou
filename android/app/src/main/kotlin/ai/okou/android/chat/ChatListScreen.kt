@@ -1835,7 +1835,7 @@ private fun ProjectRow(
         startAction = Unit.takeIf { newChat != null && !menuOpen && !deleteDialogOpen },
         endAction = null,
         performAction = { newChat?.invoke() },
-        label = { R.string.chat_swipe_new_chat },
+        label = { UiR.string.composer_new },
         icon = { R.drawable.ic_edit_square },
         modifier = modifier,
     ) { swipeModifier ->

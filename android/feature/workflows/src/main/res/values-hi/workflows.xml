@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workflow_add_automation">ऑटोमेशन जोड़ें</string>
-    <string name="workflow_all">सभी</string>
     <string name="workflow_automations">ऑटोमेशन</string>
     <string name="workflow_last_run">पिछली बार चला · %1$s</string>
     <string name="workflow_view_rule">नियम देखें</string>
@@ -91,7 +90,6 @@
     <string name="workflow_notion_updated">Notion पेज अपडेट हुआ</string>
     <string name="workflow_pause">रोकें</string>
     <string name="workflow_paused">ऑटोमेशन रुके हुए हैं</string>
-    <string name="workflow_private">सिर्फ़ मैं</string>
     <string name="workflow_purpose">उद्देश्य</string>
     <string name="workflow_resume_provider">इस नियम को फिर से चलाने के लिए %1$s कनेक्ट करें।</string>
     <string name="workflow_refresh_failed">रीफ़्रेश नहीं हो सका। पिछला लोड किया गया डेटा दिख रहा है।</string>

@@ -39,7 +39,6 @@
     <string name="chat_swipe_unread">Non letto</string>
     <string name="chat_swipe_archive">Archivia</string>
     <string name="chat_swipe_restore">Ripristina</string>
-    <string name="chat_swipe_new_chat">Nuova chat</string>
     <string name="chat_row_action_pending">Aggiornamento della chat…</string>
     <string name="chat_row_action_rejected">Impossibile completare la modifica alla chat.</string>
     <string name="chat_rename">Rinomina la chat</string>
@@ -56,9 +55,7 @@
     <string name="chat_rename_project">Rinomina progetto</string>
     <string name="chat_project_name">Nome del progetto</string>
     <string name="chat_project_create">Nuovo progetto</string>
-    <string name="chat_project_create_confirm">Crea</string>
     <string name="chat_project_create_and_move">Crea e sposta</string>
-    <string name="chat_project_creating">Creazione in corso…</string>
     <string name="chat_project_create_checking_status">Verifica della creazione del progetto</string>
     <string name="chat_project_create_failed">Impossibile creare il progetto. Il nome è stato conservato.</string>
     <string name="chat_project_name_too_long">Il nome del progetto non può superare %1$d caratteri</string>
@@ -81,7 +78,6 @@
     <string name="inline_image_no_thumbnail">Miniatura non disponibile</string>
     <string name="inline_image_view_original">Visualizza originale</string>
     <string name="inline_image_open_link">Apri link</string>
-    <string name="chat_list_sync_failed">Impossibile sincronizzare le chat.</string>
     <string name="chat_options_title">Opzioni della chat</string>
     <string name="chat_options_settings">Impostazioni della chat</string>
     <string name="chat_options_model">Modello</string>

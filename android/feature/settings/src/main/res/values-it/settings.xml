@@ -218,7 +218,6 @@
     <string name="settings_push_diagnostics">Diagnostica push</string>
     <string name="settings_push_diagnostics_registration">Esito della registrazione</string>
     <string name="settings_push_diagnostics_receipt">Elaborazione push</string>
-    <string name="settings_push_diagnostics_checking">Verifica in corso…</string>
     <string name="settings_push_diagnostics_play_services">Google Play Services</string>
     <string name="settings_push_diagnostics_app_permission">Notifiche dell’app</string>
     <string name="settings_push_diagnostics_channel">Canale delle esecuzioni della chat</string>

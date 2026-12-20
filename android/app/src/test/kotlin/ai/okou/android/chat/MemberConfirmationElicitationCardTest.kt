@@ -131,10 +131,10 @@ class MemberConfirmationElicitationCardTest {
         await("View details")
         compose.onNodeWithText("View details").performClick()
 
-        await("Could not load this request.")
+        await("Couldn’t load this request.")
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose
-            .onNode(hasText("Could not load this request.") and inCard, useUnmergedTree = true)
+            .onNode(hasText("Couldn’t load this request.") and inCard, useUnmergedTree = true)
             .assertTextColor(colors.onSurfaceVariant)
 
         backend.onRead = { _, _ ->

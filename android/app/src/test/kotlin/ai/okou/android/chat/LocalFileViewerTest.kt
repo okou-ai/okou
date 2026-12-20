@@ -852,7 +852,7 @@ internal class LocalFileViewerTest {
 
         val textSummary =
             compose.activity.getString(
-                R.string.chat_attachment_type_size,
+                UiR.string.artifact_metadata,
                 str(R.string.chat_attachment_type_text),
                 Formatter.formatShortFileSize(compose.activity, 64L),
             )

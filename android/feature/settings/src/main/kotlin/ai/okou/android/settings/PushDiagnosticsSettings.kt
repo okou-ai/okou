@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.push.NotificationPostResult
 import ai.okou.android.push.PushDiagnosticSnapshot
@@ -76,7 +77,7 @@ fun PushDiagnosticsSettings(diagnostics: PushDiagnostics, foregroundRevision: In
 
 @Composable
 internal fun PushDiagnosticsContent(device: DevicePushStatus?, events: PushDiagnosticSnapshot) {
-    val checking = stringResource(R.string.settings_push_diagnostics_checking)
+    val checking = stringResource(UiR.string.chat_project_checking)
     SettingsSection(stringResource(R.string.settings_push_diagnostics)) {
         SettingsGroup {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

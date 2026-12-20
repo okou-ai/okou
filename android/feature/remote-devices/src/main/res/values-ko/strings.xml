@@ -14,7 +14,6 @@
     <string name="chat_remote_service_resources">리소스</string>
     <string name="chat_remote_review">검토</string>
     <string name="chat_remote_fortnight">14 일</string>
-    <string name="chat_remote_month">30 일</string>
     <plurals name="chat_remote_devices">
         <item quantity="other">기기 %1$d대</item>
     </plurals>

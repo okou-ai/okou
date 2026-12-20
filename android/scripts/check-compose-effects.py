@@ -109,7 +109,16 @@ SNACKBAR_HOST_ALLOWED = frozenset(
 SHOW_SNACKBAR_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt"),
+    }
+)
+
+# Audited external-handoff / Custom Tabs owners that construct outbound ACTION_VIEW or CustomTabsIntent.
+EXTERNAL_INTENT_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/WebLinks.kt"),
+        Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactOriginalShare.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/MainActivity.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/StravaNativeAuthorizer.kt"),
     }
 )
 
@@ -263,7 +272,7 @@ RULES = (
     (
         re.compile(r"\bshowSnackbar\b"),
         SHOW_SNACKBAR_ALLOWED,
-        "use showFeedbackResult, showFeedbackFailure, or showFeedbackAction instead of raw showSnackbar so WorkspaceFeedbackTimeout owns the deadline",
+        "use showFeedbackResult, showFeedbackFailure, showFeedbackAction, or showFeedbackVisuals instead of raw showSnackbar so WorkspaceFeedbackTimeout owns the deadline",
     ),
     (
         re.compile(r"\bcollectAsState\b"),
@@ -297,6 +306,22 @@ RULES = (
         re.compile(r"\bRECEIVER_EXPORTED\b"),
         frozenset(),
         "use ContextCompat.RECEIVER_NOT_EXPORTED when registering dynamic broadcast receivers",
+    ),
+    (
+        re.compile(
+            r"\bIntent\s*\(\s*(?:action\s*=\s*)?(?:(?:android\s*\.\s*content\s*\.\s*)?Intent\s*\.\s*)?ACTION_VIEW\b"
+            r"|\bsetAction\s*\(\s*(?:(?:android\s*\.\s*content\s*\.\s*)?Intent\s*\.\s*)?ACTION_VIEW\b"
+            r"|(?<![!=])=(?!=)\s*(?:(?:android\s*\.\s*content\s*\.\s*)?Intent\s*\.\s*)?ACTION_VIEW\b"
+            r"|\bCustomTabsIntent\b"
+            r"|\bimport\s+androidx\s*\.\s*browser\s*\.\s*customtabs\s*\.\s*\*"
+        ),
+        EXTERNAL_INTENT_ALLOWED,
+        "use WebLinks (openWebLink / openInSystemBrowser / openMailLink) instead of raw ACTION_VIEW or CustomTabsIntent, or audit external handoff in EXTERNAL_INTENT_ALLOWED",
+    ),
+    (
+        re.compile(r"\bLocalConfiguration\s*\.\s*current\s*\.\s*locale\b"),
+        frozenset(),
+        "use LocalConfiguration.current.locales[0] instead of deprecated LocalConfiguration.current.locale",
     ),
 )
 

@@ -898,7 +898,7 @@ class SettingsModalLayoutTest {
                 feedback = SettingsSheetFeedback(snackbar),
                 progress = {
                     ContentReadProgress(
-                        R.string.back,
+                        R.string.okou_back,
                         visible = true,
                         modifier = Modifier.testTag("sheet-progress"),
                     )

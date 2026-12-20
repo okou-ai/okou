@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="workflow_github_filter_summary">%1$s · %2$s</string>
     <string name="workflow_github_filter_actors">Akteure</string>
     <string name="workflow_github_filter_apps">GitHub Apps</string>
     <string name="workflow_github_filter_base_branches">Basis-Branches</string>

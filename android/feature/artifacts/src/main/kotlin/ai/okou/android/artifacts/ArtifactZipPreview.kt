@@ -84,7 +84,7 @@ fun ZipArchiveEntry.iconRes(): Int =
             ZipEntryKind.Pdf,
             ZipEntryKind.Document,
             ZipEntryKind.Other -> UiR.drawable.okou_ic_description
-            ZipEntryKind.Video -> MediaR.drawable.ic_videocam
+            ZipEntryKind.Video -> MediaR.drawable.okou_ic_videocam
             ZipEntryKind.Audio -> UiR.drawable.okou_ic_audio_file
             ZipEntryKind.Zip -> UiR.drawable.okou_ic_folder_zip
             ZipEntryKind.Database -> UiR.drawable.okou_ic_database
