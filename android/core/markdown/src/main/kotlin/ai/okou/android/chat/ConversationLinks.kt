@@ -30,8 +30,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -492,6 +494,7 @@ private fun ConversationFormattedText(
         return
     }
     var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
+    val inputMode = LocalInputModeManager.current
     val focusManager = LocalFocusManager.current
     LaunchedWhenInteractive(actions.restoreKey, links) {
         val restore = actions.restoreKey ?: return@LaunchedWhenInteractive
@@ -499,7 +502,7 @@ private fun ConversationFormattedText(
         if (index < 0) return@LaunchedWhenInteractive
         // Text owns its link nodes. After a page is recreated, enter its focus group
         // and follow native tab order to the link that opened the destination.
-        if (focus.requestFocus()) {
+        if (inputMode.inputMode == InputMode.Keyboard && focus.requestFocus()) {
             for (step in 0 until index) {
                 if (!focusManager.moveFocus(FocusDirection.Next)) break
             }

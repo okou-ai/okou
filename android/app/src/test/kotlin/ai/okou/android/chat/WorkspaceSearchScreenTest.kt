@@ -10,6 +10,7 @@ import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.textLayoutResult
+import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -365,7 +366,7 @@ class WorkspaceSearchScreenTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h360dp")
-    fun returningToADelayedArtifactRestoresItsFocusAndOffset() {
+    fun touchReturnToADelayedArtifactRestoresOffsetWithoutFocus() {
         val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
         val chats = (1..3).map { confirmedChat("chat-$it", "Release chat $it") }
         val messages =
@@ -417,12 +418,13 @@ class WorkspaceSearchScreenTest {
         row.assertDoesNotExist()
         compose.runOnIdle { artifacts = ready(hits) }
 
-        row.assertIsDisplayed().assertIsFocused()
+        row.assertIsDisplayed().assertIsNotFocused()
+        compose.runOnIdle { assertTrue(search.returnFocus.pending == null) }
         assertEquals(originalBounds, row.bounds())
     }
 
     @Test
-    fun returningFromARemovedArtifactFocusesTheNearestArtifactResult() {
+    fun returningFromARemovedArtifactFocusesTheNearestArtifactResult() = compose.withKeyboardInput {
         val search = ChatSearchState("Release", type = WorkspaceSearchType.All)
         val first = SearchArtifactHit("plan", "Release plan", ArtifactKind.File)
         val opened = SearchArtifactHit("report", "Release report", ArtifactKind.File)
@@ -559,7 +561,7 @@ class WorkspaceSearchScreenTest {
     }
 
     @Test
-    fun shortcutsKeepTheKeywordAndMoveFocusToTheDestinationFilter() {
+    fun shortcutsKeepTheKeywordAndMoveFocusToTheDestinationFilter() = compose.withKeyboardInput {
         val search = ChatSearchState("Launch")
         val chats = List(5) { confirmedChat("chat-$it", "Archive note $it") }
         val messages =
@@ -644,7 +646,7 @@ class WorkspaceSearchScreenTest {
     }
 
     @Test
-    fun aKeyboardFocusedFilterStaysVisibleWhenThePaneNarrows() {
+    fun aKeyboardFocusedFilterStaysVisibleWhenThePaneNarrows() = compose.withKeyboardInput {
         val search = ChatSearchState()
         var width by mutableStateOf(280.dp)
         setSearchContent(search, width = { width })

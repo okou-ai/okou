@@ -10,6 +10,7 @@ import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
@@ -228,7 +229,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         }
         awaitOriginalRequest(fixture)
         pressBack()
-        awaitAny(image and isFocused())
+        awaitAny(image)
+        compose.onNode(image).assertIsDisplayed().assertIsNotFocused()
         assertEquals(frame, compose.onNode(image).getUnclippedBoundsInRoot())
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         assertEquals(listOf(fixture.readyReference), fixture.originals.toList())
@@ -240,7 +242,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun browsesReplyImagesInReadingOrderAndReturnsToTheTappedOccurrence() {
+    fun pagesReplyImagesInOrderAndRefocusesTheOpeningOccurrence() = compose.withKeyboardInput {
         val _ = installInlineImage {
             val ready = "/artifacts/$readyReference"
             val second = "/artifacts/$earlierReference"
@@ -501,11 +503,12 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         awaitOne(viewer)
         compose.onNodeWithTag("artifact_preview").assertIsDisplayed()
         pressBack()
-        awaitAny(loaded and isFocused())
+        awaitAny(loaded)
+        compose.onNode(loaded).assertIsDisplayed().assertIsNotFocused()
     }
 
     @Test
-    fun findsAHiddenTimelineImageWithoutLoadingItUntilTheResultIsOpened() {
+    fun hiddenImageLoadsAndGetsFocusOnlyWhenTheFindResultOpens() = compose.withKeyboardInput {
         val fixture = installInlineImage(earlier = true)
         awaitText("The release is ready for review.")
         val latestImage = hasContentDescription(fixture.readyAlt) and noImageState
@@ -590,7 +593,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
-    fun linkedInlineImageOpensTheTargetInTheImageViewerAndReturnsToTheLink() {
+    fun linkedImageOpensTheViewerAndRestoresKeyboardFocus() = compose.withKeyboardInput {
         val fixture = installInlineImage {
             "[![Open comparison](/artifacts/$readyReference)](/artifacts/$earlierReference)"
         }

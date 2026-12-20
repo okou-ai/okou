@@ -14,6 +14,7 @@ import ai.okou.android.core.markdown.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberMermaidSourceExpansion
@@ -133,6 +134,7 @@ fun ConversationCodeCard(
         val action = copyConversationCode(source.text, it.feedback)
         ({ if (latestInteractive) action() })
     }
+    val inputMode = LocalInputModeManager.current
     val focus = remember { FocusRequester() }
     val horizontal = rememberScrollState()
     val openFullCode = reader?.open
@@ -189,7 +191,7 @@ fun ConversationCodeCard(
         if (reader != null && returning != null && expandable) {
             sourceExpansion?.value = true
             horizontal.scrollTo(returning.previewOffsetPx)
-            if (focus.requestFocus()) reader.restored(returning)
+            if (focus.restoreFocusIfKeyboard(inputMode)) reader.restored(returning)
         }
     }
     Surface(
@@ -227,7 +229,7 @@ fun ConversationCodeCard(
                             animateSource = true
                             sourceExpansion?.value = !sourceExpanded
                         },
-                        modifier = Modifier.focusProperties { canFocus = interactive },
+                        modifier = Modifier.focusProperties { if (!interactive) canFocus = false },
                         treatment = OkouActionTreatment.Text,
                     )
                 }
@@ -325,7 +327,7 @@ private fun CodePreviewFooter(
                 onClick = open,
                 modifier =
                     Modifier.focusRequester(focus)
-                        .focusProperties { canFocus = interactive }
+                        .focusProperties { if (!interactive) canFocus = false }
                         .onFocusChanged { if (it.isFocused) onFocus() },
                 treatment = OkouActionTreatment.Text,
             )
@@ -602,7 +604,6 @@ private fun CodeText(
                         .updateFocusOutline(
                             MaterialTheme.shapes.extraSmall,
                             colors.onSurface,
-                            keyboardOnly = true,
                         ),
                 enabled = enabled,
                 readOnly = true,

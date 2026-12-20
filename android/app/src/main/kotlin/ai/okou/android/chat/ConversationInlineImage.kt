@@ -20,6 +20,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -225,7 +226,8 @@ internal fun ConversationInlineImage(
         val showFallbackAction = status == InlineImageStatus.MissingThumbnail && action != null
         val playableVideo = isVideo && !opensLink && action != null
         val focus = remember { FocusRequester() }
-        val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+        val inputMode = LocalInputModeManager.current
+        val keyboardMode = inputMode.inputMode == InputMode.Keyboard
         var focused by remember { mutableStateOf(false) }
         val restore = artifacts.restoreKey == focusKey || links?.restoreKey == focusKey
         val restored = if (artifacts.restoreKey == focusKey) artifacts.restored else links?.restored
@@ -240,19 +242,19 @@ internal fun ConversationInlineImage(
                     .filterNotNull()
                     .first()
                 currentReveal?.invoke(bounds)
-                if (bounds.isAttached) focus.requestFocus()
+                if (bounds.isAttached) focus.restoreFocusIfKeyboard(inputMode)
             }
         }
         // The placeholder and clickable image use different focus nodes.
         val keepFindFocus = remember(action != null) { find != null && focused }
         LaunchedWhenInteractive(action != null) {
-            if (keepFindFocus) focus.requestFocus()
+            if (keepFindFocus) focus.restoreFocusIfKeyboard(inputMode)
         }
         LaunchedWhileInteractive(restore, action != null, status) {
             if (!restore) return@LaunchedWhileInteractive
             if (action != null) {
                 snapshotFlow { coordinates?.takeIf { it.isAttached } }.filterNotNull().first()
-                if (focus.requestFocus()) restored?.invoke()
+                if (focus.restoreFocusIfKeyboard(inputMode)) restored?.invoke()
             } else if (status != InlineImageStatus.Loading) {
                 artifacts.restoreReply()
             }
@@ -281,7 +283,7 @@ internal fun ConversationInlineImage(
                     else Modifier,
                 )
                 .then(if (find != null) Modifier.testTag("conversation_find_hit") else Modifier)
-                .focusProperties { canFocus = interactive }
+                .focusProperties { if (!interactive) canFocus = false }
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .drawBehind {

@@ -173,7 +173,30 @@ class DirectoryReturnFocusTest {
     }
 
     @Test
-    fun touchModeMissingRowFocusesNearestAlternativeOrFinishesWithoutFocusingFallback() {
+    fun touchReturnTracksARefreshingRowWithoutRequestingFocus() {
+        val returns = DirectoryReturnFocus()
+        returns.returningFrom("row", InputMode.Touch, keyboardOnly = false)
+        val request = checkNotNull(returns.pending)
+        val row = DirectoryReturnFocus.RowPosition("row", 3)
+        fun restore(refreshRow: DirectoryReturnFocus.RowPosition?) {
+            returns.restore(
+                request,
+                InputMode.Touch,
+                requestFocus = { error("Touch should not focus the row") },
+                requestFallback = { error("Touch should not focus the fallback") },
+                refreshRow = refreshRow,
+            )
+        }
+
+        restore(row)
+        assertSame(request, returns.pending)
+        assertSame(row, request.refreshRow)
+        restore(null)
+        assertNull(returns.pending)
+    }
+
+    @Test
+    fun touchModeMissingRowLeavesBothTheNearestAlternativeAndFallbackUnfocused() {
         val returnFocus = DirectoryReturnFocus()
         var rows by mutableStateOf(listOf("row-0", "row-1", "row-2"))
         compose.setContent {
@@ -243,7 +266,8 @@ class DirectoryReturnFocusTest {
                 previousIndex = 2,
             )
         }
-        compose.onNodeWithTag("row-2").assertIsFocused()
+        for (key in rows) compose.onNodeWithTag(key).assertIsNotFocused()
+        compose.onNodeWithTag("fallback").assertIsNotFocused()
         compose.runOnIdle { assertNull(returnFocus.pending) }
 
         compose.runOnIdle {

@@ -541,6 +541,7 @@ internal fun WorkspaceSearchScreen(
                             onSelectType = { type ->
                                 if (
                                     selectType(type) &&
+                                        inputMode.inputMode == InputMode.Keyboard &&
                                         (type != WorkspaceSearchType.Messages ||
                                             search.keyword.isNotEmpty())
                                 ) {
@@ -1167,7 +1168,6 @@ private fun SearchResults(
                 .updateFocusOutline(
                     RectangleShape,
                     MaterialTheme.colorScheme.onSurface,
-                    keyboardOnly = true,
                 )
                 .focusable()
                 .testTag("chat_search_results"),

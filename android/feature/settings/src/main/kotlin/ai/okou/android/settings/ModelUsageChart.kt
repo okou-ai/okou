@@ -182,7 +182,7 @@ internal fun ModelUsageChart(
             Modifier.fillMaxWidth()
                 .clip(chartShape)
                 .focusRequester(chartFocus)
-                .updateFocusOutline(chartShape, colors.onSurface, keyboardOnly = true)
+                .updateFocusOutline(chartShape, colors.onSurface)
                 .focusable()
                 .semantics { contentDescription = chartDescription }
                 .onPreviewKeyEvent { event ->

@@ -89,6 +89,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -101,6 +102,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -704,6 +706,7 @@ internal fun ChatComposerField(
     val workflowOpen = suggestionsAvailable && workflowToken != null && workflowHeight != null
     if (workflowPresentation != null)
         SideEffect { workflowPresentation.commit(displayedWorkflowState, visible = workflowOpen) }
+    val inputMode = LocalInputModeManager.current
     val workflowPosition = rememberLazyListState()
     var highlightedWorkflow by
         remember(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
@@ -830,6 +833,12 @@ internal fun ChatComposerField(
     val mentionPosition = if (mentionOpen) remember { LazyListState() } else null
     var highlightedMention by
         remember(target.key, mentionToken) { mutableStateOf<ComposerMentionTarget?>(null) }
+    if (suggestionOpen && inputMode.inputMode == InputMode.Touch) {
+        LaunchedEffect(Unit) {
+            highlightedWorkflow = null
+            highlightedMention = null
+        }
+    }
     val workflowVisitToken =
         compactWorkflow?.token ?: workflowToken.takeUnless { suggestionDismissed }
     val workflowStart = workflowVisitToken?.range?.start
@@ -935,7 +944,9 @@ internal fun ChatComposerField(
     LaunchedWhenInteractive(restoreSendFocus, activeEditorReady) {
         if (restoreSendFocus && (sendEnabled || activeEditorReady)) {
             withFrameNanos {}
-            if (sendEnabled) sendFocus.requestFocus() else latestActiveFocus.requestFocus()
+            if (inputMode.inputMode == InputMode.Keyboard) {
+                if (sendEnabled) sendFocus.requestFocus() else latestActiveFocus.requestFocus()
+            }
             restoreSendFocus = false
         }
     }
@@ -955,7 +966,7 @@ internal fun ChatComposerField(
         val returning =
             model.consumeDraftPreviewReturn(target.key, draftKey) ?: return@LaunchedWhenInteractive
         if (returning.restoreKeyboard) input.keyboardRequested = true
-        else returnImage = returning.returnKey
+        else if (inputMode.inputMode == InputMode.Keyboard) returnImage = returning.returnKey
     }
     LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
         if (returnImage != null && attachments.isEmpty()) {

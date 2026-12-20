@@ -57,7 +57,6 @@ fun ConversationResourceCard(
                 Modifier.updateFocusOutline(
                         shape,
                         MaterialTheme.colorScheme.onSurface,
-                        keyboardOnly = true,
                     )
                     .focusable()
             } else {
@@ -71,7 +70,7 @@ fun ConversationResourceCard(
             }
         content(
             Modifier.clip(shape)
-                .focusProperties { canFocus = interactive }
+                .focusProperties { if (!interactive) canFocus = false }
                 .then(contentModifier)
                 .then(interaction),
         )

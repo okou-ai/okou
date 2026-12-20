@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.markdown.R
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.restoreFocusIfKeyboard
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -64,6 +66,7 @@ fun ConversationMermaidPreview(
     val openLabel = stringResource(R.string.conversation_mermaid_open)
     val shape = RoundedCornerShape(8.dp)
     val focusKey = mermaidFocusKey("${target.messageId}/${target.bodyIndex}", target.path)
+    val inputMode = LocalInputModeManager.current
     val focus = remember { FocusRequester() }
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
@@ -72,13 +75,13 @@ fun ConversationMermaidPreview(
     val restoration =
         if (preview?.restoreKey == focusKey && resumed)
             Modifier.focusRequester(focus).onGloballyPositioned {
-                if (focus.requestFocus()) preview.restored()
+                if (latestInteractive && focus.restoreFocusIfKeyboard(inputMode)) preview.restored()
             }
         else Modifier
     val interaction =
         if (openPreview != null)
             Modifier.clip(shape)
-                .focusProperties { canFocus = interactive }
+                .focusProperties { if (!interactive) canFocus = false }
                 .then(restoration)
                 .clickable(
                     interactionSource = null,

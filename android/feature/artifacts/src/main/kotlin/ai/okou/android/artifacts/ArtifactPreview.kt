@@ -14,6 +14,7 @@ import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
@@ -77,6 +78,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -228,6 +230,7 @@ fun ArtifactPreview(
     val dates = rememberLocalActivityDates()
     val context = LocalContext.current
     val sourceFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     val titleFocus = remember { FocusRequester() }
     val browserFocusRequester = remember { FocusRequester() }
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
@@ -240,13 +243,22 @@ fun ArtifactPreview(
             resetKey = preview?.id,
         )
     LaunchedWhenInteractive(active, sourceChat?.id, restoreSourceFocus) {
-        if (active && sourceChat != null && restoreSourceFocus && sourceFocus.requestFocus()) {
+        if (
+            active &&
+                sourceChat != null &&
+                restoreSourceFocus &&
+                sourceFocus.restoreFocusIfKeyboard(inputMode)
+        ) {
             onSourceFocusRestored()
         }
     }
     val returnToBrowserAction = browserFocus.shouldRestore(browserUrl != null)
     LaunchedWhenInteractive(active, browserUrl, returnToBrowserAction) {
-        if (active && returnToBrowserAction && browserFocusRequester.requestFocus()) {
+        if (
+            active &&
+                returnToBrowserAction &&
+                browserFocusRequester.restoreFocusIfKeyboard(inputMode)
+        ) {
             browserFocus.consume()
         }
     }
@@ -329,7 +341,7 @@ fun ArtifactPreview(
                         },
                         modifier =
                             Modifier.focusRequester(browserFocusRequester)
-                                .focusProperties { canFocus = active }
+                                .focusProperties { if (!active) canFocus = false }
                                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                     ) {
@@ -353,7 +365,8 @@ fun ArtifactPreview(
             source = source,
             active = active,
             paging = paging,
-            documentActions = documentActions?.withReplyFallback { titleFocus.requestFocus() },
+            documentActions =
+                documentActions?.withReplyFallback { titleFocus.restoreFocusIfKeyboard(inputMode) },
             startupLoading = chrome.startupLoading,
             mediaState = mediaState,
             onCopyFeedback = chrome.onFeedback,
@@ -390,7 +403,7 @@ private fun ArtifactSourceAction(
     ConversationTextAction(
         onClick,
         modifier
-            .focusProperties { canFocus = active }
+            .focusProperties { if (!active) canFocus = false }
             .testTag("artifact_source_conversation")
             .then(accessibility),
         enabled = active,
@@ -921,7 +934,7 @@ fun PreviewStatus(
                         onClick = { if (openWithFocusable) onOpenWith() },
                         enabled = openWithEnabled,
                         modifier =
-                            Modifier.focusProperties { canFocus = openWithFocusable }
+                            Modifier.focusProperties { if (!openWithFocusable) canFocus = false }
                                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 .testTag("artifact_open_with_button"),
                         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,

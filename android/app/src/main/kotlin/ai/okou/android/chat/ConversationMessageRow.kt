@@ -10,6 +10,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberPendingInteraction
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberEarlierRepliesExpanded
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +34,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -1113,6 +1116,8 @@ internal fun Modifier.conversationFindHighlight(
     if (highlight == null) return this
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
+    val bringIntoView = remember { BringIntoViewRequester() }
     val reveal = highlight.reveal
     val currentReveal by rememberUpdatedState(reveal)
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -1123,8 +1128,11 @@ internal fun Modifier.conversationFindHighlight(
             }
                 .filterNotNull()
                 .first()
+            // Timeline positioning only scrolls vertically. Reveal a match inside a
+            // horizontally scrolling table even when focus won't bring it into view.
+            if (inputMode.inputMode == InputMode.Touch) bringIntoView.bringIntoView()
             currentReveal?.invoke(bounds)
-            if (bounds.isAttached) focus.requestFocus()
+            if (bounds.isAttached) focus.restoreFocusIfKeyboard(inputMode)
         }
     }
     return drawBehind {
@@ -1146,7 +1154,13 @@ internal fun Modifier.conversationFindHighlight(
                 )
             }
         }
-        .then(if (reveal != null) Modifier.onGloballyPositioned { coordinates = it } else Modifier)
+        .then(
+            if (reveal != null)
+                Modifier.bringIntoViewRequester(bringIntoView).onGloballyPositioned {
+                    coordinates = it
+                }
+            else Modifier,
+        )
         .focusRequester(focus)
         .focusable()
         .semantics(mergeDescendants = true) {}

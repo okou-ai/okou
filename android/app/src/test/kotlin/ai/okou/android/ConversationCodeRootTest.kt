@@ -305,7 +305,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun closingTheMermaidViewerRestoresItsReplyFocus() {
+    fun closingTheMermaidViewerRestoresItsReplyFocus() = withKeyboard {
         startChat(settled("```mermaid\n${conversationMermaidExamples.getValue("state")}\n```"))
         val diagram = hasTestTag("conversation_mermaid_preview")
         compose.waitUntilExactlyOneExists(diagram, 10_000)

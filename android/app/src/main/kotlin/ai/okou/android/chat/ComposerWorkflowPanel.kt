@@ -532,7 +532,7 @@ private fun WorkflowCandidate(
                     if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
                     else Modifier,
                 )
-                .focusProperties { canFocus = focusable && interactive }
+                .focusProperties { if (!focusable || !interactive) canFocus = false }
                 .onFocusChanged { focused = it.isFocused }
                 .then(
                     if (interactive) {

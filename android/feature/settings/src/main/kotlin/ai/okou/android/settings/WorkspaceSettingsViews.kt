@@ -778,7 +778,7 @@ private fun ModelAccountRow(
                         contentDescription = accessibleName
                     }
                 }
-                .updateFocusOutline(RoundedCornerShape(12.dp), foreground, keyboardOnly = true)
+                .updateFocusOutline(RoundedCornerShape(12.dp), foreground)
                 .selectable(
                     selected = isActive,
                     interactionSource = null,

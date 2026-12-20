@@ -87,7 +87,8 @@ class DirectoryReturnFocus {
         refreshRow: RowPosition? = null,
     ) {
         if (!isCurrent(request, inputMode)) return
-        if (requestFocus()) {
+        // Touch returns still track the row across refreshes, without moving input focus.
+        if (inputMode == InputMode.Touch || requestFocus()) {
             if (refreshRow == null) finish(request) else request.waitForRowRefresh(refreshRow)
         } else if (requestFallback()) {
             finish(request)
@@ -192,9 +193,7 @@ fun Modifier.restoreDirectoryFocus(
                     row.requestFocus()
             },
             requestFallback = {
-                (!rowEnabled && requestMissingRowAlternative(request)) ||
-                    (input.inputMode == InputMode.Keyboard && fallback.requestFocus()) ||
-                    input.inputMode != InputMode.Keyboard
+                (!rowEnabled && requestMissingRowAlternative(request)) || fallback.requestFocus()
             },
             refreshRow = revealRow.takeIf { refreshInProgress },
         )

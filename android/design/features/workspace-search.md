@@ -105,21 +105,23 @@ with more pages show `N+` with lower-bound TalkBack wording).
   `250ms` `Searching…` bar while remaining domains load, and report
   `Some search results are temporarily unavailable.` once on terminal partial
   failure. Single empty `Chats` or `Messages` results offer `Search all types`
-  (preserving the query and focusing `All`).
+  (preserving the query and selecting `All`, with focus for keyboard navigation).
 
 ## Navigation and return
 
-- **Phone:** Selecting any hit pushes full screen; Back restores the omnibox
-  hub with query, category, secondary filter, scroll position, and originating
-  row focus. System Back closes IME first; toolbar Back exits directly to Home.
+- **Phone:** Selecting any hit pushes full screen. Back restores the omnibox
+  hub with query, category, secondary filter, scroll position and, for keyboard
+  navigation, originating row focus. System Back closes IME first. Toolbar Back
+  exits directly to Home. Only keyboard navigation focuses the Home search
+  button on exit.
 - **Wide two-pane windows:** Selecting a chat/message opens it in the detail
   pane; selecting a workflow, connector, computer, or artifact keeps the omnibox
   hub in the start pane and displays the detail/preview in the right pane (with
   full-window expand/collapse for previews). Guard category switches or hub
   exit with discard confirmation if an inline workflow editor, connector
   permissions draft, or custom connector editor is dirty.
-  System Back from a selected tool/artifact closes its detail and restores row
-  focus. Contextual tool/artifact chains preserve nested return origins
+  System Back from a selected tool/artifact closes its detail and restores
+  keyboard focus to the row. Contextual tool/artifact chains preserve nested return origins
   (e.g., returning from a source chat restores the artifact preview).
 
 ## Verification

@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -62,7 +61,6 @@ internal fun WorkspaceSearchEntry(
         WorkspaceSearchField(
             Modifier.fillMaxWidth()
                 .focusRequester(searchFocus)
-                .focusProperties { canFocus = true }
                 .onFocusChanged { onSearchFocusChanged(it.isFocused) }
                 .testTag("workspace_search_entry")
                 .semantics { contentDescription = label },

@@ -25,6 +25,7 @@ import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.restoreFocusIfKeyboard
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.background
@@ -53,6 +54,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -713,6 +715,7 @@ internal fun MessageArtifactCard(
     actions: ChatArtifactActions,
     imageKey: String? = null,
 ) {
+    val inputMode = LocalInputModeManager.current
     val (link, title) = artifact
     val gallery = actions.openInlineImage
     val focusKey =
@@ -729,7 +732,7 @@ internal fun MessageArtifactCard(
         if (restoreFocus == null) Modifier
         else
             Modifier.focusRequester(focus).onGloballyPositioned {
-                if (latestInteractive && focus.requestFocus()) restoreFocus()
+                if (latestInteractive && focus.restoreFocusIfKeyboard(inputMode)) restoreFocus()
             }
     ConversationResourceCard(
         Modifier.conversationFrame(),
