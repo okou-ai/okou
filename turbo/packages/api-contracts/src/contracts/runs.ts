@@ -9,14 +9,6 @@ import {
 } from "zod";
 
 import {
-  networkLogActionSchema,
-  modelCatalogCacheStatusSchema,
-  modelCatalogCacheBypassReasonSchema,
-  modelCatalogCacheUpstreamEncodingSchema,
-  modelCatalogPrefetchRoleSchema,
-  modelCatalogCacheMillisecondsSchema,
-  modelCatalogCacheEvictionCountSchema,
-  networkLogEntrySchema,
   runningTaskSchema,
   concurrencyMemberUsageSchema,
   concurrencyInfoSchema,
@@ -104,14 +96,6 @@ export {
   runStatusSchema,
   cancelRunResponseSchema,
   runResultSchema,
-  networkLogActionSchema,
-  modelCatalogCacheStatusSchema,
-  modelCatalogCacheBypassReasonSchema,
-  modelCatalogCacheUpstreamEncodingSchema,
-  modelCatalogPrefetchRoleSchema,
-  modelCatalogCacheMillisecondsSchema,
-  modelCatalogCacheEvictionCountSchema,
-  networkLogEntrySchema,
   runningTaskSchema,
   concurrencyMemberUsageSchema,
   concurrencyInfoSchema,
@@ -122,18 +106,6 @@ export {
 export type RunStatus = zInfer<typeof runStatusSchema>;
 export type RunResult = zInfer<typeof runResultSchema>;
 export type CancelRunResponse = zInfer<typeof cancelRunResponseSchema>;
-export type NetworkLogAction = zInfer<typeof networkLogActionSchema>;
-export type NetworkLogEntry = zInfer<typeof networkLogEntrySchema>;
-/**
- * Axiom raw network event — the shape returned by `queryAxiom` for network logs.
- * Uses `_time` (Axiom's timestamp field) instead of `timestamp`, and includes
- * `runId`/`userId` used for Axiom filtering.
- */
-export type AxiomNetworkEvent = Omit<NetworkLogEntry, "timestamp"> & {
-  _time: string;
-  runId: string;
-  userId: string;
-};
 export type RunningTask = zInfer<typeof runningTaskSchema>;
 export type ConcurrencyMemberUsage = zInfer<
   typeof concurrencyMemberUsageSchema

@@ -7,7 +7,7 @@ use std::{io, time::Duration};
 use tokio::net::UnixStream;
 
 const FLUSH_BUDGET: Duration = Duration::from_millis(
-    api_contracts::generated::constants::runners::AGENT_TELEMETRY_HTTP_TIMEOUT_MS,
+    api_contracts::generated::constants::runners::AGENT_TELEMETRY_RPC_FLUSH_TIMEOUT_MS,
 );
 
 async fn submit<F: Future<Output = io::Result<UnixStream>>>(
