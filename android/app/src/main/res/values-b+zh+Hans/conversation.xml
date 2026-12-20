@@ -43,6 +43,7 @@
     <string name="conversation_queue_automation">工作流自动化</string>
     <string name="conversation_skip_automation">跳过本次自动化</string>
     <string name="conversation_skip_failed">未能跳过自动化</string>
+    <string name="conversation_open_browser">打开浏览器</string>
     <string name="conversation_find">查找消息</string>
     <string name="conversation_find_date_unavailable">日期未知</string>
     <string name="conversation_find_empty">暂无可查找的消息</string>

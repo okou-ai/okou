@@ -70,6 +70,7 @@ internal fun ConversationToolbarActions(
     renameFocus: WorkspaceRenameTarget.Chat?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     openResources: ((restoreFocus: Boolean) -> Unit)? = null,
+    openBrowser: (() -> Unit)? = null,
     actionsFocus: FocusRequester? = null,
     onFind: ((restoreFocus: Boolean) -> Unit)? = null,
     canShare: () -> Boolean = { false },
@@ -82,7 +83,7 @@ internal fun ConversationToolbarActions(
                 thread?.let { listState.value.rowActions(it) }.orEmpty()
             }
         }
-    if (actions.isEmpty() && openResources == null && onFind == null) return
+    if (actions.isEmpty() && openResources == null && openBrowser == null && onFind == null) return
     key(thread?.id) {
         var menu by remember { mutableStateOf(false) }
         var delete by remember { mutableStateOf(false) }
@@ -138,6 +139,15 @@ internal fun ConversationToolbarActions(
                                 restoreFocus = false
                             }
                         },
+                        openBrowser?.let { open ->
+                            WorkspaceMenuItem(
+                                stringResource(R.string.conversation_open_browser),
+                                UiR.drawable.okou_ic_language,
+                            ) {
+                                menu = false
+                                open()
+                            }
+                        },
                         onShare
                             ?.takeIf { canShare() }
                             ?.let { share ->
@@ -178,7 +188,10 @@ internal fun ConversationToolbarActions(
                                 }
                             },
                 close = { menu = false },
-                separatorBefore = readingActions.size.takeIf { menu && onFind != null },
+                separatorBefore =
+                    readingActions.size.takeIf {
+                        menu && readingActions.isNotEmpty() && actions.isNotEmpty()
+                    },
             )
         }
         if (delete && thread != null)

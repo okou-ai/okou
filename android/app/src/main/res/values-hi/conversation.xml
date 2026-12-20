@@ -44,6 +44,7 @@
     <string name="conversation_queue_automation">वर्कफ़्लो ऑटोमेशन</string>
     <string name="conversation_skip_automation">इस ऑटोमेशन को छोड़ें</string>
     <string name="conversation_skip_failed">ऑटोमेशन छोड़ा नहीं जा सका</string>
+    <string name="conversation_open_browser">ब्राउज़र खोलें</string>
     <string name="conversation_find">मैसेज खोजें</string>
     <string name="conversation_find_date_unavailable">तारीख उपलब्ध नहीं है</string>
     <string name="conversation_find_empty">खोजने के लिए कोई मैसेज नहीं है</string>
