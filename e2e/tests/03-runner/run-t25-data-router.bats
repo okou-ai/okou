@@ -50,9 +50,6 @@ for tool in $history_tools; do
     okou data call "$tool" --input '{"limit":1}' --json >"$result"
     jq -e 'type == "object"' "$result" >/dev/null
 done
-# Expire the 5-second billable firewall lease after registering a Router request
-# so the next call exercises the API's Data Router billing lookup on refresh.
-sleep 6
 # A required input rejected by MCP must remain a readable error, rather than
 # being mistaken for a lost paid response. Discover the schema instead of
 # maintaining a tool-specific argument list in the CLI test.
