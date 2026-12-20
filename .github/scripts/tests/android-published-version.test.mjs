@@ -95,7 +95,7 @@ test("missing discovery or unavailable R2 publication leaves the CI version unse
   }
 });
 
-test("failed, redirected or malformed discovery cannot prove availability", async () => {
+test("failed discovery, redirect loops and malformed responses cannot prove availability", async () => {
   for (const body of [
     { httpStatus: 403 },
     { httpStatus: 500 },
