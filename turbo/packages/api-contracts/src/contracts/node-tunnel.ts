@@ -37,7 +37,12 @@ export function supportsV3ServiceSessions(capabilities: readonly string[]) {
   );
 }
 
+// Hosts and sandboxes can report the entire directory returned by the API.
+export const MAX_IROH_RELAY_URLS = 16;
 export const irohRelayUrlSchema = url();
+const registeredRelayUrls = array(irohRelayUrlSchema)
+  .max(MAX_IROH_RELAY_URLS)
+  .default([]);
 
 export const irohEndpointIdSchema = string().regex(/^[0-9a-f]{64}$/);
 
@@ -45,7 +50,7 @@ export const irohHostTransportSchema = object({
   endpointId: irohEndpointIdSchema,
   endpointProof: string().regex(/^[A-Za-z0-9_-]{86}$/),
   proofTimestamp: number().int().positive(),
-  relayUrls: array(irohRelayUrlSchema).max(8).default([]),
+  relayUrls: registeredRelayUrls,
   directAddrs: array(string().min(1).max(128)).max(16).default([]),
 });
 
@@ -53,7 +58,7 @@ export const irohSandboxTransportSchema = object({
   endpointId: irohEndpointIdSchema,
   endpointProof: string().regex(/^[A-Za-z0-9_-]{86}$/),
   proofTimestamp: number().int().positive(),
-  relayUrls: array(irohRelayUrlSchema).max(8).default([]),
+  relayUrls: registeredRelayUrls,
   directAddrs: array(string().min(1).max(128)).max(16).default([]),
 });
 
