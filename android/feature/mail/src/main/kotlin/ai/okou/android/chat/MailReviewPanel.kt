@@ -1023,7 +1023,7 @@ fun MailReviewPanel(
                         listOf(
                             Triple(
                                 MailBatchFilter.All,
-                                UiR.string.chat_search_all,
+                                MailR.string.mail_review_filter_all,
                                 allCount,
                             ),
                             Triple(

@@ -68,6 +68,7 @@
     <plurals name="mail_review_queued_count">
         <item quantity="other">%d dalam antrean</item>
     </plurals>
+    <string name="mail_review_filter_all">Semua</string>
     <string name="mail_review_filter_drafts">Draf</string>
     <string name="mail_review_filter_sent">Terkirim</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

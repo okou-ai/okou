@@ -68,6 +68,7 @@
     <plurals name="mail_review_queued_count">
         <item quantity="other">대기 중 %d통</item>
     </plurals>
+    <string name="mail_review_filter_all">전체</string>
     <string name="mail_review_filter_drafts">초안</string>
     <string name="mail_review_filter_sent">보냄</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

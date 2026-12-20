@@ -80,6 +80,7 @@
         <item quantity="many">%d en file d’attente</item>
         <item quantity="other">%d en file d’attente</item>
     </plurals>
+    <string name="mail_review_filter_all">Tous</string>
     <string name="mail_review_filter_drafts">Brouillons</string>
     <string name="mail_review_filter_sent">Envoyés</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

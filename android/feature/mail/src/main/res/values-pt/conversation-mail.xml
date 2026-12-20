@@ -80,6 +80,7 @@
         <item quantity="many">%d na fila</item>
         <item quantity="other">%d na fila</item>
     </plurals>
+    <string name="mail_review_filter_all">Todos</string>
     <string name="mail_review_filter_drafts">Rascunhos</string>
     <string name="mail_review_filter_sent">Enviados</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>

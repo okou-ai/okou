@@ -74,6 +74,7 @@
         <item quantity="one">%d कतार में</item>
         <item quantity="other">%d कतार में</item>
     </plurals>
+    <string name="mail_review_filter_all">सभी</string>
     <string name="mail_review_filter_drafts">ड्राफ़्ट</string>
     <string name="mail_review_filter_sent">भेजे गए</string>
     <string name="mail_review_filter_count">%1$s %2$d</string>
