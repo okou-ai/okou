@@ -34,14 +34,14 @@ internal inline fun <T> ComposeTestRule.withManualClock(block: () -> T): T {
     }
 }
 
-internal inline fun <A : ComponentActivity, T> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
+internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
     .withKeyboardInput(
     recreate: Boolean = false,
-    block: () -> T,
-): T {
+    block: () -> Unit,
+) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     instrumentation.setInTouchMode(false)
-    return try {
+    try {
         if (recreate) activityRule.scenario.recreate()
         block()
     } finally {

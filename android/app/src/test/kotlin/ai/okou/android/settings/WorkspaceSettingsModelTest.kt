@@ -65,8 +65,8 @@ internal abstract class WorkspaceSettingsModelTestFixture {
         ApiFailure.Http(code, null, null, retryAfter)
 
     internal fun withSettingsApi(
-        immediateMain: Boolean = false,
         configure: SettingsApiFixture.() -> Unit = {},
+        immediateMain: Boolean = false,
         block: suspend TestScope.(ChatListApiFixture, SettingsApiFixture) -> Unit,
     ) =
         withSettingsSession(immediateMain = immediateMain) { api ->

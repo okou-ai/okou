@@ -560,27 +560,32 @@ class ChatActionContinuationTest {
                 ): SubscriptionResetResult = error("unused")
             }
         withCodexResetModel(service) { model ->
-            model.activate(request)
-            runCurrent()
-            firstStarted.await()
+            try {
+                model.activate(request)
+                runCurrent()
+                firstStarted.await()
 
-            model.deactivate(request)
-            runCurrent()
-            assertEquals(null, model.state.value[request])
+                model.deactivate(request)
+                runCurrent()
+                assertEquals(null, model.state.value[request])
 
-            model.activate(request)
-            runCurrent()
-            secondStarted.await()
-            assertEquals(Phase.Reading, model.state.value[request]?.phase)
+                model.activate(request)
+                runCurrent()
+                secondStarted.await()
+                assertEquals(Phase.Reading, model.state.value[request]?.phase)
 
-            releaseFirst.complete(Unit)
-            runCurrent()
-            assertEquals(Phase.Reading, model.state.value[request]?.phase)
+                releaseFirst.complete(Unit)
+                runCurrent()
+                assertEquals(Phase.Reading, model.state.value[request]?.phase)
 
-            releaseSecond.complete(Unit)
-            runCurrent()
-            assertEquals(Phase.Ready, model.state.value[request]?.phase)
-            assertEquals("fresh@example.com", model.state.value[request]?.account?.accountEmail)
+                releaseSecond.complete(Unit)
+                runCurrent()
+                assertEquals(Phase.Ready, model.state.value[request]?.phase)
+                assertEquals("fresh@example.com", model.state.value[request]?.account?.accountEmail)
+            } finally {
+                releaseFirst.complete(Unit)
+                releaseSecond.complete(Unit)
+            }
         }
     }
 

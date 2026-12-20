@@ -571,18 +571,22 @@ internal class NativeCaseScope(
         }
         // Registered in reverse of execution order (LIFO):
         // releaseBeforeClose() -> captureJobs() -> scenario.close() -> join tracked jobs.
+        var scenario: ActivityScenario<MainActivity>? = null
         onCleanup { runBlocking { withTimeout(NATIVE_WAIT_MS) { tracked.forEach { it.join() } } } }
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-        onCleanup { scenario.close() }
+        onCleanup { scenario?.close() }
         onCleanup {
-            try {
-                captureJobs(scenario)
-            } catch (_: Throwable) {}
+            scenario?.let { launched ->
+                try {
+                    captureJobs(launched)
+                } catch (_: Throwable) {}
+            }
         }
         onCleanup { releaseBeforeClose() }
+        val launched = ActivityScenario.launch(MainActivity::class.java)
+        scenario = launched
         device.awaitChatList(app)
-        captureJobs(scenario)
-        return scenario
+        captureJobs(launched)
+        return launched
     }
 
     fun text(value: String): UiObject2 =

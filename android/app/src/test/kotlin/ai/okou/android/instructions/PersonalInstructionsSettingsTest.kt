@@ -541,7 +541,7 @@ class PersonalInstructionsSettingsTest {
     private fun holdSave(block: () -> Unit) {
         val gate = CountDownLatch(1)
         app.fixture.beforeSave = { gate.await() }
-        releaseLatches(gate, block)
+        releaseLatches(gate, block = block)
     }
 
     private fun runCleanups(failures: MutableList<Throwable>, vararg cleanups: () -> Unit) {

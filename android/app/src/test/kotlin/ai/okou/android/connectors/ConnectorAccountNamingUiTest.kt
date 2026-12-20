@@ -761,7 +761,7 @@ class ConnectorAccountNamingUiTest {
     private fun withPolicyGate(fixture: ConnectorApiFixture, block: () -> Unit) {
         val gate = CountDownLatch(1)
         fixture.policyWriteReplyGate = gate
-        releaseLatches(gate, block)
+        releaseLatches(gate, block = block)
     }
 
     private fun dismissSheet() {
