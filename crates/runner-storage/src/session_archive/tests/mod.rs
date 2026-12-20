@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ext4_view::Ext4;
-use guest_contracts::session_source::SessionSource;
+use guest_contracts::session_source::{SESSION_BACKUP_MAX_EXTRACTED_BYTES, SessionSource};
 use rusqlite::Connection;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use super::archive::pack_extracted_session_archive_with_limits;
 use super::{
     SessionArchiveError, SessionArchiveExport, create_scratch_dir, extract_ext4_session_files,
     pack_extracted_session_archive,
@@ -594,5 +595,69 @@ fn rejects_corrupt_dirty_ext4_and_invalid_sources_with_zero_leftovers() {
         export_ext4_session_archive(&sparse_img, &claude, &scratch, &mut Vec::new()).unwrap_err(),
         SessionArchiveError::LimitExceeded(_)
     ));
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+}
+
+#[test]
+fn enforces_session_backup_size_limits() {
+    assert_eq!(SESSION_BACKUP_MAX_EXTRACTED_BYTES, 256 * 1024 * 1024);
+
+    let work = tempfile::tempdir().unwrap();
+    let scratch = work.path().join("scratch");
+    fs::create_dir_all(&scratch).unwrap();
+
+    let claude_rel = format!(".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl");
+    let claude = SessionSource::ClaudeCode(CLAUDE_ID.to_owned());
+
+    // Post-`copy_to` uncompressed limit (`SESSION_BACKUP_MAX_EXTRACTED_BYTES`) and streaming
+    // `.tar.zst` platform ceiling enforce exact inclusive boundaries and clean up scratch on error.
+    let pack_src = work.path().join("pack-src");
+    let claude_body = format!(
+        "{}\n",
+        json!({"type": "user", "sessionId": CLAUDE_ID, "message": {"role": "user", "content": "limit boundary payload"}})
+    );
+    write_file(&pack_src, &claude_rel, claude_body.as_bytes());
+    let baseline =
+        pack_extracted_session_archive(&pack_src, &claude, &scratch, &mut Vec::new()).unwrap();
+    assert_eq!(baseline.stored_bytes, claude_body.len() as u64);
+
+    let exact = pack_extracted_session_archive_with_limits(
+        &pack_src,
+        &claude,
+        &scratch,
+        &mut Vec::new(),
+        baseline.stored_bytes,
+        baseline.compressed_bytes,
+    )
+    .unwrap();
+    assert_eq!(exact, baseline);
+
+    let extracted_cap_err = pack_extracted_session_archive_with_limits(
+        &pack_src,
+        &claude,
+        &scratch,
+        &mut Vec::new(),
+        baseline.stored_bytes - 1,
+        baseline.compressed_bytes,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&extracted_cap_err, SessionArchiveError::LimitExceeded(msg) if msg.contains("validated session")),
+        "unexpected post-copy_to limit error: {extracted_cap_err:?}"
+    );
+
+    let compressed_cap_err = pack_extracted_session_archive_with_limits(
+        &pack_src,
+        &claude,
+        &scratch,
+        &mut Vec::new(),
+        baseline.stored_bytes,
+        baseline.compressed_bytes - 1,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&compressed_cap_err, SessionArchiveError::LimitExceeded(msg) if msg.contains("compressed session archive")),
+        "unexpected compressed-limit error: {compressed_cap_err:?}"
+    );
     assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
 }
