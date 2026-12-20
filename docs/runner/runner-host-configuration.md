@@ -68,13 +68,11 @@ opt-in. After Axiom confirms a raw batch, the Runner emits the corresponding
 `model_provider_request` and `sandbox_network_summary` operations on a
 best-effort basis. DNS rows contribute only to raw logs.
 
-Only older Runner releases use the telemetry webhook. Upgraded Runners
-skip remote delivery when the Axiom configuration is missing or invalid.
-Missing assignment identity disables run-scoped delivery. Neither condition
-nor an ingest failure sends data through the API. Local OOM evidence remains
-available. During rollout, check for disabled delivery and ingest warnings,
-then compare Run IDs across all four datasets. Keep the API endpoint
-available for draining Runners and rollback targets.
+Missing or invalid Axiom configuration disables remote delivery. Missing
+assignment identity disables run-scoped delivery. Neither condition nor an
+ingest failure sends data through the API. Local OOM evidence remains
+available. Check for disabled delivery and ingest warnings, then compare
+Run IDs across all four datasets.
 
 ## Active and Parked Sandbox Memory
 

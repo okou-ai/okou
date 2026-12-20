@@ -94,11 +94,8 @@ export const ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES = 1024 * 1024;
 // Shared by the runner's enforced deadline and the agent-facing system prompt
 // so the documented execution budget cannot drift from runtime behavior.
 export const AGENT_EXECUTION_TIMEOUT_SECONDS = 2 * 60 * 60;
-// Keep telemetry's nested deadlines in one source for the API and generated
-// Rust consumers. HTTP includes API/transport headroom beyond downstream ingest.
-export const AGENT_TELEMETRY_INGEST_TIMEOUT_MS = 10_000;
-export const AGENT_TELEMETRY_HTTP_TIMEOUT_MS =
-  AGENT_TELEMETRY_INGEST_TIMEOUT_MS + 5_000;
+// The Guest waits for Runner RPC receipts across all batches of one ordinary flush.
+export const AGENT_TELEMETRY_RPC_FLUSH_TIMEOUT_MS = 15_000;
 // Emergency evidence is persisted locally and independently recovered by the
 // host, so its best-effort delivery keeps a shorter per-attempt allowance.
 export const AGENT_TELEMETRY_INCIDENT_ATTEMPTS = 2;
@@ -107,7 +104,7 @@ export const AGENT_TELEMETRY_INCIDENT_TIMEOUT_MS = 2_000;
 // The aggregate cap also includes incident delivery and local position writes.
 export const AGENT_FINAL_TELEMETRY_FLUSH_TIMEOUT_MS =
   2 *
-    (AGENT_TELEMETRY_HTTP_TIMEOUT_MS +
+    (AGENT_TELEMETRY_RPC_FLUSH_TIMEOUT_MS +
       AGENT_TELEMETRY_INCIDENT_ATTEMPTS * AGENT_TELEMETRY_INCIDENT_TIMEOUT_MS) +
   1_000;
 // Terminal cleanup is shared with Guest exec; keep each phase in the sum so

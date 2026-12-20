@@ -1,4 +1,4 @@
-//! Keep the webhook's containment boundary when receiving Guest-owned evidence.
+//! Validate workload containment before ingesting Guest-owned evidence.
 use guest_contracts::{
     managed_task::owned_task_path,
     oom_evidence::{MemorySnapshot, OomEvidence},

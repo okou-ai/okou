@@ -63,7 +63,7 @@ impl PreparedNetworkLogRequest for Upload {
             .ingest_batch(&rows)
             .await
             .map_err(send_error)?;
-        // Derived operations are best effort, as on the webhook. Their failure
+        // Derived operations are best effort. Their failure
         // must not prevent delivery of subsequent raw network batches.
         for batch in traffic.finish(&self.job).chunks(4096) {
             self.destination.0.operations.ingest_confirmed(batch).await;
@@ -100,8 +100,8 @@ fn network_row(entry: Value, job: &Job) -> Option<Value> {
     Some(Value::Object(fields))
 }
 
-// [NETWORK_LOG_FIELDS] Match networkLogEntrySchema in api-contracts. Keep the existing producer
-// redaction and require explicit body capture even for local JSONL input.
+// [NETWORK_LOG_FIELDS] Only these fields may leave the host. Producer redaction
+// still applies, and body capture requires explicit opt-in even for local JSONL.
 fn allowed(key: &str, value: &mut Value, capture: bool) -> bool {
     match key {
         "type"

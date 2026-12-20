@@ -2252,9 +2252,7 @@ def _finish_response_handling(
     request_size = http_network_log.request_size(flow)
     status_code = flow.response.status_code if flow.response else 0
 
-    # Log HTTP network entry for this run. DNS/kmsg rows are produced by the
-    # Rust runner; api-contracts is the shared network-log schema boundary.
-    # [NETWORK_LOG_FIELDS]
+    # [NETWORK_LOG_FIELDS] The Runner combines HTTP rows with its DNS and kmsg rows.
     network_log_path = flow_metadata.network_log_path(flow.metadata)
     proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
     if network_log_path:
@@ -2349,7 +2347,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
     error_msg = project_connection_error_for_log(flow.error.msg if flow.error else "unknown error")
 
     if network_log_path:
-        # [NETWORK_LOG_FIELDS] — HTTP error fields; api-contracts is the shared schema boundary.
+        # [NETWORK_LOG_FIELDS] — HTTP error fields.
         http_network_log.write_entry(
             flow,
             log_path=network_log_path,

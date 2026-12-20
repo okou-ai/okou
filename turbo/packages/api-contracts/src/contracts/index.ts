@@ -146,13 +146,10 @@ export {
   runStatusSchema,
   cancelRunResponseSchema,
   runResultSchema,
-  networkLogEntrySchema,
   // Inferred types
   type RunStatus,
   type RunResult,
   type CancelRunResponse,
-  type NetworkLogEntry,
-  type AxiomNetworkEvent,
   runningTaskSchema,
   concurrencyInfoSchema,
   queueResponseSchema,

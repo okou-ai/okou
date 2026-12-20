@@ -100,17 +100,17 @@ pub mod runners {
     /// The runner enforces this deadline and the API includes it in the agent-facing system prompt.
     pub const AGENT_EXECUTION_TIMEOUT_SECONDS: u64 = 7200;
 
-    /// Aggregate final telemetry budget: in-flight and final HTTP/incident delivery plus local settling.
+    /// Final telemetry budget including in-flight and final RPC flushes, incident delivery and local settling.
     pub const AGENT_FINAL_TELEMETRY_FLUSH_TIMEOUT_MS: u64 = 39000;
-
-    /// Ordinary telemetry HTTP budget including downstream ingest and API/transport headroom.
-    pub const AGENT_TELEMETRY_HTTP_TIMEOUT_MS: u64 = 15000;
 
     /// Maximum best-effort attempts for each changed emergency incident set.
     pub const AGENT_TELEMETRY_INCIDENT_ATTEMPTS: u64 = 2;
 
     /// Per-attempt emergency incident budget backed by local evidence and independent host recovery.
     pub const AGENT_TELEMETRY_INCIDENT_TIMEOUT_MS: u64 = 2000;
+
+    /// Guest deadline for all Runner RPC batches in one ordinary telemetry flush.
+    pub const AGENT_TELEMETRY_RPC_FLUSH_TIMEOUT_MS: u64 = 15000;
 
     /// Schema version written to builtin firewall catalog cache files and accepted by the mitm addon.
     /// This value is generated for both Rust and Python consumers so cache compatibility cannot drift between them.
