@@ -42,7 +42,7 @@ fn token(run: Uuid, thread: Uuid) -> String {
     format!("vm0_sandbox_test.{payload}.proxy")
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn publishing_over_the_guest_socket_needs_no_api_or_renewal() {
     use crate::node::frame::{read_json, write_json};
     use tokio::net::UnixStream;
@@ -50,34 +50,65 @@ async fn publishing_over_the_guest_socket_needs_no_api_or_renewal() {
     let thread = Uuid::new_v4();
     let token = token(run_id, thread);
     let services = Services::from_token(run_id, &token).unwrap();
+    let api = httpmock::MockServer::start_async().await;
+    let requests = api
+        .mock_async(|when, then| {
+            when.any_request();
+            then.status(500);
+        })
+        .await;
     let node = Node {
         shutdown: CancellationToken::new(),
         client: reqwest::Client::new(),
-        base: "http://127.0.0.1:1".into(),
+        base: api.base_url(),
         token,
         run_id,
         iroh_relay_urls: vec![],
-        services: Some(services.clone()),
+        services: Some(services),
     };
+    let slots = Arc::new(tokio::sync::Semaphore::new(32));
+    let request = json!({"ports":[3000,8080],"context":false});
     let (mut cli, socket) = UnixStream::pair().unwrap();
-    let serving = tokio::spawn(async move {
-        node.handle(socket, Arc::new(tokio::sync::Semaphore::new(32)))
-            .await
-    });
-    write_json(&mut cli, &json!({"ports":[3000,8080],"context":false}))
-        .await
-        .unwrap();
-    let receipt: Value = read_json(&mut cli).await.unwrap();
+    let serving = node.handle(socket, slots.clone());
+    tokio::pin!(serving);
+    write_json(&mut cli, &request).await.unwrap();
+    let receipt: Value = tokio::select! {
+        result = &mut serving => panic!("Publisher stopped before admission: {result:?}"),
+        receipt = read_json(&mut cli) => receipt.unwrap(),
+    };
     assert_eq!(receipt["threadId"], json!(thread));
-    let epoch = services.epoch.subscribe();
+    assert_eq!(
+        receipt["targets"],
+        json!(["tcp://127.0.0.1:3000", "tcp://127.0.0.1:8080"])
+    );
+
+    // Leave the admitted publisher unpolled while advancing past three renewals.
+    tokio::time::pause();
     tokio::time::advance(Duration::from_secs(125)).await;
-    tokio::task::yield_now().await;
-    assert_eq!(services.local.lock().unwrap().len(), 2);
-    assert!(!epoch.has_changed().unwrap());
+    tokio::time::resume();
+    let (mut peer, socket) = UnixStream::pair().unwrap();
+    write_json(&mut peer, &request).await.unwrap();
+    peer.shutdown().await.unwrap();
+    tokio::select! {
+        biased;
+        result = &mut serving => panic!("Publisher stopped while held: {result:?}"),
+        result = node.handle(socket, slots.clone()) => assert!(result.is_err()),
+    }
+    assert_eq!(peer.read(&mut [0; 1]).await.unwrap(), 0);
     drop(cli);
-    serving.await.unwrap().unwrap();
-    assert!(services.local.lock().unwrap().is_empty());
-    assert!(!epoch.has_changed().unwrap());
+    serving.await.unwrap();
+
+    // Withdrawal frees both targets for the next owner on the same Run socket.
+    let (mut next, socket) = UnixStream::pair().unwrap();
+    let publish = async {
+        write_json(&mut next, &request).await.unwrap();
+        assert_eq!(read_json::<Value>(&mut next).await.unwrap(), receipt);
+        drop(next);
+    };
+    let (result, ()) = tokio::join!(node.handle(socket, slots), publish);
+    result.unwrap();
+    requests.assert_calls_async(0).await;
+    requests.delete_async().await;
 }
 
 #[tokio::test]

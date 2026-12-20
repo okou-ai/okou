@@ -50,6 +50,8 @@ const issue$ = command(
         }
         return { connect: response.body, service: "svc:agent:context" };
       }
+      // Retire with legacyContext$ when legacy owners and CLI consumers have
+      // drained and supported Web builds and rollback targets use Thread nodes.
       if (
         response.status !== 409 ||
         response.body.error.code !== "LEGACY_CONTEXT"

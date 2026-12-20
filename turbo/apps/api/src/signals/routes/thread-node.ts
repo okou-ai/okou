@@ -204,7 +204,8 @@ const legacyContext$ = command(
     // During activation only an actual outgoing Context publisher can
     // direct the Web client to its Run-scoped claim. Never downgrade an
     // offline Thread endpoint or a rejected authorization.
-
+    // Remove with the Web 409 branch after legacy Runners finish finalization,
+    // captured CLI clients drain and Web and rollback floors exclude lease users.
     const [legacy] = await db
       .select({ runId: runs.runId })
       .from(runs)
