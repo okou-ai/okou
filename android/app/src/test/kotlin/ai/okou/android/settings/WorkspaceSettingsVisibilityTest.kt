@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -78,13 +79,19 @@ class WorkspaceSettingsVisibilityTest {
             .also { store.put(key, it) }
     }
 
+    private fun applyOnIdle(block: () -> Unit) = compose.runOnIdle {
+        block()
+        Snapshot.sendApplyNotifications()
+    }
+
     private fun awaitCondition(label: String, timeoutMillis: Long = 5_000, check: () -> Boolean) {
-        val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
-        while (!check()) {
-            check(System.nanoTime() < deadline) { "Timed out waiting for: $label" }
+        compose.waitUntil(conditionDescription = label, timeoutMillis = timeoutMillis) {
+            Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idle()
-            compose.mainClock.advanceTimeByFrame()
-            Thread.sleep(5)
+            if (!compose.mainClock.autoAdvance) {
+                compose.mainClock.advanceTimeByFrame()
+            }
+            check()
         }
     }
 
@@ -162,7 +169,7 @@ class WorkspaceSettingsVisibilityTest {
                 awaitCondition("CreditUsage loads") {
                     model.creditUsage.state.value.myData.value != null
                 }
-                compose.runOnIdle { model.creditUsage.selectRange(ModelUsageRange.Last7Days) }
+                applyOnIdle { model.creditUsage.selectRange(ModelUsageRange.Last7Days) }
                 awaitCondition("CreditUsage Last7Days loads") {
                     model.creditUsage.state.value.myRange == ModelUsageRange.Last7Days &&
                         model.creditUsage.state.value.myData.value != null &&
@@ -173,7 +180,7 @@ class WorkspaceSettingsVisibilityTest {
                 // Begin animated exit out of Settings. Mid-transition the exiting scene is still
                 // mounted, active reads stop immediately, and loaded rows stay intact without
                 // page-local retainLivePageContent.
-                compose.runOnIdle { activeDestination.value = null }
+                applyOnIdle { activeDestination.value = null }
                 compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
                 shadowOf(Looper.getMainLooper()).idle()
                 assertEquals(1, mountedCount)
@@ -203,11 +210,11 @@ class WorkspaceSettingsVisibilityTest {
                 }
 
                 // Verify ModelUsagePage also stays intact mid-exit and resets only after unmount.
-                compose.runOnIdle { activeDestination.value = SettingsDestination.ModelUsage }
+                applyOnIdle { activeDestination.value = SettingsDestination.ModelUsage }
                 awaitCondition("ModelUsage loads") {
                     model.modelUsage.state.value.data.value != null
                 }
-                compose.runOnIdle { model.modelUsage.selectRange(ModelUsageRange.Last7Days) }
+                applyOnIdle { model.modelUsage.selectRange(ModelUsageRange.Last7Days) }
                 awaitCondition("ModelUsage Last7Days loads") {
                     model.modelUsage.state.value.selectedRange == ModelUsageRange.Last7Days &&
                         model.modelUsage.state.value.data.value != null &&
@@ -215,7 +222,7 @@ class WorkspaceSettingsVisibilityTest {
                 }
 
                 val modelCallsBeforeExit = fixture.modelUsageReads.size
-                compose.runOnIdle { activeDestination.value = null }
+                applyOnIdle { activeDestination.value = null }
                 compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
                 shadowOf(Looper.getMainLooper()).idle()
                 assertEquals(1, mountedCount)
@@ -238,6 +245,7 @@ class WorkspaceSettingsVisibilityTest {
                         model.modelUsage.state.value.data.value == null
                 }
             } finally {
+                compose.mainClock.autoAdvance = true
                 store.clear()
                 dataScope.cancel()
             }
@@ -309,7 +317,7 @@ class WorkspaceSettingsVisibilityTest {
                 awaitCondition("Initial CreditUsage loads") {
                     model.creditUsage.state.value.myData.value != null
                 }
-                compose.runOnIdle { model.creditUsage.selectRange(ModelUsageRange.Last7Days) }
+                applyOnIdle { model.creditUsage.selectRange(ModelUsageRange.Last7Days) }
                 awaitCondition("Last7Days loads") {
                     model.creditUsage.state.value.myRange == ModelUsageRange.Last7Days &&
                         model.creditUsage.state.value.myData.value != null
@@ -319,12 +327,12 @@ class WorkspaceSettingsVisibilityTest {
                 // OkouNavDisplay without disposing CreditUsagePage). The prior visit must reset to
                 // Today before CreditUsagePage re-enters show(), and settling must not wipe the
                 // new visit.
-                compose.runOnIdle { activeDestination.value = null }
+                applyOnIdle { activeDestination.value = null }
                 compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
                 shadowOf(Looper.getMainLooper()).idle()
                 assertEquals(1, mountedCount)
 
-                compose.runOnIdle { activeDestination.value = SettingsDestination.CreditUsage }
+                applyOnIdle { activeDestination.value = SettingsDestination.CreditUsage }
                 compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
                 awaitCondition("Rewound CreditUsage resets to Today and reloads") {
                     model.creditUsage.state.value.myRange == ModelUsageRange.Today &&
@@ -334,14 +342,14 @@ class WorkspaceSettingsVisibilityTest {
                 // Select BillingPeriod on the new visit, start exit again, and rapidly re-enter a
                 // DIFFERENT Settings page (Overview): old CreditUsage scene supersedes and unmounts
                 // without clearing the new visit or leaving CreditUsage stuck on BillingPeriod.
-                compose.runOnIdle { model.creditUsage.selectRange(ModelUsageRange.BillingPeriod) }
+                applyOnIdle { model.creditUsage.selectRange(ModelUsageRange.BillingPeriod) }
                 awaitCondition("BillingPeriod loads") {
                     model.creditUsage.state.value.myRange == ModelUsageRange.BillingPeriod
                 }
-                compose.runOnIdle { activeDestination.value = null }
+                applyOnIdle { activeDestination.value = null }
                 compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
                 shadowOf(Looper.getMainLooper()).idle()
-                compose.runOnIdle { activeDestination.value = SettingsDestination.Overview }
+                applyOnIdle { activeDestination.value = SettingsDestination.Overview }
                 compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
                 awaitCondition("Overview re-entry resets prior CreditUsage cleanly") {
                     mountedCount == 1 &&
@@ -349,6 +357,7 @@ class WorkspaceSettingsVisibilityTest {
                         model.creditUsage.state.value.myData.value == null
                 }
             } finally {
+                compose.mainClock.autoAdvance = true
                 store.clear()
                 dataScope.cancel()
             }
@@ -376,7 +385,7 @@ class WorkspaceSettingsVisibilityTest {
                         )
                     }
                 }
-                compose.runOnIdle {
+                applyOnIdle {
                     firstModel.creditUsage.show(timezone = "UTC", isAdmin = true, foreground = true)
                     firstModel.creditUsage.selectRange(ModelUsageRange.Last7Days)
                 }
@@ -386,14 +395,14 @@ class WorkspaceSettingsVisibilityTest {
                 }
 
                 // Exit Settings while scene is still mounted (deferred reset pending).
-                compose.runOnIdle { destination.value = null }
+                applyOnIdle { destination.value = null }
                 compose.waitForIdle()
                 assertEquals(ModelUsageRange.Last7Days, firstModel.creditUsage.state.value.myRange)
                 assertNotNull(firstModel.creditUsage.state.value.myData.value)
 
                 // Swap model (workspace switch / sign-out) before the exit animation finishes:
                 // outer DisposableEffect must still finalize leaveSettings() on firstModel.
-                compose.runOnIdle { currentModel.value = secondModel }
+                applyOnIdle { currentModel.value = secondModel }
                 compose.waitForIdle()
                 assertEquals(ModelUsageRange.Today, firstModel.creditUsage.state.value.myRange)
                 assertNull(firstModel.creditUsage.state.value.myData.value)
