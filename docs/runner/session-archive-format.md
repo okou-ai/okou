@@ -148,7 +148,9 @@ The normal terminal path can later promote the whole Home.
 Missing, unauthorized, stale (including 412), timed-out or invalid objects
 leave the Guest fresh after staging cleanup. User cancellation drains accepted
 writes. The outer ten-second helper timeout also covers native validation and
-cleanup. If installation or cleanup cannot be confirmed, retire this Guest
-through the existing bounded preparation replacement path. Do not repeat the
-read on the replacement. See [Runner operations](../../crates/runner/README.md#execution-transports)
+cleanup. If the Guest report is missing or invalid, continue on the same
+Sandbox and mounted Home without retrying. The CLI may find a complete
+Session if the atomic install finished before the report was lost. An
+interrupted helper can leave private staging files outside the CLI's
+Session directory. See [Runner operations](../../crates/runner/README.md#execution-transports)
 for rollout and rollback.

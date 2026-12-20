@@ -44,13 +44,8 @@ impl PreparedRunInputs {
     }
 }
 
-pub(super) enum RestoreOutcome {
-    Installed,
-    Miss,
-    Uncertain,
-}
-
 impl SessionRestore {
+    /// Only a confirmed install changes the startup source.
     pub(super) async fn run(
         &self,
         sandbox: &dyn Sandbox,
@@ -58,7 +53,7 @@ impl SessionRestore {
         context: &ExecutionContext,
         cancel: &CancellationToken,
         telemetry: &mut JobTelemetry,
-    ) -> RestoreOutcome {
+    ) -> bool {
         let started = Instant::now();
         let grant = tokio::select! {
             biased;
@@ -68,11 +63,11 @@ impl SessionRestore {
         };
         if cancel.is_cancelled() {
             telemetry.record_session_restore(started.elapsed(), "cancelled", None);
-            return RestoreOutcome::Miss;
+            return false;
         }
         let Some(input) = grant else {
             telemetry.record_session_restore(started.elapsed(), "no_grant", None);
-            return RestoreOutcome::Miss;
+            return false;
         };
         // Once accepted, let the ordinary preparation cancellation owner drain
         // the helper. A lost acknowledgement can mean the file was installed.
@@ -96,17 +91,13 @@ impl SessionRestore {
             .and_then(|result| serde_json::from_slice::<RestoreReport>(&result.stdout).ok());
         let Some(report) = report else {
             telemetry.record_session_restore(started.elapsed(), "uncertain", None);
-            return RestoreOutcome::Uncertain;
+            return false;
         };
         telemetry.record_session_restore(
             started.elapsed(),
             if report.restored { "installed" } else { "miss" },
             Some(report.downloaded_bytes),
         );
-        if report.restored {
-            RestoreOutcome::Installed
-        } else {
-            RestoreOutcome::Miss
-        }
+        report.restored
     }
 }

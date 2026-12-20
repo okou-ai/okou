@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 /// Stream one pinned R2 object into a fresh, exclusively owned Guest Home.
-/// A clean miss leaves no staged file. A cleanup error requires discarding the Guest.
+/// A clean miss leaves no staged file. Cleanup can fail after atomic installation.
 pub fn restore_session_archive(
     input: impl Read,
     length: u64,
@@ -36,7 +36,6 @@ pub fn restore_session_archive(
     let mut body = input.take(length + 1);
     report.restored = install(&mut body, framework, home, scratch.path()).is_ok();
     report.downloaded_bytes = length + 1 - body.limit();
-    // A failed cleanup leaves an ambiguous Home. Let the Host retire it.
     scratch.close()?;
     Ok(report)
 }

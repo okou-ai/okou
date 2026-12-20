@@ -32,6 +32,7 @@ enum Start {
     Missing,
     Replaced,
     LostReport,
+    BlankTimeout,
     Discarded,
     CancelledDuringGrant,
     Cancelled,
@@ -56,7 +57,8 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
         (Unpinned, 1, 0, HomeReuseResult::CacheMiss),
         (Missing, 1, 0, HomeReuseResult::CacheMiss),
         (Replaced, 1, 1, HomeReuseResult::CacheMiss),
-        (LostReport, 1, 1, HomeReuseResult::SandboxPrepareFallback),
+        (LostReport, 1, 1, HomeReuseResult::CacheMiss),
+        (BlankTimeout, 1, 1, HomeReuseResult::CacheMiss),
         (Discarded, 1, 1, HomeReuseResult::SandboxPrepareFallback),
         (CancelledDuringGrant, 1, 0, HomeReuseResult::CacheMiss),
         (Cancelled, 1, 1, HomeReuseResult::CacheMiss),
@@ -136,25 +138,24 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
             then.status(400);
         });
         let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
-        overrides.add_exec_result_matcher(
-            "restore-session",
-            ExecResult::new(
+        let result = match case {
+            LostReport | CancelledLostReport => ExecResult::new(0, vec![], vec![]),
+            BlankTimeout => ExecResult {
+                termination: ExecTermination::TimedOut,
+                ..ExecResult::new(0, vec![], vec![])
+            },
+            _ => ExecResult::new(
                 0,
-                if matches!(case, LostReport | CancelledLostReport) {
-                    vec![]
-                } else {
-                    serde_json::to_vec(&json!({"restored":case != Replaced,"downloaded_bytes":42}))
-                        .unwrap()
-                },
+                serde_json::to_vec(&json!({"restored":case != Replaced,"downloaded_bytes":42}))
+                    .unwrap(),
                 vec![],
             ),
-        );
-        if matches!(case, LostReport | CancelledLostReport | Discarded) {
+        };
+        overrides.add_exec_result_matcher("restore-session", result);
+        if case == Discarded {
             let (completion, backing) = sandbox_mock::MockBackingProcess::channel();
             completion.confirm_exit();
             overrides.push_create_backing(backing);
-        }
-        if case == Discarded {
             overrides.push_private_write_files_result(Err(sandbox_write_file_error(
                 "No space left on device (os error 28)",
             )));
@@ -206,7 +207,7 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
                 let (idle, _lease) = make_reusable_idle_sandbox(sandbox, ip, "restore").await;
                 execute_job_reuse(idle, context, &config, &params, cancel).await
             }
-            Blank => {
+            Blank | BlankTimeout => {
                 let mut pool = IdlePool::new(IdlePoolConfig { max_idle: 0 });
                 let candidate = ParkedIdleCandidate::blank(
                     Box::new(MockSandbox::with_overrides(
@@ -258,6 +259,11 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
             assert_eq!(restores[0]["outcome"], "cancelled");
             assert_eq!(restores[0]["session_backup_get_attempts"], 0);
         }
+        if matches!(case, LostReport | BlankTimeout | CancelledLostReport) {
+            assert_eq!(restores[0]["outcome"], "uncertain");
+            assert_eq!(overrides.destroy_call_count(), 0, "{case:?}");
+            assert_eq!(outcome.sandbox.as_ref().unwrap().id(), id.to_string());
+        }
         let starts: Vec<_> = rows
             .iter()
             .filter(|row| row["action_type"] == "runner_sandbox_startup")
@@ -268,16 +274,19 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
             assert!(outcome.home_reuse_result.is_none());
             assert!(outcome.startup_report.is_none());
             assert!(overrides.start_agent_process_calls().is_empty());
-            if case == CancelledLostReport {
-                assert!(outcome.sandbox.is_none());
-            }
         } else {
             assert_eq!(outcome.exit_code(), 0, "{case:?} {:?}", outcome.error());
             assert_eq!(starts.len(), 1, "{case:?}");
             assert_eq!(starts[0]["home_reuse_result"], expected.as_wire());
             if expected == HomeReuseResult::SessionRestored {
                 assert!(starts[0].get("reason").is_none());
-                let path = if case == Blank { "blank" } else { "cold" };
+            }
+            if matches!(case, Cold | Blank | LostReport | BlankTimeout) {
+                let path = if matches!(case, Blank | BlankTimeout) {
+                    "blank"
+                } else {
+                    "cold"
+                };
                 assert_eq!(starts[0]["runner_startup_path"], path);
             }
             assert_eq!(outcome.home_reuse_result, Some(expected), "{case:?}");

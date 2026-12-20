@@ -37,7 +37,7 @@ use super::env::{
     prepare_required_agent_files,
 };
 use super::guest_state::{restore_guest_state, sync_guest_timezone};
-use super::session_restore::{RestoreOutcome, SessionRestore};
+use super::session_restore::SessionRestore;
 use super::storage::{CompletedInstructionCheck, InstructionReusePlan, PreparedInstructionReuse};
 use super::telemetry::{RunnerSpawnTiming, record_api_startup_boundaries};
 use super::{
@@ -2046,7 +2046,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
     model_catalog_prefetch.record_outcome(telemetry);
     let mut startup_home = start.home_reuse_result;
     if let (Some(restore), Some(reader)) = (session_restore, &config.session_backup_reader) {
-        let outcome = model_catalog_prefetch
+        let Some(installed) = model_catalog_prefetch
             .race(run_pre_spawn_phase(
                 PreparationCancellation::new(&controls.cancel, &controls.hard_cancel),
                 &OperationCancellationContext::new(
@@ -2056,37 +2056,22 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                 ),
                 Box::pin(restore.run(sandbox, reader, context, &controls.cancel, telemetry)),
             ))
-            .await;
-        match outcome {
-            Some(RestoreOutcome::Installed) => startup_home = HomeReuseResult::SessionRestored,
-            Some(RestoreOutcome::Miss) => {}
-            Some(RestoreOutcome::Uncertain) | None => {
-                model_catalog_prefetch.finish(telemetry).await;
-                if let Some(prepared) = controls.prepared_storage.as_mut() {
-                    prepared.delivery.cancel_and_drain(telemetry).await;
-                }
-                // Only a skipped or hard-cancelled phase has no report to
-                // reconcile. Retire an uncertain Guest even on user cancellation.
-                if outcome.is_none() {
-                    return Ok(pre_spawn_cancelled(
-                        context.run_id,
-                        pre_spawn_started,
-                        telemetry,
-                        &controls.cooperative_user_cancel,
-                        &controls.hard_cancel,
-                    ));
-                }
-                let mut result =
-                    AgentExecutionResult::failure_from_error("uncertain Session restore");
-                controls.prepared_storage = None;
-                controls.guest_state_prepared = false;
-                result.pre_agent_retry = Some(Box::new(PreparedRunInputs {
-                    controls,
-                    run_payload: prepared_run_payload,
-                    session_restore: Some(restore),
-                }));
-                return Ok(result);
+            .await
+        else {
+            model_catalog_prefetch.finish(telemetry).await;
+            if let Some(prepared) = controls.prepared_storage.as_mut() {
+                prepared.delivery.cancel_and_drain(telemetry).await;
             }
+            return Ok(pre_spawn_cancelled(
+                context.run_id,
+                pre_spawn_started,
+                telemetry,
+                &controls.cooperative_user_cancel,
+                &controls.hard_cancel,
+            ));
+        };
+        if installed {
+            startup_home = HomeReuseResult::SessionRestored;
         }
     }
     let prepared_reuse = completed_check

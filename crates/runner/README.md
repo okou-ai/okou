@@ -24,9 +24,9 @@ admitted Runs without a Runner restart. With the switch on, a continuation
 can request a backup only after both local reuse paths miss.
 
 Deploy the Runner with its paired Guest image. Older Runners, Runs from
-older APIs and local queues skip reads. An absent writer leaves a fresh
-Home on a miss. An unrecognized Guest helper requires a fresh replacement
-because installation cannot be confirmed.
+older APIs and local queues skip reads. If the backup is missing or the
+Guest cannot confirm the restore, startup continues on the same Sandbox
+and Home without another download.
 
 ## Direct Run Intake
 

@@ -1775,7 +1775,6 @@ pub(super) async fn replace_disk_full_sandbox(
     let home_full = diagnostics.is_some_and(super::diagnostics::home_is_clearly_full);
     let rootfs_full = diagnostics.is_some_and(super::diagnostics::rootfs_is_clearly_full);
     let reason = match (home_full, rootfs_full) {
-        _ if inputs.session_restore.is_some() => "session_restore_uncertain",
         (true, true) => "bootstrap_home_and_rootfs_disk_full",
         (true, false) => "bootstrap_home_disk_full",
         (false, true) => "bootstrap_rootfs_disk_full",
