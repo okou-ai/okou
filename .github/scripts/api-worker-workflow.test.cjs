@@ -111,28 +111,34 @@ function context(event = "pull_request", sameRepo = true) {
   };
 }
 
-test("API job keeps auxiliary Worker steps non-blocking after Vercel deployment", () => {
+test("API preview consumers receive the verified Worker deployment", () => {
   const names = [
-    "Deploy API to Vercel",
-    "Check API health",
-    "Create API Vercel Alias",
-    "Post API preview URL",
     contractName,
     workerName,
+    "Verify API Worker health and serving revision",
+    "Post API preview URL",
   ];
+  assert.match(
+    deploy,
+    /preview-url: \$\{\{ steps.api-worker-deploy.outputs.worker-url \}\}/,
+  );
+  assert.match(
+    stepNamed("Post API preview URL"),
+    /API preview: \$\{\{ steps.api-worker-deploy.outputs.worker-url \}\}/,
+  );
   const indices = names.map((name) => deploySteps.indexOf(stepNamed(name)));
   assert.deepEqual(
     indices,
     [...indices].sort((a, b) => a - b),
   );
-  for (const name of [contractName, workerName]) {
+  for (const name of names.slice(0, 3)) {
     const owners = Object.entries(turboJobs).flatMap(([jobName, job]) =>
       steps(job)
         .filter((step) => step.startsWith(`        name: ${name}\n`))
         .map(() => jobName),
     );
     assert.deepEqual(owners, ["deploy-api"], name);
-    assert.equal(field(stepNamed(name), "continue-on-error", 8), "true");
+    assert.doesNotMatch(stepNamed(name), /^        (continue-on-error|if):/m);
   }
   assert.doesNotMatch(deploy, /^    continue-on-error: (?!false\s*$)/m);
   assert.match(
@@ -151,6 +157,57 @@ test("API job keeps auxiliary Worker steps non-blocking after Vercel deployment"
       .map(() => name),
   );
   assert.deepEqual(executionOwners, ["deploy-api"]);
+});
+
+test("preview health requires the correct origin and live revision before advertising it", () => {
+  const sha = "a".repeat(40);
+  const url = "https://okou-api-preview-pr-42.vm0.workers.dev";
+  const verify = (overrides = {}) =>
+    spawnSync(
+      "bash",
+      [
+        "-c",
+        `
+      sleep() { :; }
+      curl() {
+        echo "probe" >&2
+        read -r header
+        [[ "$header" == "x-vercel-protection-bypass: fixture-only" ]] || return 1
+        case "$*" in
+          *"$API_PREVIEW_URL/health") echo '{"status":"ok"}' ;;
+          *"$API_PREVIEW_URL/api/build-info") printf '{"commitSha":"%s"}' "$SERVED_SHA" ;;
+          *) return 1 ;;
+        esac
+      }
+      source .github/scripts/verify-api-worker-preview.sh
+    `,
+      ],
+      {
+        encoding: "utf8",
+        cwd: root,
+        env: {
+          PATH: process.env.PATH,
+          JOB_REF: "pr-42",
+          API_PREVIEW_URL: url,
+          WORKER_URL: url,
+          GITHUB_SHA: sha,
+          WORKER_SOURCE_SHA: sha,
+          SERVED_SHA: sha,
+          VERCEL_AUTOMATION_BYPASS_SECRET: "fixture-only",
+          ...overrides,
+        },
+      },
+    );
+
+  const current = verify();
+  assert.equal(current.status, 0, current.stderr);
+  const stale = verify({ SERVED_SHA: "b".repeat(40) });
+  assert.equal(stale.status, 1);
+  assert.match(stale.stdout, /did not serve/);
+  const other = url.replace("pr-42", "pr-43");
+  const mismatched = verify({ WORKER_URL: other, API_PREVIEW_URL: other });
+  assert.equal(mismatched.status, 1);
+  assert.doesNotMatch(mismatched.stderr, /probe/);
 });
 
 test("production release keeps Worker deployment non-blocking and verifies its deployed revision", () => {
@@ -455,7 +512,6 @@ test("API deployments validate their final environment before migrating or deplo
   assertOrdered(deploySteps, [
     "Use Stripe CLI webhook secret for PR API preview",
     "Validate API runtime environment",
-    "Deploy API to Vercel",
     workerName,
   ]);
 
@@ -479,33 +535,22 @@ test("API deployments validate their final environment before migrating or deplo
   ]);
 });
 
-test("both Worker steps run only for same-repository PRs and main pushes", () => {
-  for (const name of [contractName, workerName]) {
-    const step = stepNamed(name);
-    assert.match(step, /^        if: (?:\||>-)\n/m);
-    const condition = field(step, "if", 8);
-    for (const [event, sameRepo, expected] of [
-      ["pull_request", true, true],
-      ["pull_request", false, false],
-      ["push", true, true],
-      ["merge_group", true, false],
-      ["workflow_dispatch", true, false],
-    ]) {
-      assert.equal(
-        evaluate(condition, context(event, sameRepo)),
-        expected,
-        `${name}/${event}/${sameRepo}`,
-      );
-    }
-    const nonMain = context("push");
-    nonMain.github.ref = "refs/heads/other";
-    assert.equal(evaluate(condition, nonMain), false, name);
-  }
-  const deployCondition = field(stepNamed(workerName), "if", 8);
-  for (const outcome of ["failure", "skipped", "cancelled"]) {
-    const data = context();
-    data.steps["api-worker-checks"].outcome = outcome;
-    assert.equal(evaluate(deployCondition, data), false, outcome);
+test("only same-repo PRs, merge groups and main pushes deploy the preview API", () => {
+  const condition = field(deploy, "if");
+  for (const [event, sameRepo, branch, expected] of [
+    ["pull_request", true, "main", true],
+    ["pull_request", false, "main", false],
+    ["push", true, "main", true],
+    ["push", true, "other", false],
+    ["merge_group", true, "main", true],
+    ["workflow_dispatch", true, "main", false],
+  ]) {
+    const data = context(event, sameRepo);
+    data.github.ref = `refs/heads/${branch}`;
+    data.github.event.head_commit = { message: "feat: change api" };
+    data.needs.prepare.outputs["api-changed"] = "true";
+    data.startsWith = (value, prefix) => value.startsWith(prefix);
+    assert.equal(evaluate(condition, data), expected, event);
   }
 });
 
@@ -558,14 +603,10 @@ test("Worker reuses API setup, environment and sole shared database owner", () =
   assert.ok(
     worker.includes("API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}"),
   );
-  assert.ok(
-    stepNamed("Deploy API to Vercel").includes(
-      "environment-file: ${{ steps.api-deploy-env.outputs.file }}",
-    ),
-  );
   for (const binding of [
     "JOB_REF: ${{ needs.prepare.outputs.job-ref }}",
     "EXPECTED_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
+    "PREVIEW_MERGE_REF: ${{ github.event.merge_group.head_ref }}",
     "NEON_API_KEY: ${{ secrets.NEON_API_KEY }}",
     "NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}",
     "CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}",

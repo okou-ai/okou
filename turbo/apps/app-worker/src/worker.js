@@ -1,5 +1,8 @@
 import { createClerkClient } from "@clerk/backend";
-import { derivePlatformServiceOrigin } from "@okouai/core/platform-service-origin";
+import {
+  derivePlatformServiceOrigin,
+  okouApiWorkerPreviewJobRef,
+} from "@okouai/core/platform-service-origin";
 import { isDomainConnectReturn } from "@okouai/core/integration-routes";
 import { artifactOgHtml } from "@okouai/core/artifact-og";
 import { artifactOgMetadataSchema } from "@okouai/api-contracts/contracts/artifact-og-metadata";
@@ -20,8 +23,6 @@ const COPPER_CALLBACK_FIELDS = ["code", "state", "error", "error_description"];
 const COPPER_CALLBACK_MAX_BODY_BYTES = 16 * 1024;
 const SHARED_THREAD_PATH =
   /^\/share\/threads\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/iu;
-const PREVIEW_API_ORIGIN_PATTERN =
-  /^https:\/\/(?:staging|pr-[0-9]+)-api\.vm6\.ai$/u;
 const APP_ASSET_PATH_PREFIX = "/okou-app/assets/";
 const APP_API_PREFETCH_PATHS = [
   "/api/feature-switches/enabled",
@@ -742,7 +743,8 @@ function fetchShellAsset(request, embeddedShell, env) {
 
 function metaRequestHeaders(requestUrl, origin) {
   const headers = new Headers({ Accept: "application/json" });
-  if (PREVIEW_API_ORIGIN_PATTERN.test(origin)) {
+  const api = new globalThis.URL(origin);
+  if (api.protocol === "https:" && okouApiWorkerPreviewJobRef(api.host)) {
     const bypass = requestUrl.searchParams.get(VERCEL_PROTECTION_BYPASS);
     if (bypass) {
       headers.set(VERCEL_PROTECTION_BYPASS, bypass);

@@ -7,9 +7,12 @@ final class CompatibilityTests: XCTestCase {
   func testAPIUsesTheCanonicalServiceOriginForProductionAndPreview() {
     for (source, expected) in [
       ("https://app.okou.ai", "https://api.okou.ai"),
-      ("https://pr-42-app.omby.ai", "https://pr-42-api.vm6.ai"),
-      ("https://staging-app.omby.ai", "https://staging-api.vm6.ai"),
-      ("https://pr-42-app-okou-app-preview.vm0.workers.dev", "https://pr-42-api.vm6.ai"),
+      ("https://pr-42-app.omby.ai", "https://okou-api-preview-pr-42.vm0.workers.dev"),
+      ("https://staging-app.omby.ai", "https://okou-api-preview-staging.vm0.workers.dev"),
+      (
+        "https://pr-42-app-okou-app-preview.vm0.workers.dev",
+        "https://okou-api-preview-pr-42.vm0.workers.dev"
+      ),
       ("http://localhost:3002", "http://localhost:3002"),
     ] { XCTAssertEqual(ServiceOrigin.api(for: URL(string: source)!).absoluteString, expected) }
   }

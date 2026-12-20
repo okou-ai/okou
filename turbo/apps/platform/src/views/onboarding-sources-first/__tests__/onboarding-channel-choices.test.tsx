@@ -202,7 +202,8 @@ test("onboarding-chat-channels-001 Slack and Teams launch their own install flow
 test("onboarding-chat-channels-002 the protected Slack install keeps its state and uses the matching preview API", async () => {
   chatChannelsWorkspace();
   const tabs = context.mocks.browser.open();
-  const start = "https://pr-49101-api.vm6.ai/api/slack/oauth/start";
+  const start =
+    "https://okou-api-preview-pr-49101.vm0.workers.dev/api/slack/oauth/start";
   mockSlack(context, {
     isAdmin: true,
     installUrl: start + "?state=harbor-invite",

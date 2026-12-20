@@ -16,7 +16,7 @@ struct AppConfiguration {
       if let number = environment["OKOU_PREVIEW_PR_NUMBER"],
         number.wholeMatch(of: #/[1-9][0-9]*/#) != nil
       {
-        apiOrigin = "https://pr-\(number)-api.vm6.ai"
+        apiOrigin = "https://okou-api-preview-pr-\(number).vm0.workers.dev"
         webOrigin = "https://pr-\(number)-app.omby.ai"
       }
     #endif

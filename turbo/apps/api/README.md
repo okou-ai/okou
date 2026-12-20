@@ -73,6 +73,16 @@ Worker's packed runtime configuration and adds `GCP_MTLS_CERTIFICATE_CHAIN`; the
 shared Vercel environment retains its OIDC provider. Incomplete certificate
 configuration fails before a build or resource mutation.
 
+## Preview API deployment
+
+The Turbo workflow deploys a single API Worker for each same-repository PR,
+merge group and staging build that needs a live backend. It reuses the prepared
+Neon branch. The App, CLI, Runner, callbacks and E2E use the same HTTPS origin,
+`okou-api-preview-<ref>.vm0.workers.dev`, with `pr-<number>` or `staging` as
+the reference. The API middleware still checks the preview automation credential.
+CI publishes the preview link after `/health` succeeds and `/api/build-info`
+reports the checkout SHA. Closing a PR releases that PR's Worker and Hyperdrive.
+
 ## Production Worker deployment
 
 After the canonical Vercel API release succeeds, `release-please` deploys the

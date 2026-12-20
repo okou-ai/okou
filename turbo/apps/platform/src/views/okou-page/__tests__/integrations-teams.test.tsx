@@ -131,7 +131,7 @@ test("integrations-teams-005 returning focus recovers only the unavailable Teams
 });
 
 test("integrations-teams-006 the preview installation keeps the prompt and access value on the API host", async () => {
-  const origin = "https://pr-749-api.vm6.ai";
+  const origin = "https://okou-api-preview-pr-749.vm0.workers.dev";
   mockTeams(context, {
     installUrl: origin + "/api/teams/oauth/connect?flow=install",
   });

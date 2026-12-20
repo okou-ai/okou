@@ -2,10 +2,11 @@
 // Run from the repository root with Node 24 and the installed toolchain.
 // deploy: JOB_REF, API_ENV_FILE, NEON_API_KEY, NEON_PROJECT_ID,
 // CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, GH_TOKEN, GITHUB_REPOSITORY.
-// PR deploys also require the captured event's EXPECTED_PR_HEAD_SHA.
+// PR deploys pin EXPECTED_PR_HEAD_SHA. Merge groups pin PREVIEW_MERGE_REF
+// and GITHUB_SHA because a queue commit differs from the PR's branch head.
 // Google operations require GCP_MTLS_CERTIFICATE_ID, GCP_MTLS_CERTIFICATE_CHAIN
 // (JSON, base64 DER leaf first), and GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER from the
-// target's own certificate federation configuration. The shared Vercel env file
+// target's own certificate federation configuration. The shared API env file
 // supplies GCP_LLM_PROJECT_ID and
 // GCP_FCM_SERVICE_ACCOUNT_EMAIL, never its OIDC provider for a Worker. Certificate provisioning and rotation are operator-owned.
 // Both native OTLP exports are required. Workflows supply the selected
@@ -43,6 +44,11 @@ function identities(ref) {
     worker: `okou-api-preview-${ref}`,
     branch: `preview/${ref}`,
   };
+}
+
+// Clients and the preview bypass are scoped to this account's exact hosts.
+function previewOrigin(ref) {
+  return `https://${identities(ref).worker}.vm0.workers.dev`;
 }
 
 // The shared resolver writes literal key=value records, including multiline PEMs.
@@ -365,11 +371,31 @@ async function main(mode) {
       throw new Error("PR state does not authorize Worker preview operation");
     if (mode !== "cleanup" && pr.head?.repo?.full_name !== repository)
       throw new Error("Fork PR cannot deploy a Worker preview");
-    if (
-      mode !== "cleanup" &&
-      pr.head?.sha !== required("EXPECTED_PR_HEAD_SHA")
-    )
+    if (mode === "cleanup") return;
+    if (process.env.PREVIEW_MERGE_REF) {
+      const branch = process.env.PREVIEW_MERGE_REF.replace(
+        /^refs\/heads\//u,
+        "",
+      );
+      const prefix = `gh-readonly-queue/main/${ref}-`;
+      if (
+        !branch.startsWith(prefix) ||
+        !/^[a-f0-9]{40}$/.test(branch.slice(prefix.length))
+      )
+        throw new Error("Invalid merge queue preview reference");
+      const queue = await request(
+        "https://api.github.com",
+        required("GH_TOKEN"),
+        "GET",
+        `/repos/${repository}/git/ref/heads/${branch}`,
+      );
+      if (queue.object?.sha !== required("GITHUB_SHA"))
+        throw new Error(
+          "Superseded queue revision cannot deploy a Worker preview",
+        );
+    } else if (pr.head?.sha !== required("EXPECTED_PR_HEAD_SHA")) {
       throw new Error("Superseded PR revision cannot deploy a Worker preview");
+    }
   };
   await assertCurrentPreview();
   const hyperdrives = [];
@@ -450,6 +476,12 @@ async function main(mode) {
   const subdomain = (await cf("GET", "/workers/subdomain"))?.subdomain;
   if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(subdomain))
     throw new Error("Invalid Workers subdomain");
+  const url = `https://${names.worker}.${subdomain}.workers.dev`;
+  if (
+    !production &&
+    (url !== previewOrigin(ref) || runtime.OKOU_API_BACKEND_URL !== url)
+  )
+    throw new Error("Preview API runtime and Worker origin must match");
   if (!/^[a-f0-9]{40}$/.test(runtime.GIT_COMMIT_SHA))
     throw new Error("Invalid Worker source revision");
   const root = process.cwd();
@@ -559,7 +591,6 @@ async function main(mode) {
     console.log(
       `Deployed ${names.worker}; no Worker HTTP/health/E2E requests were made`,
     );
-    const url = `https://${names.worker}.${subdomain}.workers.dev`;
     console.log(`API Worker ${production ? "production" : "preview"}: ${url}`);
     console.log(`API Worker source revision: ${runtime.GIT_COMMIT_SHA}`);
     const timing = startupMs
@@ -585,6 +616,7 @@ async function main(mode) {
 
 module.exports = {
   identities,
+  previewOrigin,
   parseEnvironment,
   packSecrets,
   request,
