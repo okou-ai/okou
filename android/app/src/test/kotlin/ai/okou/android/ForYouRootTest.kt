@@ -28,10 +28,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -76,6 +79,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -431,6 +435,56 @@ class ForYouPredictiveBackRootTest : ForYouRootFixture() {
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
         title.assertDoesNotExist()
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = ForYouRootApplication::class, sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ForYouPagerContainmentRootTest : ForYouRootFixture() {
+    @Test
+    fun keyboardSwipeToNextCardSettlesWithoutSnappingBackAndKeepsInactiveCardUnfocusable() =
+        withHardwareKeyboard {
+            openFeed()
+            val firstTitle = compose.onNodeWithText(FIRST_SUGGESTION_TITLE)
+            firstTitle.assertIsFocused()
+
+            // Partial drag exposes card 1 alongside card 0; inactive card 1 stays hidden and
+            // rejects focus entry even on its enabled buttons while card 0 remains active.
+            val cards = compose.onNodeWithTag("for_you_card_pager")
+            cards.performTouchInput {
+                down(center)
+                moveBy(Offset(-width * 0.35f, 0f))
+            }
+            compose
+                .onNodeWithText(NEXT_SUGGESTION_TITLE, useUnmergedTree = true)
+                .assertIsDisplayed()
+            compose.onNodeWithText(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
+            val card1Buttons =
+                compose.onAllNodes(
+                    hasClickAction() and
+                        hasAnyDescendant(hasText(label(R.string.for_you_feedback))),
+                    useUnmergedTree = true,
+                )
+            val card1Feedback = card1Buttons[1]
+            card1Feedback.performSemanticsAction(SemanticsActions.RequestFocus) {
+                assertFalse(it())
+            }
+            card1Feedback.assertIsNotFocused()
+            firstTitle.assertIsDisplayed().assertIsFocused()
+
+            // Completing the swipe settles cleanly on card 1 and moves keyboard focus there.
+            cards.performTouchInput {
+                moveBy(Offset(-width * 0.40f, 0f))
+                up()
+            }
+            awaitText(NEXT_SUGGESTION_TITLE)
+            compose.waitUntil(10_000) {
+                feed.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION)
+            }
+
+            compose.onNodeWithText(NEXT_SUGGESTION_TITLE).assertIsFocused()
+            firstTitle.assertDoesNotExist()
+        }
 }
 
 @RunWith(RobolectricTestRunner::class)

@@ -64,6 +64,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
+import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
@@ -277,7 +278,9 @@ internal fun LocalFileViewer(
     if (items.isEmpty()) return
     val pager =
         rememberPagerState(initialPage = startIndex.coerceIn(0, items.lastIndex)) { items.size }
-    val selectedIndex = pager.settledPage.coerceIn(0, items.lastIndex)
+    val settlement = rememberPagerSettlement(pager)
+    val selectedIndex = settlement.settledPage.coerceIn(0, items.lastIndex)
+    val paging = !settlement.isSettled
     val selectedItem = items[selectedIndex]
     val selectedMediaType =
         remember(selectedItem.contentType, selectedItem.filename) {
@@ -518,6 +521,7 @@ internal fun LocalFileViewer(
             wide = wide,
             activeUnavailable = activeUnavailable,
             lockPaging = selectedItem.kind == LocalFilePreviewKind.Pdf && pdfPagingLocked,
+            settlement = settlement,
             activeKey = selectedItem.accessKey,
             expandedState = expandedState,
             toolbar = { fullWindow, toggle ->
@@ -627,7 +631,7 @@ internal fun LocalFileViewer(
                             description = item.filename,
                             modifier = pageModifier,
                             active = index == selectedIndex,
-                            paging = pager.isScrollInProgress,
+                            paging = paging,
                             autoPlay = false,
                             animationScale = animationScale,
                             pagingFocus = pagePagingFocus,
@@ -640,7 +644,7 @@ internal fun LocalFileViewer(
                             size = item.size,
                             file = pageFile,
                             active = index == selectedIndex,
-                            paging = pager.isScrollInProgress,
+                            paging = paging,
                             wideDetail = wideDetail,
                             saveResult = pageSaveResult,
                             shareSnackbar = pageSnackbar,

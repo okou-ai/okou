@@ -10,6 +10,7 @@ import ai.okou.android.chat.rememberReadOnlyMarkdownActions
 import ai.okou.android.chat.sanitizeAttachmentFilename
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
@@ -106,8 +107,10 @@ internal fun ZipEntrySequenceScreen(
         remember(overlay.overlayId) {
             PagerState(overlay.settledEntryIndex.coerceIn(0, entries.lastIndex)) { entries.size }
         }
+    val settlement = rememberPagerSettlement(pager)
     val expandedState = rememberImageViewerExpanded(overlay.initiallyExpanded)
-    val settledIndex = pager.settledPage.coerceIn(0, entries.lastIndex)
+    val settledIndex = settlement.settledPage.coerceIn(0, entries.lastIndex)
+    val paging = !settlement.isSettled
     val settledEntry = entries[settledIndex]
     val activeFindStore = remember(overlay.overlayId) { findStore ?: PreviewFindStore() }
     val findPageKey = Pair(overlay.overlayId, settledIndex)
@@ -389,6 +392,7 @@ internal fun ZipEntrySequenceScreen(
         mixedTypes = true,
         keepNeighbors = entries.size > 1,
         lockPaging = settledEntry.kind == ZipEntryKind.Pdf && pdfPagingLocked,
+        settlement = settlement,
         activeKey = settledEntry.key,
         expandedState = expandedState,
         toolbar = { fullWindow, toggle ->
@@ -519,7 +523,7 @@ internal fun ZipEntrySequenceScreen(
                                 description = entry.filename,
                                 modifier = pageModifier,
                                 active = active,
-                                paging = pager.isScrollInProgress,
+                                paging = paging,
                                 autoPlay = false,
                                 animationScale = animationScale,
                                 pagingFocus = pagePagingFocus,
@@ -533,7 +537,7 @@ internal fun ZipEntrySequenceScreen(
                         entry = entry,
                         prepared = pagePrepared,
                         active = active,
-                        paging = pager.isScrollInProgress,
+                        paging = paging,
                         wideDetail = wideDetail,
                         saveResult = pageSaveResult,
                         shareSnackbar = pageSnackbar,
