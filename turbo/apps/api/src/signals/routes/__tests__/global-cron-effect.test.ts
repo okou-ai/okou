@@ -34,7 +34,6 @@ import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
-import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import {
   runnersBuiltinFirewallCatalogContract,
@@ -159,6 +158,14 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createImageResponseFixture } from "./helpers/image-response-fixture";
 import {
+  CRON_HEADERS,
+  REPORT_TYPE,
+  bounceCheck,
+  checked,
+  deliveryStatus,
+  gmailBounceThread,
+} from "./helpers/mail-bounce";
+import {
   createMorningBriefFixture,
   type Member,
 } from "./helpers/morning-brief-fixture";
@@ -170,7 +177,6 @@ import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createPublicRunnerMemory } from "./helpers/public-runner-memory";
-import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
 import { createRunEstimatesFixture } from "./helpers/run-estimates-fixture";
@@ -3468,406 +3474,20 @@ describe("mail bounce checks", () => {
   const {
     bdd,
     chats,
-    mail,
     GMAIL,
-    as,
     base64Url,
     mockGmail,
     gmailJson,
     connectGmail,
-    gmailMember,
     linked,
     draftOf,
-    listThread,
     send,
   } = createGmailDraftFixture(context);
   const MINUTE = 60_000;
-  const HOUR = 60 * MINUTE;
-  const REPORT_TYPE =
-    'multipart/report; report-type=delivery-status; boundary="report"';
-
-  interface BounceCheckCounts {
-    readonly due: number;
-    readonly checked: number;
-    readonly bounced: number;
-    readonly skipped: number;
-    readonly failed: number;
-  }
-
-  const CRON_HEADERS = { authorization: "Bearer test-cron-secret" };
-
-  async function bounceCheck<
-    T extends { readonly status: number; readonly body: unknown },
-  >(request: Promise<T>) {
-    const response = await accept(request, [200]);
-    await flushWaitUntilForTest();
-    return response.body;
-  }
-
-  function checked(counts: Partial<BounceCheckCounts>): BounceCheckCounts {
-    return {
-      due: 0,
-      checked: 0,
-      bounced: 0,
-      skipped: 0,
-      failed: 0,
-      ...counts,
-    };
-  }
-
-  function threadMessage(
-    id: string,
-    labelIds: readonly string[],
-    internalDate: number,
-    headers: Readonly<Record<string, string>>,
-  ) {
-    return {
-      id,
-      threadId: "bounce-thread",
-      labelIds,
-      internalDate: String(internalDate),
-      payload: {
-        headers: Object.entries(headers).map(([name, value]) => {
-          return { name, value };
-        }),
-      },
-    };
-  }
-
-  function deliveryStatus(...recipients: readonly string[][]): string {
-    return [["Reporting-MTA: dns; googlemail.com"], ...recipients]
-      .map((block) => {
-        return block.join("\r\n");
-      })
-      .join("\r\n\r\n");
-  }
-
-  function bounceReport(
-    id: string,
-    statusBody: { readonly data?: string; readonly attachmentId?: string },
-    format: "flat" | "nested" = "flat",
-  ) {
-    const statusPart = {
-      partId: "1",
-      mimeType: "message/delivery-status",
-      filename: "",
-      headers: [{ name: "Content-Type", value: "message/delivery-status" }],
-      body: { size: 1, ...statusBody },
-    };
-    return {
-      id,
-      threadId: "bounce-thread",
-      payload: {
-        partId: "",
-        mimeType: "multipart/report",
-        filename: "",
-        headers: [{ name: "Content-Type", value: REPORT_TYPE }],
-        body: { size: 0 },
-        parts: [
-          {
-            partId: "0",
-            mimeType: "text/plain",
-            filename: "",
-            headers: [],
-            body: { size: 5, data: base64Url("Oops.") },
-          },
-          format === "nested"
-            ? {
-                ...statusPart,
-                body: { size: 0 },
-                parts: [
-                  {
-                    partId: "1.0",
-                    mimeType: "text/plain",
-                    filename: "",
-                    headers: [
-                      { name: "Reporting-MTA", value: "dns; googlemail.com" },
-                    ],
-                    body: statusPart.body,
-                  },
-                ],
-              }
-            : statusPart,
-        ],
-      },
-    };
-  }
-
-  const checkBounceSchedule = async (
-    format: "flat" | "nested",
-    checkBounces: () => Promise<unknown>,
-  ) => {
-    const start = Date.parse("2026-12-09T08:00:00.000Z");
-    mockNow(start);
-    const actor = bdd.user();
-    // Later checks run after the first access token expires.
-    const gmail = await connectGmail(actor, {
-      grantedScope: "https://www.googleapis.com/auth/gmail.modify",
-    });
-    const thread = await chats.createThread(actor, { model: null });
-    mockGmail(gmail.token, { "b-draft": gmailJson("b-draft") }, () => {
-      return HttpResponse.json({ id: "b-sent", threadId: "b-thread" });
-    });
-    const { mailDraftId } = await linked(actor, thread.id, "b-draft");
-    const batch = await accept(
-      mail.createBatch({
-        headers: as(actor),
-        body: {
-          threadId: thread.id,
-          mailDraftIds: [mailDraftId],
-          title: "Pilot",
-        },
-      }),
-      [200],
-    );
-    expect((await send(actor, mailDraftId)).status).toBe(200);
-
-    const sentId = "<b-sent@mail.gmail.com>";
-    const sent = threadMessage("b-sent", ["SENT"], start, {
-      "Content-Type": "text/plain",
-      To: "Ada <ada@example.com>, bob@example.com",
-      Cc: "cy@example.com",
-      "Message-ID": sentId,
-    });
-    // An older bounce in the same conversation belongs to an earlier email.
-    const earlier = threadMessage("dsn-old", ["INBOX"], start - 10 * MINUTE, {
-      "Content-Type": REPORT_TYPE,
-      "In-Reply-To": "<earlier@mail.gmail.com>",
-      References: "<earlier@mail.gmail.com>",
-    });
-    const reply = threadMessage("reply", ["INBOX"], start + 3000, {
-      "Content-Type": "text/plain",
-    });
-    const firstReport = threadMessage("dsn-1", ["INBOX"], start + 5000, {
-      "Content-Type": REPORT_TYPE,
-      "In-Reply-To": sentId,
-      References: sentId,
-    });
-    const laterReport = threadMessage("dsn-2", ["INBOX"], start + 30 * MINUTE, {
-      "Content-Type": REPORT_TYPE,
-      "In-Reply-To": sentId,
-      References: sentId,
-    });
-    let threadMessages = [sent, earlier, reply, firstReport];
-    const failedStatus = deliveryStatus(
-      [
-        "Final-Recipient: rfc822; ada@example.com",
-        "Action: failed",
-        "Status: 5.1.1",
-        "Diagnostic-Code: smtp; The email account that you tried to reach",
-        "  does not exist.",
-      ],
-      [
-        "Final-Recipient: rfc822; bob@example.com",
-        "Action: delayed",
-        "Status: 4.4.1",
-      ],
-      [
-        "Final-Recipient: rfc822; stranger@example.com",
-        "Action: failed",
-        "Status: 5.1.1",
-      ],
-    );
-    const fullStatus = deliveryStatus([
-      "Final-Recipient: rfc822; BOB@example.com",
-      "Action: failed",
-      "Status: 5.0.0",
-      "Diagnostic-Code: smtp; 552-5.2.2 The recipient's inbox is out of storage space.",
-    ]);
-    server.use(
-      http.get(`${GMAIL}/threads/b-thread`, () => {
-        return HttpResponse.json({
-          id: "b-thread",
-          messages: threadMessages,
-        });
-      }),
-      http.get(`${GMAIL}/messages/dsn-old`, () => {
-        return HttpResponse.json(
-          bounceReport("dsn-old", {
-            data: base64Url(
-              deliveryStatus([
-                "Final-Recipient: rfc822; cy@example.com",
-                "Action: failed",
-                "Status: 5.1.1",
-              ]),
-            ),
-          }),
-        );
-      }),
-      http.get(`${GMAIL}/messages/dsn-1`, () => {
-        return HttpResponse.json(
-          bounceReport("dsn-1", { data: base64Url(failedStatus) }, format),
-        );
-      }),
-      http.get(`${GMAIL}/messages/dsn-2`, () => {
-        return HttpResponse.json(
-          bounceReport("dsn-2", { attachmentId: "status-part" }, format),
-        );
-      }),
-      http.get(`${GMAIL}/messages/dsn-2/attachments/status-part`, () => {
-        return HttpResponse.json({
-          size: fullStatus.length,
-          data: base64Url(fullStatus),
-        });
-      }),
-    );
-    const channel = `user-org:${actor.userId}:${actor.orgId}`;
-    const changes = () => {
-      return countPublishedTo(context.mocks, {
-        channel,
-        topic: mailDraftChangedEvent(mailDraftId),
-      });
-    };
-    const publishedBeforeBounce = changes();
-
-    mockNow(start + 30_000);
-    await expect(checkBounces()).resolves.toStrictEqual(checked({}));
-
-    mockNow(start + MINUTE + 1000);
-    await expect(checkBounces()).resolves.toStrictEqual(
-      checked({ due: 1, bounced: 1 }),
-    );
-    const ada = {
-      recipient: "ada@example.com",
-      reason: "address_not_found",
-      bouncedAt: new Date(start + 5000).toISOString(),
-    };
-    await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
-      status: "sent",
-      bounces: [ada],
-    });
-    expect(changes()).toBe(publishedBeforeBounce + 1);
-    const read = await accept(
-      mail.getBatch({
-        headers: as(actor),
-        params: { batchId: batch.body.batchId },
-      }),
-      [200],
-    );
-    expect(read.body.drafts).toStrictEqual([
-      { mailDraftId, provider: "gmail", status: "sent", bounced: true },
-    ]);
-    const listed = await listThread(actor, thread.id);
-    expect(listed.status).toBe(200);
-    expect(listed.body).toMatchObject({
-      mails: [{ mailDraftId, status: "sent", bounced: true }],
-    });
-
-    // The next check waits for its scheduled time and adds nothing new.
-    await expect(checkBounces()).resolves.toStrictEqual(checked({}));
-    mockNow(start + 10 * MINUTE + 1000);
-    await expect(checkBounces()).resolves.toStrictEqual(
-      checked({ due: 1, checked: 1 }),
-    );
-    expect(changes()).toBe(publishedBeforeBounce + 1);
-
-    threadMessages = [...threadMessages, laterReport];
-    mockNow(start + HOUR + 1000);
-    await expect(checkBounces()).resolves.toStrictEqual(
-      checked({ due: 1, bounced: 1 }),
-    );
-    await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
-      bounces: [
-        ada,
-        {
-          recipient: "bob@example.com",
-          reason: "mailbox_full",
-          bouncedAt: new Date(start + 30 * MINUTE).toISOString(),
-        },
-      ],
-    });
-    expect(changes()).toBe(publishedBeforeBounce + 2);
-
-    for (const offset of [6 * HOUR, 24 * HOUR]) {
-      mockNow(start + offset + 1000);
-      await expect(checkBounces()).resolves.toStrictEqual(
-        checked({ due: 1, checked: 1 }),
-      );
-    }
-    mockNow(start + 72 * HOUR);
-    return checkBounces();
-  };
-
-  it.each(["flat", "nested"] as const)(
-    "mail-084 records bounced recipients from the sent thread on schedule and stops after 24 hours (%s DSN)",
-    async (format) => {
-      // The cron reads due emails across every account.
-      const cron = (
-        await setupApp({
-          context,
-          routes: cronCheckMailBouncesRoutes,
-          isolatePg: true,
-        })
-      )(cronCheckMailBouncesContract);
-      const checkBounces = () => {
-        return bounceCheck(cron.check({ headers: CRON_HEADERS }));
-      };
-      await expect(
-        checkBounceSchedule(format, checkBounces),
-      ).resolves.toStrictEqual(checked({}));
-    },
-  );
-
-  it("mail-085 leaves emails unchecked while bounce status is off and stops when the sent thread is gone", async () => {
-    // The cron reads due emails across every account.
-    const cron = (
-      await setupApp({
-        context,
-        routes: cronCheckMailBouncesRoutes,
-        isolatePg: true,
-      })
-    )(cronCheckMailBouncesContract);
-    const checkBounces = () => {
-      return bounceCheck(cron.check({ headers: CRON_HEADERS }));
-    };
-    const start = Date.parse("2026-12-09T09:00:00.000Z");
-    mockNow(start);
-    const { actor, gmail, thread } = await gmailMember();
-    await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-      mailBounceStatus: false,
-    });
-    mockGmail(gmail.token, { "plain-draft": gmailJson("plain-draft") });
-    const plain = await linked(actor, thread.id, "plain-draft");
-    expect((await send(actor, plain.mailDraftId)).status).toBe(200);
-    // With the bounce switch opted out, the first check ends the schedule without reading Gmail.
-    mockNow(start + 2 * MINUTE);
-    await expect(checkBounces()).resolves.toStrictEqual(
-      checked({ due: 1, skipped: 1 }),
-    );
-
-    const staff = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
-    const staffGmail = await connectGmail(staff);
-    const staffThread = await chats.createThread(staff, { model: null });
-    mockGmail(
-      staffGmail.token,
-      { "gone-draft": gmailJson("gone-draft") },
-      () => {
-        return HttpResponse.json({ id: "gone-sent", threadId: "gone-thread" });
-      },
-    );
-    server.use(
-      http.get(`${GMAIL}/threads/gone-thread`, () => {
-        return HttpResponse.json({ error: { code: 404 } }, { status: 404 });
-      }),
-    );
-    const gone = await linked(staff, staffThread.id, "gone-draft");
-    expect((await send(staff, gone.mailDraftId)).status).toBe(200);
-    mockNow(start + 3 * MINUTE + 1000);
-    await expect(checkBounces()).resolves.toStrictEqual(
-      checked({ due: 1, skipped: 1 }),
-    );
-    mockNow(start + 2 * HOUR);
-    await expect(checkBounces()).resolves.toStrictEqual(checked({}));
-    await expect(draftOf(staff, gone.mailDraftId)).resolves.not.toHaveProperty(
-      "bounces",
-    );
-    await expect(draftOf(actor, plain.mailDraftId)).resolves.not.toHaveProperty(
-      "bounces",
-    );
-  });
+  const { threadMessage, bounceReport } = gmailBounceThread("bounce-thread");
 
   it("mail-086 reads each due email once across overlapping runs and leaves unstarted checks due", async () => {
-    // The cron reads due emails across every account.
+    // Both drafts stay scheduled and a later shared cron would claim them.
     const cron = (
       await setupApp({
         context,
@@ -3946,92 +3566,8 @@ describe("mail bounce checks", () => {
     expect(reads).toHaveLength(2);
   });
 
-  it("mail-087 stops checking once every recipient has bounced", async () => {
-    // The cron reads due emails across every account.
-    const cron = (
-      await setupApp({
-        context,
-        routes: cronCheckMailBouncesRoutes,
-        isolatePg: true,
-      })
-    )(cronCheckMailBouncesContract);
-    const checkBounces = () => {
-      return bounceCheck(cron.check({ headers: CRON_HEADERS }));
-    };
-    const start = Date.parse("2026-12-09T11:00:00.000Z");
-    mockNow(start);
-    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
-    const gmail = await connectGmail(actor);
-    const thread = await chats.createThread(actor, { model: null });
-    mockGmail(gmail.token, { "all-draft": gmailJson("all-draft") }, () => {
-      return HttpResponse.json({ id: "all-sent", threadId: "all-thread" });
-    });
-    const { mailDraftId } = await linked(actor, thread.id, "all-draft");
-    expect((await send(actor, mailDraftId)).status).toBe(200);
-    const reads: string[] = [];
-    server.use(
-      http.get(`${GMAIL}/threads/all-thread`, () => {
-        reads.push("all-thread");
-        return HttpResponse.json({
-          id: "all-thread",
-          messages: [
-            threadMessage("all-sent", ["SENT"], start, {
-              "Content-Type": "text/plain",
-              To: "ada@example.com",
-              Cc: "Bob <BOB@example.com>",
-              "Message-ID": "<all-sent@mail.gmail.com>",
-            }),
-            threadMessage("dsn-all", ["INBOX"], start + 5000, {
-              "Content-Type": REPORT_TYPE,
-              "In-Reply-To": "<all-sent@mail.gmail.com>",
-              References: "<all-sent@mail.gmail.com>",
-            }),
-          ],
-        });
-      }),
-      http.get(`${GMAIL}/messages/dsn-all`, () => {
-        return HttpResponse.json(
-          bounceReport("dsn-all", {
-            data: base64Url(
-              deliveryStatus(
-                [
-                  "Final-Recipient: rfc822; ada@example.com",
-                  "Action: failed",
-                  "Status: 5.1.1",
-                ],
-                [
-                  "Final-Recipient: rfc822; bob@example.com",
-                  "Action: failed",
-                  "Status: 5.1.1",
-                ],
-              ),
-            ),
-          }),
-        );
-      }),
-    );
-
-    mockNow(start + MINUTE + 1000);
-    await expect(checkBounces()).resolves.toStrictEqual(
-      checked({ due: 1, bounced: 1 }),
-    );
-    await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
-      bounces: [
-        { recipient: "ada@example.com", reason: "address_not_found" },
-        { recipient: "BOB@example.com", reason: "address_not_found" },
-      ],
-    });
-
-    // Nothing is left to find, so the later checks never run.
-    for (const offset of [10 * MINUTE, HOUR, 6 * HOUR, 24 * HOUR]) {
-      mockNow(start + offset + 1000);
-      await expect(checkBounces()).resolves.toStrictEqual(checked({}));
-    }
-    expect(reads).toStrictEqual(["all-thread"]);
-  });
-
   it("mail-088 records only the bounces that report on the sent email", async () => {
-    // The cron reads due emails across every account.
+    // Only Bob bounces, so a later shared cron would claim this draft.
     const cron = (
       await setupApp({
         context,
