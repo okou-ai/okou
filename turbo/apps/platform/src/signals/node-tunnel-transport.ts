@@ -28,7 +28,7 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootVersion$ } from "./root-signal.ts";
 import { IN_VITEST } from "../env.ts";
-import { awaitWithCallerAbort } from "./utils.ts";
+import { awaitWithCallerAbort, requestDeadline } from "./utils.ts";
 
 import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
 
@@ -216,14 +216,14 @@ const requestNodeFs$ = command(
       return { kind: "transport-error" };
     }
     const { session, release } = control.value;
-    const deadline = AbortSignal.timeout(NODE_REQUEST_TIMEOUT_MS);
-    const request = AbortSignal.any([signal, deadline]);
+    using deadline = requestDeadline(NODE_REQUEST_TIMEOUT_MS, signal);
+    const request = deadline.signal;
     // Abort the stream and bound the wait even if QUIC is still allocating it.
     const [fetched] = await Promise.allSettled([
       awaitWithCallerAbort(fetchNodeJson(session, path, request), request),
     ]).finally(release);
     signal.throwIfAborted();
-    if (deadline.aborted) {
+    if (request.aborted) {
       return { kind: "timeout" };
     }
     if (fetched.status === "rejected") {

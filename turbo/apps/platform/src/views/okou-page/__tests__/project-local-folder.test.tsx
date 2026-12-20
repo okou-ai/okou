@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { mockTunnelNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
-import { mockMonotonicNow, now } from "../../../lib/time.ts";
+import { now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
@@ -345,22 +345,15 @@ test("a new folder request gets a fresh ticket after the previous session closes
   ]);
 });
 
-test("reports a timeout when the node does not answer a folder request in time", async () => {
+test("a folder that timed out can be opened by retrying the same path", async () => {
   installDesktopDevice();
-  let elapsed = 0;
-  mockMonotonicNow(() => {
-    return elapsed;
-  }, context.signal);
+  let available = false;
   mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
     fs: (request) => {
-      return request.query.get("path") === `${HOME}/dev`
+      return !available && request.query.get("path") === `${HOME}/dev`
         ? null
         : homeFolderFs(request);
-    },
-    // The node holds the request past the 16 s budget of a node request.
-    onUnansweredRequest: () => {
-      elapsed += 20_000;
     },
   });
   const dialog = await openComputerFolders();
@@ -369,6 +362,12 @@ test("reports a timeout when the node does not answer a folder request in time",
 
   await expect(
     within(dialog).findByText("Timed out reading folders."),
+  ).resolves.toBeInTheDocument();
+
+  available = true;
+  click(await findFastControl("button", "Retry", dialog));
+  await expect(
+    findFastControl("button", "okou", dialog),
   ).resolves.toBeInTheDocument();
 });
 
