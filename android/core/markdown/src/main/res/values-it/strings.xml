@@ -16,4 +16,7 @@
     <string name="conversation_code_loading">Caricamento codice…</string>
     <string name="conversation_code_expand">Espandi la vista del codice</string>
     <string name="conversation_code_collapse">Riduci la vista del codice</string>
+    <string name="conversation_table">Tabella</string>
+    <string name="conversation_task_completed">Completato</string>
+    <string name="conversation_task_incomplete">Non completato</string>
 </resources>

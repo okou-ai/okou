@@ -14,4 +14,7 @@
     <string name="conversation_code_loading">正在載入程式碼…</string>
     <string name="conversation_code_expand">展開程式碼檢視器</string>
     <string name="conversation_code_collapse">收合程式碼檢視器</string>
+    <string name="conversation_table">表格</string>
+    <string name="conversation_task_completed">已完成</string>
+    <string name="conversation_task_incomplete">未完成</string>
 </resources>

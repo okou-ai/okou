@@ -58,7 +58,6 @@
     </plurals>
     <string name="conversation_link_unavailable">यह बातचीत लिंक उपलब्ध नहीं है</string>
     <string name="chat_model_save_failed">इस चैट के मॉडल में बदलाव की पुष्टि नहीं हो पाई।</string>
-    <string name="conversation_table">टेबल</string>
     <string name="conversation_feedback_suggestion">सुझाव</string>
     <string name="conversation_feedback_email_draft">एक ईमेल ड्राफ्ट</string>
     <string name="conversation_feedback_sent_email">एक भेजा गया ईमेल</string>
@@ -77,8 +76,6 @@
         <item quantity="one">“%2$s” से %1$d भाग फ़ॉरवर्ड किया गया</item>
         <item quantity="other">“%2$s” से %1$d भाग फ़ॉरवर्ड किए गए</item>
     </plurals>
-    <string name="conversation_task_completed">पूरा हुआ</string>
-    <string name="conversation_task_incomplete">पूरा नहीं हुआ</string>
     <string name="conversation_selection_quote">उद्धृत करें</string>
     <string name="conversation_selection_fork">शाखा बनाएँ</string>
     <string name="composer_quote_note_hint">इस उद्धरण पर पूछें या टिप्पणी करें</string>

@@ -56,7 +56,6 @@
     </plurals>
     <string name="conversation_link_unavailable">Tautan percakapan ini tidak tersedia</string>
     <string name="chat_model_save_failed">Perubahan model untuk chat ini tidak dapat dikonfirmasi.</string>
-    <string name="conversation_table">Tabel</string>
     <string name="conversation_feedback_suggestion">Saran</string>
     <string name="conversation_feedback_email_draft">draf email</string>
     <string name="conversation_feedback_sent_email">email yang telah dikirim</string>
@@ -72,8 +71,6 @@
     <plurals name="conversation_feedback_forward_many">
         <item quantity="other">%1$d bagian diteruskan dari “%2$s”</item>
     </plurals>
-    <string name="conversation_task_completed">Selesai</string>
-    <string name="conversation_task_incomplete">Belum selesai</string>
     <string name="conversation_selection_quote">Kutip</string>
     <string name="conversation_selection_fork">Buat cabang</string>
     <string name="composer_quote_note_hint">Tanya atau komentari kutipan ini</string>

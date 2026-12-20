@@ -60,7 +60,6 @@
     </plurals>
     <string name="conversation_link_unavailable">Ce lien de conversation est indisponible</string>
     <string name="chat_model_save_failed">Impossible de confirmer le changement de modèle pour cette discussion.</string>
-    <string name="conversation_table">Tableau</string>
     <string name="conversation_feedback_suggestion">Suggestion</string>
     <string name="conversation_feedback_email_draft">un brouillon d’e-mail</string>
     <string name="conversation_feedback_sent_email">un e-mail envoyé</string>
@@ -82,8 +81,6 @@
         <item quantity="many">%1$d parties transférées depuis «\u00A0%2$s\u00A0»</item>
         <item quantity="other">%1$d parties transférées depuis «\u00A0%2$s\u00A0»</item>
     </plurals>
-    <string name="conversation_task_completed">Terminé</string>
-    <string name="conversation_task_incomplete">Non terminé</string>
     <string name="conversation_selection_quote">Citer</string>
     <string name="conversation_selection_fork">Créer une branche</string>
     <string name="composer_quote_note_hint">Poser une question ou commenter cette citation</string>

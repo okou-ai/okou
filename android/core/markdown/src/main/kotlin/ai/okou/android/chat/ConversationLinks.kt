@@ -1,9 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,7 +33,6 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
@@ -58,10 +55,10 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-internal const val ConversationLinkAnnotation = "conversation-link"
-internal const val ConversationTemplateVariableAnnotation = "conversation-template-variable"
+const val ConversationLinkAnnotation = "conversation-link"
+const val ConversationTemplateVariableAnnotation = "conversation-template-variable"
 
-internal sealed interface ConversationLink {
+sealed interface ConversationLink {
     data class Web(val url: HttpUrl, val hasParentTraversal: Boolean = false) : ConversationLink
 
     data class Mail(val uri: String) : ConversationLink
@@ -71,26 +68,22 @@ internal sealed interface ConversationLink {
     data class Workflow(val workflowId: String) : ConversationLink
 }
 
-internal data class MessageLinkAnchor(val id: String, val isRun: Boolean)
-
-internal data class ConversationLinkSource(val key: String, val anchor: ConversationAnchor?)
-
-internal class ConversationLinkPosition(
-    val destination: ConversationFindTarget? = null,
-    val source: ConversationLinkSource? = null,
-)
+data class MessageLinkAnchor(val id: String, val isRun: Boolean)
 
 private val chatLinkPath =
     Regex("/chats/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/?")
-private val appWebOrigin = BuildConfig.WEB_ORIGIN.toHttpUrl()
 
-internal fun conversationLink(value: String): ConversationLink? =
-    conversationLink(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
+fun conversationLink(value: String): ConversationLink? =
+    conversationLink(
+        value,
+        TrustedPlatformUrls.defaultWebOrigin,
+        TrustedPlatformUrls.defaultApiOrigin,
+    )
 
-internal fun conversationLink(
+fun conversationLink(
     value: String,
     webOrigin: String,
-    apiOrigin: String = BuildConfig.API_ORIGIN,
+    apiOrigin: String = TrustedPlatformUrls.defaultApiOrigin,
 ): ConversationLink? {
     if (value.startsWith("mailto:", ignoreCase = true)) {
         return parseMailtoUri(value)?.let { ConversationLink.Mail(it) }
@@ -99,7 +92,10 @@ internal fun conversationLink(
     val parsed =
         TrustedPlatformUrls.parseHttpUrl(
             value,
-            relativeBase = if (relative) webOrigin.toHttpUrlOrNull() ?: appWebOrigin else null,
+            relativeBase =
+                if (relative) {
+                    webOrigin.toHttpUrlOrNull() ?: TrustedPlatformUrls.defaultWebOrigin.toHttpUrl()
+                } else null,
         ) ?: return null
     val url = parsed.url
     val trusted = relative || TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin)
@@ -124,7 +120,7 @@ internal fun conversationLink(
     return ConversationLink.Web(url, parsed.hasParentTraversal)
 }
 
-internal data class ConversationLinkActions(
+data class ConversationLinkActions(
     val open: (ConversationLink, String) -> Unit,
     val restoreKey: String?,
     val restored: () -> Unit,
@@ -133,37 +129,6 @@ internal data class ConversationLinkActions(
     val canOpenNonMail: Boolean = true,
 ) {
     fun canOpen(link: ConversationLink): Boolean = canOpenNonMail || isNativeMail(link)
-}
-
-private val whatsappMessage = Regex("https://wa\\.me/[0-9]+")
-private val discordMessage = Regex("https://discord\\.com/channels/(?:[0-9]+|@me)/[0-9]+/[0-9]+")
-
-@Composable
-internal fun ChatResourceOrigin.External.displayName(): String? =
-    when (kind) {
-        "mcp" -> clientName?.takeIf { it.isNotBlank() } ?: "MCP"
-        "slack" -> "Slack"
-        "discord" -> "Discord"
-        "wechat" -> stringResource(R.string.chat_resources_wechat)
-        "feishu" ->
-            if (href?.startsWith("https://applink.larksuite.com/") == true) "Lark"
-            else stringResource(R.string.chat_resources_feishu)
-        "lark" -> "Lark"
-        "teams" -> "Microsoft Teams"
-        "telegram" -> "Telegram"
-        "github" -> "GitHub"
-        "agentphone" ->
-            if (href?.matches(whatsappMessage) == true) "WhatsApp"
-            else stringResource(R.string.chat_resources_messages)
-        else -> null
-    }
-
-internal fun ChatResourceOrigin.External.sourceLink(): ConversationLink.Web? {
-    val target = href ?: return null
-    if (!target.startsWith("https://", ignoreCase = true)) return null
-    if (kind == "mcp" || kind == "discord" && !target.matches(discordMessage)) return null
-    val link = conversationLink(target) as? ConversationLink.Web
-    return link?.takeIf { it.url.isHttps }
 }
 
 private const val ChatLinkIcon = "chat-link-icon"
@@ -225,7 +190,7 @@ internal fun TextMeasurer.conversationTextWidth(
 }
 
 @Composable
-internal fun ConversationLinkText(
+fun ConversationLinkText(
     text: AnnotatedString,
     style: TextStyle,
     key: String,
@@ -270,7 +235,7 @@ internal fun ConversationLinkText(
 }
 
 @Composable
-internal fun QuotedMathText(text: String, style: TextStyle) {
+fun QuotedMathText(text: String, style: TextStyle) {
     val parts = remember(text) { splitQuotedMath(text) }
     Column {
         var index = 0
@@ -305,15 +270,15 @@ internal fun QuotedMathText(text: String, style: TextStyle) {
 }
 
 // Travels with the label when Compose slices a paragraph around a card or image.
-internal const val MarkdownSourcePosition = "markdown-source-position"
+const val MarkdownSourcePosition = "markdown-source-position"
 
-internal data class InlineLink(
+data class InlineLink(
     val range: AnnotatedString.Range<String>,
     val link: ConversationLink,
     val focusKey: String,
 )
 
-internal fun AnnotatedString.inlineLinks(prefix: String): List<InlineLink> {
+fun AnnotatedString.inlineLinks(prefix: String): List<InlineLink> {
     val labels = getStringAnnotations(ConversationLinkAnnotation, 0, length)
     if (labels.isEmpty()) return emptyList()
     val positions =
