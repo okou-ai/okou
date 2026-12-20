@@ -394,6 +394,7 @@ private val ImageUsageAliases =
         "seedream-5.5" to "bytedance-seed/seedream-5-5",
         "krea-2-large" to "krea/krea-2-large",
         "nano-banana-2.1" to "google/gemini-nano-banana-2.1",
+        "nano-banana-3" to "google/gemini-nano-banana-3",
         "flux-3.1-image" to "black-forest-labs/flux-3-1-image",
         "gpt-image-2.6-sunburst" to "openai/gpt-image-2.6-sunburst",
         "flux-pro-1.1" to "fal-ai/flux-pro/v1.1",

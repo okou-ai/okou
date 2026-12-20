@@ -276,6 +276,56 @@ class CreditUsageLayoutTest {
         }
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowWidthAndLargeTextStackTeamUsageRowsCleanlyInBothThemes() {
+        val dark = mutableStateOf(false)
+        renderUsage(
+            state = sampleTeamState(),
+            showTeamTab = true,
+            dark = { dark.value },
+            fontScale = 2f,
+            widthDp = 320,
+        )
+
+        val maxAvatarPx = (40f * compose.activity.resources.displayMetrics.density).toInt()
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle { dark.value = isDark }
+            for (text in listOf("Total credits", "Alex Chen", "alex@okou.ai", "A")) {
+                val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
+                val count = nodes.fetchSemanticsNodes().size
+                assertTrue("Expected node for '$text'", count >= 1)
+                for (index in 0 until count) {
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
+                        SemanticsActions.GetTextLayoutResult,
+                    ) {
+                        assertTrue(it(layouts))
+                    }
+                    val layout = layouts.single()
+                    if (text == "A") {
+                        assertFalse(
+                            "Monogram overflowed vertically (dark=$isDark, size=${layout.size})",
+                            layout.didOverflowHeight,
+                        )
+                        val glyphWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+                        assertTrue(
+                            "Monogram exceeded 40dp circle (dark=$isDark, glyphWidth=$glyphWidth, size=${layout.size}, max=$maxAvatarPx)",
+                            glyphWidth < maxAvatarPx &&
+                                layout.size.width < maxAvatarPx &&
+                                layout.size.height < maxAvatarPx,
+                        )
+                    } else {
+                        assertFalse(
+                            "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
+                            layout.hasVisualOverflow,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun renderUsage(
         state: CreditUsageState,
         showTeamTab: Boolean,
@@ -413,5 +463,48 @@ class CreditUsageLayoutTest {
                     ),
                 ),
             loadMoreFailed = loadMoreFailed,
+        )
+
+    private fun sampleTeamState(): CreditUsageState =
+        CreditUsageState(
+            selectedTab = CreditUsageTab.Team,
+            teamRange = ModelUsageRange.BillingPeriod,
+            timezone = "UTC",
+            teamData =
+                SettingsRead(
+                    TeamUsageSnapshot(
+                        period = ModelUsagePeriod("2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z"),
+                        members =
+                            listOf(
+                                TeamMemberUsageItem(
+                                    userId = "user-1",
+                                    email = "alex@okou.ai",
+                                    creditsCharged = 120.5,
+                                    breakdown =
+                                        listOf(
+                                            CreditUsageKindBreakdown(
+                                                kind = CreditUsageKind.MODEL,
+                                                credits = 120.5,
+                                                providers =
+                                                    listOf(
+                                                        CreditUsageProviderBreakdown(
+                                                            provider = "claude-sonnet-4",
+                                                            displayName = "Claude Sonnet 4",
+                                                            credits = 120.5,
+                                                            usageKinds =
+                                                                listOf(
+                                                                    CreditUsageKindCount(
+                                                                        "model",
+                                                                        120.5,
+                                                                    ),
+                                                                ),
+                                                        ),
+                                                    ),
+                                            ),
+                                        ),
+                                ),
+                            ),
+                    ),
+                ),
         )
 }

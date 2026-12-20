@@ -194,4 +194,37 @@ class CreditUsagePresentationTest {
             segments[2].rows.single().label,
         )
     }
+
+    @Test
+    fun imageAndVideoUsageAliasesResolveCatalogLabels() {
+        val rows =
+            buildCreditUsageDisplayRows(
+                listOf(
+                    CreditUsageDisplayEntry(
+                        kind = "image",
+                        provider = "nano-banana-3",
+                        credits = 10.0,
+                    ),
+                    CreditUsageDisplayEntry(
+                        kind = "image",
+                        provider = "seedream-5.5",
+                        credits = 20.0,
+                    ),
+                    CreditUsageDisplayEntry(
+                        kind = "image",
+                        provider = "flux-3.1-image",
+                        credits = 30.0,
+                    ),
+                    CreditUsageDisplayEntry(
+                        kind = "video",
+                        provider = "dreamina-seedance-2-5-260628",
+                        credits = 40.0,
+                    ),
+                ),
+            )
+        assertEquals(
+            listOf("Nano Banana 3", "Seedream 5.5", "FLUX 3.1 Image", "Seedance 2.5"),
+            rows.map { (it.label as CreditUsageDisplayLabel.Name).value },
+        )
+    }
 }

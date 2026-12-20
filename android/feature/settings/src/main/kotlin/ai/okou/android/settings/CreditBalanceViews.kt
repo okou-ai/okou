@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -915,16 +917,26 @@ internal fun MemberMonogramAvatar(
     val background = remember(memberId, dark) { memberMonogramColor(memberId, dark) }
     val foreground = OkouCategoricalPalette.foregroundColor(dark, colors)
     val initial = remember(displayName, email) { memberMonogramInitial(displayName, email) }
+    val avatarSize = 40.dp
+    val fontSize = with(LocalDensity.current) { (avatarSize * 0.45f).toSp() }
     Box(
-        modifier = modifier.size(40.dp).background(background, CircleShape).clearAndSetSemantics {},
+        modifier =
+            modifier
+                .size(avatarSize)
+                .clip(CircleShape)
+                .background(background)
+                .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = initial,
             color = foreground,
-            style = MaterialTheme.typography.titleMedium,
+            fontSize = fontSize,
+            lineHeight = fontSize,
             fontWeight = FontWeight.Medium,
+            letterSpacing = 0.sp,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }

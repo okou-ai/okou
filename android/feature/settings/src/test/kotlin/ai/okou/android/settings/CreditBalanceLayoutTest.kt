@@ -224,6 +224,64 @@ class CreditBalanceLayoutTest {
         }
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun memberBalancesStackCleanlyAndKeepMonogramInsideCircleAtLargeFontScale() {
+        val dark = mutableStateOf(false)
+        renderContent(dark = { dark.value }, fontScale = 2f, widthDp = 320) {
+            MemberCreditBalancesPage(
+                workspace = "Acme",
+                state = sampleState(pausedAutoRecharge = false),
+                waitingForWorkspace = false,
+                nowMillis = { fixedNow },
+            )
+        }
+
+        val maxAvatarPx = (40f * compose.activity.resources.displayMetrics.density).toInt()
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle { dark.value = isDark }
+            for (text in
+                listOf(
+                    "Alex Chen",
+                    "Sam Patel",
+                    "Credit additions (1)",
+                    "No active usage pack credits",
+                    "A",
+                )) {
+                val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
+                val count = nodes.fetchSemanticsNodes().size
+                assertTrue("Expected node for '$text'", count >= 1)
+                for (index in 0 until count) {
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
+                        SemanticsActions.GetTextLayoutResult,
+                    ) {
+                        assertTrue(it(layouts))
+                    }
+                    val layout = layouts.single()
+                    if (text == "A") {
+                        assertFalse(
+                            "Monogram overflowed vertically (dark=$isDark, size=${layout.size})",
+                            layout.didOverflowHeight,
+                        )
+                        val glyphWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+                        assertTrue(
+                            "Monogram exceeded 40dp circle (dark=$isDark, glyphWidth=$glyphWidth, size=${layout.size}, max=$maxAvatarPx)",
+                            glyphWidth < maxAvatarPx &&
+                                layout.size.width < maxAvatarPx &&
+                                layout.size.height < maxAvatarPx,
+                        )
+                    } else {
+                        assertFalse(
+                            "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
+                            layout.hasVisualOverflow,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun renderContent(
         dark: (() -> Boolean)? = null,
         fontScale: Float? = null,
