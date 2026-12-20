@@ -467,6 +467,19 @@ class DefaultModelSettings(
 
     private fun supersededByRefresh(request: Long) = request < (requestedRefresh ?: 0L)
 
+    // A disconnect can reset the preference after a save commits but before its reply arrives.
+    // Both endpoints report the same row's update time. Local order breaks ties and covers
+    // preferences without a timestamp.
+    private fun acceptPreference(preference: DefaultModelPreference, revision: Long): Boolean {
+        val current = mutable.value.record?.confirmed?.updatedAt
+        val incoming = preference.updatedAt
+        val newer =
+            if (current != null && incoming != null && current != incoming) incoming > current
+            else revision > confirmedRevision
+        if (newer) confirmedRevision = revision
+        return newer
+    }
+
     private fun applyModels(response: UserModelCatalog, request: Long, catalog: Boolean) {
         if (supersededByRefresh(request)) return
         val current = mutable.value
@@ -482,10 +495,8 @@ class DefaultModelSettings(
         val sync = !catalog || refresh != null
         val cold = !sync && existing != null && !current.confirmedSelectionKnown
         val preference =
-            if (read.revision > confirmedRevision && !cold) {
-                confirmedRevision = read.revision
-                read.preference
-            } else existing?.confirmed ?: return
+            if (!cold && acceptPreference(read.preference, read.revision)) read.preference
+            else existing?.confirmed ?: return
         latestRead = read
 
         // Only a scheduled or explicitly requested sync advances the timer. A slow
@@ -575,9 +586,10 @@ class DefaultModelSettings(
         val current = mutable.value
         val latest = checkNotNull(current.save)
         val fulfilled = latest.request == request
-        confirmedRevision = ++sequence
+        val record = checkNotNull(current.record)
         publishConfirmed(
-            checkNotNull(current.record).confirm(request, response),
+            if (acceptPreference(response, ++sequence)) record.confirm(request, response)
+            else record,
             current.copy(save = if (fulfilled) null else DefaultModelSave(latest.request)),
         )
     }

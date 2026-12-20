@@ -1773,6 +1773,20 @@ const accountAuthTypes = accountAuthRoutes.flatMap(
   },
 );
 
+// Catalog reads and preference saves return the same member preference.
+const modelPreferenceReadSchema = v2ModelPreferenceSchema
+  .pick({
+    selectedModel: true,
+    serviceTier: true,
+    modelSettings: true,
+    updatedAt: true,
+  })
+  // Image catalog changes must remain decodable by the chat-model picker.
+  .extend({
+    selectedImageModel: string().nullish(),
+    selectedExpandedImageModel: string().nullish(),
+  });
+
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ...accountAuthTypes,
   ...customConnectorTypeBindings,
@@ -2335,18 +2349,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "UserModels",
     schema: modelsV2Contract.list.responses[200],
     readSchema: v2ModelsResponseSchema.extend({
-      preference: v2ModelPreferenceSchema
-        .pick({
-          selectedModel: true,
-          serviceTier: true,
-          modelSettings: true,
-          updatedAt: true,
-        })
-        // Image catalog changes must remain decodable by the chat-model picker.
-        .extend({
-          selectedImageModel: string().nullish(),
-          selectedExpandedImageModel: string().nullish(),
-        }),
+      preference: modelPreferenceReadSchema,
     }),
     direction: "output",
   },
@@ -2354,13 +2357,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "settings",
     name: "DefaultModelPreference",
     schema: userModelPreferenceContract.update.responses[200],
-    readSchema: userModelPreferenceContract.update.responses[200]
-      .pick({ selectedModel: true, serviceTier: true, modelSettings: true })
-      // Image catalog changes must remain decodable by the chat-model picker.
-      .extend({
-        selectedImageModel: string().nullish(),
-        selectedExpandedImageModel: string().nullish(),
-      }),
+    readSchema: modelPreferenceReadSchema,
     direction: "output",
   },
   {

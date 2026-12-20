@@ -343,6 +343,7 @@ data class DefaultModelPreference(
     val `selectedModel`: String?,
     val `serviceTier`: DefaultModelPreferenceServiceTier?,
     val `modelSettings`: Map<String, DefaultModelPreferenceModelSettingsValue>,
+    val `updatedAt`: String? = null,
     val `selectedImageModel`: String? = null,
     val `selectedExpandedImageModel`: String? = null,
 )

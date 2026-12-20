@@ -313,6 +313,7 @@ private fun UserModels.toDomain(): UserModelCatalog =
 
 private fun UserModelsPreference.toDomain(): DefaultModelPreference =
     DefaultModelPreference(
+        updatedAt = updatedAt?.let(::parseIsoInstantOrNull),
         selectedModel = selectedModel,
         serviceTier = serviceTier?.toDomain(),
         modelSettings =
@@ -398,6 +399,7 @@ private fun UserModelsModelsItemTiersItem.toDomain(): ModelTier =
 
 private fun WireDefaultModelPreference.toDomain(): DefaultModelPreference =
     DefaultModelPreference(
+        updatedAt = updatedAt?.let(::parseIsoInstantOrNull),
         selectedModel = selectedModel,
         serviceTier = serviceTier?.toDomain(),
         modelSettings =

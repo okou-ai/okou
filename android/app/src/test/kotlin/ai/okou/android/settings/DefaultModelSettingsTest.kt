@@ -88,6 +88,10 @@ private fun DefaultModelApiFixture.setModelEffort(model: String, effort: String)
         )
 }
 
+private fun DefaultModelApiFixture.updatedAt(time: String) {
+    preference = JsonObject(preference + ("updatedAt" to jp(time)))
+}
+
 private fun WorkspaceSession.onModels(fn: suspend () -> UserModelCatalog) =
     object : WorkspaceSession by this {
         override suspend fun userModels() = fn()
@@ -863,6 +867,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
 
     @Test
     fun anOlderCatalogCannotOverwriteANewerConfirmedSave() = withDefaultModel { api, fixture ->
+        fixture.updatedAt("2026-12-20T10:00:00Z")
         val started = gate()
         val release = gate()
         var hold = false
@@ -883,6 +888,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         fixture.gptFastAvailable = false
         m.showSettings(Dest.Overview)
         started.await()
+        fixture.updatedAt("2026-12-20T10:00:01Z")
         m.select(CLAUDE)
         assertEquals(CLAUDE, m.awaitSettled().selectedModel)
         release.complete(Unit)
@@ -894,6 +900,70 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         assertEquals(CLAUDE, refreshed.selectedModel)
         assertEquals(CLAUDE, store.load(api.identity).confirmed.selectedModel)
     }
+
+    @Test
+    fun lateSuccessfulSaveCannotUndoDisconnect() =
+        checkDisconnectAfterSave(saveReturnsFirst = false)
+
+    @Test
+    fun disconnectDuringSaveWinsEvenWhenItsRefreshReturnsLast() =
+        checkDisconnectAfterSave(saveReturnsFirst = true)
+
+    private fun checkDisconnectAfterSave(saveReturnsFirst: Boolean) =
+        withDefaultModel { api, fixture ->
+            val committed = gate()
+            val releaseSave = gate()
+            val refreshing = gate()
+            val releaseRefresh = gate()
+            val remote =
+                api.service
+                    .onUpdate { update ->
+                        val receipt = api.service.updateDefaultModelPreference(update)
+                        committed.complete(Unit)
+                        releaseSave.await()
+                        receipt
+                    }
+                    .onModels {
+                        val response = api.service.userModels()
+                        if (fixture.onlyAuto) {
+                            refreshing.complete(Unit)
+                            releaseRefresh.await()
+                        }
+                        response
+                    }
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store, service = remote)
+            assertEquals(GPT, m.openAfterSync().selectedModel)
+            fixture.updatedAt("2026-12-20T10:00:00Z")
+            m.effort(Effort.HIGH)
+            committed.await()
+
+            // The server repairs the selection after applying the edit, before its receipt arrives.
+            fixture.onlyAuto = true
+            fixture.selectAutoElsewhere()
+            fixture.updatedAt("2026-12-20T10:00:01Z")
+            m.invalidateRealtime()
+            refreshing.await()
+            if (saveReturnsFirst) {
+                releaseSave.complete(Unit)
+                runCurrent()
+                assertNull(m.ui.pending)
+                releaseRefresh.complete(Unit)
+            } else {
+                releaseRefresh.complete(Unit)
+                runCurrent()
+                assertEquals("auto", m.ui.record?.confirmed?.selectedModel)
+                assertEquals(GPT, m.ui.selectedModel)
+                releaseSave.complete(Unit)
+            }
+            runCurrent()
+            assertNull(m.ui.pending)
+            assertNull(m.ui.saveFeedback)
+            assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
+            assertEquals("auto", m.ui.selectedModel)
+            assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
+            assertEquals(1, fixture.writes.size)
+        }
 
     @Test
     fun rejectedRetryRollsBackToTheSelectionConfirmedAfterDisconnect() =
