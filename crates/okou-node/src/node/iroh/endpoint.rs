@@ -457,6 +457,25 @@ fn is_unspecified_ip(ip: IpAddr) -> bool {
 }
 
 #[cfg(test)]
+pub(super) async fn test_pair() -> (Endpoint, Endpoint, Connection, Connection) {
+    let host = Endpoint::builder(presets::Minimal)
+        .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    let client = Endpoint::builder(presets::Minimal).bind().await.unwrap();
+    let addr =
+        EndpointAddr::new(host.id()).with_ip_addr(host.bound_sockets().into_iter().next().unwrap());
+    let (connected, accepted) = tokio::join!(client.connect(addr, TUNNEL_V3_ALPN), async {
+        host.accept().await.unwrap().await
+    });
+    (host, client, connected.unwrap(), accepted.unwrap())
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

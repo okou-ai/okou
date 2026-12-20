@@ -28,9 +28,10 @@ ticket and iroh addresses.
 
 ### Browser loopback adapter
 
-On a new V3 Control session, Chromium on `https://app.okou.ai` can open
-`ws://127.0.0.1:18443/v3` using WebSocketStream. If the socket cannot open
-(including permission denial), use browser iroh for this page. Once open,
+On a new V3 Control session, the browser on `https://app.okou.ai` can open
+`ws://127.0.0.1:18443/v3/window` using WebSocket. If the socket cannot open
+(including permission denial or an older listener that only accepts `/v3`),
+use browser iroh for this page. Once open,
 authentication or dial failures end the attempt. Renewal keeps the same link.
 
 The resident node checks Host and Origin. It signs the newline-separated
@@ -51,6 +52,14 @@ Each additional socket presents the session handle and verifies a separate
 listener key before carrying one bidirectional stream. Binary messages contain
 up to 64 KiB of stream bytes. An empty binary message closes one direction.
 A reset interrupts both halves even when the data socket is blocked.
+
+The control socket path selects flow control for the whole session. On
+`/v3/window`, each download starts with 16 frame credits. The adapter pauses
+QUIC reads at zero. After consuming eight nonempty frames the browser sends
+the JSON string `"ack:<stream UUID>"` on the control socket to replenish eight
+credits. The browser also limits each data socket's queued uploads to 1 MiB
+using `bufferedAmount`. Existing pages using `/v3` retain native stream
+backpressure and send no credits. These messages stay on the local machine.
 
 ### Presence and access
 
