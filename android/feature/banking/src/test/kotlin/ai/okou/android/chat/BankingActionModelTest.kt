@@ -521,4 +521,21 @@ class BankingActionModelTest {
             assertEquals(0, count("POST"))
         }
     }
+
+    @Test
+    fun nonForbidden403EvictsCachedStatusAndEditorWithoutMarkingDisabled() =
+        bankingTest(granted()) {
+            assertNotNull(st().status)
+            assertTrue(model.openEditor(key, bankingRequest))
+            assertNotNull(st().editor)
+
+            api.readStatus = 403
+            api.readErrorCode = "ACCESS_DENIED"
+            refresh { it.failed && it.status == null }
+
+            assertNull(st().status)
+            assertNull(st().editor)
+            assertFalse(st().disabled)
+            assertTrue(st().failed)
+        }
 }

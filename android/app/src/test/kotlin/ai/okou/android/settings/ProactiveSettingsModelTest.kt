@@ -7,6 +7,7 @@ import ai.okou.android.settings.ProactiveSetting as Setting
 import ai.okou.android.settings.SettingsNotice as Notice
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -374,6 +375,60 @@ class ProactiveSettingsModelTest {
             }
         }
 
+    @Test
+    fun write403EvictsMemoryAndDiskCacheForAllFiveSettings() = withProactive { api, fixture ->
+        val dir = java.nio.file.Files.createTempDirectory("proactive-write-403").toFile()
+        try {
+            val cache =
+                WorkspaceSettingsCache.create(backgroundScope) {
+                    dir.resolve("proactive.preferences_pb")
+                }
+            val notices = MutableStateFlow<List<Notice>>(emptyList())
+            val m =
+                ProactiveSettingsModel(
+                    backgroundScope,
+                    api.service.proactivePreferences,
+                    api.identity,
+                    cache,
+                    authorized = { true },
+                    onSessionFailure = {},
+                    notice = { notices.value += it },
+                    clock = TimeSource.Monotonic,
+                )
+            m.show()
+            for (setting in Setting.entries) {
+                val _ = m[setting].await { it.confirmed != null }
+            }
+
+            fixture.morningWriteStatus = 403
+            fixture.suggestionsWriteStatus = 403
+            fixture.sourceWriteStatus = 403
+            for (setting in Setting.entries) {
+                val current = checkNotNull(m[setting].ui.confirmed).enabled
+                m[setting].choose(!current)
+            }
+            for (setting in Setting.entries) {
+                val state = m[setting].await { it.confirmed == null && it.choice == null }
+                if (setting == Setting.Suggestions) {
+                    assertTrue(state.hidden)
+                    assertFalse(state.readFailed)
+                } else {
+                    assertTrue(state.readFailed)
+                }
+                assertNull(
+                    cache.load(
+                        api.identity,
+                        setting.cacheKey,
+                        ProactivePreference.serializer(),
+                    ),
+                )
+            }
+            assertEquals(5, notices.value.size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun TestScope.model(
         api: ChatListApiFixture,
         scope: CoroutineScope = backgroundScope,
@@ -388,5 +443,6 @@ class ProactiveSettingsModelTest {
             authorized,
             {},
             notice,
+            clock = TimeSource.Monotonic,
         )
 }

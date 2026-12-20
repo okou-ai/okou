@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.auth.WorkspaceIdentity
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -232,6 +233,7 @@ class ForYouSourceSettingsTest {
             authorized = { true },
             onSessionFailure = {},
             notice = notice,
+            clock = TimeSource.Monotonic,
         )
 
     private val sources =

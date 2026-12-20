@@ -356,7 +356,7 @@ class BuiltInToolsSettingsTest {
     fun latestChoiceInAReopenedSettingsVisitReceivesItsSaveFailure() = toolsTest {
         val gate = CompletableDeferred<Unit>()
         fixture.setEnabledOverride = { _, enabled ->
-            if (enabled) throw httpError(403)
+            if (enabled) throw httpError(400)
             gate.await()
             throw httpError(503)
         }
@@ -400,12 +400,12 @@ class BuiltInToolsSettingsTest {
     fun rejectedToolWriteRestoresTheConfirmedValueAndReportsFailure() = toolsTest {
         var settingsWriteRejected = false
         fixture.disabledToolsOverride = {
-            if (settingsWriteRejected) throw httpError(403)
+            if (settingsWriteRejected) throw httpError(400)
             fixture.defaultDisabledTools()
         }
         fixture.setEnabledOverride = { _, _ ->
             settingsWriteRejected = true
-            throw httpError(403)
+            throw httpError(400)
         }
         settings.toggle(webSearchTool, false)
         assertEquals(false, ui.enabled(webSearchTool))

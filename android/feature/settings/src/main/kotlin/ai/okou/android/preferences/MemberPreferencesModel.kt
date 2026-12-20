@@ -1,12 +1,12 @@
 package ai.okou.android.preferences
 
 import ai.okou.android.ContentReadFreshnessMillis
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.nextPaneFeedbackOrder
-import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -201,7 +201,7 @@ class MemberPreferencesModel(
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     initialPending: PreferenceChange? = null,
-    private val monotonicMillis: () -> Long = SystemClock::elapsedRealtime,
+    private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
 ) : ViewModel() {
     private class Recovery(val job: Job, val write: PreferenceChange?)
 

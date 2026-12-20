@@ -460,7 +460,8 @@ private fun ChatResourcesList(
                 historySettled &&
                     (workflowIds.isEmpty() ||
                         workflows?.confirmed != null ||
-                        workflows?.failed == true)
+                        workflows?.failed == true ||
+                        workflows?.denied == true)
             restoreRow.startsWith("related:") ->
                 forwarded?.threadId == restoreRow.substringAfter(':') ||
                     related?.confirmed != null ||

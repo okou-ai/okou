@@ -250,6 +250,48 @@ internal class RemoteDeviceBatchAndDurationModelTest : RemoteDeviceActionFixture
             assertTrue(fixture.state(batch).canContinue)
         }
 
+    @Test
+    fun forbidden403EvictsCachedDirectoryAndBatchSwitchAndStopsPendingRefreshes() =
+        runFixture { fixture ->
+            fixture.servicePolicies =
+                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+            val single = serviceRequest(RemoteDeviceService.CONTROL)
+            val batch = batchRequest(single)
+            fixture.activate(single, batch)
+            assertTrue(fixture.state(single).canAllow)
+            assertTrue(fixture.state(batch).canAllow)
+
+            val directoryGate = CompletableDeferred<Unit>()
+            val switchGate = CompletableDeferred<Unit>()
+            var directoryCalls = 0
+            var switchCalls = 0
+            fixture.readDirectory = {
+                directoryCalls++
+                directoryGate.await()
+                throw httpError(403)
+            }
+            fixture.readBatchesEnabled = {
+                switchCalls++
+                switchGate.await()
+                throw httpError(403)
+            }
+            fixture.emitDirectoryChange()
+            fixture.run()
+            // Overlapping invalidation during in-flight 403 must be dropped once 403 settles.
+            fixture.emitDirectoryChange()
+            directoryGate.complete(Unit)
+            switchGate.complete(Unit)
+            fixture.run()
+
+            assertEquals(1, directoryCalls)
+            assertEquals(1, switchCalls)
+            assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
+            assertFalse(fixture.state(single).hasLoadedDirectory)
+            assertFalse(fixture.state(single).canAllow)
+            assertFalse(fixture.state(batch).hasLoadedDirectory)
+            assertFalse(fixture.state(batch).canAllow)
+        }
+
     private fun batchRequest(single: RemoteDeviceRequest): RemoteDeviceRequest {
         val item =
             RemoteBatchItem(

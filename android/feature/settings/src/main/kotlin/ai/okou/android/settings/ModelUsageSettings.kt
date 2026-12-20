@@ -16,6 +16,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class ModelUsageRange {
@@ -57,6 +58,7 @@ class ModelUsageSettings(
     private var visible = false
     private var foreground = true
     private var readJob: Job? = null
+    private var pendingRefresh = false
     private var revision = 0L
 
     fun show(timezone: String, foreground: Boolean = true) {
@@ -151,12 +153,24 @@ class ModelUsageSettings(
         snapshots.clear()
     }
 
+    fun refreshIfVisible() {
+        if (!authorized() || !visible || !foreground) return
+        val current = mutable.value
+        val tz = current.timezone ?: return
+        if (readJob?.isActive == true) {
+            pendingRefresh = true
+            return
+        }
+        refresh(ModelUsageQuery(current.selectedRange, tz))
+    }
+
     fun synchronizeAfterSessionFailure() {
         if (!authorized()) clearUsage()
     }
 
     fun clearUsage() {
         visible = false
+        pendingRefresh = false
         revision++
         readJob?.cancel()
         readJob = null
@@ -165,6 +179,7 @@ class ModelUsageSettings(
     }
 
     private fun cancelRead() {
+        pendingRefresh = false
         revision++
         readJob?.cancel()
         readJob = null
@@ -213,6 +228,7 @@ class ModelUsageSettings(
                     currentCoroutineContext().ensureActive()
                     if (!authorized() || revision != token) return@launch
                     if (error is ApiFailure.Http && error.status == 404) {
+                        pendingRefresh = false
                         snapshots.clear()
                         mutable.value = ModelUsageState()
                         onSwitchDisabled()
@@ -221,7 +237,10 @@ class ModelUsageSettings(
                     onSessionFailure(error)
                     if (!authorized()) return@launch
                     val denied = error.isAccessDeniedFailure()
-                    if (denied) snapshots.clear()
+                    if (denied) {
+                        pendingRefresh = false
+                        snapshots.clear()
+                    }
                     mutable.update { state ->
                         val cached = state.data.value.takeUnless { denied }
                         state.copy(
@@ -236,7 +255,22 @@ class ModelUsageSettings(
                         )
                     }
                 } finally {
-                    if (readJob === currentCoroutineContext()[Job]) readJob = null
+                    if (readJob === currentCoroutineContext()[Job]) {
+                        readJob = null
+                        val rerun =
+                            currentCoroutineContext().isActive &&
+                                pendingRefresh &&
+                                authorized() &&
+                                visible &&
+                                foreground
+                        pendingRefresh = false
+                        if (rerun) {
+                            val latest = mutable.value
+                            latest.timezone?.let { tz ->
+                                refresh(ModelUsageQuery(latest.selectedRange, tz))
+                            }
+                        }
+                    }
                 }
             }
         readJob = job

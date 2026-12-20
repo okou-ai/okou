@@ -3,7 +3,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.SettingsApiFixture.Companion as Acct
 import ai.okou.android.api.ApiFailure
@@ -19,6 +19,9 @@ import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -33,24 +36,29 @@ internal abstract class WorkspaceSettingsModelTestFixture {
 
     internal fun newStore(): ViewModelStore = ViewModelStore().also { stores += it }
 
-    internal fun withSettingsSession(block: suspend TestScope.(ChatListApiFixture) -> Unit) =
-        runTest {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    internal fun withSettingsSession(
+        immediateMain: Boolean = false,
+        block: suspend TestScope.(ChatListApiFixture) -> Unit,
+    ) = runTest {
+        Dispatchers.setMain(
+            if (immediateMain) UnconfinedTestDispatcher(testScheduler)
+            else StandardTestDispatcher(testScheduler),
+        )
+        try {
+            ChatListApiFixture().use { block(it) }
+        } finally {
             try {
-                ChatListApiFixture().use { block(it) }
-            } finally {
-                try {
-                    withContext(NonCancellable) {
-                        stores.forEach { it.clear() }
-                        stores.clear()
-                        presentationJobs.joinAll()
-                        presentationJobs.clear()
-                    }
-                } finally {
-                    Dispatchers.resetMain()
+                withContext(NonCancellable) {
+                    stores.forEach { it.clear() }
+                    stores.clear()
+                    presentationJobs.joinAll()
+                    presentationJobs.clear()
                 }
+            } finally {
+                Dispatchers.resetMain()
             }
         }
+    }
 
     internal fun settingsFile(name: String = "workspace-settings.preferences_pb"): File =
         temporary.newFolder().resolve(name)
@@ -68,7 +76,8 @@ internal abstract class WorkspaceSettingsModelTestFixture {
         readWorkspaceAdmin: suspend () -> Boolean = { admin },
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
-        monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
+        realtimeInvalidations: Flow<WorkspaceSettingsRealtimeInvalidation> = emptyFlow(),
+        monotonicMillis: () -> Long = { testScheduler.currentTime },
         nowMillis: () -> Long = System::currentTimeMillis,
     ): WorkspaceSettingsModel =
         ViewModelProvider(
@@ -90,6 +99,7 @@ internal abstract class WorkspaceSettingsModelTestFixture {
                             cache,
                             nowMillis,
                             monotonicMillis,
+                            realtimeInvalidations = realtimeInvalidations,
                         )
                     }
                 },
@@ -834,4 +844,277 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         assertNull(m.credits.value)
         assertNull(cache.loadCredits(api.identity))
     }
+}
+
+internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture() {
+    @Test
+    fun billingRealtimeInvalidationRefreshesActiveCreditsUsagePackAndAccounts() =
+        withSettingsSession { api ->
+            SettingsApiFixture(api)
+            val usagePackSecond = CompletableDeferred<Unit>()
+            val billingSecond = CompletableDeferred<Unit>()
+            val accountsSecond = CompletableDeferred<Unit>()
+            var usagePackReads = 0
+            var billingReads = 0
+            var accountReads = 0
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun usagePackCredits() =
+                        api.service.usagePackCredits().also {
+                            if (++usagePackReads == 2) usagePackSecond.complete(Unit)
+                        }
+
+                    override suspend fun recoveryBilling() =
+                        api.service.recoveryBilling().also {
+                            if (++billingReads == 2) billingSecond.complete(Unit)
+                        }
+
+                    override suspend fun recoverySubscriptions() =
+                        api.service.recoverySubscriptions().also {
+                            if (++accountReads == 2) accountsSecond.complete(Unit)
+                        }
+                }
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val m =
+                settings(
+                    api,
+                    admin = true,
+                    service = service,
+                    realtimeInvalidations = invalidations,
+                )
+
+            m.visible(Dest.CreditBalance)
+            val _ =
+                m.uiState.first {
+                    it.usagePack.value != null && it.workspaceCredits.value != null
+                }
+            assertEquals(1, usagePackReads)
+            assertEquals(1, billingReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            usagePackSecond.await()
+            billingSecond.await()
+            assertEquals(2, usagePackReads)
+            assertEquals(2, billingReads)
+
+            m.visible(Dest.ModelAccounts)
+            val _ = m.uiState.first { it.accounts.value != null }
+            assertEquals(1, accountReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            accountsSecond.await()
+            assertEquals(2, accountReads)
+        }
+
+    @Test
+    fun runModelsAndResyncRefreshActiveDefaultModelAccountsAndModelUsageInPlace() =
+        withSettingsSession { api ->
+            SettingsApiFixture(api)
+            DefaultModelApiFixture(api)
+            val accountsSecond = CompletableDeferred<Unit>()
+            val accountsThird = CompletableDeferred<Unit>()
+            val usageSecond = CompletableDeferred<Unit>()
+            val usageThird = CompletableDeferred<Unit>()
+            val modelsSecond = CompletableDeferred<Unit>()
+            val modelsThird = CompletableDeferred<Unit>()
+            var accountReads = 0
+            var usageReads = 0
+            var modelReads = 0
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun recoverySubscriptions() =
+                        api.service.recoverySubscriptions().also {
+                            when (++accountReads) {
+                                2 -> accountsSecond.complete(Unit)
+                                3 -> accountsThird.complete(Unit)
+                            }
+                        }
+
+                    override suspend fun subscriptionTokenUsage(
+                        range: ModelUsageRange,
+                        timezone: String,
+                    ) =
+                        api.service.subscriptionTokenUsage(range, timezone).also {
+                            when (++usageReads) {
+                                2 -> usageSecond.complete(Unit)
+                                3 -> usageThird.complete(Unit)
+                            }
+                        }
+
+                    override suspend fun userModels() =
+                        api.service.userModels().also {
+                            when (++modelReads) {
+                                2 -> modelsSecond.complete(Unit)
+                                3 -> modelsThird.complete(Unit)
+                            }
+                        }
+                }
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val m =
+                settings(
+                    api,
+                    admin = true,
+                    service = service,
+                    realtimeInvalidations = invalidations,
+                )
+
+            m.defaultModel.foreground(true)
+            m.defaultModel.showSettings(Dest.Overview)
+            val _ = m.defaultModel.state.first { it.options != null }
+            assertEquals(1, modelReads)
+
+            m.modelUsage.show("UTC", foreground = true)
+            val _ = m.modelUsage.state.first { it.data.value != null }
+            assertEquals(1, usageReads)
+
+            m.visible(Dest.ModelAccounts)
+            val _ = m.uiState.first { it.accounts.value != null }
+            assertEquals(1, accountReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
+            accountsSecond.await()
+            usageSecond.await()
+            modelsSecond.await()
+            assertEquals(2, accountReads)
+            assertEquals(2, usageReads)
+            assertEquals(2, modelReads)
+            assertNotNull(m.defaultModel.state.value.options)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(resync = true))
+            accountsThird.await()
+            usageThird.await()
+            modelsThird.await()
+            assertEquals(3, accountReads)
+            assertEquals(3, usageReads)
+            assertEquals(3, modelReads)
+        }
+
+    @Test
+    fun conversationRealtimeInvalidationUsesSingleModelsRead() = withSettingsSession { api ->
+        DefaultModelApiFixture(api)
+        var afterRealtimeRead: CompletableDeferred<Unit>? = null
+        var modelReads = 0
+        val service =
+            object : WorkspaceSession by api.service {
+                override suspend fun userModels() =
+                    api.service.userModels().also {
+                        modelReads++
+                        afterRealtimeRead?.complete(Unit)
+                    }
+            }
+        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+        val m = settings(api, service = service, realtimeInvalidations = invalidations)
+
+        m.defaultModel.foreground(true)
+        m.defaultModel.showSettings(null)
+        m.defaultModel.showConversation(true)
+        val _ =
+            m.defaultModel.state.first {
+                it.options != null && it.record?.lastRefreshMillis != null
+            }
+        runCurrent()
+        val readsAfterOpen = modelReads
+
+        val refreshed = CompletableDeferred<Unit>()
+        afterRealtimeRead = refreshed
+        invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
+        refreshed.await()
+        runCurrent()
+        assertEquals(readsAfterOpen + 1, modelReads)
+    }
+
+    @Test
+    fun activateAndResetCancelInFlightAccountsReadWithoutConcurrentRereadOnImmediateDispatcher() =
+        withSettingsSession(immediateMain = true) { api ->
+            SettingsApiFixture(api).apply { resetCreditsByAccount[Acct.primaryAccount] = 2L }
+            var accountReads = 0
+            val read2Started = CompletableDeferred<Unit>()
+            val holdRead2 = CompletableDeferred<Unit>()
+            val read3Completed = CompletableDeferred<Unit>()
+            val read4Started = CompletableDeferred<Unit>()
+            val holdRead4 = CompletableDeferred<Unit>()
+            val read5Completed = CompletableDeferred<Unit>()
+            val activateStarted = CompletableDeferred<Unit>()
+            val holdActivate = CompletableDeferred<Unit>()
+            val resetStarted = CompletableDeferred<Unit>()
+            val holdReset = CompletableDeferred<Unit>()
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
+                        val read = ++accountReads
+                        if (read == 2) {
+                            read2Started.complete(Unit)
+                            holdRead2.await()
+                        } else if (read == 4) {
+                            read4Started.complete(Unit)
+                            holdRead4.await()
+                        }
+                        return api.service.recoverySubscriptions().also {
+                            if (read == 3) read3Completed.complete(Unit)
+                            if (read == 5) read5Completed.complete(Unit)
+                        }
+                    }
+
+                    override suspend fun activateModelAccount(
+                        accountId: String,
+                    ): ModelAccountActivation {
+                        activateStarted.complete(Unit)
+                        holdActivate.await()
+                        return api.service.activateModelAccount(accountId)
+                    }
+
+                    override suspend fun resetSubscription(
+                        accountId: String,
+                        idempotencyKey: String,
+                    ): SubscriptionResetResult {
+                        resetStarted.complete(Unit)
+                        holdReset.await()
+                        return api.service.resetSubscription(accountId, idempotencyKey)
+                    }
+                }
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val m = settings(api, service = service, realtimeInvalidations = invalidations)
+
+            m.visible(Dest.ModelAccounts)
+            val _ = m.uiState.first { it.accounts.value != null }
+            assertEquals(1, accountReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            read2Started.await()
+            assertEquals(2, accountReads)
+
+            m.activate(Acct.alternateAccount)
+            activateStarted.await()
+            assertEquals(
+                Acct.alternateAccount,
+                m.uiState.value.switching[ModelAccountProvider.ChatGPT],
+            )
+            assertEquals(2, accountReads)
+
+            holdActivate.complete(Unit)
+            read3Completed.await()
+            val _ = m.uiState.first { it.switching.isEmpty() }
+            assertEquals(3, accountReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            read4Started.await()
+            assertEquals(4, accountReads)
+
+            m.reset(Acct.primaryAccount)
+            resetStarted.await()
+            assertEquals(setOf(Acct.primaryAccount), m.uiState.value.resetting)
+            assertEquals(4, accountReads)
+
+            holdReset.complete(Unit)
+            read5Completed.await()
+            val afterReset =
+                m.uiState.first { state ->
+                    state.resetting.isEmpty() &&
+                        state.accounts.value
+                            ?.firstOrNull { it.id == Acct.primaryAccount }
+                            ?.subscriptionResetCredits == 1L
+                }
+            assertTrue(afterReset.actionFailures.isEmpty())
+            assertEquals(5, accountReads)
+        }
 }

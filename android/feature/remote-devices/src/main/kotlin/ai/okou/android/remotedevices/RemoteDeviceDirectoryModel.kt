@@ -819,14 +819,34 @@ class RemoteDeviceDirectoryModel(
                     if (!canLoad() || presenceJobs[connection.id] !== coroutineContext[Job]) {
                         return@launch
                     }
+                    val unavailable = error.isUnavailableFailure()
                     mutableState.update { current ->
+                        val devices =
+                            if (unavailable) {
+                                current.devices?.map { device ->
+                                    if (device.connections.any { it.id == connection.id }) {
+                                        device.copy(
+                                            connections =
+                                                device.connections.map { conn ->
+                                                    if (conn.id == connection.id) {
+                                                        conn.copy(lastSeenAt = null)
+                                                    } else conn
+                                                },
+                                        )
+                                    } else device
+                                }
+                            } else current.devices
                         current.copy(
+                            devices = devices,
+                            directoryConfirmedAt =
+                                if (unavailable) null else current.directoryConfirmedAt,
                             presenceByHostId =
                                 current.presenceByHostId +
                                     (connection.id to
                                         RemoteDeviceHostPresence(
                                             state = RemoteDeviceHostLiveState.Unavailable,
-                                            lastSeenAt = connection.lastSeenAt,
+                                            lastSeenAt =
+                                                if (unavailable) null else connection.lastSeenAt,
                                         )),
                         )
                     }

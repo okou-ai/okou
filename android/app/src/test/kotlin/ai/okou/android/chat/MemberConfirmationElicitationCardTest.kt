@@ -123,7 +123,7 @@ class MemberConfirmationElicitationCardTest {
 
     @Test
     fun loadFailureUsesSupportingColorAndAllowsRetry() {
-        backend.onRead = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
+        backend.onRead = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0L) }
         render { ElicitationActionCard(request) }
         await("View details")
         compose.onNodeWithText("View details").performClick()

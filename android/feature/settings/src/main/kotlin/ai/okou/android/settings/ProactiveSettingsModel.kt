@@ -1,14 +1,17 @@
 package ai.okou.android.settings
 
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.settings.ForYouSources
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -62,6 +65,7 @@ class ProactiveSettingsModel(
     notice: (SettingsNotice) -> Unit,
     nowMillis: () -> Long = System::currentTimeMillis,
     onFeedSourcesChanged: () -> Unit = {},
+    clock: TimeSource = MemorySnapshotClock,
 ) {
     private val feedSources =
         ProactiveFeedSourcesRead(scope) {
@@ -86,6 +90,7 @@ class ProactiveSettingsModel(
                 onSessionFailure,
                 nowMillis,
                 onConfirmedWrite = onFeedSourcesChanged,
+                clock = clock,
             ) {
                 notice(setting.failureNotice)
             }
@@ -173,6 +178,7 @@ class ProactiveSettingOwner(
     private val onSessionFailure: (Exception) -> Unit,
     private val nowMillis: () -> Long = System::currentTimeMillis,
     private val onConfirmedWrite: () -> Unit,
+    private val clock: TimeSource = MemorySnapshotClock,
     private val reportSaveFailure: () -> Unit,
 ) {
     private enum class WriteOutcome {
@@ -221,7 +227,7 @@ class ProactiveSettingOwner(
                 try {
                     restore()
                     if (mutable.value.confirmed == null) {
-                        startedAt = markContentReadStart()
+                        startedAt = markContentReadStart(clock)
                         mutable.value =
                             mutable.value.copy(
                                 readFailed = false,
@@ -350,11 +356,7 @@ class ProactiveSettingOwner(
             CoalescedWriteAttempt.Superseded -> WriteOutcome.NotApplied
             is CoalescedWriteAttempt.Rejected -> {
                 val http = attempt.error as? ApiFailure.Http
-                if (
-                    http?.status == 403 &&
-                        (setting == ProactiveSetting.MorningBrief ||
-                            setting == ProactiveSetting.Suggestions)
-                ) {
+                if (attempt.error.isAccessDeniedFailure()) {
                     discardConfirmation()
                 }
                 resolve(sent, mutable.value.confirmed, rejected = true)
@@ -431,7 +433,7 @@ class ProactiveSettingOwner(
         requireCurrent()
         onSessionFailure(error)
         requireCurrent()
-        if (error is ApiFailure.Http && error.status == 403) discardConfirmation()
+        if (error.isAccessDeniedFailure()) discardConfirmation()
         else mutable.value = mutable.value.copy(readFailed = true, initialReadStartedAt = null)
     }
 

@@ -417,6 +417,7 @@ private constructor(
         browserUserActions?.onChatChanges(changes)
         elicitationActions?.onChatChanges(changes)
         optionsActions?.onChatChanges(changes)
+        recovery?.onChatChanges(changes)
     }
 
     internal val overlayState: StateFlow<ConversationOverlayState> = overlays.state

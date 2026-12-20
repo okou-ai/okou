@@ -1602,6 +1602,29 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             )
         }
     }
+
+    @Test
+    fun draftIndex404DoesNotInvokeWorkspaceFailureCallback() = runTest {
+        val failures = mutableListOf<Exception>()
+        var failStatus = 404
+        val service =
+            object : Service() {
+                override suspend fun draftThreadIds(): List<String> {
+                    throw ApiFailure.Http(failStatus, null, null, null)
+                }
+            }
+        withCatchUpModel(service, onFailure = { failures += it }) { model ->
+            model.refresh()
+            runCurrent()
+            assertTrue(failures.isEmpty())
+
+            failStatus = 401
+            model.refresh()
+            runCurrent()
+            assertEquals(1, failures.size)
+            assertEquals(401, (failures.single() as ApiFailure.Http).status)
+        }
+    }
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

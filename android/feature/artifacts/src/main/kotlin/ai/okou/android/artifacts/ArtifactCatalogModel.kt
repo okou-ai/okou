@@ -4,6 +4,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.contentReadCacheIsStale
@@ -140,6 +141,7 @@ class ArtifactCatalogModel(
     private val onCatalogRefreshed: (ArtifactQuery) -> Unit = {},
     sharedInlineImages: InlineArtifactImages? = null,
     sharedLinkEditors: ArtifactLinkCache? = null,
+    private val authorized: () -> Boolean = { true },
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private data class CachedCatalog(
@@ -190,8 +192,8 @@ class ArtifactCatalogModel(
     private var catalogVisible = false
     private var catalogJob: Job? = null
     private var catalogWrite: Job? = null
-    private val relatedRefresh = ResourceRefresh(viewModelScope)
-    private val workflowRefresh = ResourceRefresh(viewModelScope)
+    private val relatedRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
+    private val workflowRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
     private var workflowReferences: Pair<String, Set<String>>? = null
     var historyUnavailableThreads: Set<String> = emptySet()
         private set
@@ -202,6 +204,8 @@ class ArtifactCatalogModel(
 
     private var cleared = false
     private val catalogObservers = KeyedStateStore(::resolveCatalog)
+
+    internal fun isAuthorized(): Boolean = !cleared && authorized()
 
     val catalogContextChatId: String?
         get() = activeCatalogState.query.chatThreadId.takeIf { catalogVisible }
@@ -245,6 +249,7 @@ class ArtifactCatalogModel(
     init {
         viewModelScope.launch {
             catalogChanges.collect { changes ->
+                if (!isAuthorized()) return@collect
                 if (changes.artifactThreads.isNotEmpty())
                     inlineImages.invalidate(changes.artifactThreads, discardActive = false)
                 if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
@@ -265,6 +270,7 @@ class ArtifactCatalogModel(
         }
         viewModelScope.launch {
             unavailableThreads.collect { unavailable ->
+                if (!isAuthorized()) return@collect
                 val previous = historyUnavailableThreads
                 historyUnavailableThreads = unavailable
                 val added = unavailable - previous
@@ -602,6 +608,7 @@ class ArtifactCatalogModel(
         }
 
     suspend fun thumbnail(url: String, item: ArtifactItem?): Bitmap? {
+        if (!isAuthorized()) return null
         val key = ThumbnailKey(url, item?.id, item?.catalogImageIdentity)
         val previous = thumbnails.get(key)
         val cached = cachedThumbnail(url, item)
@@ -609,10 +616,11 @@ class ArtifactCatalogModel(
         val revision = thumbnailRevision
         var confirmedOriginalVersion = previous?.originalVersion
         return try {
-            val confirmed = retryArtifactOperation {
-                service.thumbnail(url, item = item) { confirmedOriginalVersion = it }
-            }
-            if (revision != thumbnailRevision) return null
+            val confirmed =
+                retryArtifactOperation(canRetry = ::isAuthorized) {
+                    service.thumbnail(url, item = item) { confirmedOriginalVersion = it }
+                }
+            if (!isAuthorized() || revision != thumbnailRevision) return null
             if (confirmed?.image?.memoryKey != null) {
                 thumbnails.put(
                     key,
@@ -627,7 +635,7 @@ class ArtifactCatalogModel(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (revision != thumbnailRevision) return null
+            if (!isAuthorized() || revision != thumbnailRevision) return null
             // A thumbnail read can fail after its replacement original has been confirmed.
             if (
                 artifactProblem(error) == ArtifactProblem.Temporary &&
@@ -643,12 +651,20 @@ class ArtifactCatalogModel(
 
     private fun refreshRelatedChats() {
         val threadId = activeCatalogState.query.chatThreadId ?: return
-        if (!catalogVisible || !foreground || threadId in historyUnavailableThreads) return
+        if (
+            !isAuthorized() ||
+                !catalogVisible ||
+                !foreground ||
+                threadId in historyUnavailableThreads
+        )
+            return
         relatedRefresh.request {
+            if (!isAuthorized()) return@request
             val startedAt = wallMillis()
             val previous = activeCatalogState.relatedChats
             val base = previous.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
+            if (!isAuthorized()) return@request
             val confirmedAt = base?.oldestConfirmation
             val state =
                 RelatedChatResourcesState(
@@ -676,6 +692,7 @@ class ArtifactCatalogModel(
                         )
                         .takeIf { it.oldestConfirmation != null }
                 currentCoroutineContext().ensureActive()
+                if (!isAuthorized()) return@request
                 if (updated != null) {
                     relatedChatsCache.remember(threadId, updated, 8) {
                         catalogObservers.isMounted(ArtifactQuery(chatThreadId = it))
@@ -706,12 +723,20 @@ class ArtifactCatalogModel(
                 currentCoroutineContext().ensureActive()
                 relatedRefresh.discardPending()
                 relatedChatsCache.remove(threadId)
-                cache?.let { lease -> storeCatalog { lease.saveRelatedResources(threadId, null) } }
-                updateCatalog {
-                    it.copy(
-                        relatedChats =
-                            RelatedChatResourcesState(failure = RelatedChatReadFailure.AccessLost),
-                    )
+                cache?.let { lease ->
+                    storeCatalog(allowUnauthorized = true) {
+                        lease.saveRelatedResources(threadId, null)
+                    }
+                }
+                if (!cleared) {
+                    updateCatalog {
+                        it.copy(
+                            relatedChats =
+                                RelatedChatResourcesState(
+                                    failure = RelatedChatReadFailure.AccessLost,
+                                ),
+                        )
+                    }
                 }
             }
         }
@@ -722,7 +747,10 @@ class ArtifactCatalogModel(
         communicating: Boolean,
     ): Result<ConfirmedRelatedChatRead> =
         try {
-            val rows = retryArtifactOperation { service.relatedChats(threadId, communicating) }
+            val rows =
+                retryArtifactOperation(canRetry = ::isAuthorized) {
+                    service.relatedChats(threadId, communicating)
+                }
             Result.success(ConfirmedRelatedChatRead(rows, wallMillis()))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -752,7 +780,8 @@ class ArtifactCatalogModel(
         val (threadId, ids) = workflowReferences ?: return
         val current = activeCatalogState
         if (
-            !catalogVisible ||
+            !isAuthorized() ||
+                !catalogVisible ||
                 !foreground ||
                 ids.isEmpty() ||
                 threadId != current.query.chatThreadId ||
@@ -764,10 +793,12 @@ class ArtifactCatalogModel(
     }
 
     private suspend fun readWorkflows(threadId: String, ids: Set<String>) {
+        if (!isAuthorized()) return
         val startedAt = wallMillis()
         val previous = activeCatalogState.workflows
         val baseline = previous.confirmed ?: restoreWorkflows(threadId)
         currentCoroutineContext().ensureActive()
+        if (!isAuthorized()) return
         val state =
             WorkflowResourcesState(
                 confirmed = baseline,
@@ -781,7 +812,10 @@ class ArtifactCatalogModel(
         updateCatalog { it.copy(workflows = state) }
         val result =
             try {
-                val items = retryArtifactOperation { service.relatedWorkflows(ids) }
+                val items =
+                    retryArtifactOperation(canRetry = ::isAuthorized) {
+                        service.relatedWorkflows(ids)
+                    }
                 WorkflowResourcesState(
                     ConfirmedWorkflowResources(items, wallMillis()),
                     confirmedIds = ids,
@@ -789,22 +823,30 @@ class ArtifactCatalogModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                val status = (error as? ApiFailure.Http)?.status
                 handleSessionFailure(error)
-                if (status == 403)
-                    WorkflowResourcesState(
-                        ConfirmedWorkflowResources(emptyList(), wallMillis()),
-                        confirmedIds = ids,
-                    )
-                else
-                    WorkflowResourcesState(
-                        confirmed = baseline,
-                        failed = baseline == null,
-                        confirmedIds = state.confirmedIds,
-                        refreshFailure = baseline?.let { ArtifactRefreshFailure() },
-                    )
+                if (error.isAccessDeniedFailure()) {
+                    workflowRefresh.discardPending()
+                    workflowsCache.remove(threadId)
+                    cache?.let { lease ->
+                        storeCatalog(allowUnauthorized = true) {
+                            lease.saveWorkflowResources(threadId, null)
+                        }
+                    }
+                    if (!cleared) {
+                        updateCatalog { it.copy(workflows = WorkflowResourcesState(denied = true)) }
+                    }
+                    return
+                }
+                if (!isAuthorized()) return
+                WorkflowResourcesState(
+                    confirmed = baseline,
+                    failed = baseline == null,
+                    confirmedIds = state.confirmedIds,
+                    refreshFailure = baseline?.let { ArtifactRefreshFailure() },
+                )
             }
         currentCoroutineContext().ensureActive()
+        if (!isAuthorized()) return
         val confirmed = result.confirmed
         if (confirmed != null && result.refreshFailure == null) {
             workflowsCache.remember(threadId, ids to confirmed, 8) {
@@ -830,7 +872,7 @@ class ArtifactCatalogModel(
 
     private fun readCatalog(append: Boolean = false, debounce: Boolean = false) {
         val current = activeCatalogState
-        if (!catalogVisible || !foreground) return
+        if (!isAuthorized() || !catalogVisible || !foreground) return
         val query = current.query
         val cursor = if (append) current.page?.nextCursor ?: return else null
         val threadId = query.chatThreadId
@@ -856,11 +898,13 @@ class ArtifactCatalogModel(
         }
         catalogJob = viewModelScope.launch {
             if (debounce) delay(ArtifactCatalogSearchDebounceMillis)
+            if (!isAuthorized()) return@launch
             var base = current.catalog
             if (base == null && threadId != null && cache != null) {
                 catalogWrite?.join()
                 base = restoreCatalog(threadId)
                 currentCoroutineContext().ensureActive()
+                if (!isAuthorized()) return@launch
                 if (base != null) {
                     catalogs.remember(
                         query,
@@ -893,6 +937,7 @@ class ArtifactCatalogModel(
                         )
                     } else ConfirmedArtifactCatalog(fresh, wallMillis())
                 currentCoroutineContext().ensureActive()
+                if (!isAuthorized()) return@launch
                 if (threadId != null && cache != null) {
                     val appendedTo = base.takeIf { append }
                     storeCatalog { cache.saveArtifactCatalog(threadId, snapshot, appendedTo) }
@@ -928,7 +973,9 @@ class ArtifactCatalogModel(
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                failCatalog(query, append, problem(error))
+                val resolved = problem(error)
+                if (!isAuthorized() && resolved != ArtifactProblem.Denied) return@launch
+                failCatalog(query, append, resolved)
             }
         }
     }
@@ -1000,7 +1047,7 @@ class ArtifactCatalogModel(
         previewStore.evictForChat(threadId, evictActiveByCatalog)
 
         cache?.let {
-            storeCatalog {
+            storeCatalog(allowUnauthorized = true) {
                 it.deleteArtifactCatalog(threadId)
                 it.deleteRelatedResources(threadId)
             }
@@ -1032,7 +1079,7 @@ class ArtifactCatalogModel(
         thumbnailRevision++
         inlineImages.invalidate()
         cache?.let {
-            storeCatalog {
+            storeCatalog(allowUnauthorized = true) {
                 it.deleteArtifactCatalog()
                 it.deleteRelatedResources(null)
             }
@@ -1056,10 +1103,12 @@ class ArtifactCatalogModel(
         }
     }
 
-    private fun storeCatalog(write: suspend () -> Unit) {
+    private fun storeCatalog(allowUnauthorized: Boolean = false, write: suspend () -> Unit) {
+        if (!allowUnauthorized && !isAuthorized()) return
         val previous = catalogWrite
         catalogWrite = viewModelScope.launch {
             previous?.join()
+            if (!allowUnauthorized && !isAuthorized()) return@launch
             try {
                 write()
             } catch (cancelled: CancellationException) {
@@ -1079,11 +1128,13 @@ class ArtifactCatalogModel(
         val visited = mutableSetOf<String?>()
         var next = cursor
         do {
+            if (!isAuthorized()) break
             if (!visited.add(next)) throw ApiFailure.IncompatibleResponse()
-            val page = retryArtifactOperation { service.page(query, next) }
+            val page =
+                retryArtifactOperation(canRetry = ::isAuthorized) { service.page(query, next) }
             page.items.forEach { items.putIfAbsent(it.id, it) }
             next = page.nextCursor
-        } while (next != null && items.size < targetSize)
+        } while (next != null && items.size < targetSize && isAuthorized())
         return ArtifactPage(items.values.toList(), next)
     }
 
@@ -1100,11 +1151,15 @@ class ArtifactCatalogModel(
 }
 
 /** Coalesces invalidations into one follow-up for the current resource scope. */
-private class ResourceRefresh(private val scope: CoroutineScope) {
+private class ResourceRefresh(
+    private val scope: CoroutineScope,
+    private val canContinue: () -> Boolean = { true },
+) {
     private var job: Job? = null
     private var pending = false
 
     fun request(read: suspend () -> Unit) {
+        if (!canContinue()) return
         if (job?.isActive == true) {
             pending = true
             return
@@ -1114,7 +1169,7 @@ private class ResourceRefresh(private val scope: CoroutineScope) {
                 do {
                     pending = false
                     read()
-                } while (isActive && pending)
+                } while (isActive && pending && canContinue())
             }
         job = refresh
         refresh.start()
