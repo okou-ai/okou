@@ -113,8 +113,8 @@ class LocalActivityDates(
             locale: Locale =
                 context.resources.configuration.locales.takeIf { !it.isEmpty }?.get(0)
                     ?: Locale.getDefault(),
-            todayLabel: String = "",
-            yesterdayLabel: String = "",
+            todayLabel: String = context.getString(R.string.artifact_today),
+            yesterdayLabel: String = context.getString(R.string.artifact_yesterday),
         ): LocalActivityDates =
             LocalActivityDates(
                 nowMillis = nowMillis,

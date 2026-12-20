@@ -312,6 +312,12 @@ class LocalActivityDatesTest {
             val now = millis("2025-12-17T12:00:00Z")
             val dates = LocalActivityDates.forContext(context, nowMillis = now, zone = utc)
 
+            assertEquals("Today", dates.dayLabel(dates.dayOf(now)))
+            assertEquals(
+                "Yesterday",
+                dates.dayLabel(dates.dayOf(millis("2025-12-16T12:00:00Z"))),
+            )
+            assertEquals("Today 09:15", dates.timestamp(millis("2025-12-17T09:15:00Z")))
             assertEquals("09:15", dates.compactTimestamp(millis("2025-12-17T09:15:00Z")))
             val sameYear = dates.compactTimestamp(millis("2025-11-05T12:00:00Z"))
             assertTrue("Expected month/day without year in $sameYear", sameYear.contains("Nov"))
