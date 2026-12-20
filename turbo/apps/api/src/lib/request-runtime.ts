@@ -12,7 +12,7 @@ export interface RequestQuerySpan {
 
 /** Only Workers supply this context; Node/Vercel retain their existing owners. */
 export interface RequestRuntime {
-  /** Ends after response streaming and registered background work settle. */
+  /** Application work, including waitUntil tasks, can outlive the HTTP client. */
   readonly signal: AbortSignal;
   /** The host owns the client-certificate private key and TLS handshake. */
   readonly gcpMtls?: {
