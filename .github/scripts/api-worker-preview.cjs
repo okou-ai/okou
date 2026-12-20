@@ -489,6 +489,8 @@ async function main(mode) {
     ...rawConfig,
     name: names.worker,
     account_id: account,
+    // Keep production SQL round trips near the Hyperdrive origin.
+    ...(production ? { placement: { region: "aws:us-west-2" } } : {}),
     routes: [],
     workers_dev: true,
     preview_urls: false,
