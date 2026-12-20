@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.181.0](https://github.com/okou-ai/okou/compare/android-v0.180.0...android-v0.181.0) (2026-12-20)
+
+
+### Features
+
+* **android:** show full read-only credit balance, member balances, and credit usage in settings ([#57843](https://github.com/okou-ai/okou/issues/57843)) ([b546e2f](https://github.com/okou-ai/okou/commit/b546e2fa5495c50a19e46a4cac3302fd39d9d130))
+
+
+### Bug Fixes
+
+* **android:** preserve active selection during code syntax highlighting ([#57990](https://github.com/okou-ai/okou/issues/57990)) ([68828a1](https://github.com/okou-ai/okou/commit/68828a11fd49af37daa9ab53a99f7004cb6d53ec))
+
 ## [0.180.0](https://github.com/okou-ai/okou/compare/android-v0.179.0...android-v0.180.0) (2026-12-20)
 
 

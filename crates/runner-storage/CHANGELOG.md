@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.15.0...runner-storage-v0.16.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** prune oversized sessions during offline backup export ([#57964](https://github.com/okou-ai/okou/issues/57964)) ([dcd1c6c](https://github.com/okou-ai/okou/commit/dcd1c6c078b718d8415725df492917064f967b5b))
+
 ## [0.15.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.14.1...runner-storage-v0.15.0) (2026-12-20)
 
 
