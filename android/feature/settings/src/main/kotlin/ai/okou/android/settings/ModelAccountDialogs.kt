@@ -96,7 +96,7 @@ internal fun AddModelAccount(
         stringResource(
             if (empty) R.string.settings_account_connect else R.string.settings_account_add,
         )
-    val description = stringResource(R.string.settings_account_action_for, label, provider)
+    val description = stringResource(UiR.string.artifact_metadata, label, provider)
     OkouActionButton(
         label,
         connect,
@@ -127,7 +127,7 @@ internal fun AccountMenu(
                     items =
                         listOf(
                             WorkspaceMenuItem(
-                                stringResource(R.string.settings_account_link_again),
+                                stringResource(UiR.string.okou_action_reconnect),
                             ) {
                                 dismiss()
                                 reconnect()
@@ -221,7 +221,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
     val openBrowser = session?.let { settingsWebClick(it.browserUrl, snackbar) }
     val open = stringResource(R.string.settings_account_open, provider)
     val confirm = stringResource(R.string.settings_account_finish)
-    val checking = stringResource(R.string.settings_account_checking)
+    val checking = stringResource(UiR.string.chat_project_checking)
     SettingsSheet(
         title = title,
         onDismiss = access::dismiss,
@@ -238,7 +238,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                 cancelEnabled = !submitting,
                 confirmLabel =
                     when {
-                        restart -> stringResource(UiR.string.retry)
+                        restart -> stringResource(UiR.string.okou_retry)
                         session == null -> null
                         device -> open
                         submitting -> checking

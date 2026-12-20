@@ -65,7 +65,7 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   connection. Open the sign-in URL using [External links](../shared/layout-and-navigation.md#external-links).
   For ChatGPT show a selectable monospace `titleLarge` verification code
   and poll at the supplied interval. If a new sign-in replaces the session,
-  stop polling, remove the old code and offer `Retry`.
+  stop polling, remove the old code and offer `Try again`.
   For Claude and Google AI use a labeled
   sensitive field for the authorization code or final redirect URL respectively.
   Keep secrets out of saved state. Confirm only on a successful server receipt.

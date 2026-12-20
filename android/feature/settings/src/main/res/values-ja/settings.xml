@@ -37,9 +37,7 @@
     <string name="settings_accounts_empty_help">サブスクリプションを連携すると、利用枠の確認とアカウントの選択ができます。</string>
     <string name="settings_account_connect">アカウントを連携</string>
     <string name="settings_account_add">アカウントを追加</string>
-    <string name="settings_account_action_for">%1$s · %2$s</string>
     <string name="settings_account_more">%1$s の %2$s のその他の操作</string>
-    <string name="settings_account_link_again">再接続</string>
     <string name="settings_account_disconnect">連携を解除</string>
     <string name="settings_account_disconnect_title">%1$s アカウントの連携を解除しますか？</string>
     <string name="settings_account_disconnect_body">今後このワークスペースのタスクでは %1$s を使用しません。実行中のタスクとサブスクリプションには影響しません。</string>
@@ -57,7 +55,6 @@
     <string name="settings_account_code">認証コード</string>
     <string name="settings_account_redirect">リダイレクト URL</string>
     <string name="settings_account_finish">連携</string>
-    <string name="settings_account_checking">確認中…</string>
     <string name="settings_account_invalid_code">貼り付けた内容を確認してもう一度お試しください。</string>
     <string name="settings_account_expired">ログインの有効期限が切れました。最初からやり直してください。</string>
     <string name="settings_account_link_failed">アカウントを連携できませんでした。もう一度お試しください。</string>

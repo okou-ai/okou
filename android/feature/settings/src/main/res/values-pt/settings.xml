@@ -37,9 +37,7 @@
     <string name="settings_accounts_empty_help">Vincule uma assinatura para ver as cotas e escolher uma conta.</string>
     <string name="settings_account_connect">Vincular conta</string>
     <string name="settings_account_add">Adicionar conta</string>
-    <string name="settings_account_action_for">%1$s · %2$s</string>
     <string name="settings_account_more">Mais ações para %1$s, %2$s</string>
-    <string name="settings_account_link_again">Reconectar</string>
     <string name="settings_account_disconnect">Desvincular</string>
     <string name="settings_account_disconnect_title">Desvincular a conta do %1$s?</string>
     <string name="settings_account_disconnect_body">As próximas tarefas deste espaço de trabalho não usarão mais %1$s. As tarefas em andamento e sua assinatura não serão afetadas.</string>
@@ -57,7 +55,6 @@
     <string name="settings_account_code">Código de autorização</string>
     <string name="settings_account_redirect">URL de redirecionamento</string>
     <string name="settings_account_finish">Vincular</string>
-    <string name="settings_account_checking">Verificando…</string>
     <string name="settings_account_invalid_code">Confira o que você colou e tente novamente.</string>
     <string name="settings_account_expired">O login expirou. Comece de novo.</string>
     <string name="settings_account_link_failed">Não foi possível vincular a conta. Tente novamente.</string>

@@ -37,9 +37,7 @@
     <string name="settings_accounts_empty_help">कोटा देखने और खाता चुनने के लिए सदस्यता कनेक्ट करें।</string>
     <string name="settings_account_connect">खाता कनेक्ट करें</string>
     <string name="settings_account_add">खाता जोड़ें</string>
-    <string name="settings_account_action_for">%1$s · %2$s</string>
     <string name="settings_account_more">%1$s, %2$s के लिए और कार्रवाइयाँ</string>
-    <string name="settings_account_link_again">फिर से कनेक्ट करें</string>
     <string name="settings_account_disconnect">डिस्कनेक्ट करें</string>
     <string name="settings_account_disconnect_title">%1$s खाता डिस्कनेक्ट करें?</string>
     <string name="settings_account_disconnect_body">इस वर्कस्पेस के अगले कामों में %1$s का इस्तेमाल नहीं होगा। चल रहे कामों और आपकी सदस्यता पर कोई असर नहीं पड़ेगा।</string>
@@ -57,7 +55,6 @@
     <string name="settings_account_code">प्राधिकरण कोड</string>
     <string name="settings_account_redirect">रीडायरेक्ट यूआरएल</string>
     <string name="settings_account_finish">कनेक्ट करें</string>
-    <string name="settings_account_checking">जाँच हो रही है…</string>
     <string name="settings_account_invalid_code">पेस्ट की गई जानकारी जाँचकर फिर कोशिश करें।</string>
     <string name="settings_account_expired">साइन इन का समय खत्म हो गया। फिर से शुरू करें।</string>
     <string name="settings_account_link_failed">खाता कनेक्ट नहीं हो सका। फिर कोशिश करें।</string>

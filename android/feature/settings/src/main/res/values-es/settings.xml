@@ -37,9 +37,7 @@
     <string name="settings_accounts_empty_help">Vincula una suscripción para ver las cuotas y elegir una cuenta.</string>
     <string name="settings_account_connect">Vincular cuenta</string>
     <string name="settings_account_add">Añadir cuenta</string>
-    <string name="settings_account_action_for">%1$s · %2$s</string>
     <string name="settings_account_more">Más acciones para %1$s, %2$s</string>
-    <string name="settings_account_link_again">Volver a conectar</string>
     <string name="settings_account_disconnect">Desvincular</string>
     <string name="settings_account_disconnect_title">¿Desvincular la cuenta de %1$s?</string>
     <string name="settings_account_disconnect_body">Las próximas tareas de este espacio de trabajo ya no usarán %1$s. Las tareas en curso y tu suscripción no se verán afectadas.</string>
@@ -57,7 +55,6 @@
     <string name="settings_account_code">Código de autorización</string>
     <string name="settings_account_redirect">URL de redirección</string>
     <string name="settings_account_finish">Vincular</string>
-    <string name="settings_account_checking">Verificando…</string>
     <string name="settings_account_invalid_code">Revisa lo que has pegado y vuelve a intentarlo.</string>
     <string name="settings_account_expired">El inicio de sesión ha caducado. Empieza de nuevo.</string>
     <string name="settings_account_link_failed">No se pudo vincular la cuenta. Inténtalo de nuevo.</string>

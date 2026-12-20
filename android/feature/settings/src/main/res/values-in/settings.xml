@@ -37,16 +37,14 @@
     <string name="settings_accounts_empty_help">Hubungkan langganan untuk melihat kuota dan memilih akun.</string>
     <string name="settings_account_connect">Hubungkan akun</string>
     <string name="settings_account_add">Tambahkan akun</string>
-    <string name="settings_account_action_for">%1$s · %2$s</string>
     <string name="settings_account_more">Tindakan lainnya untuk %1$s, %2$s</string>
-    <string name="settings_account_link_again">Hubungkan kembali</string>
     <string name="settings_account_disconnect">Putuskan koneksi</string>
     <string name="settings_account_disconnect_title">Putuskan koneksi akun %1$s?</string>
     <string name="settings_account_disconnect_body">Tugas berikutnya di ruang kerja ini tidak akan menggunakan %1$s lagi. Tugas yang sedang berjalan dan langganan Anda tidak terpengaruh.</string>
     <string name="settings_account_disconnecting">Memutuskan koneksi…</string>
     <string name="settings_account_disconnect_failed">Tidak dapat memutuskan koneksi akun.</string>
     <string name="settings_account_connect_title">Hubungkan %1$s</string>
-    <string name="settings_account_reconnect_title">Hubungkan kembali %1$s</string>
+    <string name="settings_account_reconnect_title">Hubungkan ulang %1$s</string>
     <string name="settings_account_replace">Masuk dengan %1$s. Memilih akun lain akan menggantikan koneksi ini.</string>
     <string name="settings_account_open">Buka %1$s</string>
     <string name="settings_account_restart">Login ulang</string>
@@ -57,7 +55,6 @@
     <string name="settings_account_code">Kode otorisasi</string>
     <string name="settings_account_redirect">URL pengalihan</string>
     <string name="settings_account_finish">Hubungkan</string>
-    <string name="settings_account_checking">Memeriksa…</string>
     <string name="settings_account_invalid_code">Periksa nilai yang ditempel dan coba lagi.</string>
     <string name="settings_account_expired">Waktu masuk habis. Mulai lagi.</string>
     <string name="settings_account_link_failed">Tidak dapat menghubungkan akun. Coba lagi.</string>

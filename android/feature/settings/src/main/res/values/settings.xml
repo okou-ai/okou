@@ -41,9 +41,7 @@
     <string name="settings_accounts_empty_help">Connect a subscription to view quotas and choose an account.</string>
     <string name="settings_account_connect">Connect account</string>
     <string name="settings_account_add">Add account</string>
-    <string name="settings_account_action_for">%1$s · %2$s</string>
     <string name="settings_account_more">More actions for %1$s, %2$s</string>
-    <string name="settings_account_link_again">Reconnect</string>
     <string name="settings_account_disconnect">Disconnect</string>
     <string name="settings_account_disconnect_title">Disconnect %1$s account?</string>
     <string name="settings_account_disconnect_body">Future runs in this workspace will no longer use %1$s. Runs in progress and your subscription are unaffected.</string>
@@ -61,7 +59,6 @@
     <string name="settings_account_code">Authorization code</string>
     <string name="settings_account_redirect">Redirect URL</string>
     <string name="settings_account_finish">Connect</string>
-    <string name="settings_account_checking">Checking…</string>
     <string name="settings_account_invalid_code">Check the pasted value and try again.</string>
     <string name="settings_account_expired">Sign-in expired. Start again.</string>
     <string name="settings_account_link_failed">Couldn’t connect the account. Try again.</string>

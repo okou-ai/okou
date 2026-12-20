@@ -37,9 +37,7 @@
     <string name="settings_accounts_empty_help">Associez un abonnement pour voir les quotas et choisir un compte.</string>
     <string name="settings_account_connect">Associer un compte</string>
     <string name="settings_account_add">Ajouter un compte</string>
-    <string name="settings_account_action_for">%1$s · %2$s</string>
     <string name="settings_account_more">Autres actions pour %1$s, %2$s</string>
-    <string name="settings_account_link_again">Reconnecter</string>
     <string name="settings_account_disconnect">Dissocier</string>
     <string name="settings_account_disconnect_title">Dissocier le compte %1$s ?</string>
     <string name="settings_account_disconnect_body">Les prochaines tâches de cet espace de travail n’utiliseront plus %1$s. Les tâches en cours et votre abonnement restent inchangés.</string>
@@ -57,7 +55,6 @@
     <string name="settings_account_code">Code d’autorisation</string>
     <string name="settings_account_redirect">URL de redirection</string>
     <string name="settings_account_finish">Associer</string>
-    <string name="settings_account_checking">Vérification…</string>
     <string name="settings_account_invalid_code">Vérifiez le contenu collé et réessayez.</string>
     <string name="settings_account_expired">La connexion a expiré. Recommencez.</string>
     <string name="settings_account_link_failed">Impossible d’associer le compte. Réessayez.</string>

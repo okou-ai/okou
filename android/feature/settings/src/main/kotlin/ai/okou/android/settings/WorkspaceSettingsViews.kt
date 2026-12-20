@@ -906,7 +906,7 @@ private fun ModelAccountRow(
     ) {
         if (account.needsReconnect) {
             OkouActionButton(
-                stringResource(R.string.settings_account_link_again),
+                stringResource(UiR.string.okou_action_reconnect),
                 reconnect,
                 Modifier.focusRequester(reconnectFocus),
                 enabled = accountActionsEnabled,

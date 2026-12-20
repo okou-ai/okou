@@ -37,9 +37,7 @@
     <string name="settings_accounts_empty_help">구독을 연결하면 할당량을 확인하고 계정을 선택할 수 있습니다.</string>
     <string name="settings_account_connect">계정 연결</string>
     <string name="settings_account_add">계정 추가</string>
-    <string name="settings_account_action_for">%1$s · %2$s</string>
     <string name="settings_account_more">%1$s 계정 %2$s의 추가 작업</string>
-    <string name="settings_account_link_again">다시 연결</string>
     <string name="settings_account_disconnect">연결 해제</string>
     <string name="settings_account_disconnect_title">%1$s 계정 연결을 해제할까요?</string>
     <string name="settings_account_disconnect_body">이 워크스페이스의 이후 작업에서는 %1$s 계정을 사용하지 않습니다. 진행 중인 작업과 구독에는 영향이 없습니다.</string>
@@ -57,7 +55,6 @@
     <string name="settings_account_code">인증 코드</string>
     <string name="settings_account_redirect">리디렉션 URL</string>
     <string name="settings_account_finish">연결</string>
-    <string name="settings_account_checking">확인 중…</string>
     <string name="settings_account_invalid_code">붙여넣은 내용을 확인하고 다시 시도하세요.</string>
     <string name="settings_account_expired">로그인 시간이 만료되었습니다. 다시 시작하세요.</string>
     <string name="settings_account_link_failed">계정을 연결하지 못했습니다. 다시 시도하세요.</string>
