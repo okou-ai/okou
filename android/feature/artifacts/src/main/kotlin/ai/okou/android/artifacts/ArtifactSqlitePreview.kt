@@ -510,8 +510,8 @@ private fun SqliteTableDetailContent(
                 actions = {
                     if (wide) {
                         CodeIconButton(
-                            if (expanded) MediaR.drawable.ic_fullscreen_exit
-                            else MediaR.drawable.ic_fullscreen,
+                            if (expanded) UiR.drawable.okou_ic_fullscreen_exit
+                            else UiR.drawable.okou_ic_fullscreen,
                             if (expanded) MediaR.string.artifact_preview_collapse
                             else MediaR.string.artifact_preview_expand,
                             onExpand,
