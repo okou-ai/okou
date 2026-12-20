@@ -326,7 +326,7 @@ class LicenseCatalogTest(unittest.TestCase):
             declaration = replace(pom(), licenses=sorted(licenses))
             module = Module(coordinate, None, [], [declaration])
             self.assertEqual(["Apache-2.0"], metadata(module, set()).licenses)
-        jna = Module("net.java.dev.jna:jna:5.15.0", None, [], [pom("LGPL-2.1-or-later")])
+        jna = Module("net.java.dev.jna:jna:5.19.1", None, [], [pom("LGPL-2.1-or-later")])
         with self.assertRaisesRegex(ValueError, "unapproved license"):
             metadata(jna, set())
         native = Module("org.connectbot:termlib:0.4.0", None, [], [pom("Apache-2.0")])

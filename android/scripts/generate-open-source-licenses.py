@@ -21,7 +21,7 @@ ANDROID_SDK = "Android-SDK"
 APACHE_ALTERNATIVES = {
     "computer.iroh:iroh:1.2.0": {"Apache-2.0", "MIT"},
     "computer.iroh:iroh-android:1.2.0": {"Apache-2.0", "MIT"},
-    "net.java.dev.jna:jna:5.15.0": {"Apache-2.0", "LGPL-2.1-or-later"},
+    "net.java.dev.jna:jna:5.19.1": {"Apache-2.0", "LGPL-2.1-or-later"},
 }
 LICENSE_NAMES = {
     "apache-2.0": "Apache-2.0",

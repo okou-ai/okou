@@ -16,6 +16,7 @@ core = "1.18.0"
 webkit = "1.18.0"
 coroutines = "1.11.0"
 iroh = "1.2.0"
+jna = "5.19.1"
 termlib = "0.4.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
@@ -85,6 +86,7 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 iroh-android = { module = "computer.iroh:iroh-android", version.ref = "iroh" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 termlib = { module = "org.connectbot:termlib", version.ref = "termlib" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }

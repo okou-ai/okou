@@ -7,6 +7,7 @@ import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
@@ -154,6 +155,7 @@ data class RemoteDeviceDirectoryUiState(
 
 class RemoteDeviceDirectoryModel(
     private val service: RemoteDeviceDirectoryService,
+    private val featureSwitches: WorkspaceFeatureSwitches,
     private val authorized: () -> Boolean,
     private val snapshotClock: TimeSource = MemorySnapshotClock,
     realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
@@ -235,6 +237,19 @@ class RemoteDeviceDirectoryModel(
 
     private fun canLoad(): Boolean = authorized() && open && foreground
 
+    internal val sessionSwitches
+        get() = featureSwitches.snapshot
+
+    internal suspend fun refreshSessionSwitches() {
+        try {
+            readWithBoundedRetry(authorized) { featureSwitches.read() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            reportIfSessionFailure(error)
+        }
+    }
+
     internal suspend fun withSession(
         deviceId: String,
         mode: ComputerMode,
@@ -243,7 +258,12 @@ class RemoteDeviceDirectoryModel(
         fun currentHost(): String {
             val state = uiState.value
             val device = state.deviceById(deviceId)
-            if (!canLoad() || selectedDeviceId != deviceId || device == null) {
+            if (
+                !canLoad() ||
+                    selectedDeviceId != deviceId ||
+                    device == null ||
+                    sessionSwitches.value["computers"] != true
+            ) {
                 throw SessionException(ViewerFailure.Access)
             }
             return state.sessionHost(device, mode) ?: throw SessionException(ViewerFailure.Offline)

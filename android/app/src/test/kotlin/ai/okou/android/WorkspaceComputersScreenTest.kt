@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.RemoteDeviceAccessTarget
@@ -197,9 +198,11 @@ class WorkspaceComputersScreenTest {
     private fun buildModel(
         service: RemoteDeviceDirectoryService,
         realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
+        switches: WorkspaceFeatureSwitches = WorkspaceFeatureSwitches(readEnabled = { emptySet() }),
     ) =
         RemoteDeviceDirectoryModel(
             service = service,
+            featureSwitches = switches,
             authorized = { true },
             realtimeInvalidations = realtimeInvalidations,
             onSessionFailure = {},
@@ -380,7 +383,8 @@ class WorkspaceComputersScreenTest {
                     )
                 },
             )
-        val model = buildModel(service)
+        val switches = WorkspaceFeatureSwitches(readEnabled = { emptySet() })
+        val model = buildModel(service, switches = switches)
         compose.setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, 1.35f),
@@ -395,6 +399,9 @@ class WorkspaceComputersScreenTest {
                 }
             }
         }
+        compose.onNodeWithTag("computer-detail").assertIsDisplayed()
+        compose.onNodeWithText("Remote terminal").assertDoesNotExist()
+        compose.runOnIdle { switches.applyEffective(mapOf("computers" to true)) }
         val desktop =
             compose.onNodeWithText("Remote desktop").assertIsDisplayed().assertIsNotEnabled()
         val terminal =
@@ -411,6 +418,12 @@ class WorkspaceComputersScreenTest {
         compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
         compose.onNodeWithText("Reconnect").assertDoesNotExist()
         terminal.assertIsDisplayed()
+        terminal.performClick()
+        compose.onNodeWithText("Reconnect").assertIsDisplayed()
+        compose.runOnIdle { switches.markDisabled("computers") }
+        compose.onNodeWithText("Reconnect").assertDoesNotExist()
+        compose.onNodeWithText("Remote terminal").assertDoesNotExist()
+        compose.onNodeWithTag("computer-detail").assertIsDisplayed()
     }
 
     @Test

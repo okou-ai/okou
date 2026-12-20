@@ -20,6 +20,8 @@ android {
     }
     lint {
         warningsAsErrors = true
+        textReport = true
+        textOutput = file("stdout")
         // Upstream releases can change version suggestions without a source change.
         informational += "NewerVersionAvailable"
         informational += "GradleDependency"
@@ -34,12 +36,16 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    api(project(":core:auth"))
     api(project(":core:network"))
     api(project(":core:ui"))
     implementation(project(":core:api-remote-devices"))
     implementation(libs.coroutines.android)
     implementation(libs.iroh.android)
     implementation(libs.termlib)
+    constraints {
+        implementation(libs.jna) { because("iroh needs a 16 KB aligned JNA AAR on x86_64") }
+    }
     testImplementation(testFixtures(project(":core:network")))
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)

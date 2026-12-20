@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -45,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import computer.iroh.IrohAndroid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +74,9 @@ internal fun ComputerSessionActions(
 ) {
     val modes = ComputerMode.entries.filter { it.supportedBy(device) }
     if (modes.isEmpty()) return
+    val switches by model.sessionSwitches.collectAsStateWithLifecycle()
+    LaunchedWhenInteractive(model, device.id, enabled = enabled) { model.refreshSessionSwitches() }
+    if (switches["computers"] != true) return
     var selected by remember(model, device.id) { mutableStateOf<ComputerMode?>(null) }
     val resumed = rememberDestinationResumed()
     FlowRow(

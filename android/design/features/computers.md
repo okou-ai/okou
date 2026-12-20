@@ -102,8 +102,10 @@ strictly hide Rename, Delete, Sharing, Software updates, and owner host probes.
 Under the identity header, place a filled `Remote desktop` button
 (`desktop_windows`) and an outlined `Remote terminal` button (`terminal`).
 Use a filled button when only one mode is available. Wrap actions when needed.
-Show only modes advertised by a connection on a computer supporting interactive
-service sessions. Enable each owned mode only for a matching online connection.
+Show these actions only while the workspace’s existing `computers` switch is
+enabled. Retire the viewer if the switch is turned off. Show only modes
+advertised by a connection on a computer supporting interactive service
+sessions. Enable each owned mode only for a matching online connection.
 For a shared computer, confirm reachability and membership on open. Personal
 access leaves Agent access unchanged.
 

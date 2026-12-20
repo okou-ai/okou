@@ -7,6 +7,7 @@ import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.ScreenCapture
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.jsonResponse
 import ai.okou.android.remotedevices.CanonicalRemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.ComputerDetailHost
@@ -127,6 +128,7 @@ class CaptureScenario {
                             val model =
                                 RemoteDeviceDirectoryModel(
                                     canonical,
+                                    WorkspaceFeatureSwitches(readEnabled = { setOf("computers") }),
                                     { true },
                                     onSessionFailure = { throw it },
                                 )
@@ -183,22 +185,14 @@ class CaptureScenario {
                                     ScreenCapture.takeScreenshot("narrow.png")
                                     scenario.onActivity { narrow.value = false }
                                     instrumentation.waitForIdleSync()
-                                    nav.await(
-                                            By.text("Remote terminal")
-                                                .clickable(true)
-                                                .enabled(true),
-                                        )
-                                        .click()
+                                    nav.await(By.text("Remote terminal")).click()
                                     nav.await(By.text("Esc")).click()
                                     nav.await(By.desc("Terminal sessions")).click()
                                     nav.await(By.text("build"))
                                     device.pressBack()
                                     nav.await(By.text("Ctrl"))
                                     device.pressBack()
-                                    nav.await(
-                                            By.text("Remote desktop").clickable(true).enabled(true),
-                                        )
-                                        .click()
+                                    nav.await(By.text("Remote desktop")).click()
                                     nav.await(By.text("View only")).click()
                                     nav.await(By.text("Take control")).click()
                                     nav.await(By.text("View only"))
