@@ -90,6 +90,62 @@ internal class TerminalSessionTest {
     }
 
     @Test
+    fun acceptedInputPrecedesSwitchButNewInputWaitsForControl() = runTest {
+        val session = TerminalSession(null, true)
+        session.receive(shells)
+        session.attach("second")
+        assertEquals("attach", session.next()?.string("type"))
+        session.receive(snapshot)
+        assertEquals("list", session.next()?.string("type"))
+        session.receive(shells)
+        session.receive(control)
+        val screen = checkNotNull(session.state.value.screen)
+
+        // The writer has not drained the last keystroke when the user picks another shell.
+        session.input(screen, "\r")
+        session.attach("first")
+        session.input(screen, "late")
+        assertEquals(json("""{"type":"input","id":"second","data":"\r"}"""), session.next())
+        assertEquals(json("""{"type":"attach","id":"first"}"""), session.next())
+        session.receive(json("""{"type":"snapshot","id":"first","cols":80,"rows":24}"""))
+        assertEquals("list", session.next()?.string("type"))
+    }
+
+    @Test
+    fun keyboardDismissalRestoresOriginalGridBeforeTheFirstResizeIsAcknowledged() = runTest {
+        val session = TerminalSession(null, true)
+        session.receive(snapshot)
+        assertEquals("list", session.next()?.string("type"))
+        session.receive(control)
+        val screen = checkNotNull(session.state.value.screen)
+
+        session.resize(screen, 12, 80)
+        assertEquals(
+            json("""{"type":"resize","id":"second","rows":12,"cols":80}"""),
+            session.next(),
+        )
+        session.resize(screen, 24, 80)
+        session.receive(json("""{"type":"size","rows":12,"cols":80}"""))
+        session.resize(screen, 24, 80)
+        session.input(screen, "x")
+        assertEquals(
+            json("""{"type":"resize","id":"second","rows":24,"cols":80}"""),
+            session.next(),
+        )
+        assertEquals("input", session.next()?.string("type"))
+
+        session.receive(watch)
+        session.receive(control)
+        session.resize(screen, 24, 80)
+        session.input(screen, "y")
+        assertEquals(
+            json("""{"type":"resize","id":"second","rows":24,"cols":80}"""),
+            session.next(),
+        )
+        assertEquals("input", session.next()?.string("type"))
+    }
+
+    @Test
     fun sizeBoundsAndLargeUnicodePastePreserveCommandAndFrameBoundaries() = runTest {
         val session = TerminalSession(null, true)
         session.receive(snapshot)

@@ -58,6 +58,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -72,6 +73,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 
 private class DesktopZoom {
     var scale by mutableFloatStateOf(1f)
@@ -82,7 +85,13 @@ private class DesktopZoom {
         translation = Offset.Zero
     }
 
-    fun transform(center: Offset, pan: Offset, factor: Float, size: IntSize, aspect: Float) {
+    fun transform(
+        size: IntSize,
+        aspect: Float,
+        center: Offset = Offset.Zero,
+        pan: Offset = Offset.Zero,
+        factor: Float = 1f,
+    ) {
         val next = (scale * factor).coerceIn(1f, 5f)
         val focus = center - Offset(size.width / 2f, size.height / 2f)
         val offset = focus + (translation - focus) * (next / scale) + pan
@@ -107,6 +116,10 @@ internal fun DesktopViewer(
     val zoom = remember { DesktopZoom() }
     var controlling by remember { mutableStateOf(true) }
     var keyboard by remember { mutableStateOf(false) }
+    val keys =
+        if (controls != null && controlling && keyboard) {
+            remember(controls) { DesktopKeys(controls) }
+        } else null
     val status =
         when {
             controls == null -> R.string.computer_viewer_connecting
@@ -151,8 +164,8 @@ internal fun DesktopViewer(
                     DesktopTouchpad(controls, Modifier.weight(0.7f).fillMaxWidth().padding(16.dp))
                 }
             }
-            if (controls != null && controlling && keyboard) {
-                DesktopKeyboard(controls, onDismiss = { keyboard = false })
+            if (keys != null) {
+                DesktopKeyboard(keys, onDismiss = { keyboard = false })
             }
         }
         if (controls != null && !fullscreen) {
@@ -190,13 +203,13 @@ internal fun DesktopViewer(
                         if (controlling) OkouActionTreatment.Outline
                         else OkouActionTreatment.Primary,
                 )
-                if (keyboard) {
-                    Shortcut("Esc") { controls.key(0xff1b) }
-                    Shortcut("Tab") { controls.key(0xff09) }
-                    Shortcut("←") { controls.key(0xff51) }
-                    Shortcut("↑") { controls.key(0xff52) }
-                    Shortcut("↓") { controls.key(0xff54) }
-                    Shortcut("→") { controls.key(0xff53) }
+                if (keys != null) {
+                    Shortcut("Esc") { keys.send(0xff1b) }
+                    Shortcut("Tab") { keys.send(0xff09) }
+                    Shortcut("←") { keys.send(0xff51) }
+                    Shortcut("↑") { keys.send(0xff52) }
+                    Shortcut("↓") { keys.send(0xff54) }
+                    Shortcut("→") { keys.send(0xff53) }
                 }
             }
         }
@@ -212,11 +225,15 @@ private fun DesktopSurface(
 ) {
     val label = stringResource(R.string.chat_remote_service_desktop)
     Box(
-        Modifier.fillMaxSize().clipToBounds().background(Color.Black).pointerInput(display) {
-            detectTransformGestures { center, pan, factor, _ ->
-                zoom.transform(center, pan, factor, size, display.aspect)
-            }
-        },
+        Modifier.fillMaxSize()
+            .clipToBounds()
+            .background(Color.Black)
+            .onSizeChanged { zoom.transform(it, display.aspect) }
+            .pointerInput(display) {
+                detectTransformGestures { center, pan, factor, _ ->
+                    zoom.transform(size, display.aspect, center, pan, factor)
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         AndroidEmbeddedExternalSurface(
@@ -323,13 +340,32 @@ private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
 
 // Keep only the active IME composition. A sentinel makes a soft Backspace observable on empty
 // input.
+private const val EmptyInput = "\u200b"
+
+private class DesktopKeys(private val input: DesktopInput) {
+    val field = TextFieldState(EmptyInput)
+
+    fun flush() {
+        if (field.composition != null) return
+        val text = field.text.toString()
+        if (text == EmptyInput) return
+        if (text.isEmpty()) input.key(0xff08) else input.text(text.removePrefix(EmptyInput))
+        field.setTextAndPlaceCursorAtEnd(EmptyInput)
+    }
+
+    // An IME action or hardware key can arrive before the text observer runs.
+    fun send(symbol: Int) {
+        flush()
+        input.key(symbol)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DesktopKeyboard(input: DesktopInput, onDismiss: () -> Unit) {
+private fun DesktopKeyboard(keys: DesktopKeys, onDismiss: () -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val empty = "\u200b"
-    val field = remember(input) { TextFieldState(empty) }
+    val field = keys.field
     val visible = WindowInsets.isImeVisible
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(visible) {
@@ -340,13 +376,12 @@ private fun DesktopKeyboard(input: DesktopInput, onDismiss: () -> Unit) {
         keyboard?.show()
     }
     LaunchedEffect(field) {
-        snapshotFlow { if (field.composition == null) field.text.toString() else empty }
-            .collect { text ->
-                if (text != empty) {
-                    if (text.isEmpty()) input.key(0xff08) else input.text(text.removePrefix(empty))
-                    field.setTextAndPlaceCursorAtEnd(empty)
-                }
-            }
+        // Observe each commit afresh so equal consecutive edits cannot be conflated.
+        while (isActive) {
+            snapshotFlow { field.composition == null && field.text.toString() != EmptyInput }
+                .first { it }
+            keys.flush()
+        }
     }
     BasicTextField(
         state = field,
@@ -356,9 +391,11 @@ private fun DesktopKeyboard(input: DesktopInput, onDismiss: () -> Unit) {
                 .clearAndSetSemantics {}
                 .focusRequester(requester)
                 .onPreviewKeyEvent { event ->
+                    if (field.composition != null) return@onPreviewKeyEvent false
                     val symbol =
                         when (event.key) {
                             Key.Enter -> 0xff0d
+                            Key.Backspace -> 0xff08
                             Key.Tab -> 0xff09
                             Key.Escape -> 0xff1b
                             Key.DirectionLeft -> 0xff51
@@ -368,7 +405,7 @@ private fun DesktopKeyboard(input: DesktopInput, onDismiss: () -> Unit) {
                             Key.Delete -> 0xffff
                             else -> return@onPreviewKeyEvent false
                         }
-                    if (event.type == KeyEventType.KeyDown) input.key(symbol)
+                    if (event.type == KeyEventType.KeyDown) keys.send(symbol)
                     true
                 },
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -378,6 +415,6 @@ private fun DesktopKeyboard(input: DesktopInput, onDismiss: () -> Unit) {
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Send,
             ),
-        onKeyboardAction = { input.key(0xff0d) },
+        onKeyboardAction = { keys.send(0xff0d) },
     )
 }

@@ -620,6 +620,7 @@ dependencies {
     testImplementation(libs.lifecycle.runtime.testing)
     debugImplementation(libs.compose.ui.test.manifest)
     androidTestImplementation(testFixtures(project(":core:network")))
+    if (captureScenarioDir != null) androidTestImplementation(libs.iroh.android)
     androidTestImplementation(libs.androidx.pdf.document.service)
     androidTestImplementation(libs.test.core.ktx)
     androidTestImplementation(libs.test.ext.junit)

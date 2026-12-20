@@ -43,6 +43,7 @@ import kotlinx.coroutines.withContext
 import org.connectbot.terminal.ModifierManager
 import org.connectbot.terminal.Terminal
 import org.connectbot.terminal.TerminalEmulatorFactory
+import org.connectbot.terminal.VTermKey
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -197,6 +198,9 @@ internal fun ColumnScope.TerminalViewer(
     }
 }
 
+// libvterm's VTERM_MOD_CTRL bit for TerminalEmulator.dispatchKey.
+private const val VTermCtrl = 4
+
 private class TerminalModifiers : ModifierManager {
     var ctrl by mutableStateOf(false)
 
@@ -257,6 +261,11 @@ private fun ColumnScope.TerminalPane(
         forcedSize = if (controlling) null else size.rows to size.columns,
     )
     if (controlling) {
+        fun dispatch(key: Int) {
+            emulator.dispatchKey(if (modifiers.ctrl) VTermCtrl else 0, key)
+            modifiers.clearTransients()
+        }
+
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             OkouActionButton(
                 "Ctrl",
@@ -264,12 +273,12 @@ private fun ColumnScope.TerminalPane(
                 treatment =
                     if (modifiers.ctrl) OkouActionTreatment.Primary else OkouActionTreatment.Text,
             )
-            Shortcut("Esc") { session.input(screen, "\u001b") }
-            Shortcut("Tab") { session.input(screen, "\t") }
-            Shortcut("←") { session.input(screen, "\u001b[D") }
-            Shortcut("↑") { session.input(screen, "\u001b[A") }
-            Shortcut("↓") { session.input(screen, "\u001b[B") }
-            Shortcut("→") { session.input(screen, "\u001b[C") }
+            Shortcut("Esc") { dispatch(VTermKey.ESCAPE) }
+            Shortcut("Tab") { dispatch(VTermKey.TAB) }
+            Shortcut("←") { dispatch(VTermKey.LEFT) }
+            Shortcut("↑") { dispatch(VTermKey.UP) }
+            Shortcut("↓") { dispatch(VTermKey.DOWN) }
+            Shortcut("→") { dispatch(VTermKey.RIGHT) }
         }
     }
 }

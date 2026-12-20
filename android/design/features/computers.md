@@ -121,7 +121,9 @@ the screen private in system previews.
   In portrait, offer a separate touchpad for relative movement, tap for
   left-click, long press for right-click and two-finger scrolling. Direct
   taps target the displayed pixel. In short windows prioritize the display.
-  Offer keyboard input and fullscreen. Start in control. `View only` stops
+  Keep the zoomed display in bounds as the window or keyboard changes size.
+  Offer keyboard input and fullscreen. Send committed text before subsequent
+  keys such as Enter, without forwarding IME composition. Start in control. `View only` stops
   remote input while preserving local zoom. `Take control` enables input.
 - **Remote terminal.** Create when no shell exists on first entry, attach
   the only shell or present the shared adaptive `Terminal sessions` panel
@@ -131,7 +133,13 @@ the screen private in system previews.
   stop for everyone. Back only closes the viewer. Show `View only` until the
   host confirms control. Offer `Take control`, native IME, hardware keys and
   a scrollable shortcut strip. Only the controller sends input or size changes.
-- **Recovery.** On backgrounding, disconnect and clear live output. Offer
+  Shortcuts honor the shell's cursor key mode and consume Ctrl just like
+  physical keys.
+  Send accepted keystrokes in order before a shell switch. Discard queued
+  input if control is revoked. Keep the host grid aligned with the latest
+  local size even when the keyboard opens and closes before the host replies.
+- **Recovery.** Disconnect the active session on pause, even if the app
+  resumes before the next frame. Clear live output on interruption. Offer
   explicit `Reconnect` on interruption, with fresh access checks. Never replay
   input. Explain denial, offline or unsupported hosts at the viewer. Retire
   the viewer on loss of workspace access, device removal or leaving detail.

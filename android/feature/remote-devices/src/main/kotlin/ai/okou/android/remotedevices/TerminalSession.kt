@@ -56,6 +56,7 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
     private val commands = Channel<Command>(64)
     private var listing = false
     private var taking = false
+    private var requestedSize: TerminalSize? = null
 
     suspend fun run(stream: ComputerStream): Unit = coroutineScope {
         launch {
@@ -150,7 +151,10 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
         val control = current.control ?: return
         if (screen !== current.screen || current.pending) return
         val size = TerminalSize(rows.coerceIn(2, 160), columns.coerceIn(2, 400))
-        if (current.size == size) return
+        // Host size events can lag several local IME layouts, including a return to the
+        // original size. Compare consecutive requests within the same control period.
+        if (requestedSize == size) return
+        requestedSize = size
         submit(
             buildJsonObject {
                 put("type", "resize")
@@ -165,7 +169,9 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
     internal suspend fun writeNext(stream: ComputerStream) {
         val command = commands.receive()
         val active = current
-        if (command.control == null || (!active.pending && command.control === active.control))
+        // A switch follows already accepted input in this FIFO. Only a real loss of
+        // control invalidates those earlier keystrokes.
+        if (command.control == null || command.control === active.control)
             stream.writeFrame(command.frame)
     }
 
@@ -213,6 +219,7 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
             "control" -> {
                 val held = event.getValue("control").jsonPrimitive.boolean
                 if (current.screen != null) {
+                    if (held && current.control == null) requestedSize = current.size
                     current =
                         current.copy(
                             control = if (held) current.control ?: Any() else null,

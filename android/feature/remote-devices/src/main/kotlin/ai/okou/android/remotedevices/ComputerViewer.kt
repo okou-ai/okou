@@ -46,11 +46,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import computer.iroh.IrohAndroid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 
 private val ComputerMode.label: Int
@@ -160,15 +164,24 @@ private fun ComputerViewer(
     val desktop = remember { if (mode == ComputerMode.Desktop) DesktopSession() else null }
     var failure by remember { mutableStateOf<ViewerFailure?>(null) }
     var host by remember { mutableStateOf<String?>(null) }
+    var sessionJob by remember { mutableStateOf<Job?>(null) }
+    // Recomposition can be suspended while backgrounded or skip a quick pause/resume.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        sessionJob?.let { job ->
+            failure = ViewerFailure.Disconnected
+            job.cancel()
+        }
+    }
     val interrupted =
-        host != null &&
-            (!resumed || device.connections.none { it.id == host && mode.supportedBy(it) })
+        host != null && device.connections.none { it.id == host && mode.supportedBy(it) }
     if (interrupted) {
         LaunchedEffect(Unit) { failure = ViewerFailure.Disconnected }
     } else if (failure == null) {
         LaunchedEffect(model, device.id, mode) {
             try {
                 model.withSession(device.id, mode) { access, id, checkOwner ->
+                    // Workspace verification can open another activity before we own a stream.
+                    sessionJob = coroutineContext.job
                     host = id
                     withContext(Dispatchers.IO) { IrohAndroid.installAndroidContext(context) }
                     access.run(id, mode, checkOwner) { stream, welcome ->
@@ -189,6 +202,8 @@ private fun ComputerViewer(
                 failure = error.failure
             } catch (_: LinkageError) {
                 failure = ViewerFailure.Unsupported
+            } finally {
+                sessionJob = null
             }
         }
     }
