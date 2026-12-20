@@ -16,7 +16,9 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.rememberArtifactPageState
+import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -51,6 +54,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -453,6 +457,75 @@ class ArtifactZipPreviewUiTest {
             compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             compose.onNodeWithText(str(ArtifactsR.string.artifact_copy_link)).assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun switchingEntriesWhilePickingADestinationDiscardsOnlyTheOldSave() {
+        val second = "Second entry".encodeToByteArray()
+        val archive =
+            buildZipBytes(listOf("a.txt" to "First entry".encodeToByteArray(), "b.txt" to second))
+        mountZipArtifact(archive) { _, _ ->
+            openEntry("a.txt")
+            waitText("First entry")
+            verifySaveAfterSwitch("Second entry", second)
+        }
+    }
+
+    @Test
+    fun switchingLocalArchivesWhilePickingADestinationDiscardsOnlyTheOldSave() {
+        fun archive(name: String): LocalFilePreviewItem {
+            val file = temporary.newFile("$name.zip")
+            file.writeBytes(buildZipBytes(listOf("$name.txt" to name.encodeToByteArray())))
+            return LocalFilePreviewItem(
+                name,
+                LocalFilePreviewKind.Zip,
+                file.name,
+                "application/zip",
+                file.length(),
+                LocalFileState.Ready(file),
+            )
+        }
+        val items = listOf(archive("first"), archive("second"))
+        compose.setContent {
+            OkouTheme { LocalFileViewer(items = items, wide = false, onBack = {}) }
+        }
+        waitText("first.txt")
+        verifySaveAfterSwitch("second.txt", File(temporary.root, "second.zip").readBytes())
+    }
+
+    private fun verifySaveAfterSwitch(secondPage: String, expected: ByteArray) {
+        fun pick(name: String, beforeResult: () -> Unit = {}): ByteArrayOutputStream {
+            toolbarMore().performClick()
+            val save = str(MediaR.string.artifact_save)
+            compose.waitUntilExactlyOneExists(hasText(save) and isEnabled(), 5_000)
+            compose.onNodeWithText(save).performClick()
+            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+            val uri = Uri.parse("content://save-fixture/$name")
+            val output = ByteArrayOutputStream()
+            shadowOf(compose.activity.contentResolver).registerOutputStream(uri, output)
+            beforeResult()
+            compose.activityRule.scenario.onActivity {
+                assertTrue(
+                    it.activityResultRegistry.dispatchResult(
+                        launch.requestCode,
+                        Activity.RESULT_OK,
+                        Intent().setData(uri),
+                    ),
+                )
+            }
+            return output
+        }
+
+        val old =
+            pick("old") {
+                compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
+                waitText(secondPage)
+            }
+        val current = pick("current")
+        waitText(str(MediaR.string.artifact_saved))
+        assertArrayEquals(expected, current.toByteArray())
+        assertEquals(0, old.size())
     }
 
     @Test

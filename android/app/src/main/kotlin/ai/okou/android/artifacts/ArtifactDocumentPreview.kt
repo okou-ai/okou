@@ -107,14 +107,17 @@ internal fun ArtifactDocumentHost(
         overlay = overlay,
         closeDocument = { model.previewStore.closeDocumentOverlay(it) },
         exportAccess = { id ->
-            val preview by
-                remember(model, id) { model.observePreview(id) }.collectAsStateWithLifecycle()
+            val previews = remember(model, id) { model.observePreview(id) }
+            val preview by previews.collectAsStateWithLifecycle()
             val allowed: () -> Boolean = {
-                val live = preview
-                live != null &&
+                // A picker result can arrive before lifecycle collection resumes.
+                val live = previews.value
+                val grant = preview?.access?.save
+                grant != null &&
+                    live != null &&
                     !live.problem.isImageUnavailable &&
                     live.access?.previewOnly != true &&
-                    live.access?.save != null
+                    live.access?.save == grant
             }
             allowed
         },

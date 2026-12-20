@@ -333,6 +333,8 @@ internal fun LocalFileViewer(
         val openContentType = fileExport.openType
         val canOpenSelected = activeReadyFile != null && openContentType != null
         val atRoot = overlays.atRoot
+        fun isCurrentItem(key: String) = overlays.atRoot && key == currentSelectedKey
+        fun canCommitSelected(key: String) = isCurrentItem(key) && currentCanAccess(key)
         val export =
             rememberLocalPreviewExport(
                 activeKey = selectedItem.accessKey,
@@ -341,11 +343,11 @@ internal fun LocalFileViewer(
                 canStartExport = ::canExport,
                 openEnabled = canOpenSelected && atRoot,
                 isCurrentDestination = { overlays.atRoot },
-                acceptSaveDestination = { key -> currentItems.any { it.accessKey == key } },
+                acceptSaveDestination = ::isCurrentItem,
                 writeSave = { key, uri ->
                     val targetFile = targetFileFor(key)
                     when {
-                        !currentCanAccess(key) -> ArtifactSaveResult.Denied
+                        !canCommitSelected(key) -> ArtifactSaveResult.Denied
                         targetFile == null -> ArtifactSaveResult.Failed
                         else ->
                             copyLocalFileToOutput(targetFile) {
@@ -374,8 +376,6 @@ internal fun LocalFileViewer(
             enabled = handleSystemBack && atRoot,
             onBack = handleBack,
         )
-        fun canCommitSelected(key: String): Boolean =
-            overlays.atRoot && key == currentSelectedKey && currentCanAccess(key)
         suspend fun copySelectedForHandoff(key: String, copy: File): ArtifactSaveResult {
             val targetFile = targetFileFor(key) ?: return ArtifactSaveResult.Failed
             val copied = copyLocalFileToOutput(targetFile) { copy.outputStream() }

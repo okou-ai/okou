@@ -78,17 +78,15 @@ internal fun ZipEntrySequenceScreen(
     val find = rememberPreviewFindController(pageKey = findPageKey, store = overlay.findStore)
     val returnFocus = overlays.returnFocusFor(overlay.openerArtifactId, overlay.overlayId)
     val currentCanExportArchive by rememberUpdatedState(canExportArchive)
-    val entriesByKey = remember(overlay.overlayId) { entries.associateBy { it.key } }
 
-    fun canExportEntryKey(key: String): Boolean {
-        val entry = entriesByKey[key] ?: return false
-        return !overlay.previewOnly && !entry.isEncrypted && currentCanExportArchive()
-    }
+    fun isCurrentEntry(key: String): Boolean =
+        overlays.topArchive === overlay && key == overlay.selectedEntry.key
 
     fun canCommitEntry(key: String): Boolean =
-        overlays.topArchive === overlay &&
-            key == overlay.selectedEntry.key &&
-            canExportEntryKey(key)
+        isCurrentEntry(key) &&
+            !overlay.previewOnly &&
+            !overlay.selectedEntry.isEncrypted &&
+            currentCanExportArchive()
 
     val archiveExportable = !overlay.previewOnly && canExportArchive()
     val canExportSettled = archiveExportable && !settledEntry.isEncrypted
@@ -112,28 +110,23 @@ internal fun ZipEntrySequenceScreen(
             activeKey = settledEntry.key,
             pickerTarget = pickerTargetState,
             feedbackKey = "${overlay.overlayId}:${settledEntry.key}",
-            canStartExport = ::canExportEntryKey,
+            canStartExport = ::canCommitEntry,
             openEnabled = canExportSettled && openContentType != null,
             isCurrentDestination = { overlays.topArchive === overlay },
-            acceptSaveDestination = { key -> key in entriesByKey },
+            acceptSaveDestination = ::isCurrentEntry,
             writeSave = { key, uri ->
-                val target = entriesByKey[key]
-                when {
-                    target == null -> ArtifactSaveResult.Failed
-                    !canExportEntryKey(key) -> ArtifactSaveResult.Denied
-                    else ->
-                        streamZipEntryToExport(overlay, target) {
-                            context.contentResolver.openDocumentOutputStream(uri)
-                        }
-                }
+                if (!canCommitEntry(key)) ArtifactSaveResult.Denied
+                else
+                    streamZipEntryToExport(overlay, overlay.selectedEntry) {
+                        context.contentResolver.openDocumentOutputStream(uri)
+                    }
             },
             shouldPublishSaveResult = { key, outcome ->
                 when (outcome) {
                     ArtifactSaveResult.Saving -> true
-                    ArtifactSaveResult.Saved ->
-                        key == overlay.selectedEntry.key && canExportEntryKey(key)
+                    ArtifactSaveResult.Saved -> canCommitEntry(key)
                     ArtifactSaveResult.Denied,
-                    ArtifactSaveResult.Failed -> key == overlay.selectedEntry.key
+                    ArtifactSaveResult.Failed -> isCurrentEntry(key)
                 }
             },
         )
