@@ -1,10 +1,12 @@
-import { fireEvent, waitFor } from "@testing-library/react";
+import { fireEvent } from "@testing-library/react";
 import { expect, vi } from "vitest";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 import { installGoogleSdkBootstrap } from "../../../test/google-sdk-bootstrap.ts";
 
 const GOOGLE_API_SCRIPT = "https://apis.google.com/js/api.js";
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
+const PICKER_MODULE_SCRIPT =
+  "https://apis.google.com/_/scs/test/m=picker/cb=gapi.loaded_0";
 
 /** Controllable external Picker callbacks and provider UI, not application UI. */
 export function installGoogleSdk(
@@ -30,7 +32,11 @@ export function installGoogleSdk(
   };
   const accessTokens: string[] = [];
   const scriptRequests: string[] = [];
-  const moduleRequested = context.mocks.deferred<gapi.LoadConfig>();
+  const googleScripts = new Map<string, string>([
+    [GOOGLE_API_SCRIPT, "Picker script"],
+    [GOOGLE_IDENTITY_SCRIPT, "Identity script"],
+    [PICKER_MODULE_SCRIPT, "module download"],
+  ]);
   let pickerCallback:
     ((response: google.picker.ResponseObject) => void) | undefined;
   const provider = document.createElement("div");
@@ -148,10 +154,14 @@ export function installGoogleSdk(
     Feature: { MULTISELECT_ENABLED: "multiselect" },
     Action: { CANCEL: "cancel", PICKED: "picked" },
   };
+  let moduleCallback: (() => void) | undefined;
   const api = {
-    load: (_name: string, options: gapi.LoadConfig) => {
-      moduleRequested.resolve(options);
-    },
+    load: vi.fn<(name: string, options: gapi.LoadConfig) => void>(
+      (_name, options) => {
+        vi.stubGlobal("google", { ...window.google, picker });
+        options.callback();
+      },
+    ),
   };
 
   vi.stubGlobal("gapi", loaded ? api : undefined);
@@ -159,12 +169,8 @@ export function installGoogleSdk(
   const append = document.head.append.bind(document.head);
   vi.spyOn(document.head, "append").mockImplementation((...nodes) => {
     for (const node of nodes) {
-      if (
-        node instanceof HTMLScriptElement &&
-        [GOOGLE_API_SCRIPT, GOOGLE_IDENTITY_SCRIPT].includes(node.src)
-      ) {
+      if (node instanceof HTMLScriptElement && googleScripts.has(node.src)) {
         // Keep browser script nodes/listeners, without fetching Google code.
-        // Only the gapi script and Picker module have completion controls.
         scriptRequests.push(node.src);
         node.type = "application/json";
       }
@@ -177,30 +183,56 @@ export function installGoogleSdk(
     accessTokens,
     scriptRequests,
     initTokenClient,
-    script: async () => {
-      return await waitFor(() => {
-        const script = document.head.querySelector<HTMLScriptElement>(
-          `script[src="${GOOGLE_API_SCRIPT}"]`,
-        );
-        if (!script) {
-          throw new Error("Expected the Google API SDK script request");
+    finishScripts(
+      failure?:
+        | "Picker script"
+        | "Identity script"
+        | "module download"
+        | "incomplete module",
+    ) {
+      if (failure === "module download") {
+        // gapi remembers the request even when the browser fails to fetch it.
+        // Only running the requested script can complete that callback.
+        api.load.mockImplementation((_name, options) => {
+          if (moduleCallback) {
+            return;
+          }
+          moduleCallback = options.callback;
+          const script = document.createElement("script");
+          script.src = PICKER_MODULE_SCRIPT;
+          document.head.append(script);
+          queueMicrotask(() => {
+            fireEvent.error(script);
+            script.remove();
+          });
+        });
+      } else if (failure === "incomplete module") {
+        api.load.mockImplementationOnce((_name, options) => {
+          vi.stubGlobal("google", { ...window.google, picker: {} });
+          options.callback();
+        });
+      }
+      const scripts =
+        document.head.querySelectorAll<HTMLScriptElement>("script[src]");
+      for (const script of scripts) {
+        const name = googleScripts.get(script.src);
+        if (!name) {
+          continue;
         }
-        return script;
-      });
-    },
-    loadApi: (script: HTMLScriptElement) => {
-      vi.stubGlobal("gapi", api);
-      fireEvent.load(script);
-    },
-    failApi: (script: HTMLScriptElement) => {
-      fireEvent.error(script);
-    },
-    pickerModule: async () => {
-      const options = await moduleRequested.promise;
-      return () => {
-        vi.stubGlobal("google", { accounts, picker });
-        options.callback();
-      };
+        if (name === failure) {
+          fireEvent.error(script);
+          continue;
+        }
+        if (name === "module download") {
+          vi.stubGlobal("google", { ...window.google, picker });
+          moduleCallback?.();
+        } else if (name === "Picker script") {
+          vi.stubGlobal("gapi", api);
+        } else {
+          vi.stubGlobal("google", { ...window.google, accounts });
+        }
+        fireEvent.load(script);
+      }
     },
     selectAfterDisposal: () => {
       if (!pickerCallback) {
