@@ -28,6 +28,10 @@ internal fun ElicitationActionCard(
     }
     val state = model.activeCard(request)
     val entry = state.entry
+    if (state.isUnavailable) {
+        ConversationUnavailableActionCard(modifier)
+        return
+    }
     val memberState = state.memberConfirmation
     val payload =
         when (memberState) {
@@ -65,7 +69,7 @@ internal fun ElicitationActionCard(
             cards,
             request,
             busy = entry == FollowupState.Sending || state.editor != null,
-            enabled = state.editor == null && entry.canSend,
+            enabled = state.editor == null && entry.canSend && !state.isCheckingStatus,
         )
 
     val schema = payload.schema
@@ -88,8 +92,14 @@ internal fun ElicitationActionCard(
         payload.source?.let { ConversationActionText(it) }
         payload.toolContext?.let { ConversationActionText(it) }
         ConversationActionText(payload.message)
-        val actionsEnabled = state.editor == null && entry.canSend
-        if (!entry.isReceipt && !showSavedDecision && choice != null) {
+        val actionsEnabled = state.editor == null && entry.canSend && !state.isCheckingStatus
+        val questionLabels =
+            ChatQuestionAnswerLabels(
+                yes = stringResource(R.string.elicitation_yes),
+                no = stringResource(R.string.elicitation_no),
+                skipped = stringResource(R.string.elicitation_skipped),
+            )
+        if (!entry.isReceipt && !state.isCheckingStatus && !showSavedDecision && choice != null) {
             ElicitationActionField(
                 key = choice.key,
                 field = choice.value,
@@ -112,66 +122,84 @@ internal fun ElicitationActionCard(
             !entry.isReceipt &&
                 if (showSavedDecision) notifyPending
                 else submitPending || declinePending || cancelPending
-        if (!inlinePendingButtonShown) ElicitationStatus(entry)
-        if (!entry.isReceipt) {
-            val submittingLabel = stringResource(R.string.elicitation_submitting)
-            if (savedDecision != null) {
-                val notifyLabel =
-                    stringResource(
-                        if (savedDecision.callback.refused) R.string.elicitation_notify_refusal
-                        else R.string.elicitation_notify_approval,
-                    )
-                ConversationActionButtons {
-                    OkouActionButton(
-                        label = if (notifyPending) submittingLabel else notifyLabel,
-                        onClick = { model.notifySavedDecision(request) },
-                        modifier = Modifier.focusRequester(focus.requester),
-                        enabled = actionsEnabled,
-                        layoutLabels = listOf(notifyLabel, submittingLabel),
-                        pending = notifyPending,
-                    )
+        if (state.isCheckingStatus) {
+            ConversationActionSkeleton(
+                readScope = request.receiptKey,
+                testTag = "elicitation-action-loading",
+                topPadding = 8.dp,
+            )
+        } else {
+            if (!inlinePendingButtonShown) {
+                if (
+                    entry == FollowupState.Idle &&
+                        state.readStatus == ElicitationReadStatus.LoadFailed
+                ) {
+                    ConversationActionNote(ActionStatusNote(R.string.options_action_read_failed))
+                } else {
+                    ElicitationStatus(entry)
                 }
-            } else {
-                val primaryLabel =
-                    stringResource(
-                        if (opensSheet) R.string.elicitation_answer
-                        else R.string.elicitation_submit,
-                    )
-                val declineLabel =
-                    stringResource(
-                        if (form) R.string.elicitation_decline_answer
-                        else R.string.elicitation_decline,
-                    )
-                val cancelLabel = stringResource(R.string.elicitation_cancel_request)
-                ConversationActionButtons {
-                    OkouActionButton(
-                        label = if (submitPending) submittingLabel else primaryLabel,
-                        onClick = {
-                            if (opensSheet) focus.open(ConversationCardOverlay.Form(request))
-                            else model.submit(request)
-                        },
-                        modifier = Modifier.focusRequester(focus.requester),
-                        enabled = actionsEnabled && (choice == null || answer.isNotEmpty()),
-                        layoutLabels =
-                            if (opensSheet) emptyList() else listOf(primaryLabel, submittingLabel),
-                        pending = submitPending,
-                    )
-                    OkouActionButton(
-                        label = if (declinePending) submittingLabel else declineLabel,
-                        onClick = { model.decline(request) },
-                        enabled = actionsEnabled,
-                        treatment = OkouActionTreatment.Outline,
-                        layoutLabels = listOf(declineLabel, submittingLabel),
-                        pending = declinePending,
-                    )
-                    OkouActionButton(
-                        label = if (cancelPending) submittingLabel else cancelLabel,
-                        onClick = { model.cancelRequest(request) },
-                        enabled = actionsEnabled,
-                        treatment = OkouActionTreatment.Text,
-                        layoutLabels = listOf(cancelLabel, submittingLabel),
-                        pending = cancelPending,
-                    )
+            }
+            if (!entry.isReceipt) {
+                val submittingLabel = stringResource(R.string.elicitation_submitting)
+                if (savedDecision != null) {
+                    val notifyLabel =
+                        stringResource(
+                            if (savedDecision.callback.refused) R.string.elicitation_notify_refusal
+                            else R.string.elicitation_notify_approval,
+                        )
+                    ConversationActionButtons {
+                        OkouActionButton(
+                            label = if (notifyPending) submittingLabel else notifyLabel,
+                            onClick = { model.notifySavedDecision(request) },
+                            modifier = Modifier.focusRequester(focus.requester),
+                            enabled = actionsEnabled,
+                            layoutLabels = listOf(notifyLabel, submittingLabel),
+                            pending = notifyPending,
+                        )
+                    }
+                } else {
+                    val primaryLabel =
+                        stringResource(
+                            if (opensSheet) R.string.elicitation_answer
+                            else R.string.elicitation_submit,
+                        )
+                    val declineLabel =
+                        stringResource(
+                            if (form) R.string.elicitation_decline_answer
+                            else R.string.elicitation_decline,
+                        )
+                    val cancelLabel = stringResource(R.string.elicitation_cancel_request)
+                    ConversationActionButtons {
+                        OkouActionButton(
+                            label = if (submitPending) submittingLabel else primaryLabel,
+                            onClick = {
+                                if (opensSheet) focus.open(ConversationCardOverlay.Form(request))
+                                else model.submit(request, labels = questionLabels)
+                            },
+                            modifier = Modifier.focusRequester(focus.requester),
+                            enabled = actionsEnabled && (choice == null || answer.isNotEmpty()),
+                            layoutLabels =
+                                if (opensSheet) emptyList()
+                                else listOf(primaryLabel, submittingLabel),
+                            pending = submitPending,
+                        )
+                        OkouActionButton(
+                            label = if (declinePending) submittingLabel else declineLabel,
+                            onClick = { model.decline(request, labels = questionLabels) },
+                            enabled = actionsEnabled,
+                            treatment = OkouActionTreatment.Outline,
+                            layoutLabels = listOf(declineLabel, submittingLabel),
+                            pending = declinePending,
+                        )
+                        OkouActionButton(
+                            label = if (cancelPending) submittingLabel else cancelLabel,
+                            onClick = { model.cancelRequest(request) },
+                            enabled = actionsEnabled,
+                            treatment = OkouActionTreatment.Text,
+                            layoutLabels = listOf(cancelLabel, submittingLabel),
+                            pending = cancelPending,
+                        )
+                    }
                 }
             }
         }

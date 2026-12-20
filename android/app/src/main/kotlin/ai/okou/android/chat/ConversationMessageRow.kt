@@ -730,6 +730,13 @@ private fun MessageBody(
                                 block.title ?: stringResource(R.string.history_reference),
                                 color = mutedForeground,
                             )
+                        HistoryBlockKind.QuestionAnswer ->
+                            UserQuestionAnswerBlock(
+                                answer = checkNotNull(block.questionAnswer),
+                                bodyStyle = style,
+                                foreground = foreground,
+                                mutedForeground = mutedForeground,
+                            )
                         HistoryBlockKind.Voice -> VoiceMessagePlayer(block.voiceClipIds)
                         HistoryBlockKind.Attachment -> Unit
                         HistoryBlockKind.Error ->
@@ -857,6 +864,15 @@ internal fun UserMessageBlocks(
                 )
                 index = next
             }
+            block.kind == HistoryBlockKind.QuestionAnswer -> {
+                UserQuestionAnswerBlock(
+                    answer = checkNotNull(block.questionAnswer),
+                    bodyStyle = style,
+                    foreground = foreground,
+                    mutedForeground = mutedForeground,
+                )
+                index += 1
+            }
             block.isInlineUserContent() -> {
                 val run = mutableListOf(block)
                 var next = index + 1
@@ -975,6 +991,32 @@ private fun UserFeedbackGroup(
 
 private fun HistoryFeedback.mayRenderMath(): Boolean =
     source !is HistoryFeedbackSource.Suggestion && displayQuote.mayContainMarkdownMath()
+
+@Composable
+private fun UserQuestionAnswerBlock(
+    answer: HistoryQuestionAnswer,
+    bodyStyle: TextStyle,
+    foreground: Color,
+    mutedForeground: Color,
+) {
+    val questionStyle = MaterialTheme.typography.bodySmall
+    val answerStyle = bodyStyle.copy(fontWeight = FontWeight.Medium)
+    Column(
+        modifier = Modifier.testTag("user_question_answer"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        for (item in answer.items) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(item.question, style = questionStyle, color = mutedForeground)
+                Text(
+                    item.answers.joinToString("\n"),
+                    style = answerStyle,
+                    color = foreground,
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {

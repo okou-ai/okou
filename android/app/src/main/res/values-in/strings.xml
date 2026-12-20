@@ -84,6 +84,9 @@
     <string name="elicitation_load_failed">Tidak dapat memuat permintaan ini.</string>
     <string name="elicitation_notify_approval">Kirim persetujuan tersimpan ke obrolan</string>
     <string name="elicitation_notify_refusal">Kirim penolakan tersimpan ke obrolan</string>
+    <string name="elicitation_yes">Ya</string>
+    <string name="elicitation_no">Tidak</string>
+    <string name="elicitation_skipped">Dilewati</string>
     <string name="authenticated_web_open_in_browser">Buka di browser</string>
     <string name="authenticated_web_loading">Memuat halaman…</string>
     <string name="authenticated_web_load_failed">Tidak dapat memuat halaman.</string>

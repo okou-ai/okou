@@ -177,7 +177,8 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
                         HistoryBlockKind.Attachment,
                         HistoryBlockKind.Reference,
                         HistoryBlockKind.Feedback -> true
-                        HistoryBlockKind.Text -> it.text.isNotBlank()
+                        HistoryBlockKind.Text,
+                        HistoryBlockKind.QuestionAnswer -> it.text.isNotBlank()
                         else -> false
                     }
                 }

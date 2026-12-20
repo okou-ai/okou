@@ -304,15 +304,3 @@ internal constructor(
         entries.update { it - evicted }
     }
 }
-
-private fun TextDisposition.toFollowupState(): FollowupState =
-    when (this) {
-        TextDisposition.Rejected -> FollowupState.Rejected
-        TextDisposition.Revoked -> FollowupState.Revoked
-        TextDisposition.Accepted,
-        TextDisposition.Queued,
-        TextDisposition.Consumed,
-        TextDisposition.Completed,
-        TextDisposition.Failed,
-        TextDisposition.Cancelled -> FollowupState.Sent
-    }

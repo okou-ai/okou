@@ -86,6 +86,9 @@
     <string name="elicitation_load_failed">Não foi possível carregar esta solicitação.</string>
     <string name="elicitation_notify_approval">Enviar a aprovação salva ao chat</string>
     <string name="elicitation_notify_refusal">Enviar a recusa salva ao chat</string>
+    <string name="elicitation_yes">Sim</string>
+    <string name="elicitation_no">Não</string>
+    <string name="elicitation_skipped">Ignorada</string>
     <string name="authenticated_web_open_in_browser">Abrir no navegador</string>
     <string name="authenticated_web_loading">Carregando página…</string>
     <string name="authenticated_web_load_failed">Não foi possível carregar a página.</string>

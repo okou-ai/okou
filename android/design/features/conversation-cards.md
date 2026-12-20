@@ -247,6 +247,19 @@ re-submitting. Otherwise (and for loaded member confirmation forms):
   answer` refuses; `Cancel request` dismisses without answering; neither sends
   field values). Show `Response submitted`, `Follow-up rejected`, or
   `Follow-up revoked` on settlement; failed writes preserve drafts for retry.
+- **Non-member input-status reconciliation & structured Q&A receipts:**
+  Unanswered non-member cards query
+  `GET /api/chat-threads/{threadId}/inputs/{eventId}/status` on activation and
+  realtime resync (showing the `250ms` skeleton while loading, resolving `404`
+  to `Action unavailable`, settling recorded dispositions, and surfacing a
+  non-error supporting note while keeping controls usable on transient read
+  failures; member confirmation cards keep zero reads on mount). Accepting or
+  declining an eligible chat question (non-member with fields, excluding Google
+  Workspace `decision` / `approval_choice` approvals) sends the compatible
+  two-part `Okou question answer v1:` (`additional_info` + plain-text fallback)
+  user message, and history renders verified `Okou question answer v1:` bubbles
+  as muted question labels over medium-weight answers inside the user bubble
+  (preserving selection, copy, Find, and Share fidelity).
 
 ## Options preview and confirmation
 
@@ -340,9 +353,10 @@ in chat before sending.`), and a primary filled `Choose file` button:
 - Verify Cloud Browser preview statuses/aspect ratio, Remote device unified Mac
   vs. per-service grants, builtin and custom connector auth modes & exclusive
   overlay locking, firewall batch review, banking selection/revocation, Cloud
-  Browser input color/file/secure fields, MCP inline vs. sheet forms and native
-  member confirmation (preview-before-load, reverification, saved decision
-  recovery), Options switcher/preview/`{{variable}}`
+  Browser input color/file/secure fields, MCP inline vs. sheet forms,
+  non-member input-status reconciliation, structured `Okou question answer v1:`
+  Q&A user bubbles, and native member confirmation (preview-before-load,
+  reverification, saved decision recovery), Options switcher/preview/`{{variable}}`
   highlighting/prefill/reconciliation, Gmail attachment picker recognition, link
   non-interference, composer picker launch, and disabled states, Codex
   idempotent reset, and Link Wallet consent continuation.
