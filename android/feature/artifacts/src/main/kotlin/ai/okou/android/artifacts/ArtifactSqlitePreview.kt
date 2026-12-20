@@ -492,8 +492,7 @@ private fun SqliteTableDetailContent(
     val restoreFindFocus = find.pendingRestoreTriggerFocus && !find.isOpen
     LaunchedWhenInteractive(restoreFindFocus, find.canFind) {
         if (restoreFindFocus) {
-            val restored =
-                if (find.canFind) findFocus.requestFocus() else backFocus.requestFocus()
+            val restored = if (find.canFind) findFocus.requestFocus() else backFocus.requestFocus()
             if (restored) find.consumeRestoreTriggerFocus()
         }
     }
@@ -705,9 +704,7 @@ private fun SqliteFullScreenTableBody(
     val activeHighlightQuery =
         if (activeFind != null && displayState.query == filterQuery) filterQuery else ""
     val emptyFilter =
-        filterQuery.isNotBlank() &&
-            displayState.query == filterQuery &&
-            displayedRows.isEmpty()
+        filterQuery.isNotBlank() && displayState.query == filterQuery && displayedRows.isEmpty()
 
     Column(modifier) {
         if (page.truncatedRows || page.truncatedColumns) {
@@ -727,8 +724,7 @@ private fun SqliteFullScreenTableBody(
                 structuredTableColumnWidths(
                     rows = textRows,
                     available = maxWidth,
-                    headerExtraWidth =
-                        if (hasSortableRows) TableHeaderSortIndicatorWidth else 0.dp,
+                    headerExtraWidth = if (hasSortableRows) TableHeaderSortIndicatorWidth else 0.dp,
                 )
             val contentWidth = widths.fold(0.dp, Dp::plus)
             val tableWidth = maxOf(contentWidth, maxWidth)
@@ -846,25 +842,21 @@ private fun SqliteFullScreenTableBody(
                     }
                 }
                 if (emptyFilter) {
-                    DisableSelection {
-                        Text(
-                            text = stringResource(R.string.artifact_find_no_matching_rows),
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 20.dp)
-                                    .then(
-                                        if (interactive) {
-                                            Modifier.semantics {
-                                                liveRegion = LiveRegionMode.Polite
-                                            }
-                                        } else Modifier,
-                                    )
-                                    .testTag("artifact_sqlite_empty_filter"),
-                            style = bodyStyle,
-                            color = colors.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.artifact_find_no_matching_rows),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 20.dp)
+                                .then(
+                                    if (interactive) {
+                                        Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    } else Modifier,
+                                )
+                                .testTag("artifact_sqlite_empty_filter"),
+                        style = bodyStyle,
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }

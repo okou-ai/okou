@@ -69,8 +69,7 @@ sealed interface TableNumber : Comparable<TableNumber> {
     data class DoubleValue(val value: Double) : TableNumber {
         override fun compareTo(other: TableNumber): Int =
             when (other) {
-                is IntValue ->
-                    BigDecimal.valueOf(value).compareTo(BigDecimal.valueOf(other.value))
+                is IntValue -> BigDecimal.valueOf(value).compareTo(BigDecimal.valueOf(other.value))
                 is DoubleValue -> value.compareTo(other.value)
             }
     }
@@ -217,14 +216,15 @@ fun filterAndSortSqliteRows(
     val count = minOf(rows.size, formattedDataRows.size)
     if (count == 0) return emptyList()
     val hasQuery = query.isNotBlank()
-    val matched = buildList(count) {
-        for (index in 0 until count) {
-            val formatted = formattedDataRows[index]
-            if (!hasQuery || formatted.any { it.contains(query, ignoreCase = true) }) {
-                add(SqliteDisplayedRow(index, rows[index], formatted))
+    val matched =
+        buildList(count) {
+            for (index in 0 until count) {
+                val formatted = formattedDataRows[index]
+                if (!hasQuery || formatted.any { it.contains(query, ignoreCase = true) }) {
+                    add(SqliteDisplayedRow(index, rows[index], formatted))
+                }
             }
         }
-    }
     if (sort == null || matched.size <= 1 || sort.columnIndex < 0) return matched
     val col = sort.columnIndex
     return matched
