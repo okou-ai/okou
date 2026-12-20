@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,7 +40,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -88,9 +86,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.text.NumberFormat
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun sqliteDatabaseSummaryText(index: SqliteDatabaseIndex): String {
@@ -620,12 +616,6 @@ private fun SqliteTableDetailContent(
     }
 }
 
-private data class SqliteTableDisplayState(
-    val query: String,
-    val sort: TableSortState?,
-    val rows: List<SqliteDisplayedRow>,
-)
-
 @Composable
 private fun SqliteFullScreenTableBody(
     page: SqliteTablePage,
@@ -643,64 +633,29 @@ private fun SqliteFullScreenTableBody(
     val nullStyle = bodyStyle.copy(fontStyle = FontStyle.Italic)
     val numberStyle = bodyStyle.copy(fontFeatureSettings = "tnum")
 
-    val totalDataRows = page.rows.size
-    val hasSortableRows = totalDataRows > 1
+    val hasSortableRows = page.rows.size > 1
     val formattedDataRows = remember(textRows) { textRows.drop(1) }
     val allDisplayedRows =
         remember(page, formattedDataRows) {
             filterAndSortSqliteRows(page.rows, formattedDataRows, "", null)
         }
-    val activeFind = find.takeIf { it.isOpen }
-    val filterQuery = activeFind?.debouncedQuery.orEmpty()
-    var sortState by remember(page) { mutableStateOf<TableSortState?>(null) }
-    var displayState by
-        remember(page, allDisplayedRows) {
-            mutableStateOf(SqliteTableDisplayState("", null, allDisplayedRows))
+    val display =
+        rememberTableDisplayState(
+            tableKey = page,
+            allRows = allDisplayedRows,
+            find = find,
+        ) { query, sort ->
+            filterAndSortSqliteRows(page.rows, formattedDataRows, query, sort)
         }
-    LaunchedEffect(
-        page,
-        formattedDataRows,
-        allDisplayedRows,
-        activeFind,
-        filterQuery,
-        sortState,
-        totalDataRows,
-    ) {
-        val hasQuery = activeFind != null && filterQuery.isNotBlank()
-        if (!hasQuery && sortState == null) {
-            displayState = SqliteTableDisplayState("", null, allDisplayedRows)
-            activeFind?.updateStatus(PreviewFindStatus.Idle)
-            return@LaunchedEffect
-        }
-        val effectiveQuery = if (hasQuery) filterQuery else ""
-        val processed =
-            withContext(Dispatchers.Default) {
-                filterAndSortSqliteRows(page.rows, formattedDataRows, effectiveQuery, sortState)
-            }
-        displayState = SqliteTableDisplayState(effectiveQuery, sortState, processed)
-        if (hasQuery) {
-            activeFind.updateStatus(
-                PreviewFindStatus.Filtered(matched = processed.size, total = totalDataRows),
-            )
-        } else {
-            activeFind?.updateStatus(PreviewFindStatus.Idle)
-        }
-    }
     var lastTransformKey by
         remember(page) { mutableStateOf<Pair<String, TableSortState?>>("" to null) }
-    val currentTransformKey = displayState.query to displayState.sort
+    val currentTransformKey = display.appliedQuery to display.appliedSort
     LaunchedEffect(currentTransformKey) {
         if (lastTransformKey != currentTransformKey) {
             lastTransformKey = currentTransformKey
             verticalScroll.scrollToItem(0)
         }
     }
-
-    val displayedRows = displayState.rows
-    val activeHighlightQuery =
-        if (activeFind != null && displayState.query == filterQuery) filterQuery else ""
-    val emptyFilter =
-        filterQuery.isNotBlank() && displayState.query == filterQuery && displayedRows.isEmpty()
 
     Column(modifier) {
         if (page.truncatedRows || page.truncatedColumns) {
@@ -724,7 +679,8 @@ private fun SqliteFullScreenTableBody(
                 )
             val contentWidth = widths.fold(0.dp, Dp::plus)
             val tableWidth = maxOf(contentWidth, maxWidth)
-            val gridModifier = if (emptyFilter) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
+            val gridModifier =
+                if (display.emptyFilter) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
             Column(Modifier.fillMaxSize()) {
                 SelectionContainer(gridModifier) {
                     Column(
@@ -732,39 +688,28 @@ private fun SqliteFullScreenTableBody(
                             .horizontalScroll(horizontalScroll)
                             .testTag("artifact_sqlite_table_grid"),
                     ) {
-                        DisableSelection {
-                            Row(
-                                Modifier.width(tableWidth)
-                                    .height(IntrinsicSize.Min)
-                                    .background(colors.surfaceContainerHigh)
-                                    .testTag("artifact_sqlite_table_header"),
-                            ) {
-                                for ((columnIndex, column) in page.columns.withIndex()) {
-                                    TableColumnHeaderCell(
-                                        title = column.name,
-                                        width = widths[columnIndex],
-                                        sortDirection = sortState.directionFor(columnIndex),
-                                        hasSortableRows = hasSortableRows,
-                                        interactive = interactive,
-                                        style = headerStyle,
-                                        onToggleSort = {
-                                            sortState = sortState.toggleColumn(columnIndex)
-                                        },
-                                        testTag = "artifact_sqlite_header_$columnIndex",
-                                    )
-                                }
-                            }
-                        }
+                        TableHeaderRow(
+                            titles = textRows.first(),
+                            widths = widths,
+                            sortState = display.sortState,
+                            hasSortableRows = hasSortableRows,
+                            interactive = interactive,
+                            style = headerStyle,
+                            onToggleColumn = display.onToggleColumn,
+                            rowTag = "artifact_sqlite_table_header",
+                            cellTagPrefix = "artifact_sqlite_header_",
+                            modifier = Modifier.width(tableWidth),
+                        )
                         HorizontalDivider(
                             Modifier.width(tableWidth),
                             color = colors.outlineVariant,
                         )
-                        if (!emptyFilter) {
+                        if (!display.emptyFilter) {
                             LazyColumn(
                                 modifier = Modifier.width(tableWidth).weight(1f),
                                 state = verticalScroll,
                             ) {
-                                itemsIndexed(displayedRows) { rowIndex, row ->
+                                itemsIndexed(display.rows) { rowIndex, row ->
                                     if (rowIndex != 0) {
                                         HorizontalDivider(
                                             Modifier.width(tableWidth),
@@ -779,11 +724,6 @@ private fun SqliteFullScreenTableBody(
                                             ),
                                     ) {
                                         for ((columnIndex, cell) in row.cells.withIndex()) {
-                                            val cellModifier =
-                                                Modifier.width(widths[columnIndex])
-                                                    .padding(StructuredTableCellPadding)
-                                            val cellText =
-                                                row.formattedCells.getOrElse(columnIndex) { "" }
                                             val cellColor =
                                                 when (cell) {
                                                     SqliteCellValue.Null,
@@ -799,35 +739,15 @@ private fun SqliteFullScreenTableBody(
                                                     is SqliteCellValue.Blob,
                                                     is SqliteCellValue.Text -> bodyStyle
                                                 }
-                                            if (activeHighlightQuery.isBlank()) {
-                                                Text(
-                                                    text = cellText,
-                                                    modifier = cellModifier,
-                                                    style = cellStyle,
-                                                    color = cellColor,
-                                                )
-                                            } else {
-                                                val highlightedCell =
-                                                    remember(
-                                                        cellText,
-                                                        activeHighlightQuery,
-                                                        colors.secondaryContainer,
-                                                        colors.onSecondaryContainer,
-                                                    ) {
-                                                        highlightInlineMatches(
-                                                            cellText,
-                                                            activeHighlightQuery,
-                                                            colors.secondaryContainer,
-                                                            colors.onSecondaryContainer,
-                                                        )
-                                                    }
-                                                Text(
-                                                    text = highlightedCell,
-                                                    modifier = cellModifier,
-                                                    style = cellStyle,
-                                                    color = cellColor,
-                                                )
-                                            }
+                                            TableCellText(
+                                                text = row.formattedCells[columnIndex],
+                                                highlightQuery = display.activeHighlightQuery,
+                                                style = cellStyle,
+                                                color = cellColor,
+                                                modifier =
+                                                    Modifier.width(widths[columnIndex])
+                                                        .padding(StructuredTableCellPadding),
+                                            )
                                         }
                                     }
                                 }
@@ -835,7 +755,7 @@ private fun SqliteFullScreenTableBody(
                         }
                     }
                 }
-                if (emptyFilter) {
+                if (display.emptyFilter) {
                     Text(
                         text = stringResource(R.string.artifact_find_no_matching_rows),
                         modifier =

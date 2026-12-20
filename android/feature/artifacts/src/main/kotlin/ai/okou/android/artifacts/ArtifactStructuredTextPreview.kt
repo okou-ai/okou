@@ -15,11 +15,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -119,12 +117,6 @@ fun ArtifactStructuredTextPreview(
     }
 }
 
-private data class TableDisplayState(
-    val query: String,
-    val sort: TableSortState?,
-    val rows: List<List<String>>,
-)
-
 private data class CodeTextFindState(val query: String, val matches: TextFindMatches)
 
 @Composable
@@ -146,35 +138,26 @@ private fun ArtifactTablePreview(
         enabled = active && find != null && totalDataRows > 0,
         mode = PreviewFindMode.FilterRows,
     )
-    val activeFind = find?.takeIf { active && it.isOpen }
-    val filterQuery = activeFind?.debouncedQuery.orEmpty()
     val allDataRows = remember(rows) { rows.drop(1) }
-    var sortState by remember(rows) { mutableStateOf<TableSortState?>(null) }
-    var displayState by remember(rows) { mutableStateOf(TableDisplayState("", null, allDataRows)) }
-    LaunchedEffect(rows, allDataRows, activeFind, filterQuery, sortState, totalDataRows) {
-        val hasQuery = activeFind != null && filterQuery.isNotBlank()
-        if (!hasQuery && sortState == null) {
-            displayState = TableDisplayState("", null, allDataRows)
-            activeFind?.updateStatus(PreviewFindStatus.Idle)
-            return@LaunchedEffect
-        }
-        val effectiveQuery = if (hasQuery) filterQuery else ""
-        val processed =
-            withContext(Dispatchers.Default) {
-                filterAndSortCsvTableRows(rows, effectiveQuery, sortState)
+    val numericCells =
+        remember(allDataRows) {
+            buildSet {
+                for (row in allDataRows) {
+                    for (cell in row) {
+                        if (isNumericTableCell(cell)) add(cell)
+                    }
+                }
             }
-        displayState = TableDisplayState(effectiveQuery, sortState, processed)
-        if (hasQuery) {
-            activeFind.updateStatus(
-                PreviewFindStatus.Filtered(matched = processed.size, total = totalDataRows),
-            )
-        } else {
-            activeFind?.updateStatus(PreviewFindStatus.Idle)
         }
-    }
-    val displayedDataRows = displayState.rows
-    val activeHighlightQuery =
-        if (activeFind != null && displayState.query == filterQuery) filterQuery else ""
+    val display =
+        rememberTableDisplayState(
+            tableKey = rows,
+            allRows = allDataRows,
+            find = find,
+            active = active,
+        ) { query, sort ->
+            filterAndSortCsvTableRows(rows, query, sort)
+        }
     val copy =
         rememberStructuredCopyAction(
             text = { table.toClipboardTsv() },
@@ -191,11 +174,6 @@ private fun ArtifactTablePreview(
                 headerExtraWidth = if (hasSortableRows) TableHeaderSortIndicatorWidth else 0.dp,
             )
         val gridWidth = widths.fold(0.dp, Dp::plus)
-        val headerRow = rows.first()
-        val emptyFilter =
-            filterQuery.isNotBlank() &&
-                displayState.query == filterQuery &&
-                displayedDataRows.isEmpty()
         Surface(
             modifier = Modifier.width(minOf(gridWidth, maxWidth)).testTag("artifact_csv_table"),
             shape = RoundedCornerShape(12.dp),
@@ -219,66 +197,37 @@ private fun ArtifactTablePreview(
                     val bodyStyle = MaterialTheme.typography.bodyMedium
                     val numberStyle = bodyStyle.copy(fontFeatureSettings = "tnum")
                     val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
-                    DisableSelection {
-                        Row(
-                            Modifier.height(IntrinsicSize.Min)
-                                .background(colors.surfaceContainerHigh)
-                                .testTag("artifact_csv_table_header"),
-                        ) {
-                            for ((column, value) in headerRow.withIndex()) {
-                                TableColumnHeaderCell(
-                                    title = value,
-                                    width = widths[column],
-                                    sortDirection = sortState.directionFor(column),
-                                    hasSortableRows = hasSortableRows,
-                                    interactive = interactiveActive,
-                                    style = headerStyle,
-                                    onToggleSort = { sortState = sortState.toggleColumn(column) },
-                                    testTag = "artifact_csv_header_$column",
-                                )
-                            }
-                        }
-                    }
-                    for ((dataIndex, row) in displayedDataRows.withIndex()) {
+                    TableHeaderRow(
+                        titles = rows.first(),
+                        widths = widths,
+                        sortState = display.sortState,
+                        hasSortableRows = hasSortableRows,
+                        interactive = interactiveActive,
+                        style = headerStyle,
+                        onToggleColumn = display.onToggleColumn,
+                        rowTag = "artifact_csv_table_header",
+                        cellTagPrefix = "artifact_csv_header_",
+                    )
+                    for ((dataIndex, row) in display.rows.withIndex()) {
                         HorizontalDivider(color = colors.outlineVariant)
                         Row(
                             if (dataIndex % 2 == 1) Modifier.background(colors.surfaceContainerLow)
                             else Modifier,
                         ) {
                             for ((column, value) in row.withIndex()) {
-                                val cellModifier =
-                                    Modifier.width(widths[column])
-                                        .padding(StructuredTableCellPadding)
-                                val cellStyle =
-                                    if (isNumericTableCell(value)) numberStyle else bodyStyle
-                                if (activeHighlightQuery.isBlank()) {
-                                    Text(text = value, modifier = cellModifier, style = cellStyle)
-                                } else {
-                                    val highlightedCell =
-                                        remember(
-                                            value,
-                                            activeHighlightQuery,
-                                            colors.secondaryContainer,
-                                            colors.onSecondaryContainer,
-                                        ) {
-                                            highlightInlineMatches(
-                                                value,
-                                                activeHighlightQuery,
-                                                colors.secondaryContainer,
-                                                colors.onSecondaryContainer,
-                                            )
-                                        }
-                                    Text(
-                                        text = highlightedCell,
-                                        modifier = cellModifier,
-                                        style = cellStyle,
-                                    )
-                                }
+                                TableCellText(
+                                    text = value,
+                                    highlightQuery = display.activeHighlightQuery,
+                                    style = if (value in numericCells) numberStyle else bodyStyle,
+                                    modifier =
+                                        Modifier.width(widths[column])
+                                            .padding(StructuredTableCellPadding),
+                                )
                             }
                         }
                     }
                 }
-                if (emptyFilter) {
+                if (display.emptyFilter) {
                     HorizontalDivider(color = colors.outlineVariant)
                     DisableSelection {
                         Text(

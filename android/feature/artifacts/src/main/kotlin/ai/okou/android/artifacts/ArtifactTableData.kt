@@ -3,21 +3,32 @@ package ai.okou.android.artifacts
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.updateFocusOutline
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -29,11 +40,15 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.math.BigDecimal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val MAX_TABLE_NUMBER_CHARS = 64
+private val StrictTableNumberPattern =
+    Regex("""[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?""")
 
-internal val TableSortIconWidth = 16.dp
-internal val TableSortIconGap = 4.dp
+private val TableSortIconWidth = 16.dp
+private val TableSortIconGap = 4.dp
 internal val TableHeaderSortIndicatorWidth = TableSortIconWidth + TableSortIconGap
 private val TableHeaderMinHeight = 48.dp
 
@@ -42,21 +57,15 @@ enum class TableSortDirection {
     Descending,
 }
 
-data class TableSortState(val columnIndex: Int, val direction: TableSortDirection) {
-    fun toggle(column: Int): TableSortState? =
-        when {
-            columnIndex != column -> TableSortState(column, TableSortDirection.Ascending)
-            direction == TableSortDirection.Ascending ->
-                TableSortState(column, TableSortDirection.Descending)
-            else -> null
-        }
-}
+data class TableSortState(val columnIndex: Int, val direction: TableSortDirection)
 
 fun TableSortState?.toggleColumn(columnIndex: Int): TableSortState? =
-    if (this == null) {
-        TableSortState(columnIndex, TableSortDirection.Ascending)
-    } else {
-        toggle(columnIndex)
+    when {
+        this == null || this.columnIndex != columnIndex ->
+            TableSortState(columnIndex, TableSortDirection.Ascending)
+        direction == TableSortDirection.Ascending ->
+            TableSortState(columnIndex, TableSortDirection.Descending)
+        else -> null
     }
 
 fun TableSortState?.directionFor(columnIndex: Int): TableSortDirection? =
@@ -89,45 +98,9 @@ sealed interface TableNumber : Comparable<TableNumber> {
 fun parseTableNumber(raw: String): TableNumber? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty() || trimmed.length > MAX_TABLE_NUMBER_CHARS) return null
-    var index = 0
-    if (trimmed[index] == '+' || trimmed[index] == '-') {
-        index++
-        if (index >= trimmed.length) return null
-    }
-    var integerDigits = 0
-    while (index < trimmed.length && trimmed[index] in '0'..'9') {
-        integerDigits++
-        index++
-    }
-    var hasDecimalOrExponent = false
-    var fractionDigits = 0
-    if (index < trimmed.length && trimmed[index] == '.') {
-        hasDecimalOrExponent = true
-        index++
-        while (index < trimmed.length && trimmed[index] in '0'..'9') {
-            fractionDigits++
-            index++
-        }
-    }
-    if (integerDigits == 0 && fractionDigits == 0) return null
-    if (index < trimmed.length && (trimmed[index] == 'e' || trimmed[index] == 'E')) {
-        hasDecimalOrExponent = true
-        index++
-        if (index < trimmed.length && (trimmed[index] == '+' || trimmed[index] == '-')) {
-            index++
-        }
-        var exponentDigits = 0
-        while (index < trimmed.length && trimmed[index] in '0'..'9') {
-            exponentDigits++
-            index++
-        }
-        if (exponentDigits == 0) return null
-    }
-    if (index != trimmed.length) return null
-    if (!hasDecimalOrExponent) {
-        val integer = trimmed.toLongOrNull()
-        if (integer != null) return TableNumber.IntValue(integer)
-    }
+    if (!StrictTableNumberPattern.matches(trimmed)) return null
+    val integer = trimmed.toLongOrNull()
+    if (integer != null) return TableNumber.IntValue(integer)
     val parsed = trimmed.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
     return TableNumber.DoubleValue(if (parsed == 0.0) 0.0 else parsed)
 }
@@ -239,8 +212,139 @@ fun filterAndSortSqliteRows(
         .map { it.first }
 }
 
+private data class AppliedTableRows<T>(
+    val query: String,
+    val sort: TableSortState?,
+    val rows: List<T>,
+)
+
+internal data class TableDisplayState<T>(
+    val sortState: TableSortState?,
+    val appliedQuery: String,
+    val appliedSort: TableSortState?,
+    val rows: List<T>,
+    val activeHighlightQuery: String,
+    val emptyFilter: Boolean,
+    val onToggleColumn: (Int) -> Unit,
+)
+
 @Composable
-internal fun TableColumnHeaderCell(
+internal fun <T> rememberTableDisplayState(
+    tableKey: Any,
+    allRows: List<T>,
+    find: PreviewFindController?,
+    active: Boolean = true,
+    transform: (query: String, sort: TableSortState?) -> List<T>,
+): TableDisplayState<T> {
+    val activeFind = find?.takeIf { active && it.isOpen }
+    val filterQuery = activeFind?.debouncedQuery.orEmpty()
+    val totalRows = allRows.size
+    var sortState by remember(tableKey) { mutableStateOf<TableSortState?>(null) }
+    var applied by
+        remember(tableKey, allRows) { mutableStateOf(AppliedTableRows("", null, allRows)) }
+    val latestTransform by rememberUpdatedState(transform)
+
+    LaunchedEffect(tableKey, allRows, activeFind, filterQuery, sortState) {
+        val hasQuery = activeFind != null && filterQuery.isNotBlank()
+        if (!hasQuery && sortState == null) {
+            applied = AppliedTableRows("", null, allRows)
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
+        }
+        val effectiveQuery = if (hasQuery) filterQuery else ""
+        val processed =
+            withContext(Dispatchers.Default) { latestTransform(effectiveQuery, sortState) }
+        applied = AppliedTableRows(effectiveQuery, sortState, processed)
+        if (hasQuery) {
+            activeFind.updateStatus(
+                PreviewFindStatus.Filtered(matched = processed.size, total = totalRows),
+            )
+        } else {
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+        }
+    }
+
+    val activeHighlightQuery =
+        if (activeFind != null && applied.query == filterQuery) filterQuery else ""
+    val emptyFilter =
+        filterQuery.isNotBlank() && applied.query == filterQuery && applied.rows.isEmpty()
+    val onToggleColumn =
+        remember(tableKey) { { column: Int -> sortState = sortState.toggleColumn(column) } }
+
+    return TableDisplayState(
+        sortState = sortState,
+        appliedQuery = applied.query,
+        appliedSort = applied.sort,
+        rows = applied.rows,
+        activeHighlightQuery = activeHighlightQuery,
+        emptyFilter = emptyFilter,
+        onToggleColumn = onToggleColumn,
+    )
+}
+
+@Composable
+internal fun TableCellText(
+    text: String,
+    highlightQuery: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+) {
+    if (highlightQuery.isBlank()) {
+        Text(text = text, modifier = modifier, style = style, color = color)
+    } else {
+        val colors = MaterialTheme.colorScheme
+        val highlighted =
+            remember(text, highlightQuery, colors.secondaryContainer, colors.onSecondaryContainer) {
+                highlightInlineMatches(
+                    text,
+                    highlightQuery,
+                    colors.secondaryContainer,
+                    colors.onSecondaryContainer,
+                )
+            }
+        Text(text = highlighted, modifier = modifier, style = style, color = color)
+    }
+}
+
+@Composable
+internal fun TableHeaderRow(
+    titles: List<String>,
+    widths: List<Dp>,
+    sortState: TableSortState?,
+    hasSortableRows: Boolean,
+    interactive: Boolean,
+    style: TextStyle,
+    onToggleColumn: (Int) -> Unit,
+    rowTag: String,
+    cellTagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    DisableSelection {
+        Row(
+            modifier
+                .height(IntrinsicSize.Min)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .testTag(rowTag),
+        ) {
+            for ((columnIndex, title) in titles.withIndex()) {
+                TableColumnHeaderCell(
+                    title = title,
+                    width = widths[columnIndex],
+                    sortDirection = sortState.directionFor(columnIndex),
+                    hasSortableRows = hasSortableRows,
+                    interactive = interactive,
+                    style = style,
+                    onToggleSort = { onToggleColumn(columnIndex) },
+                    testTag = "$cellTagPrefix$columnIndex",
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableColumnHeaderCell(
     title: String,
     width: Dp,
     sortDirection: TableSortDirection?,
@@ -249,7 +353,6 @@ internal fun TableColumnHeaderCell(
     style: TextStyle,
     onToggleSort: () -> Unit,
     testTag: String,
-    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val clickable = hasSortableRows && interactive
@@ -281,8 +384,7 @@ internal fun TableColumnHeaderCell(
         if (hasSortableRows) Modifier.heightIn(min = TableHeaderMinHeight) else Modifier
     Row(
         modifier =
-            modifier
-                .width(width)
+            Modifier.width(width)
                 .fillMaxHeight()
                 .then(heightModifier)
                 .then(interactionModifier)
