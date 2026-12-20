@@ -57,6 +57,7 @@ fun WorkspaceSearchInput(
     inputTransformation: InputTransformation? = null,
     leadingAction: (@Composable () -> Unit)? = null,
     containerModifier: Modifier = Modifier,
+    onSearchAction: (() -> Unit)? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val style = workspaceSearchTextStyle().copy(color = MaterialTheme.colorScheme.onSurface)
@@ -138,7 +139,7 @@ fun WorkspaceSearchInput(
                 textStyle = style,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                onKeyboardAction = { keyboard?.hide() },
+                onKeyboardAction = { onSearchAction?.invoke() ?: keyboard?.hide() },
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorator = { input ->
                     SearchInputPlaceholderBox(
@@ -165,7 +166,7 @@ fun WorkspaceSearchInput(
         textStyle = style,
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        onKeyboardAction = { keyboard?.hide() },
+        onKeyboardAction = { onSearchAction?.invoke() ?: keyboard?.hide() },
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         decorator = { input ->
             SearchInputDecoration(

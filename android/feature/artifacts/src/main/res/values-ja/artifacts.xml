@@ -93,4 +93,22 @@
     <string name="artifact_table_truncated_of_total">%2$s 中の先頭 %1$s 行を表示しています。</string>
     <string name="artifact_table_truncated_exportable">先頭 %1$s 行を表示しています。すべて見るにはファイルを保存するか開いてください。</string>
     <string name="artifact_table_truncated">先頭 %1$s 行を表示しています。</string>
+    <string name="artifact_find_hint">プレビュー内を検索</string>
+    <string name="artifact_find_filter_files_hint">ファイルを絞り込む</string>
+    <string name="artifact_find_filter_rows_hint">行を絞り込む</string>
+    <string name="artifact_find_close">検索を閉じる</string>
+    <string name="artifact_find_previous">前の一致項目</string>
+    <string name="artifact_find_next">次の一致項目</string>
+    <string name="artifact_find_searching">検索中…</string>
+    <string name="artifact_find_no_matches">一致なし</string>
+    <string name="artifact_find_no_matching_files">一致するファイルがありません</string>
+    <string name="artifact_find_no_matching_rows">一致する行がありません</string>
+    <string name="artifact_find_match_position">%2$s 件中 %1$s 件目</string>
+    <string name="artifact_find_match_position_capped">%2$s 件超のうち %1$s 件目</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="other">%2$d 件中 %1$d 件のファイル</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="other">%2$d 行中 %1$d 行</item>
+    </plurals>
 </resources>

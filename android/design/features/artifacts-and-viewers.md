@@ -47,9 +47,11 @@ sites without an embedded web view.
   [inline text action](conversation.md#inline-text-actions) (`arrow_forward`,
   announcing `View source conversation` + full chat title) jumping to the
   source chat and restoring the exact item on Back.
-- **Toolbar actions (`more_vert`):** Overflow menu exposes authorized actions
-  (`Open with`, `Share file`/`Share image`, `Save file`/`Save image`,
-  `View source conversation`, and link/access actions). Websites place `Open in browser`
+- **Toolbar actions (`more_vert`):** Overflow menu exposes authorized actions:
+  `Find` first whenever the active preview has ready searchable or filterable
+  content ([Find and filter in previews](#find-and-filter-in-previews)),
+  followed by `Open with`, `Share file`/`Share image`, `Save file`/`Save image`,
+  `View source conversation`, and link/access actions. Websites place `Open in browser`
   (`OutlinedButton`) `12dp` below metadata; unsupported/unpreviewable file
   fallbacks place a centered `Open with` `OutlinedButton` below status copy
   when permitted.
@@ -87,6 +89,69 @@ list shifted).
   (above video controls) and `Couldn’t load more` on tail failure. Revocation
   or replacement retires restricted previews immediately while leaving valid
   neighbors browsable.
+
+## Find and filter in previews
+
+Provide a unified in-preview Find and filter bar across remote artifact
+previews, local draft and Mail attachment previews, and nested archive entry
+previews whenever the active page has ready searchable or filterable content:
+PDFs (when text search is supported by the device), archives, CSV/TSV tables
+with data rows, formatted JSON, syntax-highlighted code and configuration files,
+and non-empty plain text and logs. Hide `Find` on images, audio, video, hosted
+presentations, websites, Markdown documents, loading states, errors, encrypted
+or unsupported files, and PDFs on devices without platform PDF search support.
+
+- **Entry & toolbar replacement:** Place `Find` (`search` icon) first in the
+  viewer overflow menu (`more_vert`). Choosing `Find` replaces the `64dp`
+  viewer toolbar in place (`150ms` in-place fade, instant at reduced motion)
+  with a docked search top bar (`Surface` container, `1dp` `OutlineVariant`
+  bottom divider, `768dp` maximum content width on wide windows):
+  - Leading `arrow_back` `IconButton` (`Close find`) dismisses Find, clears
+    highlights/filters, and restores focus to `more_vert` when keyboard-invoked.
+  - Shared Material 3 pill search input (`SurfaceContainerHigh`, `Primary`
+    cursor, trailing `20dp` `close` `Clear search` button when non-empty,
+    placeholder `Find in preview`, `Filter files`, or `Filter rows`), updating
+    results after `150ms` once IME composition commits (`0ms` on Clear).
+  - Tabular `bodyMedium` `OnSurfaceVariant` counter (`current / total`,
+    `current / 1,000+` when capped, `0 / 0`, or `Searching…` while a PDF scan
+    has not yet reported a hit) with polite TalkBack announcements.
+  - Trailing `48 × 48dp` `keyboard_arrow_up` (`Previous match`) and
+    `keyboard_arrow_down` (`Next match`) `IconButton`s (`4dp` gap) in
+    match-navigation modes (PDF, formatted JSON, code, plain text), omitted in
+    Archive and CSV/TSV filter modes.
+  - **Responsive reflow:** Keep the search bar on one row whenever available
+    width leaves at least `136dp` for the search input pill; otherwise wrap the
+    counter and navigation controls cleanly onto a second row (including `320dp`
+    at `200%` font scale) while keeping every interactive control at least
+    `48 × 48dp`.
+- **Back order & lifecycle:** Back precedence is IME → text selection → topmost
+  menu or dialog → close Find → exit wide fullscreen → pop nested archive
+  overlay or exit preview. Switching pager pages resets Find state and clears
+  highlights cleanly. Opening an archive entry from a filtered archive
+  preserves the parent archive's filter and restores focus on Back return.
+- **Type-specific behavior:**
+  - *PDF:* Search incrementally across pages in cancellable batches, display
+    `current / total` match counts, highlight matches across visible pages and
+    the active match page using white-paper-safe multiply highlights
+    ([color exceptions](../shared/foundations.md#color-exceptions)) preserved
+    across light/dark theme switches, scroll to the active match on Previous/Next,
+    and lock sequence paging while Find is active.
+  - *Archives:* Filter directory groups and files by case-insensitive substring
+    match against filename or relative path, hide empty directory groups,
+    emphasize matched characters, show `No matching files` when none match, and
+    open the exact underlying archive entry regardless of filtering.
+  - *CSV & TSV:* Keep the header row intact and keep column widths computed from
+    all previewed rows so columns stay steady while typing; filter data rows by
+    case-insensitive substring match across cells, emphasize matched text, show
+    `No matching rows` beneath the header when none match, keep any truncation
+    notice visible, and keep `Copy table` copying the full previewed table.
+  - *Code, formatted JSON, & plain text:* Match case-insensitively off the main
+    thread, highlight up to `1,000` matches (`SecondaryContainer` /
+    `OnSecondaryContainer` for matches, `Primary` / `OnPrimary` for the active
+    match—overriding syntax token foreground colors to maintain `>= 4.5:1`
+    contrast across all eight palettes), wrap Previous/Next cycling, scroll the
+    active match into view vertically and horizontally, and keep any `256 KiB`
+    truncation notice visible.
 
 ## Document and archive viewers
 
@@ -311,3 +376,11 @@ presentation).
   disabled `No audio track` state on audio-less videos), single-row vs.
   two-row vs. `320dp`/`200%` control-bar reflow, PDF password/link confirmation,
   presentation isolation, and pulsing vs. reduced-motion media skeletons.
+- Verify in-preview Find across PDF (when search-capable), archives, CSV/TSV,
+  formatted JSON, code, and plain text (and hidden on images, media, sites,
+  presentations, Markdown, loading/error/encrypted states, and unsupported
+  PDFs): overflow first-item entry, toolbar replacement and `320dp`/`200%`
+  two-row reflow, LIFO Back precedence (Find → wide fullscreen → exit),
+  page-switch reset, archive filter preservation across entry drill-down, CSV
+  stable column widths and full-table copy, `1,000`-match highlight cap, and
+  white-paper PDF highlight persistence across light/dark theme switches.

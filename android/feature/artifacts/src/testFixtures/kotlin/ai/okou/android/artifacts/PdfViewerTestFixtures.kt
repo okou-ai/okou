@@ -14,16 +14,22 @@ import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.pdf.PdfDocument
 import androidx.pdf.RenderParams
+import androidx.pdf.content.PageMatchBounds
 import java.lang.reflect.Proxy
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class FakePdfDocumentHandle(
     uri: Uri = "file:///tmp/sample.pdf".toUri(),
     pageCount: Int = 2,
+    private val searchHandler: (String, IntRange) -> SparseArray<List<PageMatchBounds>> = { _, _ ->
+        SparseArray()
+    },
 ) {
     val closed = AtomicBoolean(false)
     val closeCount = AtomicInteger(0)
+    val searchedRanges = CopyOnWriteArrayList<Pair<String, IntRange>>()
 
     val document: PdfDocument =
         Proxy.newProxyInstance(
@@ -50,7 +56,12 @@ class FakePdfDocumentHandle(
                 "getAnnotationsForPage",
                 "getPageObjects",
                 "getFormWidgetInfos" -> emptyList<Any>()
-                "searchDocument" -> SparseArray<Any>()
+                "searchDocument" -> {
+                    val query = args!![0] as String
+                    val pageRange = args[1] as IntRange
+                    searchedRanges.add(query to pageRange)
+                    searchHandler(query, pageRange)
+                }
                 "getPageBitmapSource" -> {
                     val page = args!![0] as Int
                     object : PdfDocument.BitmapSource {

@@ -95,4 +95,26 @@
     <string name="artifact_table_truncated_of_total">Showing first %1$s rows of %2$s.</string>
     <string name="artifact_table_truncated_exportable">Showing first %1$s rows. Save or open the file for the full table.</string>
     <string name="artifact_table_truncated">Showing first %1$s rows.</string>
+    <string name="artifact_find_hint">Find in preview</string>
+    <string name="artifact_find_filter_files_hint">Filter files</string>
+    <string name="artifact_find_filter_rows_hint">Filter rows</string>
+    <string name="artifact_find_close">Close find</string>
+    <string name="artifact_find_previous">Previous match</string>
+    <string name="artifact_find_next">Next match</string>
+    <string name="artifact_find_searching">Searching…</string>
+    <string name="artifact_find_count" translatable="false">%1$s / %2$s</string>
+    <string name="artifact_find_count_capped" translatable="false">%1$s / %2$s+</string>
+    <string name="artifact_find_no_matches">No matches</string>
+    <string name="artifact_find_no_matching_files">No matching files</string>
+    <string name="artifact_find_no_matching_rows">No matching rows</string>
+    <string name="artifact_find_match_position">Match %1$s of %2$s</string>
+    <string name="artifact_find_match_position_capped">Match %1$s of more than %2$s</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="one">%1$d of %2$d file</item>
+        <item quantity="other">%1$d of %2$d files</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="one">%1$d of %2$d row</item>
+        <item quantity="other">%1$d of %2$d rows</item>
+    </plurals>
 </resources>

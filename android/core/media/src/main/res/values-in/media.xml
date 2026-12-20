@@ -62,4 +62,5 @@
     <string name="artifact_view_source">Lihat percakapan asal</string>
     <string name="inline_video_loading">Memuat video…</string>
     <string name="inline_video_unavailable">Video tidak tersedia</string>
+    <string name="artifact_find">Cari</string>
 </resources>

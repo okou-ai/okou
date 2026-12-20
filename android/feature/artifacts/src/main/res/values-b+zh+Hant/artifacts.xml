@@ -93,4 +93,22 @@
     <string name="artifact_table_truncated_of_total">目前僅顯示前 %1$s 列（共 %2$s）。</string>
     <string name="artifact_table_truncated_exportable">目前僅顯示前 %1$s 列。儲存或開啟檔案可檢視完整表格。</string>
     <string name="artifact_table_truncated">目前僅顯示前 %1$s 列。</string>
+    <string name="artifact_find_hint">在預覽中尋找</string>
+    <string name="artifact_find_filter_files_hint">篩選檔案</string>
+    <string name="artifact_find_filter_rows_hint">篩選列</string>
+    <string name="artifact_find_close">關閉尋找</string>
+    <string name="artifact_find_previous">上一個相符項目</string>
+    <string name="artifact_find_next">下一個相符項目</string>
+    <string name="artifact_find_searching">正在搜尋</string>
+    <string name="artifact_find_no_matches">沒有相符項目</string>
+    <string name="artifact_find_no_matching_files">沒有相符的檔案</string>
+    <string name="artifact_find_no_matching_rows">沒有相符的列</string>
+    <string name="artifact_find_match_position">第 %1$s 項，共 %2$s 項</string>
+    <string name="artifact_find_match_position_capped">第 %1$s 項，超過 %2$s 項</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="other">共 %2$d 個檔案中的 %1$d 個</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="other">共 %2$d 列中的 %1$d 列</item>
+    </plurals>
 </resources>

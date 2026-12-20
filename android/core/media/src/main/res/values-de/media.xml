@@ -62,4 +62,5 @@
     <string name="artifact_view_source">Ursprüngliche Unterhaltung ansehen</string>
     <string name="inline_video_loading">Video wird geladen…</string>
     <string name="inline_video_unavailable">Video nicht verfügbar</string>
+    <string name="artifact_find">Suchen</string>
 </resources>
