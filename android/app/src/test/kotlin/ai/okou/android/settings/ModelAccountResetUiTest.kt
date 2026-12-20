@@ -357,14 +357,17 @@ class ModelAccountResetUiTest {
             val accountRow = compose.onNodeWithText("active@example.test")
             val resetButton = compose.onNodeWithText("Reset usage")
 
-            // The account menu is a separate focus target before Reset usage.
+            fun tabFromAccountToReset() {
+                accountRow.assertIsFocused().performKeyInput { pressKey(Key.Tab) }
+                compose
+                    .onNodeWithContentDescription("More actions for ChatGPT, active@example.test")
+                    .assertIsFocused()
+                    .performKeyInput { pressKey(Key.Tab) }
+                resetButton.assertIsFocused()
+            }
+
             accountRow.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            accountRow.assertIsFocused().performKeyInput { pressKey(Key.Tab) }
-            compose
-                .onNodeWithContentDescription("More actions for ChatGPT, active@example.test")
-                .assertIsFocused()
-                .performKeyInput { pressKey(Key.Tab) }
-            resetButton.assertIsFocused()
+            tabFromAccountToReset()
 
             // Open confirmation and cancel -> focus remains on Reset usage.
             resetButton.performKeyInput { pressKey(Key.Enter) }
@@ -389,8 +392,7 @@ class ModelAccountResetUiTest {
             // If Reset usage is focused directly (no dialog open) and a background refresh drops
             // credits to 0, focus still transfers cleanly to the account row on detach.
             setCredits(1L)
-            accountRow.performKeyInput { pressKey(Key.Tab) }
-            resetButton.assertIsFocused()
+            tabFromAccountToReset()
             setCredits(0L)
             resetButton.assertDoesNotExist()
             accountRow.assertIsFocused()
