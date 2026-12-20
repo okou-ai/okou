@@ -327,7 +327,10 @@ class ArtifactTarPreviewTest {
         ) { model ->
             try {
                 val preview = model.observePreview(id)
-                compose.waitUntil(5_000) { preview.value?.access?.save != null }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    preview.value?.access?.save != null && preview.value?.content == null
+                }
                 assertArchiveExportWithoutOpen()
             } finally {
                 release.countDown()
