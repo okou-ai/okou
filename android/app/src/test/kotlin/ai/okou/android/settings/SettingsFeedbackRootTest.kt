@@ -121,14 +121,13 @@ class SettingsFeedbackRootTest {
     private fun assertCustomTabAndBrowserError(
         trigger: SemanticsNodeInteraction,
         expectedUrl: String,
-        label: String = expectedUrl,
     ) {
         val error = text("Couldn’t open a browser.")
         trigger.performClick()
         val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-        assertEquals(label, Intent.ACTION_VIEW, intent.action)
-        assertEquals(label, expectedUrl, intent.dataString)
-        assertTrue(label, intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(expectedUrl, intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
         error.assertDoesNotExist()
         val application = shadowOf(compose.activity.application)
         compose.runOnIdle { application.checkActivities(true) }
@@ -179,30 +178,73 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
-    fun settingsWebActionsUseCustomTabsAndShowFailureInTheirChildPages() {
+    fun accountSecurityUsesCustomTabsAndShowsBrowserFailureOnItsPage() {
         openSettings()
-        val pages =
-            listOf(
-                Triple("Model accounts", "Manage model accounts on Web", "model"),
-                Triple("Account and security", "Manage account on Web", "preference"),
-            )
-        for ((page, action, section) in pages) {
-            openSection(page)
-            await(action)
-            val url =
-                BuildConfig.WEB_ORIGIN.toHttpUrl()
-                    .newBuilder()
-                    .addQueryParameter("settings", section)
-                    .build()
-                    .toString()
-            assertCustomTabAndBrowserError(
-                text(action).performScrollTo(),
-                url,
-                label = "page=$page",
-            )
-            clickBack()
-            absent("Couldn’t open a browser.")
+        openSection("Account and security")
+        val action = "Manage account on Web"
+        await(action)
+        val url =
+            BuildConfig.WEB_ORIGIN.toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("settings", "preference")
+                .build()
+                .toString()
+        assertCustomTabAndBrowserError(text(action).performScrollTo(), url)
+        clickBack()
+        absent("Couldn’t open a browser.")
+    }
+
+    @Test
+    fun connectInBrowserThenDisconnectTheOnlyModelAccount() {
+        val linked = AtomicBoolean(false)
+        val previous = app.transport.commandResponse
+        val route = "/api/model-providers/claude-code/device-auth/sessions"
+        val authUrl = "https://claude.example/approve?state=original"
+        val id = SettingsApiFixture.claudeAccount
+        val item =
+            """{"id":"$id","type":"claude-code-oauth-token","framework":"claude-code","isActive":true,"accountEmail":"claude@example.com","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null}"""
+        app.transport.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/me/3rd-party-subscriptions" ->
+                    jsonResponse("""{"subscriptions":[${if (linked.get()) item else ""}]}""")
+                route ->
+                    jsonResponse(
+                        """{"sessionToken":"original","type":"claude-code","status":"pending","scope":"personal","browserUrl":"$authUrl","expiresIn":300}""",
+                    )
+                "$route/complete" -> {
+                    val body = request.body.readUtf8()
+                    check(body.contains("original") && body.contains("pasted-code"))
+                    linked.set(true)
+                    jsonResponse("""{"status":"complete","provider":$item,"created":true}""")
+                }
+                "/api/me/model-provider-accounts/$id" -> {
+                    check(request.method == "DELETE")
+                    linked.set(false)
+                    MockResponse().setResponseCode(204)
+                }
+                else -> previous(request)
+            }
         }
+        openSettings()
+        openSection("Model accounts")
+        awaitClick("Connect account")
+        awaitShown("ChatGPT", "Claude")
+        absent("Google AI")
+        text("Claude").performClick()
+        awaitShown("Open Claude")
+        assertCustomTabAndBrowserError(text("Open Claude"), authUrl)
+        text("Connect").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput("pasted-code")
+        text("Connect").assertIsEnabled().performClick()
+        await("claude@example.com")
+        val more = hasContentDescription("More actions for Claude, claude@example.com")
+        compose.onNode(more).performScrollTo().performClick()
+        awaitClick("Disconnect")
+        awaitShown("Disconnect Claude account?")
+        assertTrue(linked.get())
+        compose.onNode(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()
+        await("No model accounts connected")
+        assertFalse(linked.get())
     }
 
     @Test

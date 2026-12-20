@@ -520,7 +520,6 @@ class ModelAccountResetUiTest {
             state,
             800.dp,
             activateAccount,
-            {},
             resetAccount = resetAccount,
             nowMillis = nowMillis,
         )

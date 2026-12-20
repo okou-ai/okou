@@ -54,7 +54,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -400,8 +399,6 @@ fun WorkspaceSettingsDataPage(
     workspace: String,
     model: WorkspaceSettingsModel?,
     viewportHeight: Dp,
-    snackbar: SnackbarHostState,
-    webOrigin: String,
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
     onOpenMemberBalances: () -> Unit = {},
@@ -415,12 +412,14 @@ fun WorkspaceSettingsDataPage(
                 if (startupReadFailed) {
                     current.copy(accounts = current.accounts.copy(unavailable = true))
                 } else current
+            if (model != null && actionsEnabled) ModelAccountDialogs(model.accountAccess)
             ModelAccounts(
                 workspace,
                 state,
                 viewportHeight,
                 { model?.activate(it) },
-                openOnWeb = settingsWebClick(webOrigin, "model", snackbar),
+                connectAccount = { provider, id -> model?.accountAccess?.connect(provider, id) },
+                disconnectAccount = { model?.accountAccess?.requestDisconnect(it) },
                 actionsEnabled = actionsEnabled,
                 waitingForWorkspace = model == null,
                 resetAccount = { model?.reset(it) },
@@ -590,7 +589,7 @@ private val defaultModelAccountProviders =
     listOf(ModelAccountProvider.ChatGPT, ModelAccountProvider.Claude)
 
 @get:StringRes
-private val ModelAccountProvider.title: Int
+internal val ModelAccountProvider.title: Int
     get() =
         when (this) {
             ModelAccountProvider.ChatGPT -> R.string.settings_account_provider_chatgpt
@@ -604,13 +603,16 @@ fun ModelAccounts(
     state: WorkspaceSettingsState,
     viewportHeight: Dp,
     activateAccount: (String) -> Unit,
-    openOnWeb: () -> Unit,
+    connectAccount: (ModelAccountProvider, String?) -> Unit = { _, _ -> },
+    disconnectAccount: (String) -> Unit = {},
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
     resetAccount: (String) -> Unit = {},
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val accounts = state.accounts.value
+    val accountActionsEnabled =
+        actionsEnabled && state.switching.isEmpty() && state.resetting.isEmpty()
     var confirmResetAccountId by remember { mutableStateOf<String?>(null) }
     var pendingResetFocusAccountId by remember { mutableStateOf<String?>(null) }
     val confirmResetAccount = accounts?.find { it.id == confirmResetAccountId }
@@ -658,7 +660,7 @@ fun ModelAccounts(
                 )
             },
         ) {
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_connect), openOnWeb)
+            ConnectAccountPicker(state, accountActionsEnabled) { connectAccount(it, null) }
         }
         return
     }
@@ -683,7 +685,10 @@ fun ModelAccounts(
         else -> {
             val groups = accounts.groupBy { it.provider }
             val providers =
-                if (ModelAccountProvider.GoogleAi in groups)
+                if (
+                    ModelAccountProvider.GoogleAi in groups ||
+                        state.canAdd(ModelAccountProvider.GoogleAi)
+                )
                     defaultModelAccountProviders + ModelAccountProvider.GoogleAi
                 else defaultModelAccountProviders
             for (provider in providers) {
@@ -694,13 +699,7 @@ fun ModelAccounts(
                     leading = { ModelAccountProviderIcon(provider) },
                 ) {
                     SettingsGroup {
-                        if (group.isEmpty()) {
-                            Text(
-                                stringResource(R.string.settings_account_not_connected),
-                                Modifier.padding(16.dp).heightIn(min = 24.dp),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        } else {
+                        if (group.isNotEmpty()) {
                             Column(Modifier.fillMaxWidth().selectableGroup()) {
                                 group.forEachIndexed { index, account ->
                                     key(account.id) {
@@ -718,7 +717,9 @@ fun ModelAccounts(
                                             pendingResetFocusAccountId == account.id,
                                             actionsEnabled,
                                             activateAccount,
-                                            openOnWeb,
+                                            accountActionsEnabled,
+                                            { connectAccount(provider, account.id) },
+                                            { disconnectAccount(account.id) },
                                             { restoreFocus ->
                                                 confirmResetAccountId = account.id
                                                 pendingResetFocusAccountId =
@@ -735,18 +736,20 @@ fun ModelAccounts(
                                 }
                             }
                         }
+                        if (state.canAdd(provider)) {
+                            if (group.isNotEmpty()) HorizontalDivider()
+                            AddModelAccount(providerName, group.isEmpty(), accountActionsEnabled) {
+                                connectAccount(provider, null)
+                            }
+                        }
                     }
                 }
             }
-            SettingsWebAction(
-                stringResource(R.string.settings_accounts_web_manage),
-                openOnWeb,
-            )
         }
     }
 }
 
-private fun accountVisibleName(account: ModelAccountSubscription): String? =
+internal fun accountVisibleName(account: ModelAccountSubscription): String? =
     account.accountEmail?.takeIf(String::isNotBlank)
         ?: account.workspaceName?.takeIf(String::isNotBlank)
 
@@ -769,7 +772,9 @@ private fun ModelAccountRow(
     restoreFocusAfterReset: Boolean,
     actionsEnabled: Boolean,
     activateAccount: (String) -> Unit,
-    openOnWeb: () -> Unit,
+    accountActionsEnabled: Boolean,
+    reconnect: () -> Unit,
+    disconnect: () -> Unit,
     requestReset: (restoreFocus: Boolean) -> Unit,
     onResetFocusRestored: () -> Unit,
     nowMillis: () -> Long,
@@ -818,74 +823,78 @@ private fun ModelAccountRow(
         }
     }
     CompositionLocalProvider(LocalContentColor provides foreground) {
-        Row(
-            Modifier.fillMaxWidth()
-                .focusRequester(rowFocus)
-                .semantics {
-                    if (groupSwitching) disabled()
-                    if (visibleName == null) {
-                        contentDescription = accessibleName
-                    }
-                }
-                .updateFocusOutline(RoundedCornerShape(12.dp), foreground)
-                .selectable(
-                    selected = isActive,
-                    interactionSource = null,
-                    indication = settingsRowRipple,
-                    enabled = selectionEnabled,
-                    role = Role.RadioButton,
-                    onClick = { if (!groupSwitching) activateAccount(account.id) },
-                )
-                .heightIn(min = 56.dp)
-                .padding(ListItemDefaults.ContentPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                if (visibleName != null) {
-                    Text(
-                        visibleName,
-                        color = foreground,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
-                if (plan != null || statusText != null) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        plan?.let {
-                            Text(
-                                it,
-                                style = supportingStyle,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                        statusText?.let {
-                            Text(
-                                it,
-                                color = foreground,
-                                style = supportingStyle,
-                            )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f)
+                    .focusRequester(rowFocus)
+                    .semantics {
+                        if (groupSwitching) disabled()
+                        if (visibleName == null) {
+                            contentDescription = accessibleName
                         }
                     }
-                }
-            }
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                if (switching) {
-                    val switchingDescription = stringResource(R.string.settings_account_switching)
-                    OkouCircularProgressIndicator(
-                        Modifier.size(20.dp).semantics {
-                            contentDescription = switchingDescription
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    RadioButton(
+                    .updateFocusOutline(RoundedCornerShape(12.dp), foreground)
+                    .selectable(
                         selected = isActive,
-                        onClick = null,
-                        enabled = selectionEnabled && !groupSwitching,
+                        interactionSource = null,
+                        indication = settingsRowRipple,
+                        enabled = selectionEnabled,
+                        role = Role.RadioButton,
+                        onClick = { if (!groupSwitching) activateAccount(account.id) },
                     )
+                    .heightIn(min = 56.dp)
+                    .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    if (visibleName != null) {
+                        Text(
+                            visibleName,
+                            color = foreground,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                    if (plan != null || statusText != null) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            plan?.let {
+                                Text(
+                                    it,
+                                    style = supportingStyle,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            statusText?.let {
+                                Text(
+                                    it,
+                                    color = foreground,
+                                    style = supportingStyle,
+                                )
+                            }
+                        }
+                    }
+                }
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    if (switching) {
+                        val switchingDescription =
+                            stringResource(R.string.settings_account_switching)
+                        OkouCircularProgressIndicator(
+                            Modifier.size(20.dp).semantics {
+                                contentDescription = switchingDescription
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        RadioButton(
+                            selected = isActive,
+                            onClick = null,
+                            enabled = selectionEnabled && !groupSwitching,
+                        )
+                    }
                 }
             }
+            AccountMenu(providerName, accessibleName, accountActionsEnabled, reconnect, disconnect)
         }
     }
 
@@ -895,10 +904,12 @@ private fun ModelAccountRow(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (account.needsReconnect) {
-            SettingsWebAction(
-                stringResource(R.string.settings_accounts_web_reconnect),
-                openOnWeb,
+            OkouActionButton(
+                stringResource(R.string.settings_account_link_again),
+                reconnect,
                 Modifier.focusRequester(reconnectFocus),
+                enabled = accountActionsEnabled,
+                treatment = OkouActionTreatment.Text,
             )
         } else {
             val quotas = account.quotas()

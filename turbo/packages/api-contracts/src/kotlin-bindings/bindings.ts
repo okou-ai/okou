@@ -98,6 +98,9 @@ import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { hostContract } from "../contracts/host";
+import { codexDeviceAuthContract } from "../contracts/codex-device-auth";
+import { claudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
+import { antigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
 import {
   personalModelProviderAccountsByIdContract,
   personalSubscriptionsContract,
@@ -461,6 +464,28 @@ const connectorBindings = [
     route: builtinConnectorExternalCodeSessionContract.complete,
   },
 ] as const satisfies readonly KotlinRouteBinding[];
+
+const accountAuthBindings = [
+  ["Codex", codexDeviceAuthContract],
+  ["Claude", claudeCodeDeviceAuthContract],
+  ["GoogleAi", antigravityDeviceAuthContract],
+] as const;
+
+const accountAuthRoutes = accountAuthBindings.flatMap(
+  ([provider, contract]) => {
+    return (["start", "complete", "cancel"] as const).map((action) => {
+      const name = `${action}${provider}AccountAuth`;
+      const type = name.charAt(0).toUpperCase() + name.slice(1);
+      return {
+        domain: "settings",
+        name,
+        request: `${type}Request`,
+        response: `${type}Result`,
+        route: contract[action],
+      } as const;
+    });
+  },
+);
 
 /** Only routes used by the installed native client, not every Web contract. */
 export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
@@ -986,6 +1011,13 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "subscriptionTokenUsage",
     response: "UsageSubscriptionTokens",
     route: usageSubscriptionTokensContract.get,
+  },
+  ...accountAuthRoutes,
+  {
+    domain: "settings",
+    name: "disconnectModelAccount",
+    response: "Unit",
+    route: personalModelProviderAccountsByIdContract.delete,
   },
   {
     domain: "settings",
@@ -1713,7 +1745,35 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
   },
 ];
 
+// The subscription list owns account data. Completion only needs a receipt.
+const accountAuthTypes = accountAuthRoutes.flatMap(
+  ({ request, response, domain, route }): KotlinTypeBinding[] => {
+    const schema = route.responses[200];
+    return [
+      { name: request, domain, direction: "input", schema: route.body },
+      {
+        name: response,
+        domain,
+        direction: "output",
+        schema,
+        readSchema:
+          "options" in schema
+            ? object({
+                status: union([
+                  schema.options[0].shape.status,
+                  schema.options[1].shape.status,
+                ]),
+              })
+            : "provider" in schema.shape
+              ? object({ status: schema.shape.status })
+              : schema,
+      },
+    ];
+  },
+);
+
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
+  ...accountAuthTypes,
   ...customConnectorTypeBindings,
   {
     domain: "browser",

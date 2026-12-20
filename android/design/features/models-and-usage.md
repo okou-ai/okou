@@ -27,9 +27,12 @@ disappears on model change, move focus to the selected model or Back.
 ## Model accounts and quota
 
 Display personal workspace linked subscriptions in **ChatGPT**, **Claude**,
-then **Google AI** order (show Google AI whenever at least one Google AI
-account is linked; keep cold skeletons and `No accounts connected` rows limited
-to ChatGPT and Claude). Lead each provider heading with a `16dp` monochrome
+then **Google AI** order. Show Google AI when adding is enabled or an account
+is already linked. Use the workspace switch observed by Settings or the
+conversation. Direct recovery never waits for or starts a switch read.
+Existing Google AI accounts remain manageable even before eligibility is
+known or when adding is disabled. Keep cold skeletons limited to ChatGPT and Claude.
+Lead each provider heading with a `16dp` monochrome
 provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
 (`8dp` gap, merged accessibility heading).
 
@@ -40,14 +43,29 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   visible name line rather than showing `Account N` or a UUID, keeping a
   numbered TalkBack description so multiple hidden accounts stay distinct),
   optional `OnSurfaceVariant` plan / `Reconnect required` supporting line (with
-  disabled radio and independent `Reconnect on Web` action when repair is
+  disabled radio and independent `Reconnect` action when repair is
   needed), and a trailing Material 3 `RadioButton` in a `24dp` slot (swapping
   to a `20dp` `Primary` spinner announcing `Switching…` while switching;
   `Couldn’t switch model accounts.` on failure).
+- **Account actions:** Keep the radio row separate from a trailing `48dp`
+  horizontal More button. Give each button an account-specific accessible
+  name. Use the [shared action menu, adaptive panel and confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
+  Offer `Reconnect` and `Disconnect` in the menu. Confirm disconnection
+  with the account name (provider when hidden) and impact on future runs.
+  Disconnecting leaves the provider subscription intact.
 - **Empty & refresh:** Display cached accounts/quotas immediately and refresh
-  on open, foreground return, and Web return. Show `No model accounts
-  connected` when no visible accounts exist; Web connect/manage links use
-  [External links](../shared/layout-and-navigation.md#external-links).
+  on open, foreground return and confirmed changes. Keep the illustrated
+  empty state and offer `Connect account` with a provider picker. In a
+  populated list, show a provider action below its accounts (`Connect account`
+  when empty, `Add account` otherwise) when adding is allowed.
+- **Authorization:** Open one adaptive panel titled by action and provider.
+  Explain that signing in with a different account replaces the selected
+  connection. Open the sign-in URL using [External links](../shared/layout-and-navigation.md#external-links).
+  For ChatGPT show a selectable monospace `titleLarge` verification code
+  and poll at the supplied interval. For Claude and Google AI use a labeled
+  sensitive field for the authorization code or final redirect URL respectively.
+  Keep secrets out of saved state. Confirm only on a successful server receipt.
+  Show failures in the panel and allow restarting expired authorization.
 - **Quota windows:** Determinate `4dp` Material 3 `LinearProgressIndicator`
   (`Primary` fill / `SecondaryContainer` track) with tabular percentage and
   renewal time in `bodyMedium` (single window spans full width; multiple
@@ -219,6 +237,10 @@ to Settings Overview.
 - Verify Model accounts switching spinner, hidden-identity TalkBack labels,
   overall vs. model-scoped weekly quota propagation, `< 24h` reset expiry
   `Error` highlight, and idempotent reset confirmation.
+- Verify empty and populated add paths, gated Google AI, repair, browser
+  return, cancellation, expiry, code rejection, and removing a standby,
+  active or last account. Check independent menu and radio targets at
+  `320dp` with large text and both themes.
 - Verify Model usage chart scrubbing/keyboard selection, `By model` highlight
   toggle, and empty billing-period/zero-usage states.
 - Verify Credit balance and Credit usage are sibling entries on Settings

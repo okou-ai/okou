@@ -1,0 +1,348 @@
+package ai.okou.android.settings
+
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouOutlinedSecureTextField
+import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsMenuTrigger
+import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsTrigger
+import ai.okou.android.WorkspaceMenu
+import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R
+import ai.okou.android.openWebLink
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+@Composable
+internal fun ConnectAccountPicker(
+    state: WorkspaceSettingsState,
+    enabled: Boolean,
+    connect: (ModelAccountProvider) -> Unit,
+) {
+    val title = stringResource(R.string.settings_account_connect)
+    SettingsTrigger(
+        enabled = enabled,
+        content = { dismiss ->
+            SettingsSheet(title, dismiss) {
+                ModelAccountProvider.entries.filter(state::canAdd).forEach { provider ->
+                    SettingsChoiceRow(
+                        label = stringResource(provider.title),
+                        selected = false,
+                        selectable = false,
+                        enabled = enabled,
+                        leading = {
+                            Icon(
+                                painterResource(modelAccountProviderIcon(provider)),
+                                null,
+                                Modifier.size(24.dp),
+                            )
+                        },
+                        onClick = {
+                            dismiss()
+                            connect(provider)
+                        },
+                    )
+                }
+            }
+        },
+    ) { modifier, open ->
+        OkouActionButton(title, open, modifier, enabled = enabled)
+    }
+}
+
+@Composable
+internal fun AddModelAccount(
+    provider: String,
+    empty: Boolean,
+    enabled: Boolean,
+    connect: () -> Unit,
+) {
+    val label =
+        stringResource(
+            if (empty) R.string.settings_account_connect else R.string.settings_account_add,
+        )
+    val description = stringResource(R.string.settings_account_action_for, label, provider)
+    OkouActionButton(
+        label,
+        connect,
+        modifier =
+            Modifier.padding(horizontal = 4.dp).semantics { contentDescription = description },
+        enabled = enabled,
+        treatment = OkouActionTreatment.Text,
+        leadingIcon = {
+            Icon(painterResource(UiR.drawable.okou_ic_add), null, Modifier.size(18.dp))
+        },
+    )
+}
+
+@Composable
+internal fun AccountMenu(
+    provider: String,
+    name: String,
+    enabled: Boolean,
+    reconnect: () -> Unit,
+    disconnect: () -> Unit,
+) {
+    Box {
+        SettingsMenuTrigger(
+            enabled = enabled,
+            menu = { expanded, dismiss ->
+                WorkspaceMenu(
+                    expanded = expanded,
+                    items =
+                        listOf(
+                            WorkspaceMenuItem(
+                                stringResource(R.string.settings_account_link_again),
+                            ) {
+                                dismiss()
+                                reconnect()
+                            },
+                            WorkspaceMenuItem(
+                                stringResource(R.string.settings_account_disconnect),
+                                destructive = true,
+                            ) {
+                                dismiss()
+                                disconnect()
+                            },
+                        ),
+                    close = dismiss,
+                )
+            },
+        ) { modifier, open ->
+            IconButton(onClick = open, modifier = modifier, enabled = enabled) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_more_horiz),
+                    stringResource(R.string.settings_account_more, provider, name),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ModelAccountDialogs(access: ModelAccountAccess) {
+    val prompt by access.prompt.collectAsStateWithLifecycle()
+    when (val current = prompt) {
+        null -> Unit
+        is AccountPrompt.Link -> LinkAccountSheet(current, access)
+        is AccountPrompt.Disconnect -> {
+            val provider = current.account.provider ?: return
+            val name = accountVisibleName(current.account) ?: stringResource(provider.title)
+            OkouConfirmationDialog(
+                title =
+                    stringResource(
+                        R.string.settings_account_disconnect_title,
+                        stringResource(provider.title),
+                    ),
+                confirm = stringResource(R.string.settings_account_disconnect),
+                pendingConfirmLabel = stringResource(R.string.settings_account_disconnecting),
+                confirmPending = current.pending,
+                confirmEnabled = !current.pending,
+                dismissEnabled = !current.pending,
+                destructive = true,
+                onDismiss = access::dismiss,
+                onConfirm = access::disconnect,
+                actionStatus =
+                    if (current.failed) {
+                        {
+                            AccountError(
+                                stringResource(R.string.settings_account_disconnect_failed),
+                            )
+                        }
+                    } else null,
+            ) {
+                Text(stringResource(R.string.settings_account_disconnect_body, name))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountError(message: String) {
+    Text(
+        message,
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error,
+    )
+}
+
+@Composable
+private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAccess) {
+    val provider = stringResource(link.provider.title)
+    val title =
+        stringResource(
+            if (link.account == null) R.string.settings_account_connect_title
+            else R.string.settings_account_reconnect_title,
+            provider,
+        )
+    val session = link.session
+    val context = LocalContext.current
+    val submitting = link.phase == LinkPhase.Submitting
+    val restart = link.phase == LinkPhase.Expired || link.phase == LinkPhase.Failed
+    val device = link.provider == ModelAccountProvider.ChatGPT
+    // Do not let a pasted authorization code or redirect URL enter a saved-state bundle.
+    val field = remember(session) { TextFieldState() }
+    var browserFailed by remember(session) { mutableStateOf(false) }
+    val openBrowser: () -> Unit = {
+        if (session != null) browserFailed = !openWebLink(context, session.browserUrl)
+    }
+    val open = stringResource(R.string.settings_account_open, provider)
+    val confirm = stringResource(R.string.settings_account_finish)
+    val checking = stringResource(R.string.settings_account_checking)
+    SettingsSheet(
+        title = title,
+        onDismiss = access::dismiss,
+        pinActions = true,
+        secure = true,
+        animateSize = true,
+        dismissible = !submitting,
+        actionSpacing = OkouFormLayout.GroupGap,
+        actions = {
+            OkouFormActions(
+                cancelLabel = stringResource(UiR.string.settings_cancel),
+                cancel = access::dismiss,
+                cancelEnabled = !submitting,
+                confirmLabel =
+                    when {
+                        restart -> stringResource(UiR.string.retry)
+                        session == null -> null
+                        device -> open
+                        submitting -> checking
+                        else -> confirm
+                    },
+                confirm = {
+                    when {
+                        restart -> access.restart()
+                        device -> openBrowser()
+                        else -> access.submit(field.text.toString())
+                    }
+                },
+                confirmLayoutLabels =
+                    if (device || restart) emptyList() else listOf(confirm, checking),
+                confirmEnabled =
+                    restart ||
+                        (!submitting && session != null && (device || field.text.isNotBlank())),
+                confirmPending = submitting,
+            )
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap)) {
+            if (link.account != null) {
+                Text(
+                    stringResource(
+                        R.string.settings_account_replace,
+                        accountVisibleName(link.account) ?: provider,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            when {
+                restart ->
+                    AccountError(
+                        stringResource(
+                            if (link.phase == LinkPhase.Expired) R.string.settings_account_expired
+                            else R.string.settings_account_link_failed,
+                        ),
+                    )
+                session == null ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OkouCircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text(
+                            stringResource(R.string.settings_account_starting),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                session.verificationCode != null -> {
+                    Text(
+                        stringResource(R.string.settings_account_device_help),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    SelectionContainer {
+                        Text(
+                            session.verificationCode,
+                            style =
+                                MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                ),
+                        )
+                    }
+                }
+                else -> {
+                    val google = link.provider == ModelAccountProvider.GoogleAi
+                    Text(
+                        stringResource(
+                            if (google) R.string.settings_account_google_help
+                            else R.string.settings_account_claude_help,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OkouActionButton(
+                        open,
+                        openBrowser,
+                        enabled = !submitting,
+                        treatment = OkouActionTreatment.Outline,
+                        leadingIcon = {
+                            Icon(
+                                painterResource(UiR.drawable.okou_ic_open_in_new),
+                                null,
+                                Modifier.size(18.dp),
+                            )
+                        },
+                    )
+                    val invalid = link.phase == LinkPhase.InvalidCode
+                    val message = stringResource(R.string.settings_account_invalid_code)
+                    OkouOutlinedSecureTextField(
+                        state = field,
+                        label =
+                            stringResource(
+                                if (google) R.string.settings_account_redirect
+                                else R.string.settings_account_code,
+                            ),
+                        enabled = !submitting,
+                        isError = invalid,
+                        supportingText = message.takeIf { invalid },
+                        supportingReferences = listOf(message),
+                    )
+                }
+            }
+            if (browserFailed) AccountError(stringResource(UiR.string.browser_unavailable))
+        }
+    }
+}

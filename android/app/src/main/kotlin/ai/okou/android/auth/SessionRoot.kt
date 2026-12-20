@@ -775,8 +775,6 @@ private fun WorkspaceSettingsContent(
                 workspace = workspaceName,
                 model = settings,
                 viewportHeight = viewportHeight,
-                snackbar = snackbar,
-                webOrigin = BuildConfig.WEB_ORIGIN,
                 actionsEnabled = actionsEnabled,
                 startupReadFailed = startupReadFailed,
                 onOpenMemberBalances = { openPage(SettingsDestination.MemberCreditBalances) },

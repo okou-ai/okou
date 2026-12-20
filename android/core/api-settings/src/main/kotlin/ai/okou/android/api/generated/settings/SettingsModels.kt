@@ -8,6 +8,218 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class StartCodexAccountAuthRequestScope {
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+enum class StartCodexAccountAuthRequestMode {
+    @SerialName("add") ADD,
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+data class StartCodexAccountAuthRequest(
+    val `scope`: StartCodexAccountAuthRequestScope,
+    val `mode`: StartCodexAccountAuthRequestMode? = null,
+    val `modelProviderId`: String? = null,
+)
+
+@Serializable
+enum class StartCodexAccountAuthResultType {
+    @SerialName("codex") CODEX,
+}
+
+@Serializable
+enum class StartCodexAccountAuthResultStatus {
+    @SerialName("pending") PENDING,
+}
+
+@Serializable
+enum class StartCodexAccountAuthResultScope {
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+data class StartCodexAccountAuthResult(
+    val `sessionToken`: String,
+    val `type`: StartCodexAccountAuthResultType,
+    val `status`: StartCodexAccountAuthResultStatus,
+    val `scope`: StartCodexAccountAuthResultScope,
+    val `browserUrl`: String,
+    val `verificationCode`: String,
+    val `expiresIn`: Long,
+    val `interval`: Long,
+)
+
+@Serializable
+data class CompleteCodexAccountAuthRequest(
+    val `sessionToken`: String,
+)
+
+@Serializable
+enum class CompleteCodexAccountAuthResultStatus {
+    @SerialName("pending") PENDING,
+    @SerialName("complete") COMPLETE,
+}
+
+@Serializable
+data class CompleteCodexAccountAuthResult(
+    val `status`: CompleteCodexAccountAuthResultStatus,
+)
+
+@Serializable
+data class CancelCodexAccountAuthRequest(
+    val `sessionToken`: String,
+)
+
+@Serializable
+enum class CancelCodexAccountAuthResultStatus {
+    @SerialName("cancelled") CANCELLED,
+}
+
+@Serializable
+data class CancelCodexAccountAuthResult(
+    val `status`: CancelCodexAccountAuthResultStatus,
+)
+
+@Serializable
+enum class StartClaudeAccountAuthRequestScope {
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+enum class StartClaudeAccountAuthRequestMode {
+    @SerialName("add") ADD,
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+data class StartClaudeAccountAuthRequest(
+    val `scope`: StartClaudeAccountAuthRequestScope,
+    val `mode`: StartClaudeAccountAuthRequestMode? = null,
+    val `modelProviderId`: String? = null,
+)
+
+@Serializable
+enum class StartClaudeAccountAuthResultType {
+    @SerialName("claude-code") CLAUDE_CODE,
+}
+
+@Serializable
+enum class StartClaudeAccountAuthResultStatus {
+    @SerialName("pending") PENDING,
+}
+
+@Serializable
+enum class StartClaudeAccountAuthResultScope {
+    @SerialName("personal") PERSONAL,
+}
+
+@Serializable
+data class StartClaudeAccountAuthResult(
+    val `sessionToken`: String,
+    val `type`: StartClaudeAccountAuthResultType,
+    val `status`: StartClaudeAccountAuthResultStatus,
+    val `scope`: StartClaudeAccountAuthResultScope,
+    val `browserUrl`: String,
+    val `expiresIn`: Long,
+)
+
+@Serializable
+data class CompleteClaudeAccountAuthRequest(
+    val `sessionToken`: String,
+    val `authorizationCode`: String,
+)
+
+@Serializable
+enum class CompleteClaudeAccountAuthResultStatus {
+    @SerialName("complete") COMPLETE,
+}
+
+@Serializable
+data class CompleteClaudeAccountAuthResult(
+    val `status`: CompleteClaudeAccountAuthResultStatus,
+)
+
+@Serializable
+data class CancelClaudeAccountAuthRequest(
+    val `sessionToken`: String,
+)
+
+@Serializable
+enum class CancelClaudeAccountAuthResultStatus {
+    @SerialName("cancelled") CANCELLED,
+}
+
+@Serializable
+data class CancelClaudeAccountAuthResult(
+    val `status`: CancelClaudeAccountAuthResultStatus,
+)
+
+@Serializable
+enum class StartGoogleAiAccountAuthRequestMode {
+    @SerialName("add") ADD,
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+data class StartGoogleAiAccountAuthRequest(
+    val `mode`: StartGoogleAiAccountAuthRequestMode? = null,
+    val `modelProviderId`: String? = null,
+)
+
+@Serializable
+enum class StartGoogleAiAccountAuthResultType {
+    @SerialName("antigravity") ANTIGRAVITY,
+}
+
+@Serializable
+enum class StartGoogleAiAccountAuthResultStatus {
+    @SerialName("pending") PENDING,
+}
+
+@Serializable
+data class StartGoogleAiAccountAuthResult(
+    val `sessionToken`: String,
+    val `type`: StartGoogleAiAccountAuthResultType,
+    val `status`: StartGoogleAiAccountAuthResultStatus,
+    val `browserUrl`: String,
+    val `expiresIn`: Long,
+)
+
+@Serializable
+data class CompleteGoogleAiAccountAuthRequest(
+    val `sessionToken`: String,
+    val `authorizationCode`: String,
+)
+
+@Serializable
+enum class CompleteGoogleAiAccountAuthResultStatus {
+    @SerialName("complete") COMPLETE,
+}
+
+@Serializable
+data class CompleteGoogleAiAccountAuthResult(
+    val `status`: CompleteGoogleAiAccountAuthResultStatus,
+)
+
+@Serializable
+data class CancelGoogleAiAccountAuthRequest(
+    val `sessionToken`: String,
+)
+
+@Serializable
+enum class CancelGoogleAiAccountAuthResultStatus {
+    @SerialName("cancelled") CANCELLED,
+}
+
+@Serializable
+data class CancelGoogleAiAccountAuthResult(
+    val `status`: CancelGoogleAiAccountAuthResultStatus,
+)
+
+@Serializable
 enum class UserModelsPreferenceServiceTier {
     @SerialName("priority") PRIORITY,
 }

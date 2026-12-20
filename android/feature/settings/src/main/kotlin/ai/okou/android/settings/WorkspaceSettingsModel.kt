@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -82,6 +81,7 @@ data class ConversationSwitches(
     val debug: Boolean = false,
     val usageSubscriptionTokens: Boolean = false,
     val markdownHtmlPreview: Boolean = false,
+    val googleAi: Boolean = false,
 )
 
 private fun conversationSwitches(enabled: Set<String>) =
@@ -89,6 +89,7 @@ private fun conversationSwitches(enabled: Set<String>) =
         debug = "_debug" in enabled,
         usageSubscriptionTokens = "usageSubscriptionTokens" in enabled,
         markdownHtmlPreview = "markdownHtmlPreview" in enabled,
+        googleAi = "_geminiAntigravity" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -157,6 +158,16 @@ class WorkspaceSettingsModel(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(WorkspaceSettingsState())
     val uiState = mutable.asStateFlow()
+    internal val accountAccess =
+        ModelAccountAccess(
+            viewModelScope,
+            service.modelAccountService,
+            { mutable.value },
+            authorized,
+            monotonicMillis,
+            ::reportSessionFailure,
+            ::onAccountsChanged,
+        )
     val conversationSwitches: StateFlow<ConversationSwitches> =
         uiState
             .map { it.conversationOptions.value ?: ConversationSwitches() }
@@ -340,55 +351,52 @@ class WorkspaceSettingsModel(
         }
         workspaceFeatureSwitches?.let { shared ->
             viewModelScope.launch {
-                shared.snapshot
-                    .map {
-                        Triple(
-                            it["_debug"],
-                            it["usageSubscriptionTokens"],
-                            it["markdownHtmlPreview"],
+                shared.snapshot.collect { snapshot ->
+                    if (
+                        !authorized() ||
+                            !debugRestored ||
+                            !debugObserved ||
+                            visible == SettingsDestination.FeatureSwitches ||
+                            conversationOptionsRead?.isActive == true
+                    ) {
+                        return@collect
+                    }
+                    val debug = snapshot["_debug"]
+                    val usage = snapshot["usageSubscriptionTokens"]
+                    val htmlPreview = snapshot["markdownHtmlPreview"]
+                    val googleAi = snapshot["_geminiAntigravity"]
+                    if (debug == null && usage == null && htmlPreview == null && googleAi == null)
+                        return@collect
+                    val current = mutable.value.conversationOptions
+                    if (current.value == null && (debug == null || usage == null)) {
+                        return@collect
+                    }
+                    val base = current.value ?: ConversationSwitches()
+                    val next =
+                        ConversationSwitches(
+                            debug = debug ?: base.debug,
+                            usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
+                            markdownHtmlPreview = htmlPreview ?: base.markdownHtmlPreview,
+                            googleAi = googleAi ?: base.googleAi,
+                        )
+                    if (current.value == next && !current.unavailable && !current.refreshing) {
+                        return@collect
+                    }
+                    val confirmed = ConfirmedSetting(next, nowMillis())
+                    if (!confirmed.value.usageSubscriptionTokens) modelUsage.clearUsage()
+                    mutable.update {
+                        it.copy(
+                            conversationOptions =
+                                SettingsRead(confirmed.value, readAt = confirmed.readAt),
                         )
                     }
-                    .distinctUntilChanged()
-                    .collect { (debug, usage, htmlPreview) ->
-                        if (
-                            !authorized() ||
-                                !debugRestored ||
-                                !debugObserved ||
-                                visible == SettingsDestination.FeatureSwitches ||
-                                conversationOptionsRead?.isActive == true
-                        ) {
-                            return@collect
-                        }
-                        if (debug == null && usage == null && htmlPreview == null) return@collect
-                        val current = mutable.value.conversationOptions
-                        if (current.value == null && (debug == null || usage == null)) {
-                            return@collect
-                        }
-                        val base = current.value ?: ConversationSwitches()
-                        val next =
-                            ConversationSwitches(
-                                debug = debug ?: base.debug,
-                                usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
-                                markdownHtmlPreview = htmlPreview ?: base.markdownHtmlPreview,
-                            )
-                        if (current.value == next && !current.unavailable && !current.refreshing) {
-                            return@collect
-                        }
-                        val confirmed = ConfirmedSetting(next, nowMillis())
-                        if (!confirmed.value.usageSubscriptionTokens) modelUsage.clearUsage()
-                        mutable.update {
-                            it.copy(
-                                conversationOptions =
-                                    SettingsRead(confirmed.value, readAt = confirmed.readAt),
-                            )
-                        }
-                        cache?.save(
-                            identity,
-                            WorkspaceSettingsResource.ConversationSwitches.cacheKey,
-                            ConversationSwitches.serializer(),
-                            confirmed,
-                        )
-                    }
+                    cache?.save(
+                        identity,
+                        WorkspaceSettingsResource.ConversationSwitches.cacheKey,
+                        ConversationSwitches.serializer(),
+                        confirmed,
+                    )
+                }
             }
         }
     }
@@ -399,8 +407,10 @@ class WorkspaceSettingsModel(
         if (destination == null) {
             mutable.update { it.copy(actionFailures = emptyList()) }
         }
-        if (destination != SettingsDestination.ModelAccounts) clearAccountRefreshFailure()
+        if (destination != null && destination != SettingsDestination.ModelAccounts)
+            accountAccess.dismiss()
         if (destination != SettingsDestination.ModelAccounts) {
+            clearAccountRefreshFailure()
             accountsRefreshRequested = false
             accountsRead?.cancel()
         }
@@ -428,6 +438,7 @@ class WorkspaceSettingsModel(
 
     fun leaveSettings() {
         visible(null)
+        accountAccess.dismiss()
         creditBalance.leaveSettings()
     }
 
@@ -567,6 +578,27 @@ class WorkspaceSettingsModel(
         refreshAccounts()
     }
 
+    private fun onAccountsChanged(removedId: String?) {
+        // A read started on browser return can predate the authorization receipt.
+        accountsRead?.cancel()
+        accountsRead = null
+        if (removedId != null) {
+            pendingResetKeys.remove(removedId)
+            mutable.update {
+                it.copy(
+                    accounts =
+                        it.accounts.copy(
+                            value =
+                                it.accounts.value?.filterNot { account -> account.id == removedId },
+                        ),
+                )
+            }
+            saveCachedAccounts()
+        }
+        refreshAccounts()
+        defaultModel.invalidateRealtime()
+    }
+
     private fun refreshAccounts(forceRefresh: Boolean = false) {
         if (visible != SettingsDestination.ModelAccounts) return
         if (mutable.value.switching.isNotEmpty() || mutable.value.resetting.isNotEmpty()) {
@@ -636,6 +668,7 @@ class WorkspaceSettingsModel(
         val provider = account.provider ?: return
         if (
             !authorized() ||
+                accountAccess.prompt.value != null ||
                 account.isActive == true ||
                 account.needsReconnect ||
                 provider in state.switching
@@ -713,7 +746,12 @@ class WorkspaceSettingsModel(
         val account = state.accounts.value?.find { it.id == accountId } ?: return
         val provider = account.provider ?: return
         val baselineCredits = account.availableResetCredits() ?: return
-        if (!authorized() || accountId in state.resetting || state.switching[provider] == accountId)
+        if (
+            !authorized() ||
+                accountAccess.prompt.value != null ||
+                accountId in state.resetting ||
+                state.switching[provider] == accountId
+        )
             return
 
         val pending =
@@ -933,6 +971,7 @@ class WorkspaceSettingsModel(
 
     private fun synchronizeAfterSessionFailure() {
         if (authorized()) return
+        accountAccess.dismiss()
         accountsRefreshRequested = false
         settingsDebugRefreshedForVisit = false
         conversationDebugRefreshedForVisit = false

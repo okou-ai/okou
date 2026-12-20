@@ -1,0 +1,213 @@
+package ai.okou.android.settings
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.retryUnexecutedWrite
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal sealed interface AccountPrompt {
+    data class Disconnect(
+        val account: ModelAccountSubscription,
+        val pending: Boolean = false,
+        val failed: Boolean = false,
+    ) : AccountPrompt
+
+    data class Link(
+        val provider: ModelAccountProvider,
+        val account: ModelAccountSubscription?,
+        val phase: LinkPhase = LinkPhase.Starting,
+        val session: ModelAccountSession? = null,
+    ) : AccountPrompt
+}
+
+internal enum class LinkPhase {
+    Starting,
+    Waiting,
+    InvalidCode,
+    Submitting,
+    Expired,
+    Failed,
+}
+
+internal fun WorkspaceSettingsState.canAdd(provider: ModelAccountProvider): Boolean =
+    (provider != ModelAccountProvider.GoogleAi || conversationOptions.value?.googleAi == true) &&
+        accounts.value?.let { list -> list.count { it.provider == provider } < 10 } == true
+
+/** One workspace-owned browser attempt survives backgrounding but never enters saved state. */
+internal class ModelAccountAccess(
+    private val scope: CoroutineScope,
+    private val service: ModelAccountService,
+    private val settings: () -> WorkspaceSettingsState,
+    private val authorized: () -> Boolean,
+    private val clock: () -> Long,
+    private val onFailure: (Exception) -> Unit,
+    private val onChanged: (removedId: String?) -> Unit,
+) {
+    private val mutable = MutableStateFlow<AccountPrompt?>(null)
+    val prompt = mutable.asStateFlow()
+    private var work: Job? = null
+    private var codes: Channel<String>? = null
+
+    private fun available(): Boolean {
+        val state = settings()
+        return authorized() && state.switching.isEmpty() && state.resetting.isEmpty()
+    }
+
+    fun connect(provider: ModelAccountProvider, id: String?) {
+        if (!available() || mutable.value != null) return
+        val state = settings()
+        val account = id?.let { target ->
+            state.accounts.value?.find { it.id == target && it.provider == provider } ?: return
+        }
+        if (account == null && !state.canAdd(provider)) return
+        val start = AccountPrompt.Link(provider, account)
+        mutable.value = start
+        work = scope.launch {
+            var session: ModelAccountSession? = null
+            try {
+                val created =
+                    retryUnexecutedWrite(canWrite = authorized) { service.start(provider, id) }
+                session = created
+                currentCoroutineContext().ensureActive()
+                if (!authorized()) return@launch
+                val pending = start.copy(phase = LinkPhase.Waiting, session = created)
+                mutable.value = pending
+                val expiresAt = clock() + created.expiresIn * 1000
+                val completed =
+                    if (created.interval != null) {
+                        poll(created, expiresAt, created.interval * 1000)
+                    } else {
+                        awaitCode(pending, created, expiresAt)
+                    }
+                currentCoroutineContext().ensureActive()
+                if (!authorized()) return@launch
+                if (completed) {
+                    session = null
+                    mutable.value = null
+                    onChanged(null)
+                } else {
+                    mutable.value = start.copy(phase = LinkPhase.Expired)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                onFailure(error)
+                if (authorized()) mutable.value = start.copy(phase = LinkPhase.Failed)
+            } finally {
+                session?.let { cancelRemote(it) }
+            }
+        }
+    }
+
+    private suspend fun poll(
+        session: ModelAccountSession,
+        expiresAt: Long,
+        interval: Long,
+    ): Boolean {
+        while (authorized()) {
+            delay(minOf(interval, expiresAt - clock()))
+            if (!authorized() || clock() >= expiresAt) return false
+            if (retryUnexecutedWrite(canWrite = authorized) { service.poll(session) }) return true
+        }
+        return false
+    }
+
+    private suspend fun awaitCode(
+        pending: AccountPrompt.Link,
+        session: ModelAccountSession,
+        expiresAt: Long,
+    ): Boolean {
+        val input = Channel<String>()
+        codes = input
+        try {
+            while (authorized()) {
+                val code =
+                    withTimeoutOrNull(expiresAt - clock()) { input.receive() } ?: return false
+                if (!authorized() || clock() >= expiresAt) return false
+                mutable.value = pending.copy(phase = LinkPhase.Submitting)
+                try {
+                    retryUnexecutedWrite(canWrite = authorized) { service.submit(session, code) }
+                    return true
+                } catch (failure: ApiFailure.Http) {
+                    if (failure.code == "ANTIGRAVITY_DEVICE_AUTH_SESSION_ENDED") return false
+                    if (failure.status != 400) throw failure
+                    currentCoroutineContext().ensureActive()
+                    mutable.value = pending.copy(phase = LinkPhase.InvalidCode)
+                }
+            }
+            return false
+        } finally {
+            if (codes === input) codes = null
+            input.close()
+        }
+    }
+
+    fun submit(value: String) {
+        if (authorized() && value.isNotBlank()) codes?.trySend(value.trim())
+    }
+
+    fun restart() {
+        val link = mutable.value as? AccountPrompt.Link ?: return
+        dismiss()
+        connect(link.provider, link.account?.id)
+    }
+
+    fun requestDisconnect(id: String) {
+        if (!available() || mutable.value != null) return
+        val account = settings().accounts.value?.find { it.id == id } ?: return
+        mutable.value = AccountPrompt.Disconnect(account)
+    }
+
+    fun disconnect() {
+        val request = mutable.value as? AccountPrompt.Disconnect ?: return
+        if (request.pending || !available()) return
+        val id = request.account.id
+        mutable.value = request.copy(pending = true, failed = false)
+        work = scope.launch {
+            try {
+                retryUnexecutedWrite(canWrite = authorized) { service.disconnect(id) }
+                currentCoroutineContext().ensureActive()
+                if (authorized()) {
+                    mutable.value = null
+                    onChanged(id)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                onFailure(error)
+                if (authorized()) mutable.value = request.copy(failed = true)
+            }
+        }
+    }
+
+    fun dismiss() {
+        mutable.value = null
+        work?.cancel()
+        work = null
+    }
+
+    private fun cancelRemote(session: ModelAccountSession) {
+        if (!authorized()) return
+        scope.launch {
+            try {
+                service.cancel(session)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // Unused sessions also expire on the server.
+                onFailure(error)
+            }
+        }
+    }
+}
