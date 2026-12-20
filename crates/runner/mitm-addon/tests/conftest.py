@@ -246,6 +246,7 @@ class _StubTLSContext:
 class _StubClientHello:
     def __init__(self, sni: str | None) -> None:
         self.sni = sni
+        self.extensions: list[tuple[int, bytes]] = []
 
 
 class _StubClientHelloData:
@@ -254,7 +255,7 @@ class _StubClientHelloData:
     ``ClientHelloData`` is constructed inside mitmproxy's TLS layer from
     protocol state we don't have access to at test time, so we can't
     build a real one.  The addon reads the context's client/server plus
-    ``data.client_hello.sni`` and writes ``data.ignore_connection``; a
+    ClientHello SNI and extensions, then writes ``data.ignore_connection``; a
     dataclass-shaped stub covers that surface without pulling in
     MagicMock's attribute-proliferation.
     """
@@ -288,7 +289,7 @@ def make_tls_data():
     def _make(
         *,
         client_ip: str = "10.200.0.1",
-        sni: str = "example.com",
+        sni: str | None = "example.com",
         client_id: str | None = None,
         client_sni: str | None = None,
         server_address: tuple[str, int] = ("203.0.113.10", 443),

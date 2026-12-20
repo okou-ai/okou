@@ -293,6 +293,20 @@ catalog waits, so managed query credentials are not logged. The addon is embedde
 in Runner; enforcement requires normal replacement/drain of older instances,
 without an API, CLI, registry or database migration.
 
+## TLS connections without a server name
+
+For a valid registered sandbox, a ClientHello without the TLS `server_name`
+extension passes through to the original destination on any port. The client
+verifies the server certificate. The addon cannot inspect the encrypted HTTP
+headers, so it performs no connector matching, credential injection, header
+rewriting, HTTP policy checks or per-request logging on this connection.
+Clients that need managed credentials must send SNI.
+
+A present but unusable `server_name` extension remains subject to interception.
+Invalid sandbox entries and registry lookup failures retain their rejection
+path. Intercepted HTTPS requests still require a trusted server name before
+any HTTP authority can qualify for credential injection.
+
 ## Ordinary connector firewall owner selection
 
 The addon gathers API base matches from the current Run registry. A sole
