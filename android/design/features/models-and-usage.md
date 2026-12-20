@@ -55,6 +55,9 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   Offer `Reconnect` and `Disconnect` in the menu. Confirm disconnection
   with the account name (provider when hidden) and impact on future runs.
   Disconnecting leaves the provider subscription intact.
+  If a refresh removes the selected account, close its pending confirmation
+  or sign-in panel. An already submitted request can cause that refresh.
+  Wait for its receipt before reporting success or offering another attempt.
 - **Empty & refresh:** Display cached accounts/quotas immediately and refresh
   on open, foreground return and confirmed changes. Keep the illustrated
   empty state and offer `Connect account` with a provider picker. In a

@@ -241,6 +241,23 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
+    fun accountRemovedWhileAwayClosesItsDisconnectConfirmationOnRefresh() {
+        openSettings()
+        openSection("Model accounts")
+        val more = hasContentDescription("More actions for ChatGPT, work@example.com")
+        awaitNode(more)
+        compose.onNode(more).performScrollTo().performClick()
+        awaitClick("Disconnect")
+        val title = "Disconnect ChatGPT account?"
+        awaitShown(title)
+
+        app.settings.onlyGoogleAi = true
+        compose.activityRule.scenario.recreate()
+        await("google-personal@example.com")
+        absent(title, "work@example.com")
+    }
+
+    @Test
     fun connectInBrowserThenDisconnectTheOnlyModelAccount() {
         val linked = AtomicBoolean(false)
         val rejected = AtomicBoolean(false)

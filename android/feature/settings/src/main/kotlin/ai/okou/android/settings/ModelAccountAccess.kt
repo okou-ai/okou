@@ -15,15 +15,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal sealed interface AccountPrompt {
+    val account: ModelAccountSubscription?
+
     data class Disconnect(
-        val account: ModelAccountSubscription,
+        override val account: ModelAccountSubscription,
         val pending: Boolean = false,
         val failed: Boolean = false,
     ) : AccountPrompt
 
     data class Link(
         val provider: ModelAccountProvider,
-        val account: ModelAccountSubscription?,
+        override val account: ModelAccountSubscription?,
         val phase: LinkPhase = LinkPhase.Starting,
         val session: ModelAccountSession? = null,
     ) : AccountPrompt
@@ -56,6 +58,31 @@ internal class ModelAccountAccess(
     val prompt = mutable.asStateFlow()
     private var work: Job? = null
     private var codes: Channel<String>? = null
+    private var awaitingReceipt = false
+
+    fun reconcileAccounts() {
+        val current = mutable.value ?: return
+        val accounts = settings().accounts.value
+        val id = current.account?.id
+        if (accounts == null || (!awaitingReceipt && id != null && accounts.none { it.id == id })) {
+            dismiss()
+        }
+    }
+
+    // A realtime refresh can remove the target before its own disconnect or replacement returns.
+    private suspend fun confirmChange(write: suspend () -> Boolean): Boolean =
+        retryUnexecutedWrite(canWrite = authorized) {
+            awaitingReceipt = true
+            var confirmed = false
+            try {
+                confirmed = write()
+                confirmed
+            } finally {
+                currentCoroutineContext().ensureActive()
+                awaitingReceipt = false
+                if (!confirmed) reconcileAccounts()
+            }
+        }
 
     private fun available(): Boolean {
         val state = settings()
@@ -117,7 +144,7 @@ internal class ModelAccountAccess(
         while (authorized()) {
             delay(minOf(interval, expiresAt - clock()))
             if (!authorized() || clock() >= expiresAt) return false
-            if (retryUnexecutedWrite(canWrite = authorized) { service.poll(session) }) return true
+            if (confirmChange { service.poll(session) }) return true
         }
         return false
     }
@@ -136,8 +163,10 @@ internal class ModelAccountAccess(
                 if (!authorized() || clock() >= expiresAt) return false
                 mutable.value = pending.copy(phase = LinkPhase.Submitting)
                 try {
-                    retryUnexecutedWrite(canWrite = authorized) { service.submit(session, code) }
-                    return true
+                    return confirmChange {
+                        service.submit(session, code)
+                        true
+                    }
                 } catch (failure: ApiFailure.Http) {
                     if (failure.code == "ANTIGRAVITY_DEVICE_AUTH_SESSION_ENDED") return false
                     if (failure.status != 400) throw failure
@@ -175,7 +204,10 @@ internal class ModelAccountAccess(
         mutable.value = request.copy(pending = true, failed = false)
         work = scope.launch {
             try {
-                retryUnexecutedWrite(canWrite = authorized) { service.disconnect(id) }
+                confirmChange {
+                    service.disconnect(id)
+                    true
+                }
                 currentCoroutineContext().ensureActive()
                 if (authorized()) {
                     mutable.value = null
@@ -193,6 +225,7 @@ internal class ModelAccountAccess(
 
     fun dismiss() {
         mutable.value = null
+        awaitingReceipt = false
         work?.cancel()
         work = null
     }

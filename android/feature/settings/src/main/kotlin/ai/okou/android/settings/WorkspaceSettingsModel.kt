@@ -650,6 +650,7 @@ class WorkspaceSettingsModel(
                         onAccessDenied = { accountsRefreshRequested = false },
                     ) { data ->
                         mutable.update { it.copy(accounts = data) }
+                        accountAccess.reconcileAccounts()
                     }
                 } finally {
                     if (accountsRead === currentCoroutineContext()[Job]) {

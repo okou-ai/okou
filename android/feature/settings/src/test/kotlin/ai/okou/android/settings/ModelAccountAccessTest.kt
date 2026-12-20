@@ -30,7 +30,7 @@ class ModelAccountAccessTest {
             lastRefreshErrorCode = null,
         )
 
-    private val state = WorkspaceSettingsState(accounts = SettingsRead(listOf(google)))
+    private var state = WorkspaceSettingsState(accounts = SettingsRead(listOf(google)))
     private val changes = mutableListOf<String?>()
 
     private fun withAccess(block: suspend TestScope.(MockWebServer, ModelAccountAccess) -> Unit) =
@@ -128,16 +128,17 @@ class ModelAccountAccessTest {
         server.expectPost("codex/device-auth/sessions/cancel", token)
     }
 
+    private fun googleSession() =
+        jsonResponse(
+            """{"sessionToken":"g","type":"antigravity","status":"pending","expiresIn":60,"browserUrl":"https://accounts.example/start"}""",
+        )
+
     @Test
     fun restrictedGoogleCanRepairItsOwnIdAndCorrectTheRedirectWithoutRestarting() =
         withAccess { server, access ->
             access.connect(ModelAccountProvider.GoogleAi, null)
             assertNull(access.prompt.value)
-            server.enqueue(
-                jsonResponse(
-                    """{"sessionToken":"g","type":"antigravity","status":"pending","expiresIn":60,"browserUrl":"https://accounts.example/start"}""",
-                ),
-            )
+            server.enqueue(googleSession())
             server.enqueue(
                 jsonResponse("""{"error":{"code":"BAD_REQUEST","message":"Invalid redirect"}}""")
                     .setResponseCode(400),
@@ -192,6 +193,48 @@ class ModelAccountAccessTest {
         assertTrue(changes.isEmpty())
         assertNull(access.prompt.value)
     }
+
+    @Test
+    fun refreshRetiresOnlyTheRemovedReconnectTarget() = withAccess { server, access ->
+        server.enqueue(googleSession())
+        server.enqueue(jsonResponse("""{"status":"cancelled"}"""))
+        access.connect(ModelAccountProvider.GoogleAi, google.id)
+        val waiting = access.awaitLink(LinkPhase.Waiting)
+        server.requireRequest()
+        access.reconcileAccounts()
+        assertEquals(waiting, access.prompt.value)
+
+        state = state.copy(accounts = SettingsRead(emptyList()))
+        access.reconcileAccounts()
+        access.submit("stale")
+        runCurrent()
+        assertNull(access.prompt.value)
+        server.expectPost("antigravity/device-auth/sessions/cancel", """{"sessionToken":"g"}""")
+        assertTrue(changes.isEmpty())
+    }
+
+    private fun refreshDuringDisconnect(status: Int, expectedChanges: List<String?>) =
+        withAccess { server, access ->
+            access.requestDisconnect(google.id)
+            access.disconnect()
+            runCurrent()
+            assertEquals("DELETE", server.requireRequest().method)
+            state = state.copy(accounts = SettingsRead(emptyList()))
+            access.reconcileAccounts()
+            assertEquals(AccountPrompt.Disconnect(google, pending = true), access.prompt.value)
+            assertTrue(changes.isEmpty())
+            server.enqueue(MockResponse().setResponseCode(status))
+            access.prompt.first { it == null }
+            assertEquals(expectedChanges, changes)
+        }
+
+    @Test
+    fun refreshDuringDisconnectStillPublishesTheReceipt() =
+        refreshDuringDisconnect(204, listOf(google.id))
+
+    @Test
+    fun failedDisconnectAfterRemovalDoesNotOfferAStaleRetry() =
+        refreshDuringDisconnect(404, emptyList())
 
     @Test
     fun disconnectWaitsForConfirmationAndOnlyRemovesAfterSuccess() = withAccess { server, access ->
