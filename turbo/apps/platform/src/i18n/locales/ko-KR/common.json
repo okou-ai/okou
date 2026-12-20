@@ -2689,10 +2689,13 @@
         "website": "웹사이트",
         "workflow": "워크플로"
       },
+      "noMatches": "일치하는 템플릿이 없습니다",
       "previewTemplate": "템플릿 미리보기 {{title}}",
       "removeTemplate": "템플릿 삭제 {{title}}",
       "removeWebsite": "웹사이트 템플릿 삭제 {{title}}",
       "removeWorkflow": "워크플로 템플릿 삭제 {{title}}",
+      "search": "템플릿 검색",
+      "searchCharts": "차트 검색",
       "socialFormats": {
         "articleCover": "게시글 커버",
         "cover": "페이지 커버",

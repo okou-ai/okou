@@ -187,7 +187,10 @@ import {
   TemplateCategoryBody,
   type TemplatePage,
   TemplateCategoryFilter,
+  TemplateSearchResults,
+  templatePageQuery,
 } from "./template-category-filter.tsx";
+import { matchesTemplateQuery } from "./template-search.ts";
 import {
   TemplateCoverImage,
   useAmbientClipEvents,
@@ -1794,7 +1797,13 @@ export function ComposerPresentationRecommendations({
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const custom = useCustomTemplateRecommendations(signals, "presentation");
+  const query = templatePageQuery(page);
+  const custom = useCustomTemplateRecommendations(
+    signals,
+    "presentation",
+  ).filter((template) => {
+    return matchesTemplateQuery(query, template.title);
+  });
   const { isLoading, panels } = usePresentationTemplatePanels();
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
@@ -1816,6 +1825,9 @@ export function ComposerPresentationRecommendations({
       >
         {panels.map((panel) => {
           const all = panel.value === "all";
+          const items = panel.items.filter((item) => {
+            return matchesTemplateQuery(query, item.title, [item.slug]);
+          });
           return (
             <TabsContent
               key={panel.value}
@@ -1823,14 +1835,21 @@ export function ComposerPresentationRecommendations({
               className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
             >
               <TemplateCategoryBody page={page}>
-                <PresentationRail
-                  page={!!page}
-                  signals={signals}
-                  items={panel.items}
-                  custom={custom}
-                  all={all}
+                <TemplateSearchResults
+                  page={page}
                   isLoading={isLoading}
-                />
+                  count={items.length + (all ? custom.length : 0)}
+                >
+                  <PresentationRail
+                    page={!!page}
+                    signals={signals}
+                    items={items}
+                    custom={custom}
+                    all={all}
+                    isLoading={isLoading}
+                    searching={query !== ""}
+                  />
+                </TemplateSearchResults>
               </TemplateCategoryBody>
             </TabsContent>
           );
@@ -1847,6 +1866,7 @@ function PresentationRail({
   all,
   isLoading,
   page,
+  searching,
 }: {
   readonly signals: ComposerSignals;
   readonly items: readonly PresentationTemplateItem[];
@@ -1854,6 +1874,7 @@ function PresentationRail({
   readonly all: boolean;
   readonly isLoading: boolean;
   readonly page: boolean;
+  readonly searching: boolean;
 }) {
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
@@ -1865,13 +1886,18 @@ function PresentationRail({
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
-        <TemplateImportCard
-          key="import"
-          signals={signals}
-          onImported={() => {
-            setMode(null);
-          }}
-        />,
+        // Importing answers no search, so a search sets it aside.
+        ...(searching
+          ? []
+          : [
+              <TemplateImportCard
+                key="import"
+                signals={signals}
+                onImported={() => {
+                  setMode(null);
+                }}
+              />,
+            ]),
         ...custom.map((template) => {
           return (
             <TemplateSuggestionCard

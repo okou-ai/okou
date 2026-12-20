@@ -2689,10 +2689,13 @@
         "website": "網站",
         "workflow": "工作流"
       },
+      "noMatches": "沒有匹配的模板",
       "previewTemplate": "預覽模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
       "removeWebsite": "移除網站模板 {{title}}",
       "removeWorkflow": "移除工作流模板 {{title}}",
+      "search": "搜尋模板",
+      "searchCharts": "搜尋圖表",
       "socialFormats": {
         "articleCover": "文章封面",
         "cover": "首頁封面",

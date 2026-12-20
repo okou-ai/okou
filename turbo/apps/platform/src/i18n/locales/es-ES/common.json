@@ -2756,10 +2756,13 @@
         "website": "Sitio web",
         "workflow": "Flujo de trabajo"
       },
+      "noMatches": "No hay plantillas que coincidan",
       "previewTemplate": "Plantilla de vista previa {{title}}",
       "removeTemplate": "Eliminar la plantilla {{title}}",
       "removeWebsite": "Eliminar la plantilla de sitio web {{title}}",
       "removeWorkflow": "Eliminar la plantilla de flujo de trabajo {{title}}",
+      "search": "Buscar plantillas",
+      "searchCharts": "Buscar gráficos",
       "socialFormats": {
         "articleCover": "Portada de artículo",
         "cover": "Portada de página",

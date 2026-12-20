@@ -2712,10 +2712,13 @@
         "website": "Webseite",
         "workflow": "Workflow"
       },
+      "noMatches": "Keine passenden Vorlagen",
       "previewTemplate": "Vorschauvorlage {{title}}",
       "removeTemplate": "Vorlage {{title}} entfernen",
       "removeWebsite": "Website-Vorlage {{title}} entfernen",
       "removeWorkflow": "Workflow-Vorlage {{title}} entfernen",
+      "search": "Vorlagen suchen",
+      "searchCharts": "Diagramme suchen",
       "socialFormats": {
         "articleCover": "Artikelbild",
         "cover": "Titelbild",

@@ -7,7 +7,10 @@ import {
   TemplateCategoryBody,
   type TemplatePage,
   TemplateCategoryFilter,
+  TemplateSearchResults,
+  templatePageQuery,
 } from "./template-category-filter.tsx";
+import { matchesTemplateQuery } from "./template-search.ts";
 import {
   SOCIAL_DESIGNS,
   SOCIAL_FORMATS,
@@ -256,6 +259,7 @@ function ComposerTemplateRail({
   templates,
   previews,
   isLoading = false,
+  searching = false,
 }: {
   readonly signals: ComposerSignals;
   readonly task: ComposerTemplateTask;
@@ -264,6 +268,7 @@ function ComposerTemplateRail({
   readonly templates: readonly UserTemplateCatalogEntry[];
   readonly previews: readonly ComposerTemplatePreview[];
   readonly isLoading?: boolean;
+  readonly searching?: boolean;
 }) {
   const choicesForSocial = useGet(signals.taskChips.socialChoices$);
   const shelf =
@@ -272,7 +277,9 @@ function ComposerTemplateRail({
       : TASK_TEMPLATE_SHELF[task];
   const { width, columns } = shelf;
   const ratio = category === "poster" ? "aspect-[3/4]" : shelf.ratio;
-  const showImport = task === "image" && (!category || category === "all");
+  // Importing answers no search, so a search sets it aside.
+  const showImport =
+    task === "image" && (!category || category === "all") && !searching;
   const previewFirst = category !== undefined && !page;
   const leadingCount = templates.length + (showImport ? 1 : 0);
   const setMode = useSet(signals.create.setMode$);
@@ -501,6 +508,18 @@ export function ComposerImageTemplateCategories({
     { category: "brandGuides" as const, templates: [], previews: guides },
   ];
   const labels = useImageCategoryLabels();
+  const query = templatePageQuery(page);
+  const shown = panels.map((panel) => {
+    return {
+      ...panel,
+      templates: panel.templates.filter((template) => {
+        return matchesTemplateQuery(query, template.title);
+      }),
+      previews: panel.previews.filter((preview) => {
+        return matchesTemplateQuery(query, preview.title, [preview.slug]);
+      }),
+    };
+  });
   return (
     <div
       role="group"
@@ -520,7 +539,7 @@ export function ComposerImageTemplateCategories({
           return { value: category, label: labels[category] };
         })}
       >
-        {panels.map((panel) => {
+        {shown.map((panel) => {
           return (
             <TabsContent
               key={panel.category}
@@ -528,12 +547,19 @@ export function ComposerImageTemplateCategories({
               className="min-w-0"
             >
               <TemplateCategoryBody page={page}>
-                <ComposerTemplateRail
-                  page={!!page}
-                  signals={signals}
-                  task="image"
-                  {...panel}
-                />
+                <TemplateSearchResults
+                  page={page}
+                  isLoading={isLoading}
+                  count={panel.templates.length + panel.previews.length}
+                >
+                  <ComposerTemplateRail
+                    page={!!page}
+                    signals={signals}
+                    task="image"
+                    searching={query !== ""}
+                    {...panel}
+                  />
+                </TemplateSearchResults>
               </TemplateCategoryBody>
             </TabsContent>
           );
@@ -560,9 +586,11 @@ function ComposerDocumentTemplateRail({
   templates,
   items,
   isLoading = false,
+  searching = false,
 }: DocumentTemplateRailProps & {
   readonly page: boolean;
   readonly category?: DocumentCategory;
+  readonly searching?: boolean;
 }) {
   const setMode = useSet(signals.create.setMode$);
   const selectTemplate = useSet(signals.taskChips.selectTemplateAndSave$);
@@ -574,7 +602,8 @@ function ComposerDocumentTemplateRail({
       rail={`templates:document:${category}`}
       itemWidth={200}
       items={[
-        ...(category === "all"
+        // Importing answers no search, so a search sets it aside.
+        ...(category === "all" && !searching
           ? [
               <TemplateImportCard
                 key="import"
@@ -726,6 +755,20 @@ export function ComposerDocumentTemplateCategories({
       return $.templates.custom;
     }),
   };
+  const query = templatePageQuery(page);
+  const shown = panels.map((panel) => {
+    return {
+      ...panel,
+      templates: panel.templates.filter((template) => {
+        return matchesTemplateQuery(query, template.title);
+      }),
+      items: panel.items.filter((item) => {
+        return matchesTemplateQuery(query, item.title, [
+          categoryLabels[item.category],
+        ]);
+      }),
+    };
+  });
   return (
     <div
       role="group"
@@ -745,7 +788,7 @@ export function ComposerDocumentTemplateCategories({
           return { value: category, label: categoryLabels[category] };
         })}
       >
-        {panels.map((panel) => {
+        {shown.map((panel) => {
           return (
             <TabsContent
               key={panel.category}
@@ -753,11 +796,18 @@ export function ComposerDocumentTemplateCategories({
               className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
             >
               <TemplateCategoryBody page={page}>
-                <ComposerDocumentTemplateRail
-                  page={!!page}
-                  signals={signals}
-                  {...panel}
-                />
+                <TemplateSearchResults
+                  page={page}
+                  isLoading={isLoading}
+                  count={panel.templates.length + panel.items.length}
+                >
+                  <ComposerDocumentTemplateRail
+                    page={!!page}
+                    signals={signals}
+                    searching={query !== ""}
+                    {...panel}
+                  />
+                </TemplateSearchResults>
               </TemplateCategoryBody>
             </TabsContent>
           );

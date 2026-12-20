@@ -2689,10 +2689,13 @@
         "website": "Situs web",
         "workflow": "Alur kerja"
       },
+      "noMatches": "Tidak ada template yang cocok",
       "previewTemplate": "Pratinjau template {{title}}",
       "removeTemplate": "Hapus template {{title}}",
       "removeWebsite": "Hapus template situs web {{title}}",
       "removeWorkflow": "Hapus template alur kerja {{title}}",
+      "search": "Cari template",
+      "searchCharts": "Cari bagan",
       "socialFormats": {
         "articleCover": "Sampul artikel",
         "cover": "Sampul halaman",

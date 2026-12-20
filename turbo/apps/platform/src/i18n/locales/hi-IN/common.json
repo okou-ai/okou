@@ -2712,10 +2712,13 @@
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"
       },
+      "noMatches": "कोई मिलता-जुलता टेम्पलेट नहीं मिला",
       "previewTemplate": "पूर्वावलोकन टेम्पलेट {{title}}",
       "removeTemplate": "टेम्प्लेट {{title}} हटाएँ",
       "removeWebsite": "वेबसाइट टेम्पलेट {{title}} हटाएँ",
       "removeWorkflow": "वर्कफ़्लो टेम्पलेट {{title}} हटाएँ",
+      "search": "टेम्पलेट खोजें",
+      "searchCharts": "चार्ट खोजें",
       "socialFormats": {
         "articleCover": "लेख का कवर",
         "cover": "पेज कवर",

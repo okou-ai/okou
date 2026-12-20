@@ -2689,10 +2689,13 @@
         "website": "ウェブサイト",
         "workflow": "ワークフロー"
       },
+      "noMatches": "一致するテンプレートがありません",
       "previewTemplate": "プレビュー テンプレート {{title}}",
       "removeTemplate": "テンプレート {{title}} を削除します",
       "removeWebsite": "Web サイト テンプレート {{title}} を削除します",
       "removeWorkflow": "ワークフロー テンプレート {{title}} を削除します",
+      "search": "テンプレートを検索",
+      "searchCharts": "グラフを検索",
       "socialFormats": {
         "articleCover": "記事カバー",
         "cover": "ページカバー",

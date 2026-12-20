@@ -256,6 +256,19 @@
   --animate-composer-rail-item-in: okou-composer-rail-item-in 260ms ease-out
     backwards;
 
+  /* The full-page template gallery. Its heading lines ease in when the page
+     opens and when a type switch remounts them; the panel under them only
+     settles, because its covers already own opacity through the rail item
+     entry above. Both are `backwards` so nothing keeps an animation - or the
+     compositor layer one implies - once it has played: the page carries 40+
+     covers and an idle layer per cover is what flashed Chrome (#57503).
+     Consumers reach both through `motion-safe:animate-*`. Keyframes stay
+     below. */
+  --animate-template-header-in: okou-template-header-in 280ms
+    cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  --animate-template-panel-in: okou-template-panel-in 320ms
+    cubic-bezier(0.32, 0.72, 0, 1) backwards;
+
   /* Onboarding workflow diagram beam. Its keyframes stay below; the consumer
      reaches this entry through `motion-safe:animate-owf-beam-flow`. */
   --animate-owf-beam-flow: owf-beam-flow 2.8s linear infinite;
@@ -1032,6 +1045,19 @@ body {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes okou-template-header-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.375rem);
+  }
+}
+
+@keyframes okou-template-panel-in {
+  from {
+    transform: translateY(0.5rem);
   }
 }
 

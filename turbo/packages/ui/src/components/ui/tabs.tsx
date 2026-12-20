@@ -25,17 +25,56 @@ Tabs.displayName = "Tabs";
  * Mirrors `SegmentControl`'s two treatments. `plain` drops the track: tabs sit
  * on the surface that holds them and the active tab takes the shared selected
  * layer instead of a raised fill, which needs a track to lift off.
+ *
+ * `title` is the page-level tab: every label is set as the page's title, the
+ * active one in full ink and the rest receding, with no fill, rule or icon. It
+ * is for the one tab line that says what a page is; a line under it that only
+ * narrows the content keeps `plain`, so the two levels never share a shape.
+ * Selection changes only colour, so choosing a tab never shifts the line.
  */
-type TabsVariant = "default" | "plain";
+type TabsVariant = "default" | "plain" | "title";
 
-const TabsVariantContext = React.createContext<TabsVariant>("default");
+interface TabsListContextValue {
+  readonly variant: TabsVariant;
+  /** The selection is drawn once, by the list's indicator, not by each tab. */
+  readonly indicator: boolean;
+}
+
+const TabsVariantContext = React.createContext<TabsListContextValue>({
+  variant: "default",
+  indicator: false,
+});
+
+/**
+ * The indicator is one element that travels between tabs, so choosing a tab
+ * slides the selection to it instead of cutting it from one tab to the next.
+ * Base UI measures the active tab into `--active-tab-*`; the indicator only
+ * moves (`translate`) and resizes (`width`), and sits under the labels in the
+ * list's own stacking context. Reduced motion drops the transition.
+ */
+const INDICATOR_BASE =
+  "pointer-events-none absolute left-0 -z-10 w-(--active-tab-width) translate-x-(--active-tab-left) motion-safe:transition-[translate,width] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]";
+const INDICATOR: Record<Exclude<TabsVariant, "title">, string> = {
+  default:
+    "top-(--active-tab-top) h-(--active-tab-height) rounded-md bg-segment-selected shadow-segment-selected",
+  plain:
+    "top-(--active-tab-top) h-(--active-tab-height) rounded-md bg-state-selected",
+};
 
 const TabsList = React.forwardRef<
   HTMLDivElement,
-  TabsPrimitive.List.Props & { variant?: TabsVariant }
->(({ className, variant = "default", ...props }, ref) => {
+  TabsPrimitive.List.Props & {
+    variant?: TabsVariant;
+    /**
+     * Slide one selection between the tabs instead of filling the active tab.
+     * A `title` tab has no fill to slide.
+     */
+    indicator?: boolean;
+  }
+>(({ className, variant = "default", indicator, children, ...props }, ref) => {
+  const sliding = indicator === true && variant !== "title";
   return (
-    <TabsVariantContext value={variant}>
+    <TabsVariantContext value={{ variant, indicator: sliding }}>
       <TabsPrimitive.List
         ref={ref}
         data-slot="tabs-list"
@@ -44,11 +83,22 @@ const TabsList = React.forwardRef<
           // semantics (navigating panels vs picking a value), not in looks, and
           // letting them drift is what left the product with two skins.
           "inline-flex h-9 items-center justify-center gap-0.5 rounded-lg text-muted-foreground",
-          variant === "plain" ? "p-0" : "bg-segment-track p-0.5",
+          variant === "default" && "bg-segment-track p-0.5",
+          variant === "plain" && "p-0",
+          variant === "title" && "gap-5 rounded-none p-0",
+          sliding && "relative isolate",
           className,
         )}
         {...props}
-      />
+      >
+        {sliding && (
+          <TabsPrimitive.Indicator
+            data-slot="tabs-indicator"
+            className={cn(INDICATOR_BASE, INDICATOR[variant])}
+          />
+        )}
+        {children}
+      </TabsPrimitive.List>
     </TabsVariantContext>
   );
 });
@@ -56,17 +106,27 @@ TabsList.displayName = "TabsList";
 
 const TabsTrigger = React.forwardRef<HTMLElement, TabsPrimitive.Tab.Props>(
   ({ className, ...props }, ref) => {
-    const variant = React.useContext(TabsVariantContext);
+    const { variant, indicator } = React.useContext(TabsVariantContext);
     return (
       <TabsPrimitive.Tab
         ref={ref}
         data-slot="tabs-trigger"
         className={cn(
-          "inline-flex h-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium text-muted-foreground outline-none transition-colors not-data-active:hover:bg-state-hover not-data-active:hover:text-foreground data-active:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
-          // Same selected treatment as SegmentControl's `plain` variant.
-          variant === "plain"
-            ? "data-active:bg-state-selected"
-            : "data-active:bg-segment-selected data-active:shadow-segment-selected",
+          "inline-flex h-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium text-muted-foreground outline-none transition-colors data-active:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+          // A title tab has no box to fill: its label sits on the column's
+          // edge at the page title's size and weight, and hover only inks it
+          // part of the way to the active tab. A resting tab recedes no
+          // further than 80% of muted text, which still clears 4.5:1.
+          variant === "title"
+            ? "rounded-sm px-0 text-[17px] leading-6 font-semibold tracking-[-0.01em] text-muted-foreground/80 duration-200 not-data-active:hover:text-foreground/80"
+            : "rounded-md px-3 not-data-active:hover:bg-state-hover not-data-active:hover:text-foreground",
+          // Same selected treatment as SegmentControl's `plain` variant, unless
+          // the list's indicator draws it or the variant has no fill.
+          !indicator &&
+            variant !== "title" &&
+            (variant === "plain"
+              ? "data-active:bg-state-selected"
+              : "data-active:bg-segment-selected data-active:shadow-segment-selected"),
           className,
         )}
         {...props}

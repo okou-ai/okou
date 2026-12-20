@@ -18,4 +18,24 @@ describe("Tabs", () => {
       screen.getByRole("tablist", { name: "Activity sections" }),
     ).toHaveClass("bg-segment-track");
   });
+
+  it("draws a title tab without a fill, rule or indicator", () => {
+    render(
+      <Tabs defaultValue="presentation">
+        <TabsList variant="title" indicator aria-label="Create">
+          <TabsTrigger value="presentation">Presentation</TabsTrigger>
+          <TabsTrigger value="image">Image</TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    );
+
+    const list = screen.getByRole("tablist", { name: "Create" });
+    expect(list).not.toHaveClass("bg-segment-track");
+    expect(
+      list.querySelector('[data-slot="tabs-indicator"]'),
+    ).not.toBeInTheDocument();
+    const active = screen.getByRole("tab", { name: "Presentation" });
+    expect(active).toHaveClass("font-semibold");
+    expect(active).not.toHaveClass("data-active:bg-segment-selected");
+  });
 });

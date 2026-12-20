@@ -2756,10 +2756,13 @@
         "website": "Site",
         "workflow": "Fluxo de trabalho"
       },
+      "noMatches": "Nenhum template encontrado",
       "previewTemplate": "Visualizar template {{title}}",
       "removeTemplate": "Remover template {{title}}",
       "removeWebsite": "Remover template de site {{title}}",
       "removeWorkflow": "Remover template de fluxo de trabalho {{title}}",
+      "search": "Buscar templates",
+      "searchCharts": "Buscar gráficos",
       "socialFormats": {
         "articleCover": "Capa de artigo",
         "cover": "Capa da página",
