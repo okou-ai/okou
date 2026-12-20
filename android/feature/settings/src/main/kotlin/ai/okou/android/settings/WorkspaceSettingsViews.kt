@@ -170,29 +170,80 @@ fun WorkspaceSettingsProgress(
     }
 }
 
+private fun stopActiveSettingsReads(model: WorkspaceSettingsModel) {
+    model.visible(null)
+    model.builtInTools?.hidePage()
+    model.proactive?.hidePage()
+    model.modelUsage.hide()
+    model.creditUsage.hide()
+}
+
+private fun resetExitedSettings(model: WorkspaceSettingsModel) {
+    model.leaveSettings()
+    model.builtInTools?.leaveSettings()
+    model.proactive?.leaveSettings()
+    model.modelUsage.leaveSettings()
+    model.creditUsage.leaveSettings()
+}
+
 @Composable
 fun WorkspaceSettingsVisibility(
     model: WorkspaceSettingsModel?,
     destination: SettingsDestination?,
+    settingsMounted: () -> Boolean = { false },
 ) {
-    if (model == null || destination == null) return
+    if (model == null) return
     val activity = LocalActivity.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    SideEffect {
-        model.visible(destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) })
-    }
+    val inSettings = destination != null
+    val pendingExitReset = remember(model) { mutableStateOf(false) }
+
+    // Finalize any still-deferred exit reset if the model/activity changes or this host unmounts
+    // before the Settings exit animation finishes (for example workspace switch, sign-out, or
+    // configuration change after Settings already closed).
     DisposableEffect(model, activity) {
         onDispose {
-            model.visible(null)
-            model.builtInTools?.leaveSettings()
-            model.proactive?.leaveSettings()
-            if (activity?.isChangingConfigurations == true) {
-                model.modelUsage.hide()
-                model.creditUsage.hide()
-            } else {
-                model.leaveSettings()
-                model.modelUsage.leaveSettings()
-                model.creditUsage.leaveSettings()
+            if (pendingExitReset.value) {
+                pendingExitReset.value = false
+                resetExitedSettings(model)
+            }
+        }
+    }
+
+    // Track active Settings visit entry/exit in composition order before OkouNavDisplay child
+    // pages, so rapid re-entry flushes a deferred reset before the reopened page calls show().
+    if (inSettings) {
+        val visibleDestination = destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) }
+        DisposableEffect(model, activity) {
+            if (pendingExitReset.value) {
+                pendingExitReset.value = false
+                resetExitedSettings(model)
+            }
+            onDispose {
+                if (activity?.isChangingConfigurations == true) {
+                    pendingExitReset.value = false
+                    stopActiveSettingsReads(model)
+                } else if (settingsMounted()) {
+                    pendingExitReset.value = true
+                    stopActiveSettingsReads(model)
+                } else {
+                    pendingExitReset.value = false
+                    resetExitedSettings(model)
+                }
+            }
+        }
+        SideEffect { model.visible(visibleDestination) }
+    } else if (pendingExitReset.value) {
+        // Observe mounted Settings scenes only while a deferred exit reset is pending so normal
+        // Settings navigation and outside-Settings rendering incur zero extra recompositions.
+        val mounted = settingsMounted()
+        if (!mounted) {
+            DisposableEffect(model, activity) {
+                if (pendingExitReset.value) {
+                    pendingExitReset.value = false
+                    resetExitedSettings(model)
+                }
+                onDispose {}
             }
         }
     }

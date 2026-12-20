@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -15,7 +14,6 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberLocalActivityDates
-import ai.okou.android.retainLivePageContent
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowClickable
 import androidx.annotation.StringRes
@@ -114,18 +112,18 @@ fun CreditUsagePage(
     onOpenChat: (String) -> Unit,
     startupReadFailed: Boolean = false,
 ) {
-    val live = LocalDestinationInteractive.current
     val modelState = model?.state?.collectAsStateWithLifecycle()
-    val state = retainLivePageContent(live, modelState?.value ?: remember { CreditUsageState() })
+    val state = modelState?.value ?: remember { CreditUsageState() }
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
     if (activated && model != null) {
-        DisposableEffect(model) {
-            model.show(timezone = timezone, isAdmin = showTeamTab, foreground = active)
-            onDispose { model.hide() }
-        }
+        DisposableEffect(model) { onDispose { model.hide() } }
         DisposableEffect(model, active) {
-            model.setForeground(active)
+            if (active) {
+                model.show(timezone = timezone, isAdmin = showTeamTab, foreground = true)
+            } else {
+                model.setForeground(false)
+            }
             onDispose { model.setForeground(false) }
         }
         LaunchedEffect(model, timezone) { model.setTimezone(timezone) }

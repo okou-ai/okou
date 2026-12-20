@@ -76,12 +76,13 @@ fun ModelUsagePage(
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
     if (activated) {
-        DisposableEffect(model) {
-            model.show(timezone = timezone, foreground = active)
-            onDispose { model.hide() }
-        }
+        DisposableEffect(model) { onDispose { model.hide() } }
         DisposableEffect(model, active) {
-            model.setForeground(active)
+            if (active) {
+                model.show(timezone = timezone, foreground = true)
+            } else {
+                model.setForeground(false)
+            }
             onDispose { model.setForeground(false) }
         }
         LaunchedEffect(model, timezone) { model.setTimezone(timezone) }

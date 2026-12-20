@@ -394,10 +394,11 @@ internal fun SessionRoot(
                                         )
                                     }
                                 },
-                                settingsVisibility = { destination ->
+                                settingsVisibility = { destination, settingsMounted ->
                                     WorkspaceSettingsVisibility(
                                         settingsModel,
                                         destination,
+                                        settingsMounted,
                                     )
                                     LaunchedEffect(destination) {
                                         if (destination == null) {
