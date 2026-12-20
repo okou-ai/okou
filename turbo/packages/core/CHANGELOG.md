@@ -17,6 +17,33 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1005.0](https://github.com/okou-ai/okou/compare/core-v8.1004.2...core-v8.1005.0) (2026-12-19)
+
+
+### Features
+
+* enable connector inner voice hints for everyone ([#57810](https://github.com/okou-ai/okou/issues/57810)) ([17fcdae](https://github.com/okou-ai/okou/commit/17fcdae594c4add8c907222c177f3d36ff936fab))
+* **ios:** open computer desktops and terminals from settings and chat ([#57745](https://github.com/okou-ai/okou/issues/57745)) ([6b4c548](https://github.com/okou-ai/okou/commit/6b4c54806237f037fbbd22c53c5fe1db56cee0fb))
+
+
+### Refactoring
+
+* **chat:** remove instant mode and its stored data ([#57793](https://github.com/okou-ai/okou/issues/57793)) ([e0653a8](https://github.com/okou-ai/okou/commit/e0653a8bc2198d1ba017d8a23f9562c7c2fe1ddb))
+* **chat:** resolve selected run resources on demand through the cli ([#57815](https://github.com/okou-ai/okou/issues/57815)) ([12e4cc7](https://github.com/okou-ai/okou/commit/12e4cc78b3dfd19c84cc19ab95cde27e8ad39663))
+* **node:** make tunnel v3 the only transport ([#57767](https://github.com/okou-ai/okou/issues/57767)) ([48c9af8](https://github.com/okou-ai/okou/commit/48c9af8ece6abbfaae13172686da0d2495260c80))
+
+
+### Performance Improvements
+
+* publish session output from the runner behind a beta switch ([#57816](https://github.com/okou-ai/okou/issues/57816)) ([33b4284](https://github.com/okou-ai/okou/commit/33b4284076d20b76c8f59562f237eef9b14cab17))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.80.0
+
 ## [8.1004.2](https://github.com/okou-ai/okou/compare/core-v8.1004.1...core-v8.1004.2) (2026-12-19)
 
 

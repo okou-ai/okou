@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.3](https://github.com/okou-ai/okou/compare/runner-rpc-proto-v0.6.2...runner-rpc-proto-v0.6.3) (2026-12-19)
+
+
+### Performance Improvements
+
+* publish session output from the runner behind a beta switch ([#57816](https://github.com/okou-ai/okou/issues/57816)) ([33b4284](https://github.com/okou-ai/okou/commit/33b4284076d20b76c8f59562f237eef9b14cab17))
+
 ## [0.6.2](https://github.com/okou-ai/okou/compare/runner-rpc-proto-v0.6.1...runner-rpc-proto-v0.6.2) (2026-12-19)
 
 

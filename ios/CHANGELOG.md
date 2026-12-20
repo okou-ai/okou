@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.114.0](https://github.com/okou-ai/okou/compare/ios-v0.113.0...ios-v0.114.0) (2026-12-19)
+
+
+### Features
+
+* **ios:** open computer desktops and terminals from settings and chat ([#57745](https://github.com/okou-ai/okou/issues/57745)) ([6b4c548](https://github.com/okou-ai/okou/commit/6b4c54806237f037fbbd22c53c5fe1db56cee0fb))
+
+
+### Bug Fixes
+
+* **ci:** verify kosovo in ios app store availability checks ([#57812](https://github.com/okou-ai/okou/issues/57812)) ([f203485](https://github.com/okou-ai/okou/commit/f203485b19dd8b411465dd9b57650a459e0c1c20))
+* **ios:** include videos in recent chat attachments ([#57806](https://github.com/okou-ai/okou/issues/57806)) ([18eb2bf](https://github.com/okou-ai/okou/commit/18eb2bfe04e867a722f2f408821fc5622577fa6a))
+
+
+### CI
+
+* **ios:** allow unrelated changes in trusted mini queue builds ([#57814](https://github.com/okou-ai/okou/issues/57814)) ([125597b](https://github.com/okou-ai/okou/commit/125597befaf4dd9c04ae92f557439ba9c92436b4))
+
+
+### Refactoring
+
+* **chat:** remove instant mode and its stored data ([#57793](https://github.com/okou-ai/okou/issues/57793)) ([e0653a8](https://github.com/okou-ai/okou/commit/e0653a8bc2198d1ba017d8a23f9562c7c2fe1ddb))
+* remove expired deployment compatibility ([#57872](https://github.com/okou-ai/okou/issues/57872)) ([3bedc5d](https://github.com/okou-ai/okou/commit/3bedc5d776f7a9c689bcf2781fe61279833d568e))
+
 ## [0.113.0](https://github.com/okou-ai/okou/compare/ios-v0.112.1...ios-v0.113.0) (2026-12-19)
 
 
