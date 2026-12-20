@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -351,52 +352,63 @@ class WorkspaceSettingsModel(
         }
         workspaceFeatureSwitches?.let { shared ->
             viewModelScope.launch {
-                shared.snapshot.collect { snapshot ->
-                    if (
-                        !authorized() ||
-                            !debugRestored ||
-                            !debugObserved ||
-                            visible == SettingsDestination.FeatureSwitches ||
-                            conversationOptionsRead?.isActive == true
-                    ) {
-                        return@collect
-                    }
-                    val debug = snapshot["_debug"]
-                    val usage = snapshot["usageSubscriptionTokens"]
-                    val htmlPreview = snapshot["markdownHtmlPreview"]
-                    val googleAi = snapshot["_geminiAntigravity"]
-                    if (debug == null && usage == null && htmlPreview == null && googleAi == null)
-                        return@collect
-                    val current = mutable.value.conversationOptions
-                    if (current.value == null && (debug == null || usage == null)) {
-                        return@collect
-                    }
-                    val base = current.value ?: ConversationSwitches()
-                    val next =
-                        ConversationSwitches(
-                            debug = debug ?: base.debug,
-                            usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
-                            markdownHtmlPreview = htmlPreview ?: base.markdownHtmlPreview,
-                            googleAi = googleAi ?: base.googleAi,
-                        )
-                    if (current.value == next && !current.unavailable && !current.refreshing) {
-                        return@collect
-                    }
-                    val confirmed = ConfirmedSetting(next, nowMillis())
-                    if (!confirmed.value.usageSubscriptionTokens) modelUsage.clearUsage()
-                    mutable.update {
-                        it.copy(
-                            conversationOptions =
-                                SettingsRead(confirmed.value, readAt = confirmed.readAt),
+                shared.snapshot
+                    .map {
+                        listOf(
+                            it["_debug"],
+                            it["usageSubscriptionTokens"],
+                            it["markdownHtmlPreview"],
+                            it["_geminiAntigravity"],
                         )
                     }
-                    cache?.save(
-                        identity,
-                        WorkspaceSettingsResource.ConversationSwitches.cacheKey,
-                        ConversationSwitches.serializer(),
-                        confirmed,
-                    )
-                }
+                    .distinctUntilChanged()
+                    .collect { (debug, usage, htmlPreview, googleAi) ->
+                        if (
+                            !authorized() ||
+                                !debugRestored ||
+                                !debugObserved ||
+                                visible == SettingsDestination.FeatureSwitches ||
+                                conversationOptionsRead?.isActive == true
+                        ) {
+                            return@collect
+                        }
+                        if (
+                            debug == null &&
+                                usage == null &&
+                                htmlPreview == null &&
+                                googleAi == null
+                        )
+                            return@collect
+                        val current = mutable.value.conversationOptions
+                        if (current.value == null && (debug == null || usage == null)) {
+                            return@collect
+                        }
+                        val base = current.value ?: ConversationSwitches()
+                        val next =
+                            ConversationSwitches(
+                                debug = debug ?: base.debug,
+                                usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
+                                markdownHtmlPreview = htmlPreview ?: base.markdownHtmlPreview,
+                                googleAi = googleAi ?: base.googleAi,
+                            )
+                        if (current.value == next && !current.unavailable && !current.refreshing) {
+                            return@collect
+                        }
+                        val confirmed = ConfirmedSetting(next, nowMillis())
+                        if (!confirmed.value.usageSubscriptionTokens) modelUsage.clearUsage()
+                        mutable.update {
+                            it.copy(
+                                conversationOptions =
+                                    SettingsRead(confirmed.value, readAt = confirmed.readAt),
+                            )
+                        }
+                        cache?.save(
+                            identity,
+                            WorkspaceSettingsResource.ConversationSwitches.cacheKey,
+                            ConversationSwitches.serializer(),
+                            confirmed,
+                        )
+                    }
             }
         }
     }

@@ -357,9 +357,13 @@ class ModelAccountResetUiTest {
             val accountRow = compose.onNodeWithText("active@example.test")
             val resetButton = compose.onNodeWithText("Reset usage")
 
-            // Focus the account row, then Tab onto the Reset usage button.
+            // The account menu is a separate focus target before Reset usage.
             accountRow.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             accountRow.assertIsFocused().performKeyInput { pressKey(Key.Tab) }
+            compose
+                .onNodeWithContentDescription("More actions for ChatGPT, active@example.test")
+                .assertIsFocused()
+                .performKeyInput { pressKey(Key.Tab) }
             resetButton.assertIsFocused()
 
             // Open confirmation and cancel -> focus remains on Reset usage.
