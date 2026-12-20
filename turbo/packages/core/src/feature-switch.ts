@@ -222,13 +222,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show current connector and device permissions in Settings under Access history.",
     enabled: true,
   },
-  [FeatureSwitchKey.ToolsSettingsCards]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Show Settings > Tools as two-column connector-style cards, with the image model as a pill on the image generation card.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
     description:

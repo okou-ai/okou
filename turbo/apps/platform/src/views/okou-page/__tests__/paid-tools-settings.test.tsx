@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import userEvent from "@testing-library/user-event";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
@@ -26,7 +25,7 @@ import {
 import { billing, setBilling } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
-async function openTools(role: "admin" | "member" = "member", cards = false) {
+async function openTools(role: "admin" | "member" = "member") {
   const research = {
     id: "org_default",
     name: "Research team",
@@ -35,9 +34,6 @@ async function openTools(role: "admin" | "member" = "member", cards = false) {
   await setupPage({
     context,
     path: "/?settings=preference",
-    featureSwitches: {
-      [FeatureSwitchKey.ToolsSettingsCards]: cards,
-    },
     auth: {
       user: { id: "test-user-123", fullName: "Mira Lane" },
       organization: { activeOrg: research, memberships: [{ id: research.id }] },
@@ -81,19 +77,11 @@ async function selectModel(settings: HTMLElement, name: RegExp) {
   click(await screen.findByRole("option", { name }));
   return picker;
 }
-test("paid-tools-settings-001 opening Tools explains which member and future runs the settings affect", async () => {
+test("paid-tools-settings-001 opening Tools shows current tool states and selects the tools panel", async () => {
   const settings = await openTools();
   const tools = within(settings);
   await tools.findByRole("switch", { name: "Financial data" });
   expect(tools.getByRole("switch", { name: "Web search" })).toBeChecked();
-  expect(
-    tools.getByText("These settings apply only to you in Research team."),
-  ).toBeInTheDocument();
-  expect(
-    tools.getByText(
-      "Changes apply to future runs. Tasks already running or prepared may keep their previous settings.",
-    ),
-  ).toBeInTheDocument();
   expect(new URL(location.href).searchParams.get("settings")).toBe("tools");
 });
 test("paid-tools-settings-003 only Image generation is locked during its confirmation read", async () => {
@@ -510,9 +498,12 @@ async function pendingWorkspaceSave(field: "web search" | "image model") {
       memberships: [{ id: "org_second" }],
     });
     clerk.stateChanged();
-    await tools.findByText(
-      "These settings apply only to you in Second workspace.",
-    );
+    await waitFor(() => {
+      expect(tools.queryByText("Saving…")).toBeNull();
+      return expect(
+        tools.getByRole("combobox", { name: "Model" }),
+      ).toBeEnabled();
+    });
   }
   async function deliver() {
     release.resolve();
@@ -651,13 +642,13 @@ async function pendingImageWrite() {
       memberships: [{ id: "org_beta" }],
     });
     identity.stateChanged();
-    await controls.findByText(
-      "These settings apply only to you in Second workspace.",
-    );
-    const fresh = await controls.findByRole("combobox", { name: "Model" });
     await waitFor(() => {
-      return expect(fresh).toBeEnabled();
+      expect(controls.queryByText("Saving…")).toBeNull();
+      return expect(
+        controls.getByRole("combobox", { name: "Model" }),
+      ).toBeEnabled();
     });
+    const fresh = await controls.findByRole("combobox", { name: "Model" });
     click(fresh);
     await screen.findByRole("option", { name: /Qwen Image 3/ });
     watchOwner = true;
@@ -727,7 +718,7 @@ test.each([
     }
   },
 );
-test("paid-tools-settings-025 the cards layout keeps every switch and saves the image model chosen from its pill", async () => {
+test("paid-tools-settings-025 tool cards show the switches and save the selected image model", async () => {
   const saved = context.mocks.deferred<ImageModel | null>();
   context.mocks.api(
     userModelPreferenceContract.updateImageModel,
@@ -746,7 +737,7 @@ test("paid-tools-settings-025 the cards layout keeps every switch and saves the 
       });
     },
   );
-  const settings = await openTools("member", true);
+  const settings = await openTools();
   const tools = within(settings);
   await tools.findByRole("switch", { name: "Financial data" });
   expect(tools.getByRole("switch", { name: "Image generation" })).toBeChecked();
