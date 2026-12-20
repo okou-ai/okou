@@ -190,33 +190,3 @@ export function stubConnectorCatalogDetail(
     },
   );
 }
-
-export function stubConnectorCatalogPermissions(
-  details: readonly PublicConnectorCatalogPermissionDetail[],
-  origin = "http://localhost:3000",
-) {
-  const detailsBySlug = new Map(
-    details.map((detail) => {
-      return [detail.connectorSlug, detail] as const;
-    }),
-  );
-  return http.get(
-    `${origin}/api/connector-catalog/:connectorSlug/permissions`,
-    ({ params }) => {
-      const connectorSlug = String(params.connectorSlug);
-      const permissions = detailsBySlug.get(connectorSlug);
-      if (!permissions) {
-        return HttpResponse.json(
-          {
-            error: {
-              message: "Connector catalog item not found",
-              code: "NOT_FOUND",
-            },
-          },
-          { status: 404 },
-        );
-      }
-      return HttpResponse.json({ permissions });
-    },
-  );
-}

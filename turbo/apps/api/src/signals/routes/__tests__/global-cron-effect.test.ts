@@ -2529,6 +2529,24 @@ describe("Connector tool catalog promotion", () => {
     expect(body.grants).toMatchObject([
       { permission: "create_filter", action: "allow" },
     ]);
+    const inventory = setupApp({ context, routes: runConnectorAccountRoutes })(
+      runConnectorAccountsContract,
+    );
+    const expanded = await accept(
+      inventory.list({ headers: agent, query: { include: "permissions" } }),
+      [200],
+    );
+    const metadata = expanded.body.permissionMetadata;
+    expect(metadata).toContainEqual(permissions);
+    expect(
+      metadata?.flatMap((detail) => {
+        return detail.permissions.some(({ name }) => {
+          return name === "create_filter";
+        })
+          ? [detail.connectorSlug]
+          : [];
+      }),
+    ).toStrictEqual(["gmail"]);
     const grantedAgain = await accept(
       grants.apply({
         headers,

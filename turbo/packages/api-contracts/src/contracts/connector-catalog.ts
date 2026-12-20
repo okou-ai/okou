@@ -180,7 +180,7 @@ const publicConnectorCatalogDefaultPolicySchema = object({
   unknownPolicy: publicFirewallPolicyValueSchema,
 });
 
-const publicConnectorCatalogPermissionDetailSchema = object({
+export const publicConnectorCatalogPermissionDetailSchema = object({
   connectorSlug: connectorSlugSchema,
   label: string(),
   icon: publicConnectorCatalogIconSchema,
