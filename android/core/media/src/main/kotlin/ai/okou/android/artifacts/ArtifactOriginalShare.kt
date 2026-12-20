@@ -26,9 +26,11 @@ enum class ArtifactOpenResult {
     Failed,
 }
 
-private val packageInstallerMimeTypes = setOf("application/vnd.android.package-archive")
+const val FALLBACK_BINARY_MIME_TYPE = "application/octet-stream"
 
-private val packageInstallerExtensions = setOf("apk", "xapk", "apkm", "apks")
+val packageInstallerMimeTypes = setOf("application/vnd.android.package-archive")
+
+val packageInstallerExtensions = setOf("apk", "xapk", "apkm", "apks")
 
 private val externalOpenExtensionMimeTypes =
     mapOf(
@@ -46,7 +48,6 @@ private val externalOpenExtensionMimeTypes =
         "pdf" to "application/pdf",
         "html" to "text/html",
         "htm" to "text/html",
-        "ts" to "text/plain",
         "apk" to "application/vnd.android.package-archive",
     )
 
@@ -54,6 +55,10 @@ private val concreteMimePattern = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]
 
 private fun String.normalizedBaseMime(): String =
     substringBefore(';').filterNot { it.isISOControl() }.trim().lowercase(Locale.ROOT)
+
+/** Normalizes [contentType] to a concrete lowercase `type/subtype`, or returns `null`. */
+fun normalizeConcreteMimeType(contentType: String): String? =
+    contentType.normalizedBaseMime().takeIf { concreteMimePattern.matches(it) }
 
 private fun String.sanitizedBasename(): String =
     substringAfterLast('/').substringAfterLast('\\').filterNot { it.isISOControl() }.trim()
@@ -65,10 +70,12 @@ private fun String.normalizedExtension(): String {
     else name.substring(dot + 1).lowercase(Locale.ROOT)
 }
 
+/** Returns a safe basename for external handoff labels, prompts, and exported files. */
+fun sanitizeExternalFilename(filename: String, fallback: String = "artifact"): String =
+    filename.sanitizedBasename().takeUnless { it.isBlank() || it == "." || it == ".." } ?: fallback
+
 /** Returns a safe basename for external handoff labels and confirmation prompts. */
-fun sanitizeExternalOpenDisplayName(filename: String): String =
-    filename.sanitizedBasename().takeUnless { it.isBlank() || it == "." || it == ".." }
-        ?: "artifact"
+fun sanitizeExternalOpenDisplayName(filename: String): String = sanitizeExternalFilename(filename)
 
 /**
  * Returns true when opening [contentType] / [filename] via `Intent.ACTION_VIEW` can invoke
@@ -90,8 +97,8 @@ fun requiresPackageInstallConfirmation(contentType: String, filename: String): B
  * is generic `application/octet-stream` or empty.
  */
 fun resolveExternalOpenMimeType(contentType: String, filename: String): String {
-    val normalized = contentType.normalizedBaseMime()
-    if (concreteMimePattern.matches(normalized) && normalized != "application/octet-stream") {
+    val normalized = normalizeConcreteMimeType(contentType)
+    if (normalized != null && normalized != FALLBACK_BINARY_MIME_TYPE) {
         return normalized
     }
     archiveMimeTypeForFilename(filename.sanitizedBasename())?.let {
@@ -102,16 +109,19 @@ fun resolveExternalOpenMimeType(contentType: String, filename: String): String {
         externalOpenExtensionMimeTypes[ext]?.let {
             return it
         }
+        documentExtensionMimeTypes[ext]?.let {
+            return it
+        }
         val osMapped = runCatching {
             MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(ext)
         }
             .getOrNull()
-            ?.normalizedBaseMime()
-            ?.takeIf { concreteMimePattern.matches(it) && it != "application/octet-stream" }
+            ?.let(::normalizeConcreteMimeType)
+            ?.takeIf { it != FALLBACK_BINARY_MIME_TYPE }
         val mapped = osMapped ?: supplementalMediaMimeTypeForExtension(ext)
         if (mapped != null) return mapped
     }
-    return "application/octet-stream"
+    return FALLBACK_BINARY_MIME_TYPE
 }
 
 private suspend fun <T> stageOriginalFile(
@@ -185,9 +195,7 @@ suspend fun shareOriginalFile(
         prepare = prepare,
         onPrepareFailure = { it },
     ) { uri, name ->
-        val mime =
-            contentType.substringBefore(';').trim().takeIf { '/' in it }
-                ?: "application/octet-stream"
+        val mime = normalizeConcreteMimeType(contentType) ?: FALLBACK_BINARY_MIME_TYPE
         val send =
             Intent(Intent.ACTION_SEND).apply {
                 type = mime

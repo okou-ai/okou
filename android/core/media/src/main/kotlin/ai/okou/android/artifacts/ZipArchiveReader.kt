@@ -69,34 +69,31 @@ private val zipArchiveExtensions =
     setOf("zip", "jar", "war", "ear", "aar", "whl", "egg", "cbz", "nupkg", "vsix", "xpi", "ipa")
 
 private val excludedZipPackageExtensions =
-    setOf(
-        "apk",
-        "xapk",
-        "apks",
-        "apkm",
-        "docx",
-        "docm",
-        "dotx",
-        "dotm",
-        "xlsx",
-        "xlsm",
-        "xlsb",
-        "xltx",
-        "xltm",
-        "pptx",
-        "pptm",
-        "potx",
-        "potm",
-        "ppsx",
-        "ppsm",
-        "odt",
-        "ods",
-        "odp",
-        "epub",
-        "pages",
-        "numbers",
-        "key",
-    )
+    packageInstallerExtensions +
+        setOf(
+            "docx",
+            "docm",
+            "dotx",
+            "dotm",
+            "xlsx",
+            "xlsm",
+            "xlsb",
+            "xltx",
+            "xltm",
+            "pptx",
+            "pptm",
+            "potx",
+            "potm",
+            "ppsx",
+            "ppsm",
+            "odt",
+            "ods",
+            "odp",
+            "epub",
+            "pages",
+            "numbers",
+            "key",
+        )
 
 private val tarArchiveMimeTypes =
     setOf("application/x-tar", "application/tar", "application/x-gtar")
@@ -156,7 +153,7 @@ fun detectArchiveFormat(contentType: String, filename: String): ArchiveFormat? {
     val extension = lowercaseFileExtension(filename)
     val filenameFormat = archiveFormatForFilename(filename)
     return when {
-        mime == "application/vnd.android.package-archive" -> null
+        mime in packageInstallerMimeTypes -> null
         mime in zipArchiveMimeTypes ->
             if (extension in excludedZipPackageExtensions) null else ArchiveFormat.Zip
         mime in tarGzArchiveMimeTypes -> ArchiveFormat.TarGz

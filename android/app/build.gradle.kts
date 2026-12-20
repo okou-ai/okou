@@ -103,13 +103,9 @@ val gitCommitSha =
 
 android {
     namespace = "ai.okou.android"
-    compileSdk = 37
-    compileSdkMinor = 2
-    buildToolsVersion = "37.0.0"
     ndkVersion = "29.0.14206865"
     defaultConfig {
         applicationId = "ai.okou.android"
-        minSdk = 28
         targetSdk = 37
         versionName = appVersion
         testInstrumentationRunner = "ai.okou.android.OkouTestRunner"
@@ -146,10 +142,6 @@ android {
         }
     }
     testBuildType = "debug"
-    buildFeatures {
-        compose = true
-        buildConfig = false
-    }
     sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
     sourceSets["androidTest"].kotlin.directories.add("src/sharedTest/kotlin")
     captureScenarioDir?.let { value ->
@@ -161,18 +153,9 @@ android {
         require(directory.resolve("src").isDirectory) { "Capture scenario has no src directory" }
         sourceSets["androidTest"].kotlin.directories.add(directory.resolve("src").absolutePath)
     }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
     lint {
-        warningsAsErrors = true
         // Direct-distribution Release APKs intentionally exclude x86/x86_64 ABIs.
         informational += "ChromeOsAbiSupport"
-        // Upstream releases can change version suggestions without a source change.
-        informational += "NewerVersionAvailable"
-        informational += "GradleDependency"
-        informational += "AndroidGradlePluginVersion"
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
@@ -187,8 +170,6 @@ android {
         }
     }
 }
-
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 tasks.withType<Test>().configureEach {
     if (name == "testDebugUnitTest") {

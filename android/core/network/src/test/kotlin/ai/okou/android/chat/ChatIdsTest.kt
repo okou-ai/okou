@@ -27,4 +27,32 @@ class ChatIdsTest {
             )
         for (id in invalid) assertFalse(id, isChatId(id))
     }
+
+    @Test
+    fun validatesStrictRfc9562NilAndLowercaseMaxUuids() {
+        val valid =
+            listOf(
+                "11111111-1111-1111-8111-111111111111",
+                "11111111-1111-4111-9111-111111111111",
+                "ABCDEF01-2345-7789-AbCd-ef0123456789",
+                "11111111-1111-8111-b111-111111111111",
+                "00000000-0000-0000-0000-000000000000",
+                "ffffffff-ffff-ffff-ffff-ffffffffffff",
+            )
+        for (id in valid) assertTrue(id, isStrictUuid(id))
+
+        val invalid =
+            listOf(
+                null,
+                "",
+                "11111111-1111-0111-8111-111111111111",
+                "11111111-1111-9111-8111-111111111111",
+                "11111111-1111-4111-7111-111111111111",
+                "11111111-1111-4111-c111-111111111111",
+                "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+                "11111111-1111-4111-8111-11111111111",
+                "11111111-1111-4111-8111-1111111111110",
+            )
+        for (id in invalid) assertFalse(id.toString(), isStrictUuid(id))
+    }
 }

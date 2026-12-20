@@ -17,13 +17,13 @@ import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadFeedbackHost
 import ai.okou.android.PaneReadNotice
-import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
@@ -78,8 +78,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -336,25 +334,16 @@ fun ComputersCatalogBody(
 
             @Composable
             fun focusableRowModifier(rowKey: String, stillPresent: () -> Boolean): Modifier =
-                when {
-                    returnRow?.key == rowKey ->
-                        Modifier.then(PreserveReturnRowPosition)
-                            .focusRequester(restoreFocus)
-                            .onFocusChanged {
-                                if (
-                                    !it.hasFocus &&
-                                        returnRequest.refreshRow?.key == rowKey &&
-                                        stillPresent()
-                                ) {
-                                    returnFocus.finish(returnRequest)
-                                }
-                            }
-                    canChooseAlternative ->
-                        with(returnFocus) {
-                            PreserveReturnRowPosition.alternativeRow(rowKey)
-                        }
-                    else -> Modifier
-                }.testTag(rowKey)
+                Modifier.directoryReturnRowFocus(
+                        returnFocus = returnFocus,
+                        rowKey = rowKey,
+                        returnRowKey = returnRow?.key,
+                        requester = restoreFocus,
+                        canChooseAlternative = canChooseAlternative,
+                        request = returnRequest,
+                        rowStillPresent = stillPresent,
+                    )
+                    .testTag(rowKey)
 
             @Composable
             fun rowModifier(device: RemoteDeviceItem): Modifier =

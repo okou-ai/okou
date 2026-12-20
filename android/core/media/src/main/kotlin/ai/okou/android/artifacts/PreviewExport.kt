@@ -45,9 +45,7 @@ import kotlinx.coroutines.withContext
 fun createDocumentIntent(filename: String, contentType: String): Intent =
     Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
         addCategory(Intent.CATEGORY_OPENABLE)
-        type =
-            contentType.substringBefore(';').trim().takeIf { '/' in it }
-                ?: "application/octet-stream"
+        type = normalizeConcreteMimeType(contentType) ?: FALLBACK_BINARY_MIME_TYPE
         putExtra(Intent.EXTRA_TITLE, filename)
     }
 

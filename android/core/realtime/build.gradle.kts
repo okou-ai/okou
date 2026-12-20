@@ -6,40 +6,20 @@ plugins {
 
 android {
     namespace = "ai.okou.android.core.realtime"
-    compileSdk = 37
-    compileSdkMinor = 2
-    buildToolsVersion = "37.0.0"
-    defaultConfig { minSdk = 28 }
-    buildFeatures {
-        compose = true
-        buildConfig = false
-        resValues = false
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    lint {
-        warningsAsErrors = true
-        // Upstream releases can change version suggestions without a source change.
-        informational += "NewerVersionAvailable"
-        informational += "GradleDependency"
-        informational += "AndroidGradlePluginVersion"
-    }
+    androidResources { enable = false }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         animationsDisabled = true
     }
 }
 
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-
 dependencies {
-    api(project(":core:network"))
+    api(project(":core:api-common"))
     api(platform(libs.compose.bom))
     api(libs.coroutines.core)
-    api(libs.lifecycle.runtime.compose)
+    implementation(project(":core:network"))
     implementation(libs.coroutines.android)
+    implementation(libs.lifecycle.runtime.compose)
     implementation(libs.serialization.json)
     implementation(libs.ably.device) {
         // Ably owns foreground realtime only; FCM is declared directly by :core:push / :app.

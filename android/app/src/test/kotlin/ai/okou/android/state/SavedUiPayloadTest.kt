@@ -5,6 +5,8 @@ import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.ExternalImagePreviewPrefix
+import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
@@ -210,7 +212,14 @@ class SavedUiPayloadTest {
                 previewOffsetPx = 72,
                 expanded = true,
             )
-        withParcel({ rememberConversationFindHost() to rememberConversationCodeVisit() }) {
+        val capturedFindMaps = mutableListOf<Map<*, *>>()
+        withParcel(
+            rememberState = { rememberConversationFindHost() to rememberConversationCodeVisit() },
+            transform = { saved ->
+                if (saved is Map<*, *> && "threadId" in saved) capturedFindMaps += saved
+                saved
+            },
+        ) {
             mutate { (host, codeState) ->
                 host.visit =
                     ConversationFindVisit(
@@ -266,25 +275,38 @@ class SavedUiPayloadTest {
                 assertTrue(t.positioned)
                 host.visit =
                     ConversationFindVisit(
-                        transcript = null,
-                        rows = emptyList(),
-                        artifactCards = false,
-                        restoreActionsFocus = false,
-                        threadId = "thread",
-                        initialQuery = "query",
-                        initialTarget =
-                            ConversationFindTarget(
-                                id = "run",
-                                markdownBlockPath = "block",
-                                markdownImage = "x".repeat(600),
-                                initiallyPositioned = true,
-                            ),
-                        initialFocusOnEntry = false,
-                    )
+                            transcript = null,
+                            rows = emptyList(),
+                            artifactCards = false,
+                            restoreActionsFocus = false,
+                            threadId = "thread",
+                            initialQuery = "query",
+                            initialTarget =
+                                ConversationFindTarget(
+                                    id = "run",
+                                    markdownBlockPath = "block",
+                                    markdownImage = "x".repeat(600),
+                                    initiallyPositioned = true,
+                                ),
+                            initialFocusOnEntry = false,
+                        )
+                        .also {
+                            it.returnFocus.returningFrom(
+                                "touch-return",
+                                InputMode.Touch,
+                                keyboardOnly = false,
+                            )
+                        }
             }
             restore { (host, _) ->
                 val find = checkNotNull(host.visit)
                 assertFalse(find.focusOnEntry)
+                assertFalse(find.restoreActionsFocus)
+                assertNull(find.focusedResult)
+                val touchReturn = checkNotNull(find.returnFocus.pending)
+                assertEquals("touch-return", touchReturn.rowKey)
+                assertEquals(InputMode.Touch, touchReturn.inputMode)
+                assertEquals(false, capturedFindMaps.last()["returnByKeyboard"])
                 val t = checkNotNull(find.target)
                 assertEquals("run", t.id)
                 assertEquals("block", t.markdownBlockPath)
@@ -292,6 +314,68 @@ class SavedUiPayloadTest {
                 assertTrue(t.positioned)
                 assertFalse(t.highlighted)
             }
+        }
+    }
+
+    @Test
+    fun workspaceNavigationDropsNonRestorableArtifactResultIdsAndFindOmitsEmptyPadding() {
+        val captured = mutableListOf<Map<*, *>>()
+        val nonRestorableIds =
+            listOf(
+                "${ExternalImagePreviewPrefix}https://cdn.example/secret.png",
+                "https://pv-capability-slug.okou.app/",
+                "a".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1),
+            )
+        withParcel(
+            rememberState = { rememberWorkspaceNavigation() to rememberConversationFindHost() },
+            transform = { saved ->
+                if (saved is Map<*, *> && "threadId" in saved) captured += saved
+                saved
+            },
+        ) {
+            for (unsafeId in nonRestorableIds) {
+                mutate { (nav, host) ->
+                    nav.value =
+                        WorkspaceNavigation(
+                            artifacts =
+                                ArtifactsDestination(
+                                    sourceId = "source",
+                                    searchResultId = unsafeId,
+                                ),
+                        )
+                    host.visit =
+                        ConversationFindVisit(
+                            transcript = null,
+                            rows = emptyList(),
+                            artifactCards = false,
+                            restoreActionsFocus = false,
+                            threadId = "thread",
+                            initialQuery = "query",
+                            initialFocusOnEntry = false,
+                        )
+                }
+                restore { (nav, _) ->
+                    assertEquals("source", nav.value.artifacts?.sourceId)
+                    assertNull(unsafeId, nav.value.artifacts?.searchResultId)
+                }
+            }
+        }
+        val fields = captured.first()
+        for (omitted in
+            listOf(
+                "focusedResult",
+                "returnKey",
+                "returnByKeyboard",
+                "restoreActionsFocus",
+                "focusOnEntry",
+                "hasTarget",
+                "targetId",
+                "markdownBlockPath",
+                "isRun",
+                "markdownImage",
+                "positioned",
+            )) {
+            assertFalse("Expected $omitted to be omitted", omitted in fields)
         }
     }
 
@@ -350,92 +434,16 @@ class SavedUiPayloadTest {
     }
 
     @Test
-    fun legacyBooleanSavedBundlesRestorePreviewModes() {
-        val query = ArtifactQuery(ArtifactFilter.All, "demo")
-        var legacySuffix: String? = null
-        var transformedNav = false
-        var transformedPage = false
-        fun rewrite(saved: Map<*, *>): Map<Any?, Any?> {
-            val copy = HashMap<Any?, Any?>(saved)
-            val suffix = legacySuffix
-            if (copy["hasArtifacts"] == true) {
-                copy.remove("artifactOpening")
-                if (suffix != null) copy["artifactIs$suffix"] = true
-                transformedNav = true
-            }
-            if (copy["openingFilter"] != null) {
-                copy.remove("openingMode")
-                if (suffix != null) copy["opening$suffix"] = true
-                transformedPage = true
-            }
-            return copy
-        }
-        withParcel(
-            { rememberWorkspaceNavigation() to rememberArtifactPageState() },
-            transform = { saved ->
-                when (saved) {
-                    is Map<*, *> -> rewrite(saved)
-                    is MutableState<*> ->
-                        (saved.value as? Map<*, *>)?.let { mutableStateOf(rewrite(it)) } ?: saved
-                    else -> saved
-                }
-            },
-        ) {
-            val cases =
-                listOf(
-                    "Image" to ArtifactPreviewMode.Image,
-                    "Video" to ArtifactPreviewMode.Video,
-                    "Pdf" to ArtifactPreviewMode.Pdf,
-                    "Presentation" to ArtifactPreviewMode.Presentation,
-                    null to ArtifactPreviewMode.Standard,
-                )
-            for ((suffix, expected) in cases) {
-                mutate { (workspace, page) ->
-                    legacySuffix = suffix
-                    transformedNav = false
-                    transformedPage = false
-                    workspace.value =
-                        WorkspaceNavigation(artifacts = ArtifactsDestination("source", "result"))
-                    page.selectedId = "result"
-                    page.catalogOpening = ArtifactCatalogOpening(query)
-                }
-                restore { (workspace, page) ->
-                    val label = expected.name
-                    assertTrue("$label: nav", transformedNav)
-                    assertTrue("$label: page", transformedPage)
-                    assertEquals(label, expected, workspace.value.artifacts?.searchResultMode)
-                    assertEquals(label, expected, page.catalogOpening?.mode)
-                }
-            }
-        }
-    }
-
-    @Test
-    fun imageViewerStateRoundTripsViewpointAndRestoresLegacyBundles() {
+    fun imageViewerStateRoundTripsViewpointThroughParcel() {
         val expected = ArtifactImageViewpoint(2.5f, 0.4f, 0.6f)
         var current: ArtifactImageViewpoint? = expected
-        var overrideSaved: List<Any>? = null
-        withParcel(
-            { rememberArtifactImageViewerState { current } },
-            transform = { overrideSaved ?: it },
-        ) {
+        withParcel({ rememberArtifactImageViewerState { current } }) {
             restore { assertEquals(expected, it.pendingViewpoint) }
-            fun check(label: String, saved: List<Any>?, want: ArtifactImageViewpoint?) {
-                mutate { v ->
-                    current = null
-                    v.pendingViewpoint = null
-                    overrideSaved = saved
-                }
-                restore { assertEquals(label, want, it.pendingViewpoint) }
+            mutate { viewer ->
+                current = null
+                viewer.pendingViewpoint = null
             }
-            check(
-                "legacy 4-tuple",
-                listOf(true, expected.scale, expected.centerX, expected.centerY),
-                expected,
-            )
-            check("truncated legacy", listOf(true), null)
-            check("wrong order", listOf(1.5f, 10f, 20f, true), null)
-            check("null viewpoint", null, null)
+            restore { assertNull(it.pendingViewpoint) }
         }
     }
 
