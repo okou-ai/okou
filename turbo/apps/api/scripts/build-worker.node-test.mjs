@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { build } from "esbuild";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
-import { lowerSchemas } from "./worker-schemas.mjs";
+import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
 const apiRoot = resolve(import.meta.dirname, "..");
 const { outputFiles } = await build({
@@ -101,11 +101,12 @@ test("optional React renderer initializes safely and never fabricates email HTML
 
 async function loadContracts(source) {
   const dir = resolve(apiRoot, "../../packages/api-contracts/src/contracts");
-  const contents = lowerSchemas(resolve(dir, "fixture.ts"), source);
+  const contents = lowerSchemas(resolve(dir, "fixture.ts"), source) ?? source;
   const calls = [];
   const zod = runtimeRequire("zod");
   const result = await build({
     stdin: { contents, loader: "ts", resolveDir: dir },
+    plugins: [workerSchemas],
     bundle: true,
     write: false,
     format: "cjs",
@@ -200,4 +201,71 @@ test("Worker leaves effects, metadata and ordinary JSON initializers eager", () 
     const dynamic = object({ [readKey()]: string() });
   `;
   assert.equal(lowerSchemas(resolve(apiRoot, "test.ts"), source), undefined);
+});
+
+test("nested Worker schemas defer pure fields but keep strict checks and refinements", async () => {
+  const { events, effects, calls } = await loadContracts(`
+    import { array, discriminatedUnion, literal, object, string } from "zod";
+    export const effects = [];
+    function configure() {
+      effects.push("configured");
+      return (value) => value.label !== "reserved";
+    }
+    export const events = array(discriminatedUnion("kind", [
+      object({ kind: literal("add"), label: string().trim() }).strict().refine(configure()),
+      object({ kind: literal("remove"), id: string().min(1) }).strict()
+    ]));
+  `);
+  assert.deepEqual(effects, ["configured"]);
+  assert.equal(calls.length, 0);
+  const add = { kind: "add", label: "hello" };
+  assert.deepEqual(events.parse([{ ...add, label: " hello " }]), [add]);
+  assert.equal(
+    events.safeParse([{ ...add, label: "reserved" }]).success,
+    false,
+  );
+  assert.equal(events.safeParse([{ ...add, extra: true }]).success, false);
+  assert.equal(events.safeParse([{ kind: "remove", id: "" }]).success, false);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(effects, ["configured"]);
+});
+
+test("Worker preserves the first validation issue after a shape spread", async () => {
+  const { account, calls } = await loadContracts(`
+    import { object, string, number } from "zod";
+    const base = { key: number() };
+    const shared = number().refine(value => value > 0);
+    export const account = object({ ...base, id: string(), target: shared }).strict();
+  `);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(
+    account.safeParse({}).error.issues.map((issue) => {
+      return issue.path;
+    }),
+    [["key"], ["id"], ["target"]],
+  );
+});
+
+test("Worker loads connector authorization fields on first validation and reuses them", async () => {
+  const { auth, calls } = await loadContracts(`
+    export { connectorCatalogAuthMethodSchema as auth }
+      from "@okouai/connectors/connector-catalog/artifacts/source";
+  `);
+  const method = {
+    id: "basic",
+    label: "Basic",
+    description: null,
+    visible: true,
+    storage: { version: 1, secrets: [], variables: [] },
+    grant: { kind: "none" },
+    access: { kind: "none" },
+    revoke: { kind: "none" },
+  };
+  const initial = calls.length;
+  assert.deepEqual(auth.parse(method), method);
+  const loaded = calls.length;
+  assert.ok(loaded > initial);
+  assert.equal(auth.safeParse({ ...method, label: "" }).success, false);
+  assert.equal(auth.safeParse({ ...method, extra: true }).success, false);
+  assert.equal(calls.length, loaded);
 });
