@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -28,11 +26,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlin.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -213,11 +211,22 @@ class CreditBalanceLayoutTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h800dp-392dpi")
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowWidthAndLargeTextStackCleanlyInLightAndDarkThemes() {
+        assertNarrowBalanceLayout()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-392dpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun stackedBalancesAlignAtFractionalDensityWithLargeText() {
+        assertNarrowBalanceLayout()
+    }
+
+    private fun assertNarrowBalanceLayout() {
         val dark = mutableStateOf(false)
-        renderContent(dark = { dark.value }, fontScale = 2f, widthDp = 320) {
+        renderContent(dark = { dark.value }) {
             CreditBalance(
                 workspace = "Acme",
                 state = sampleState(pausedAutoRecharge = false),
@@ -231,32 +240,28 @@ class CreditBalanceLayoutTest {
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
             assertTeamPlanRow(stacked = true)
-            for (text in listOf("Team plan", "Pro plan", "Auto-recharge", "Credit usage")) {
-                val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
-                val count = nodes.fetchSemanticsNodes().size
-                assertTrue("Expected node for '$text'", count >= 1)
-                for (index in 0 until count) {
-                    val layouts = mutableListOf<TextLayoutResult>()
-                    nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
-                        SemanticsActions.GetTextLayoutResult,
-                    ) {
-                        assertTrue(it(layouts))
+            fun overflow(text: String): String? {
+                for ((index, layout) in textLayouts(text).withIndex()) {
+                    if (layout.hasVisualOverflow) {
+                        return "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})"
                     }
-                    val layout = layouts.single()
-                    assertFalse(
-                        "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
-                        layout.hasVisualOverflow,
-                    )
                 }
+                return null
             }
+
+            assertNull(overflow("Team plan"))
+            assertNull(overflow("Pro plan"))
+            assertNull(overflow("Auto-recharge"))
+            assertNull(overflow("Credit usage"))
         }
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun memberBalancesStackCleanlyAndKeepMonogramInsideCircleAtLargeFontScale() {
         val dark = mutableStateOf(false)
-        renderContent(dark = { dark.value }, fontScale = 2f, widthDp = 320) {
+        renderContent(dark = { dark.value }) {
             MemberCreditBalancesPage(
                 workspace = "Acme",
                 state = sampleState(pausedAutoRecharge = false),
@@ -277,17 +282,7 @@ class CreditBalanceLayoutTest {
                     "A",
                     "林",
                 )) {
-                val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
-                val count = nodes.fetchSemanticsNodes().size
-                assertTrue("Expected node for '$text'", count >= 1)
-                for (index in 0 until count) {
-                    val layouts = mutableListOf<TextLayoutResult>()
-                    nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
-                        SemanticsActions.GetTextLayoutResult,
-                    ) {
-                        assertTrue(it(layouts))
-                    }
-                    val layout = layouts.single()
+                for ((index, layout) in textLayouts(text).withIndex()) {
                     if (text == "A" || text == "林") {
                         compose.onNodeWithText(text).assertDoesNotExist()
                         assertFalse(
@@ -336,34 +331,36 @@ class CreditBalanceLayoutTest {
         }
     }
 
+    private fun textLayouts(text: String): List<TextLayoutResult> {
+        val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
+        val count = nodes.fetchSemanticsNodes().size
+        assertTrue("Expected node for '$text'", count >= 1)
+        return List(count) { index ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
+                SemanticsActions.GetTextLayoutResult,
+            ) {
+                assertTrue(it(layouts))
+            }
+            layouts.single()
+        }
+    }
+
     private fun renderContent(
         dark: (() -> Boolean)? = null,
-        fontScale: Float? = null,
-        widthDp: Int? = null,
         body: @Composable () -> Unit,
     ) {
         compose.setContent {
-            val columnModifier =
-                Modifier.let { if (widthDp != null) it.width(widthDp.dp) else it }
-                    .verticalScroll(rememberScrollState())
-                    .padding(24.dp)
             val content: @Composable () -> Unit = {
-                Column(columnModifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
                     body()
                 }
             }
-            val themed: @Composable () -> Unit = {
-                if (dark != null) OkouTheme(dark = dark(), content = content)
-                else OkouTheme(content = content)
-            }
-            if (fontScale != null) {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
-                    content = themed,
-                )
-            } else {
-                themed()
-            }
+            if (dark != null) OkouTheme(dark = dark(), content = content)
+            else OkouTheme(content = content)
         }
     }
 
