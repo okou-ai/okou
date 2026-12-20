@@ -488,8 +488,7 @@ class WorkflowModel(
                     onRunAccepted(receipt.chatThreadId)
                     if (receipt.chatThreadId != threadId) {
                         ruleStore.detach(owner.id, threadId)
-                        publishRules()
-                        invalidateChatAutomations(threadId)
+                        publishRunTargetChange(owner.id)
                     }
                     ChatRunOutcome.Queued
                 } catch (cancelled: CancellationException) {
@@ -498,13 +497,14 @@ class WorkflowModel(
                     currentCoroutineContext().ensureActive()
                     if (!authorized()) return@launch
                     reportSessionFailure(error)
-                    if (error is ApiFailure.Http && error.status in setOf(403, 404, 409)) {
-                        // Losing write access to one rule does not revoke access to the list.
-                        if (error.status == 404) {
+                    when ((error as? ApiFailure.Http)?.status) {
+                        404 -> {
                             ruleStore.removeRule(owner.id, ruleId)
-                            publishRules()
+                            publishRunTargetChange(owner.id)
                         }
-                        invalidateChatAutomations(threadId)
+                        // Losing write access to one rule does not revoke access to the list.
+                        403,
+                        409 -> invalidateChatAutomations(threadId)
                     }
                     if (
                         error.writeDidNotExecute() ||
@@ -521,6 +521,21 @@ class WorkflowModel(
                             chat.value.outcomes + FeedbackReceipt(outcome)
                         else chat.value.outcomes,
                 )
+        }
+    }
+
+    private fun publishRunTargetChange(workflowId: String) {
+        publishRules()
+        // The user can leave the source chat while Run now is in flight. Reads started
+        // on the next page can still contain the deleted rule or its old delivery.
+        chat.value.threadId?.let(::invalidateChatAutomations)
+        if (rulesRead.pending != null) {
+            rulesRead.cancel()
+            loadDirectoryRules()
+        }
+        if (selected == workflowId && detailLoad?.isActive == true) {
+            cancelDetailRead()
+            loadDetail(workflowId)
         }
     }
 

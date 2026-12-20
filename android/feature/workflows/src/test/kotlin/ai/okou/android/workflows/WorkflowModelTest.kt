@@ -600,6 +600,88 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         }
     }
 
+    private fun WorkflowTestScope.leaveChatDuringRun(
+        target: WorkflowAutomationVariant1,
+        sibling: WorkflowAutomationVariant1? = null,
+    ): CompletableDeferred<WorkflowRunResponse> {
+        val receipt = CompletableDeferred<WorkflowRunResponse>()
+        service.chatRead = { listOfNotNull(target, sibling) }
+        service.manualRun = { receipt.await() }
+        model.showChatAutomations("one")
+        runCurrent()
+        model.runChatAutomation("one", target.id)
+        runCurrent()
+        model.showChatAutomations(null)
+        return receipt
+    }
+
+    @Test
+    fun runDeliveredToTheOpenChatSupersedesItsEarlierRead() = workflowTest {
+        val target = service.boundRule()
+        val receipt = leaveChatDuringRun(target)
+        val earlier = CompletableDeferred<List<WorkflowAutomation>>()
+        service.chatRead = { earlier.await() }
+        model.showChatAutomations("two")
+        runCurrent()
+
+        val moved = target.copy(chatThreadId = "two")
+        service.chatRead = { listOf(moved) }
+        completeAndRun(receipt, WorkflowRunResponse("two", null))
+        completeAndRun(earlier, emptyList())
+
+        assertEquals(listOf(moved), model.chatAutomations.value.rules)
+        assertNull(model.chatAutomations.value.outcome)
+    }
+
+    @Test
+    fun lateDetailAndDirectoryCannotRestoreAMissingRunTarget() = workflowTest {
+        val target = service.boundRule()
+        val sibling = target.copy(id = "remaining")
+        val previous = listOf(target, sibling).map { it.copy(workflow = null) }
+        val receipt = leaveChatDuringRun(target, sibling)
+        val detail = service.holdDetail()
+        val directory = service.holdRules()
+        openWorkflow(tab = WorkflowTab.Automations)
+
+        val remaining = listOf(sibling.copy(workflow = null))
+        service.detailRead = { service.detail.copy(automations = remaining) }
+        val refreshed = service.holdRules()
+        val _ = receipt.completeExceptionally(httpError(404))
+        runCurrent()
+        completeAndRun(detail, service.detail.copy(automations = previous))
+        assertEquals(remaining, automations)
+        completeAndRun(directory, previous.map { service.automationItem(it) })
+        completeAndRun(refreshed, remaining.map { service.automationItem(it) })
+        assertEquals(remaining, rulesFor())
+
+        showDirectory(false)
+        service.chatRead = { throw networkError() }
+        model.showChatAutomations("one")
+        advance(6_001)
+        assertEquals(remaining, model.chatAutomations.value.rules)
+    }
+
+    @Test
+    fun lateDirectoryCannotRestoreTheOldDeliveryAfterARunMoved() = workflowTest {
+        val target = service.boundRule()
+        val receipt = leaveChatDuringRun(target)
+        val directory = service.holdRules()
+        showDirectory()
+
+        val previous = target.copy(workflow = null)
+        val moved = previous.copy(chatThreadId = "two")
+        service.rulesRead = { listOf(service.automationItem(moved)) }
+        completeAndRun(receipt, WorkflowRunResponse("two", null))
+        completeAndRun(directory, listOf(service.automationItem(previous)))
+
+        assertEquals(listOf(moved), rulesFor())
+        showDirectory(false)
+        service.chatRead = { throw networkError() }
+        model.showChatAutomations("one")
+        advance(6_001)
+        assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+    }
+
     @Test
     fun pauseDoesNotRenewAFullDetailOrChatRead() = workflowTest {
         val active = service.boundRule()
