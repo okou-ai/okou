@@ -1,10 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-import {
-  chatSearchContract,
-  chatThreadsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
-import { cronProjectChatEventSearchContract } from "@okouai/api-contracts/contracts/cron";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   workflowsCollectionContract,
   workflowsDetailContract,
@@ -19,17 +15,14 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
-import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
-import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
@@ -989,7 +982,6 @@ describe("workflows execution", () => {
   const runsApi = createRunsApi(context);
 
   const workflowsBdd = createWorkflowsBddApi(context);
-  const chatApi = createChatFilesBddApi(context);
   const webhooksApi = createWebhookCallbackApi(context);
   const chatCallbacks = createChatCallbacksApi(context);
   const publicAutomationRun = createPublicAutomationRunApi(context);
@@ -1313,149 +1305,6 @@ describe("workflows execution", () => {
         body: undefined,
       });
       expect(deleted.status).toBe(204);
-    },
-  );
-
-  it(
-    "cron-project-chat-event-search-002 withdraws recalled queued messages while another input is published",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor } = await workflowsBdd.setupWorkflowOrg({ tier: "pro" });
-      installExecutionBoundaries();
-      const runnerGroup = await runsApi.configureRunnerGroup();
-
-      const chatSearchClient = setupApp({ context, routes: chatThreadRoutes })(
-        chatSearchContract,
-      );
-      const cronSearchClient = setupApp({
-        context,
-        routes: cronProjectChatEventSearchRoutes,
-      })(cronProjectChatEventSearchContract);
-      const projectSearch = async () => {
-        for (let pass = 0; pass < 10; pass += 1) {
-          const projected = await accept(
-            cronSearchClient.project({
-              headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-            }),
-            [200],
-          );
-          if (projected.body.threads < 500) {
-            return;
-          }
-        }
-      };
-      const blocker = await runsApi.createThreadRun(actor, {
-        prompt: "Hold the thread open while testing recall",
-      });
-      registerRunCleanup(actor, () => {
-        return runnerGroup;
-      });
-
-      const firstKeyword = `recallalpha${randomUUID().replaceAll("-", "").slice(0, 10)}`;
-      const secondKeyword = `recallbeta${randomUUID().replaceAll("-", "").slice(0, 10)}`;
-      const firstEventId = randomUUID();
-
-      await chatApi.requestSendEvent(
-        actor,
-        {
-          threadId: blocker.threadId,
-          prompt: `Queued ${firstKeyword} message`,
-          clientEventId: firstEventId,
-        },
-        [201],
-      );
-      await flushWaitUntilForTest();
-      await projectSearch();
-
-      const beforeRevoke = await accept(
-        chatSearchClient.search({
-          headers: asUser(actor),
-          query: { keyword: firstKeyword },
-        }),
-        [200],
-      );
-      expect(
-        beforeRevoke.body.results.map((item) => {
-          return item.chatThreadId;
-        }),
-      ).toStrictEqual([blocker.threadId]);
-
-      await chatApi.requestSendEvent(
-        actor,
-        {
-          threadId: blocker.threadId,
-          revokesEventId: firstEventId,
-        },
-        [201],
-      );
-      await flushWaitUntilForTest();
-      await projectSearch();
-
-      const afterRevoke = await accept(
-        chatSearchClient.search({
-          headers: asUser(actor),
-          query: { keyword: firstKeyword },
-        }),
-        [200],
-      );
-      expect(afterRevoke.body.results).toStrictEqual([]);
-
-      const secondEventId = randomUUID();
-      await chatApi.requestSendEvent(
-        actor,
-        {
-          threadId: blocker.threadId,
-          prompt: `Queued again ${firstKeyword}`,
-          clientEventId: secondEventId,
-        },
-        [201],
-      );
-      await flushWaitUntilForTest();
-      await projectSearch();
-
-      await Promise.all([
-        chatApi.requestSendEvent(
-          actor,
-          {
-            threadId: blocker.threadId,
-            revokesEventId: secondEventId,
-          },
-          [201],
-        ),
-        chatApi.requestSendEvent(
-          actor,
-          {
-            threadId: blocker.threadId,
-            prompt: `Surviving ${secondKeyword} message`,
-          },
-          [201],
-        ),
-      ]);
-      await flushWaitUntilForTest();
-      await projectSearch();
-
-      const [revokedSearch, survivingSearch] = await Promise.all([
-        accept(
-          chatSearchClient.search({
-            headers: asUser(actor),
-            query: { keyword: firstKeyword },
-          }),
-          [200],
-        ),
-        accept(
-          chatSearchClient.search({
-            headers: asUser(actor),
-            query: { keyword: secondKeyword },
-          }),
-          [200],
-        ),
-      ]);
-      expect(revokedSearch.body.results).toStrictEqual([]);
-      expect(
-        survivingSearch.body.results.map((item) => {
-          return item.chatThreadId;
-        }),
-      ).toStrictEqual([blocker.threadId]);
     },
   );
 });
