@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.34.0](https://github.com/okou-ai/okou/compare/okou-node-v1.33.3...okou-node-v1.34.0) (2026-12-20)
+
+
+### Features
+
+* connect sandbox services through run-owned thread nodes ([#58002](https://github.com/okou-ai/okou/issues/58002)) ([99e338e](https://github.com/okou-ai/okou/commit/99e338ebcffa77a1daaa6a29f7ff26d1d6743abe))
+
+
+### Refactoring
+
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
 ## [1.33.3](https://github.com/okou-ai/okou/compare/okou-node-v1.33.2...okou-node-v1.33.3) (2026-12-20)
 
 

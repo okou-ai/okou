@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.277.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.22...runner-rs-v0.277.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.276.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.21...runner-rs-v0.276.22) (2026-12-20)
 
 ### Release Dependencies

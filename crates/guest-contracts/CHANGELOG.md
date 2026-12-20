@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.49.0...guest-contracts-v0.50.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
 ## [0.49.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.48.1...guest-contracts-v0.49.0) (2026-12-20)
 
 

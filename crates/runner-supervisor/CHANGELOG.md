@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.12...runner-supervisor-v0.36.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
 ## [0.35.12](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.11...runner-supervisor-v0.35.12) (2026-12-20)
 
 ## [0.35.11](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.10...runner-supervisor-v0.35.11) (2026-12-20)

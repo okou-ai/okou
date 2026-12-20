@@ -11,6 +11,41 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.93.0](https://github.com/okou-ai/okou/compare/api-v3.92.0...api-v3.93.0) (2026-12-20)
+
+
+### Features
+
+* connect sandbox services through run-owned thread nodes ([#58002](https://github.com/okou-ai/okou/issues/58002)) ([99e338e](https://github.com/okou-ai/okou/commit/99e338ebcffa77a1daaa6a29f7ff26d1d6743abe))
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+
+### Bug Fixes
+
+* **api:** let workers and hyperdrive clean up request connections ([#58004](https://github.com/okou-ai/okou/issues/58004)) ([e675515](https://github.com/okou-ai/okou/commit/e675515356b49e081ea5c12ad357334d3e9df3bb))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#58030](https://github.com/okou-ai/okou/issues/58030)) ([2b97965](https://github.com/okou-ai/okou/commit/2b979651514a06376aaba25140e7d3ba3c044046))
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
+
+### Performance Improvements
+
+* **api:** defer nested zod fields and connector schemas in the worker build ([#57939](https://github.com/okou-ai/okou/issues/57939)) ([a6991ef](https://github.com/okou-ai/okou/commit/a6991effc28f7f3a12e20397da56e0f04b56a67d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.86.0
+    * @okouai/browser-extension-client bumped to 0.4.7
+    * @okouai/core bumped to 8.1011.0
+    * @okouai/db bumped to 3.47.1
+    * @okouai/pi-agent-runtime bumped to 1.59.14
+
 ## [3.92.0](https://github.com/okou-ai/okou/compare/api-v3.91.0...api-v3.92.0) (2026-12-20)
 
 

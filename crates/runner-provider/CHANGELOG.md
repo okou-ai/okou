@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.10...runner-provider-v0.30.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
 ## [0.29.10](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.9...runner-provider-v0.29.10) (2026-12-20)
 
 ## [0.29.9](https://github.com/okou-ai/okou/compare/runner-provider-v0.29.8...runner-provider-v0.29.9) (2026-12-20)
