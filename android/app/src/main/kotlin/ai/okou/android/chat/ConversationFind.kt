@@ -637,6 +637,10 @@ private fun MutableList<FindPassage>.appendUserFindPassages(
                     bodyIndexOverride = bodyIndex,
                 )
             }
+            block.kind == HistoryBlockKind.QuestionAnswer -> {
+                flushInline()
+                appendNormalized(block.text, bodyIndex)
+            }
             else -> flushInline()
         }
     }

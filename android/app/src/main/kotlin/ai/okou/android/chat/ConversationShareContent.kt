@@ -220,6 +220,12 @@ internal fun ConversationShareMessage(
                             block.title ?: stringResource(R.string.history_reference),
                             color = mutedForeground,
                         )
+                    HistoryBlockKind.QuestionAnswer ->
+                        Text(
+                            block.text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = foreground,
+                        )
                     HistoryBlockKind.Voice,
                     HistoryBlockKind.Error,
                     HistoryBlockKind.Unsupported -> Unit

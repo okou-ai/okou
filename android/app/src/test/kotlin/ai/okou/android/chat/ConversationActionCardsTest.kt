@@ -417,6 +417,7 @@ class ConversationActionCardsTest {
 
                 val request = elicitationFixtureRequest()
                 elicitationModel.activate(request)
+                runCurrent()
                 elicitationModel.submit(request)
                 runCurrent()
                 assertEquals(FollowupState.Sending, elicitationModel.observe(request).first().entry)

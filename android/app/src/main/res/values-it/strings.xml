@@ -123,6 +123,9 @@
     <string name="elicitation_load_failed">Impossibile caricare questa richiesta.</string>
     <string name="elicitation_notify_approval">Invia l’approvazione salvata alla chat</string>
     <string name="elicitation_notify_refusal">Invia il rifiuto salvato alla chat</string>
+    <string name="elicitation_yes">Sì</string>
+    <string name="elicitation_no">No</string>
+    <string name="elicitation_skipped">Saltata</string>
     <string name="authenticated_web_open_in_browser">Apri nel browser</string>
     <string name="authenticated_web_loading">Caricamento pagina…</string>
     <string name="authenticated_web_load_failed">Impossibile caricare la pagina.</string>

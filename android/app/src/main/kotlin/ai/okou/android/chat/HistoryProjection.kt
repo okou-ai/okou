@@ -21,6 +21,7 @@ enum class HistoryBlockKind {
     Text,
     Reference,
     Feedback,
+    QuestionAnswer,
     Voice,
     Attachment,
     Unsupported,
@@ -84,12 +85,16 @@ data class HistoryBlock(
     val attachment: ChatAttachmentReference? = null,
     val inlineReference: HistoryInlineReference? = null,
     val feedback: HistoryFeedback? = null,
+    val questionAnswer: HistoryQuestionAnswer? = null,
     internal val annotatedFileId: String? = null,
     internal val voiceClipIds: List<String> = emptyList(),
 ) {
     init {
         require(kind != HistoryBlockKind.Feedback || feedback != null) {
             "Feedback blocks require a HistoryFeedback payload"
+        }
+        require(kind != HistoryBlockKind.QuestionAnswer || questionAnswer != null) {
+            "QuestionAnswer blocks require a HistoryQuestionAnswer payload"
         }
     }
 }
@@ -574,6 +579,10 @@ internal fun List<HistoryBlock>.userSummaryText(): String {
                 val noteText = feedback.note.userSummaryText()
                 if (noteText.isNotBlank()) segments += noteText
             }
+            block.kind == HistoryBlockKind.QuestionAnswer -> {
+                flushInline()
+                if (block.text.isNotBlank()) segments += block.text
+            }
             block.kind == HistoryBlockKind.Reference -> {
                 flushInline()
                 block.title?.takeIf { it.isNotBlank() }?.let { segments += it }
@@ -619,6 +628,21 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
                             adjacent = previousPublicIndex == index - 1,
                             forwardedChatTitle = forwardedChatTitle,
                         )
+                    "text" -> {
+                        val text = objectPart.stringField("text")
+                        val answer = text?.let {
+                            readChatQuestionAnswer(parts.getOrNull(index - 1), it)
+                        }
+                        if (answer != null) {
+                            HistoryBlock(
+                                kind = HistoryBlockKind.QuestionAnswer,
+                                text = text,
+                                questionAnswer = answer,
+                            )
+                        } else {
+                            part.inlineUserBlock()
+                        }
+                    }
                     "attachment",
                     "image",
                     "annotation" -> objectPart.reference()

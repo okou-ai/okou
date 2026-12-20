@@ -80,7 +80,9 @@ internal fun historyTrigger(
         brief != null &&
             !hasText &&
             blocks.none {
-                it.kind == HistoryBlockKind.Reference || it.kind == HistoryBlockKind.Feedback
+                it.kind == HistoryBlockKind.Reference ||
+                    it.kind == HistoryBlockKind.Feedback ||
+                    it.kind == HistoryBlockKind.QuestionAnswer
             }
     )
         blocks.add(0, HistoryBlock(HistoryBlockKind.Text, brief))

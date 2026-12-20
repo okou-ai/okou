@@ -121,6 +121,9 @@
     <string name="elicitation_load_failed">このリクエストを読み込めませんでした。</string>
     <string name="elicitation_notify_approval">保存済みの承認をチャットに送信</string>
     <string name="elicitation_notify_refusal">保存済みの拒否をチャットに送信</string>
+    <string name="elicitation_yes">はい</string>
+    <string name="elicitation_no">いいえ</string>
+    <string name="elicitation_skipped">スキップ済み</string>
     <string name="authenticated_web_open_in_browser">ブラウザで開く</string>
     <string name="authenticated_web_loading">ページを読み込んでいます…</string>
     <string name="authenticated_web_load_failed">ページを読み込めませんでした。</string>

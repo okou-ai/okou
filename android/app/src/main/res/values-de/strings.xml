@@ -122,6 +122,9 @@
     <string name="elicitation_load_failed">Diese Anfrage konnte nicht geladen werden.</string>
     <string name="elicitation_notify_approval">Gespeicherte Zustimmung an den Chat senden</string>
     <string name="elicitation_notify_refusal">Gespeicherte Ablehnung an den Chat senden</string>
+    <string name="elicitation_yes">Ja</string>
+    <string name="elicitation_no">Nein</string>
+    <string name="elicitation_skipped">Übersprungen</string>
     <string name="authenticated_web_open_in_browser">Im Browser öffnen</string>
     <string name="authenticated_web_loading">Seite wird geladen…</string>
     <string name="authenticated_web_load_failed">Seite konnte nicht geladen werden.</string>

@@ -45,6 +45,12 @@ internal fun ElicitationActionSheet(
     val locked = entry == FollowupState.Sending
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(R.string.elicitation_submitting)
+    val questionLabels =
+        ChatQuestionAnswerLabels(
+            yes = stringResource(R.string.elicitation_yes),
+            no = stringResource(R.string.elicitation_no),
+            skipped = stringResource(R.string.elicitation_skipped),
+        )
     SettingsSheet(
         title = payload.title ?: stringResource(R.string.elicitation_title),
         onDismiss = onDismiss,
@@ -62,7 +68,7 @@ internal fun ElicitationActionSheet(
                 OkouFormActions(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = if (locked) submitting else submit,
-                    confirm = { model.submit(request) },
+                    confirm = { model.submit(request, labels = questionLabels) },
                     cancel = onDismiss,
                     confirmEnabled = entry.canSend,
                     cancelEnabled = !locked,
