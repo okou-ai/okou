@@ -4728,6 +4728,7 @@ dependencies = [
  "hyper",
  "libc",
  "nix",
+ "proptest",
  "raw-http-test-support",
  "rcgen",
  "reqwest",

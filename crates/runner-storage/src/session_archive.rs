@@ -2,6 +2,7 @@
 
 mod archive;
 mod ext4;
+mod prune;
 
 #[cfg(test)]
 mod tests;

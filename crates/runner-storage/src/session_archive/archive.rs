@@ -41,7 +41,7 @@ pub(super) fn pack_extracted_session_archive_with_limits<W: Write>(
     max_compressed_bytes: u64,
 ) -> Result<SessionArchiveExport, SessionArchiveError> {
     let verify_dir = create_scratch_dir(scratch_dir, ".session-verify-")?;
-    let copy = selected_session
+    let mut copy = selected_session
         .copy_to(extracted_home, verify_dir.path())
         .map_err(|e| {
             SessionArchiveError::Invalid(format!(
@@ -50,10 +50,12 @@ pub(super) fn pack_extracted_session_archive_with_limits<W: Write>(
             ))
         })?;
     if copy.bytes > max_extracted_bytes {
-        return Err(SessionArchiveError::LimitExceeded(format!(
-            "validated session ({} bytes) exceeds max {max_extracted_bytes} bytes",
-            copy.bytes
-        )));
+        copy = super::prune::prune(
+            selected_session,
+            copy,
+            verify_dir.path(),
+            max_extracted_bytes,
+        )?;
     }
     let relative_path = copy
         .relative_path

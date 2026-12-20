@@ -49,8 +49,9 @@ Export safety ceilings:
 - Uncompressed single Session file limit: `256 MiB`
   (`guest_contracts::session_source::SESSION_BACKUP_MAX_EXTRACTED_BYTES`,
   shared between Host offline export and Guest cold restore; enforced in
-  `pack_extracted_session_archive` after `SessionSource::copy_to`, with offline
-  pruning for oversized Sessions tracked separately)
+  `pack_extracted_session_archive` after `SessionSource::copy_to`). This is the
+  stored size of the single native file inside the tar, including Codex's own
+  zstd encoding when present.
 - Compressed `.tar.zst` archive limit: `5 GiB - 5 MiB` (R2 single-`PutObject`
   platform limit; no separate compressed cap below the platform ceiling)
 - Raw ext4 extraction ceiling: `min(image_len, 4 GiB)` (guards against hostile
@@ -76,18 +77,47 @@ Export safety ceilings:
      regular target without following symlinks, rejects non-empty Antigravity
      rollback journals and files exceeding `min(image_len, 4 GiB)` before
      copying to host scratch, and preserves `mtime`.
-   - Validates and consolidates the Session via `SessionSource::copy_to`,
-     enforces the `256 MiB` (`SESSION_BACKUP_MAX_EXTRACTED_BYTES`) single-file
-     limit, then streams the single file into the `.tar.zst` output (bounded
-     only by R2's `5 GiB - 5 MiB` `PutObject` ceiling) while computing
-     `compressed_bytes` and `compressed_sha256`.
+   - Validates and consolidates the Session via `SessionSource::copy_to`.
+     Files at or below the limit pass through without a pruning scan. Larger
+     files are eligible only after offline pruning and revalidation.
+   - Streams the accepted file into the `.tar.zst` output while computing
+     `compressed_bytes` and `compressed_sha256`. The stored file length and
+     `session_sha256` always describe the exact bytes in the tar.
 
-## 4. Failure outcomes
+## 4. Oversized Sessions
+
+Pruning operates on the private validated copy after releasing the cache lock.
+The original Home, Run finalization and local disk recovery remain unchanged.
+The exporter keeps the canonical filename, native encoding, identity and mtime.
+It repeats `SessionSource::copy_to` on the result and checks the limit before
+emitting archive bytes.
+
+- Claude Code retains the latest compact boundary, linked summary and subsequent
+  history with resolvable UUID parents and complete tool pairs.
+- Codex retains the canonical header, the entire turn containing the latest
+  native replacement history and all subsequent records. Native zstd rollouts
+  are decoded and re-encoded as streams.
+- Pi v3 retains the active branch from the latest compaction's first kept
+  entry, carrying forward model, thinking and name state. A cut that loses
+  extension data, labels or required targets is ineligible.
+- Antigravity requires the supported SQLite v1 schema and a standalone
+  trajectory. The exporter clears generation and executor metadata and vacuums
+  the copy. Only if it still exceeds the limit may it remove steps preceding
+  the latest completed native checkpoint. Step indices stay unchanged. Each
+  vacuum requires a successful integrity check and no sidecars.
+
+JSONL selection bounds individual records at 16 MiB and Pi's entry index at
+100,000 entries. An unsupported or incomplete cut skips export. The exporter
+never falls back to an older boundary or generates a summary. Pruning telemetry
+reports the framework, sizes, elapsed time and outcome without Session content,
+paths or identifiers.
+
+## 5. Failure outcomes
 
 | Error variant                          | Meaning                                                                   | Published state                |
 | -------------------------------------- | ------------------------------------------------------------------------- | ------------------------------ |
 | `SessionArchiveError::Invalid`         | Corrupt/dirty ext4 image, invalid canonical path, or validation failure   | Temp files removed             |
-| `SessionArchiveError::LimitExceeded`   | Compressed archive exceeded R2 limit or ext4 file exceeded extraction cap | Temp files removed             |
+| `SessionArchiveError::LimitExceeded`   | Extraction or archive limit exceeded, or no safe in-budget Session exists | Temp files removed             |
 | `SessionArchiveError::Io`              | Host filesystem I/O error                                                 | Temp files removed             |
 | `HomeArchiveError::EntryBusy`          | Entry lock held by active Run, handoff, promotion, or GC                  | Existing cache entry untouched |
 | `HomeArchiveError::NotFound`           | Cached Home metadata or backing generation image does not exist           | Existing cache entry untouched |
