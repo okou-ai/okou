@@ -32,33 +32,71 @@ import androidx.compose.ui.platform.testTag
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-private sealed interface ZipEntryPrepared {
-    data object Loading : ZipEntryPrepared
+private val ZipArchiveEntry.placeholder: ZipEntryPrepared
+    get() =
+        when {
+            isEncrypted -> ZipEntryPrepared.Encrypted
+            kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
+            else -> ZipEntryPrepared.Loading
+        }
 
-    data object Encrypted : ZipEntryPrepared
+private val ZipEntryPrepared.extractedFile: File?
+    get() =
+        when (this) {
+            is ZipEntryPrepared.FileReady -> file
+            is ZipEntryPrepared.Inspected -> (preview as? ArtifactContent.ReadyFile)?.file
+            else -> null
+        }
 
-    data object Unsupported : ZipEntryPrepared
-
-    data object TooLarge : ZipEntryPrepared
-
-    data object Unsafe : ZipEntryPrepared
-
-    data object Failed : ZipEntryPrepared
-
-    data class FileReady(val file: File) : ZipEntryPrepared
-
-    data class TextReady(
-        val text: String,
-        val markdown: ArtifactMarkdownDocument?,
-        val structured: ArtifactStructuredText?,
-        val truncation: ArtifactTextTruncation? = null,
-    ) : ZipEntryPrepared
-
-    data class Inspected(val preview: ArtifactContent.FilePreview) : ZipEntryPrepared
+private suspend fun ZipEntryOverlay.prepareFile(entry: ZipArchiveEntry): ZipEntryPrepared {
+    val format =
+        when (entry.kind) {
+            ZipEntryKind.Zip ->
+                PreviewFileFormat.Archive(checkNotNull(archiveFormatForFilename(entry.filename)))
+            ZipEntryKind.Database -> PreviewFileFormat.Database
+            else -> null
+        }
+    var pending: File? = null
+    try {
+        val extracted =
+            withContext(Dispatchers.IO) {
+                val context = currentCoroutineContext()
+                ZipArchiveReader.extractEntryToFile(
+                        archiveFile = archiveFile,
+                        entry = entry,
+                        targetDir = tempDir,
+                        maxBytes = ZipArchiveReader.previewByteLimit(entry.kind),
+                        checkActive = { context.ensureActive() },
+                        format = index.format,
+                    )
+                    .also { pending = (it as? ZipExtractResult.Ready)?.file }
+            }
+        val result =
+            when (extracted) {
+                is ZipExtractResult.Ready ->
+                    if (format == null) ZipEntryPrepared.FileReady(extracted.file)
+                    else ZipEntryPrepared.Inspected(format.inspect(extracted.file, entry.filename))
+                ZipExtractResult.TooLarge ->
+                    if (format != null) ZipEntryPrepared.Inspected(format.oversized)
+                    else ZipEntryPrepared.TooLarge
+                ZipExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
+                ZipExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
+                ZipExtractResult.Failed ->
+                    if (format is PreviewFileFormat.Archive)
+                        ZipEntryPrepared.Inspected(ArtifactContent.ZipInvalid)
+                    else ZipEntryPrepared.Failed
+            }
+        if (result.extractedFile != null) pending = null
+        return result
+    } finally {
+        // Cancellation can arrive between extraction on IO and inspection on the caller.
+        pending?.let { file -> withContext(NonCancellable + Dispatchers.IO) { file.delete() } }
+    }
 }
 
 private val ZipArchiveEntry.usesFullViewport: Boolean
@@ -116,120 +154,55 @@ internal fun ZipEntrySequenceScreen(
     val findPageKey = Pair(overlay.overlayId, settledIndex)
     val find = rememberPreviewFindController(pageKey = findPageKey, store = overlay.findStore)
 
-    LaunchedEffect(overlay, settledIndex) { overlay.settledEntryIndex = settledIndex }
-
-    var preparedKey by remember(overlay.overlayId) { mutableStateOf<String?>(null) }
-    var preparedState by
-        remember(overlay.overlayId) { mutableStateOf<ZipEntryPrepared>(ZipEntryPrepared.Loading) }
-    val extractedFileRef = remember(overlay.overlayId) { mutableStateOf<File?>(null) }
-
-    // Keyed only on (overlayId, settledIndex) so a nested ZIP file stays intact on disk while a
-    // deeper child layer is pushed on top and this layer becomes non-interactive.
-    LaunchedEffect(overlay.overlayId, settledIndex) {
-        val entry = entries[settledIndex]
-        val previousFile = extractedFileRef.value
-        if (previousFile != null && preparedKey != entry.key) {
-            extractedFileRef.value = null
-            withContext(Dispatchers.IO) { previousFile.delete() }
-        }
-        if (preparedKey == entry.key && preparedState !is ZipEntryPrepared.Loading) {
+    LaunchedEffect(overlay, settledIndex) {
+        val previous = overlay.prepared
+        if (overlay.settledEntryIndex == settledIndex && previous !is ZipEntryPrepared.Loading) {
             return@LaunchedEffect
         }
-        preparedKey = entry.key
-        preparedState = ZipEntryPrepared.Loading
-        val result =
-            when {
-                entry.isEncrypted -> ZipEntryPrepared.Encrypted
-                entry.kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
-                entry.kind == ZipEntryKind.Document -> {
-                    val extracted =
-                        withContext(Dispatchers.IO) {
-                            val coroutineContext = currentCoroutineContext()
-                            ZipArchiveReader.extractEntryToText(
-                                archiveFile = overlay.archiveFile,
-                                entry = entry,
-                                maxBytes = MAX_ZIP_TEXT_BYTES,
-                                checkActive = { coroutineContext.ensureActive() },
-                                format = overlay.index.format,
-                            )
-                        }
-                    when (extracted) {
-                        is ZipTextExtractResult.Ready -> {
-                            val prepared =
-                                prepareArtifactDocumentPreview(
-                                    contentType = entry.mimeType,
-                                    filename = entry.filename,
-                                    rawText = extracted.text,
-                                    byteTruncated = extracted.truncated,
-                                    previewBytes = extracted.previewBytes,
-                                    totalBytes = extracted.totalBytes,
-                                ) { text ->
-                                    ArtifactMarkdownDocument(text, inlineImages = false) {
-                                        markdownTimeFormat(context)
-                                    }
-                                }
-                            ZipEntryPrepared.TextReady(
-                                text = prepared.text,
-                                markdown = prepared.markdown,
-                                structured = prepared.structured,
-                                truncation = prepared.truncation,
-                            )
-                        }
-                        ZipTextExtractResult.TooLarge -> ZipEntryPrepared.TooLarge
-                        ZipTextExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
-                        ZipTextExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
-                        ZipTextExtractResult.Binary -> ZipEntryPrepared.Unsupported
-                        ZipTextExtractResult.Failed -> ZipEntryPrepared.Failed
+        val entry = entries[settledIndex]
+        overlay.settledEntryIndex = settledIndex
+        overlay.prepared = entry.placeholder
+        previous.extractedFile?.let { file ->
+            withContext(NonCancellable + Dispatchers.IO) { file.delete() }
+        }
+        if (overlay.prepared != ZipEntryPrepared.Loading) return@LaunchedEffect
+        overlay.prepared =
+            if (entry.kind == ZipEntryKind.Document) {
+                val extracted =
+                    withContext(Dispatchers.IO) {
+                        val coroutineContext = currentCoroutineContext()
+                        ZipArchiveReader.extractEntryToText(
+                            archiveFile = overlay.archiveFile,
+                            entry = entry,
+                            maxBytes = MAX_ZIP_TEXT_BYTES,
+                            checkActive = { coroutineContext.ensureActive() },
+                            format = overlay.index.format,
+                        )
                     }
-                }
-                else -> {
-                    val format =
-                        when (entry.kind) {
-                            ZipEntryKind.Zip ->
-                                PreviewFileFormat.Archive(
-                                    checkNotNull(archiveFormatForFilename(entry.filename)),
-                                )
-                            ZipEntryKind.Database -> PreviewFileFormat.Database
-                            else -> null
-                        }
-                    val extracted =
-                        withContext(Dispatchers.IO) {
-                            val coroutineContext = currentCoroutineContext()
-                            ZipArchiveReader.extractEntryToFile(
-                                archiveFile = overlay.archiveFile,
-                                entry = entry,
-                                targetDir = overlay.tempDir,
-                                maxBytes = ZipArchiveReader.previewByteLimit(entry.kind),
-                                checkActive = { coroutineContext.ensureActive() },
-                                format = overlay.index.format,
-                            )
-                        }
-                    when (extracted) {
-                        is ZipExtractResult.Ready -> {
-                            val file = extracted.file
-                            extractedFileRef.value = file
-                            if (format != null) {
-                                val preview = format.inspect(file, entry.filename)
-                                if (preview !is ArtifactContent.ReadyFile) {
-                                    extractedFileRef.value = null
-                                    withContext(Dispatchers.IO) { file.delete() }
+                when (extracted) {
+                    is ZipTextExtractResult.Ready -> {
+                        val prepared =
+                            prepareArtifactDocumentPreview(
+                                contentType = entry.mimeType,
+                                filename = entry.filename,
+                                rawText = extracted.text,
+                                byteTruncated = extracted.truncated,
+                                previewBytes = extracted.previewBytes,
+                                totalBytes = extracted.totalBytes,
+                            ) { text ->
+                                ArtifactMarkdownDocument(text, inlineImages = false) {
+                                    markdownTimeFormat(context)
                                 }
-                                ZipEntryPrepared.Inspected(preview)
-                            } else ZipEntryPrepared.FileReady(file)
-                        }
-                        ZipExtractResult.TooLarge ->
-                            if (format != null) ZipEntryPrepared.Inspected(format.oversized)
-                            else ZipEntryPrepared.TooLarge
-                        ZipExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
-                        ZipExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
-                        ZipExtractResult.Failed ->
-                            if (format is PreviewFileFormat.Archive)
-                                ZipEntryPrepared.Inspected(ArtifactContent.ZipInvalid)
-                            else ZipEntryPrepared.Failed
+                            }
+                        ZipEntryPrepared.TextReady(prepared)
                     }
+                    ZipTextExtractResult.TooLarge -> ZipEntryPrepared.TooLarge
+                    ZipTextExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
+                    ZipTextExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
+                    ZipTextExtractResult.Binary -> ZipEntryPrepared.Unsupported
+                    ZipTextExtractResult.Failed -> ZipEntryPrepared.Failed
                 }
-            }
-        preparedState = result
+            } else overlay.prepareFile(entry)
     }
 
     val currentPreviewOnly by rememberUpdatedState(previewOnly)
@@ -249,15 +222,9 @@ internal fun ZipEntrySequenceScreen(
     val archiveExportable = !previewOnly && canExportArchive()
     val canExportSettled = archiveExportable && !settledEntry.isEncrypted
     val settledPrepared =
-        if (preparedKey == settledEntry.key) {
-            preparedState
-        } else {
-            when {
-                settledEntry.isEncrypted -> ZipEntryPrepared.Encrypted
-                settledEntry.kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
-                else -> ZipEntryPrepared.Loading
-            }
-        }
+        overlay.prepared.takeIf {
+            overlay.settledEntryIndex == settledIndex && it != ZipEntryPrepared.Loading
+        } ?: settledEntry.placeholder
     val fileExport =
         rememberPreviewFileExport(
             settledEntry.mimeType,
@@ -399,16 +366,7 @@ internal fun ZipEntrySequenceScreen(
     ) { index, zoom, viewer, pagingActions, pageModifier, animationScale ->
         val entry = entries[index]
         val active = index == settledIndex
-        val pagePrepared =
-            if (active && preparedKey == entry.key) {
-                preparedState
-            } else {
-                when {
-                    entry.isEncrypted -> ZipEntryPrepared.Encrypted
-                    entry.kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
-                    else -> ZipEntryPrepared.Loading
-                }
-            }
+        val pagePrepared = if (active) settledPrepared else entry.placeholder
         val pageSaveResult = export.saveResultFor(entry.key).takeIf { active }
         val pageSnackbar = export.snackbar.takeIf { active }
         val pageSharing = active && export.isSharing(entry.key)
@@ -547,7 +505,7 @@ private fun ZipEntryReadingPage(
     val showLoading = rememberPreparationSkeleton(active && prepared is ZipEntryPrepared.Loading)
     val scrollState = rememberScrollState()
     val markdownActions =
-        if ((prepared as? ZipEntryPrepared.TextReady)?.markdown != null) {
+        if ((prepared as? ZipEntryPrepared.TextReady)?.document?.markdown != null) {
             rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
         } else null
     val inspection = (prepared as? ZipEntryPrepared.Inspected)?.preview
@@ -579,13 +537,13 @@ private fun ZipEntryReadingPage(
         when (prepared) {
             is ZipEntryPrepared.TextReady ->
                 ArtifactTextPreviewBody(
-                    text = prepared.text,
-                    markdown = prepared.markdown,
+                    text = prepared.document.text,
+                    markdown = prepared.document.markdown,
                     interactiveActive = interactiveActive,
                     documentActions = markdownActions,
                     modifier = surface,
-                    structured = prepared.structured,
-                    truncation = prepared.truncation,
+                    structured = prepared.document.structured,
+                    truncation = prepared.document.truncation,
                     canExport = canExport,
                     onCopyFeedback = onFeedback,
                     active = active,

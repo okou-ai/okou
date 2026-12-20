@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.Closeable
@@ -10,6 +11,26 @@ import java.util.concurrent.atomic.AtomicLong
 private val nextZipOverlayNumber = AtomicLong(1L)
 
 fun nextZipOverlayId(): Long = nextZipOverlayNumber.getAndIncrement()
+
+sealed interface ZipEntryPrepared {
+    data object Loading : ZipEntryPrepared
+
+    data object Encrypted : ZipEntryPrepared
+
+    data object Unsupported : ZipEntryPrepared
+
+    data object TooLarge : ZipEntryPrepared
+
+    data object Unsafe : ZipEntryPrepared
+
+    data object Failed : ZipEntryPrepared
+
+    data class FileReady(val file: File) : ZipEntryPrepared
+
+    data class TextReady(val document: PreparedArtifactDocument<*>) : ZipEntryPrepared
+
+    data class Inspected(val preview: ArtifactContent.FilePreview) : ZipEntryPrepared
+}
 
 class ZipEntryOverlay(
     val depth: Int,
@@ -26,8 +47,10 @@ class ZipEntryOverlay(
     val overlayId: Long = nextZipOverlayNumber.getAndIncrement(),
 ) {
     val findStore = PreviewFindStore()
-    var settledEntryIndex: Int =
-        initialEntryIndex.coerceIn(0, (index.entries.size - 1).coerceAtLeast(0))
+    var settledEntryIndex by
+        mutableIntStateOf(initialEntryIndex.coerceIn(0, index.entries.lastIndex.coerceAtLeast(0)))
+    // A child can outlive the parent page's composition and still uses its extracted file.
+    var prepared by mutableStateOf<ZipEntryPrepared>(ZipEntryPrepared.Loading)
 }
 
 data class PreviewReturnFocus(

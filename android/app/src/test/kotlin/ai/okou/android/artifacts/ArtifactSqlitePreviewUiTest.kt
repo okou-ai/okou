@@ -7,6 +7,7 @@ import ai.okou.android.chat.LocalFilePreviewItem
 import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.runWithManualClock
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -181,6 +182,19 @@ class ArtifactSqlitePreviewUiTest {
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_table_header"), 5_000)
         compose.onNodeWithText("From archive").assertIsDisplayed()
+
+        val back =
+            compose.activity.getString(
+                ai.okou.android.feature.artifacts.R.string.artifact_sqlite_back,
+            )
+        compose.runWithManualClock {
+            compose.onNodeWithContentDescription(back).performClick()
+            val title = hasTestTag("artifact_preview_title") and hasText("inside.sqlite")
+            compose.mainClock.advanceTimeUntil(1_000) {
+                compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("artifact_sqlite_object_notes").assertExists()
+        }
     }
 
     @Test

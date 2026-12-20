@@ -311,8 +311,10 @@ entries stream on demand without caching an intermediate decoded file on disk.
   child archive layers across formats on demand, extracting only the active settled entry and cleaning temporary files
   immediately when swiping away, popping Back, closing, or losing
   access—restoring scroll position and row focus on Back. Returning to an
-  unchanged local archive from an entry keeps the completed listing and its
-  filter visible without a new loading state.
+  unchanged local or nested archive keeps its listing and filter visible on
+  the first frame. Returning from a table in an extracted SQLite database
+  likewise shows its overview immediately. Reuse the settled entry's file
+  and inspection until the user switches entries or closes the layer.
 
 ### SQLite databases
 

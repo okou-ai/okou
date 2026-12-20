@@ -473,17 +473,21 @@ class ArtifactZipPreviewUiTest {
         waitText("Local nested text")
 
         val backToArchive = str(R.string.artifact_zip_back)
-        compose.onNodeWithContentDescription(backToArchive).performClick()
-        waitText("inside.txt")
-        // The first frame with the original heading must already contain its directory.
-        compose.runWithManualClock {
-            compose.onNodeWithContentDescription(backToArchive).performClick()
-            val title = hasTestTag("artifact_preview_title") and hasText("draft-bundle.zip")
-            compose.mainClock.advanceTimeUntil(1_000) {
-                compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty()
+        fun backToDirectory(filename: String, rowTag: String) {
+            compose.runWithManualClock {
+                compose.onNodeWithContentDescription(backToArchive).performClick()
+                val title = hasTestTag("artifact_preview_title") and hasText(filename)
+                compose.mainClock.advanceTimeUntil(1_000) {
+                    compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithTag(rowTag).assertExists()
             }
-            compose.onNodeWithTag("artifact_zip_dir_sub").assertExists()
         }
+
+        // Both directories must be present on the first frame with their heading.
+        backToDirectory("inner.zip", "artifact_zip_entry_0")
+        waitText("inside.txt")
+        backToDirectory("draft-bundle.zip", "artifact_zip_dir_sub")
         waitTag("artifact_zip_dir_sub")
 
         // Swipe to the second local item (corrupt ZIP) -> shows invalid status and inline Open
