@@ -466,14 +466,13 @@ class CleanupTests(unittest.TestCase):
                 err_file.write_bytes(stderr.encode("utf-8", "surrogateescape"))
             else:
                 err_file.unlink(missing_ok=True)
-            try:
+            # Timed-out or killed clients may have already closed/removed reply_fifo.
+            with contextlib.suppress(OSError):
                 rfd = os.open(reply_fifo, os.O_WRONLY | os.O_NONBLOCK)
                 try:
                     os.write(rfd, f"{rc}\n".encode("ascii"))
                 finally:
                     os.close(rfd)
-            except OSError:
-                pass
             reply_fifo.unlink(missing_ok=True)
 
     def _dispatch_fixture_rpc(self, fields):
@@ -505,14 +504,15 @@ class CleanupTests(unittest.TestCase):
                 for host in ("metal-a", "metal-b"):
                     lockdir = root / host / "var/lock"
                     lockdir.mkdir(parents=True, exist_ok=True)
-                    with (lockdir / f"vm0-runner-lifecycle-pr-{n}.lock").open(
-                        "a"
-                    ) as lock:
-                        try:
-                            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                            locked = False
-                        except BlockingIOError:
-                            pass
+                    # BlockingIOError means another process holds the lifecycle lock.
+                    with (
+                        (lockdir / f"vm0-runner-lifecycle-pr-{n}.lock").open(
+                            "a"
+                        ) as lock,
+                        contextlib.suppress(BlockingIOError),
+                    ):
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        locked = False
                 reopened = data.get("reopen") == n
                 if locked and data.get("reopen_after_recovery") == n:
                     reopened = (root / "metal-a/ssh.log").read_text().count(
@@ -783,6 +783,7 @@ class CleanupTests(unittest.TestCase):
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
+                    # Expected: caller holds the lifecycle lock across systemctl start.
                     pass
                 else:
                     return 1, "", "Stripe listener started outside the lifecycle lock\n"
