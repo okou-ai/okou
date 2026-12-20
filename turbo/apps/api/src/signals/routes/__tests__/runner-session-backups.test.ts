@@ -154,6 +154,20 @@ function sessionStorage(key: string) {
     overrideNextHead(build: () => Response) {
       headOverrides.push(build);
     },
+    get(index: number, headers: Record<string, string>) {
+      const pinned = downloads[index]?.IfMatch;
+      if (!pinned) {
+        throw new Error("No conditional GET grant");
+      }
+      expect(headers).toStrictEqual({ "if-match": pinned });
+      if (!stored) {
+        return { status: 404 };
+      }
+      if (stored.ETag !== pinned) {
+        return { status: 412 };
+      }
+      return { status: 200, metadata: stored.Metadata };
+    },
     put(
       url: string,
       data: Buffer,
@@ -595,10 +609,18 @@ describe("Runner Session backups", () => {
         Buffer.from("racing first"),
       );
       expect(first.put().status).toBe(200);
-      expect(racingFirst.put().status).toBe(412);
 
       const read = await session.startReader();
-      await accept(access(read), [200]);
+      const grant = await accept(access(read), [200]);
+      if (grant.body.action !== "read") {
+        throw new Error("Expected a download grant");
+      }
+      // An outstanding conditional PUT does not hide the committed key.
+      expect(session.storage.get(0, grant.body.headers)).toStrictEqual({
+        status: 200,
+        metadata: { "source-run-id": session.producer.sourceRunId },
+      });
+      expect(racingFirst.put().status).toBe(412);
       const previous = session.storage.downloads[0]?.IfMatch;
       const producer = await session.completeReader(read.runId);
       const second = await session.requestUpload(producer);
@@ -614,6 +636,9 @@ describe("Runner Session backups", () => {
         { Key: session.key, IfMatch: previous },
       ]);
       expect(session.storage.current()?.ETag).not.toBe(previous);
+      expect(session.storage.get(0, grant.body.headers)).toStrictEqual({
+        status: 412,
+      });
 
       const restored = await accept(access(third), [200]);
       expect(restored.body).toMatchObject({

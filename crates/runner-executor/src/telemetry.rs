@@ -272,6 +272,10 @@ struct SandboxOp {
     #[serde(skip_serializing_if = "Option::is_none")]
     home_reuse_result: Option<HomeReuseResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    session_backup_downloaded_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_backup_get_attempts: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     sandbox_reuse_result: Option<SandboxReuseResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     runner_pre_spawn_concurrency_bucket: Option<RunnerPreSpawnConcurrencyBucket>,
@@ -529,6 +533,29 @@ impl JobTelemetry {
         self.push_operation(sandbox_op_from_record(record, self.run_id));
     }
 
+    pub(crate) fn record_session_restore(
+        &mut self,
+        duration: Duration,
+        outcome: &'static str,
+        downloaded_bytes: Option<u64>,
+    ) {
+        let mut op = sandbox_op(
+            "runner_session_restore",
+            duration,
+            outcome == "installed",
+            None,
+            Some(outcome),
+        );
+        op.session_backup_downloaded_bytes = downloaded_bytes;
+        // A lost Guest acknowledgement does not prove a GET was attempted.
+        op.session_backup_get_attempts = match outcome {
+            "no_grant" | "cancelled" => Some(0),
+            "installed" | "miss" => Some(1),
+            _ => None,
+        };
+        self.push_operation(op);
+    }
+
     /// Publish one actual-start fact promptly without changing the batching
     /// cadence of preparation/timing observations. The parent owns its send.
     pub(crate) fn record_sandbox_startup(
@@ -538,12 +565,14 @@ impl JobTelemetry {
         home_reuse_result: HomeReuseResult,
         reuse_key: Option<&str>,
     ) {
-        let mut phase = self.fork_concurrent_phase();
         let mut op = sandbox_op("runner_sandbox_startup", Duration::ZERO, true, None, None);
         op.runner_startup_path = Some(path);
         op.sandbox_reuse_result = Some(sandbox_reuse_result);
         op.home_reuse_result = Some(home_reuse_result);
-        if home_reuse_result != HomeReuseResult::Reused {
+        if !matches!(
+            home_reuse_result,
+            HomeReuseResult::Reused | HomeReuseResult::SessionRestored
+        ) {
             op.reason = Some(
                 self.home_non_reuse_reason
                     .unwrap_or(home_reuse_result.as_wire())
@@ -558,6 +587,13 @@ impl JobTelemetry {
             op.profile_name = Some(source.profile_name.clone());
             op.image_generation = Some(source.image_generation.clone());
         }
+        // Local collectors have no sink to send to. Keep the observation
+        // with the other local operations instead of spawning an empty send.
+        if self.direct.is_none() {
+            self.push_operation(op);
+            return;
+        }
+        let mut phase = self.fork_concurrent_phase();
         phase.push_operation(op);
         phase.start_auto_flush();
         self.merge_concurrent_phase(phase);
@@ -1263,6 +1299,8 @@ fn sandbox_op_at(
         profile_name: None,
         image_generation: None,
         home_reuse_result: None,
+        session_backup_downloaded_bytes: None,
+        session_backup_get_attempts: None,
         sandbox_reuse_result: None,
         runner_pre_spawn_concurrency_bucket: None,
         runner_resource_budget_vcpu_utilization_bucket: None,

@@ -3290,6 +3290,10 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.SessionOutputRpc,
         args.featureSwitchContext,
       ),
+      [FeatureSwitchKey.SessionRestore]: isFeatureEnabled(
+        FeatureSwitchKey.SessionRestore,
+        args.featureSwitchContext,
+      ),
       [FeatureSwitchKey.ArtifactThreePointTiming]: isFeatureEnabled(
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,

@@ -112,6 +112,15 @@ fn helper_exit_code_from_args() -> Option<i32> {
             })
         }
         #[cfg(target_os = "linux")]
+        "restore-session" => {
+            if args.next().is_some() {
+                return Some(2);
+            }
+            Some(i32::from(
+                guest_agent::session_restore::run_helper().is_err(),
+            ))
+        }
+        #[cfg(target_os = "linux")]
         action @ ("stage-home-session" | "install-home-session") => {
             if args.next().is_some() {
                 return Some(2);

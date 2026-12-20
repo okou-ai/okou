@@ -1948,6 +1948,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-util",
+ "ureq",
  "uuid",
  "zstd",
 ]
@@ -1996,6 +1997,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "struson",
+ "tar",
  "tempfile",
  "uuid",
  "zstd",

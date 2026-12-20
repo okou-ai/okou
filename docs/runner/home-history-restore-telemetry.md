@@ -22,10 +22,31 @@ session’s run-specific system prompt. Claude uses a SessionStart hook matching
 `startup` on `--continue`. Pi checks the messages projected by `continueRecent`.
 First turns and successful continuations receive no extra instruction.
 
-This asks the model to read thread history. There is no remote native session
-backup or per-session verification. Use run_id to correlate startup
-path, Home cache outcomes and terminal publication. A cache hit describes image
-availability only. Keep session IDs, paths, hashes and contents out of labels.
+On a local miss with `sessionRestore` enabled, an eligible Runner first tries a
+[committed Session backup](session-archive-format.md#6-cold-start-restore).
+The CLI still decides whether to continue. Keep session IDs, paths, signed
+URLs, hashes and contents out of labels.
+
+## Measuring startup reuse
+
+For each Run with a reuse key, keep the last `runner_sandbox_startup` by
+event time for that `run_id`. Count `sandboxReused`, `reused` and
+`sessionRestored` in `home_reuse_result` as reuse. All other final sources
+are misses. A discarded attempt contributes no startup. Never add cache
+checkout or download events to this denominator. Join one `api_to_spawn`
+observation per Run and report the sample count and P50/P95 of `duration_ms`
+by physical `runner_startup_path` and final source. The timer starts at the
+original API pending boundary and includes restore work.
+
+Count `runner_session_restore` once per Run for signing attempts. Sum
+`session_backup_get_attempts` and `session_backup_downloaded_bytes` for
+acknowledged transfers, including partial reads. Both `no_grant` and
+`cancelled` during authorization mean zero GET attempts.
+`uncertain` means the Guest did not confirm the restore. Leave the GET count
+and bytes unknown. Startup keeps `cacheMiss` even if the CLI finds a file
+installed before the report was lost. An `installed` attempt can still be
+discarded before the Agent starts. Use object-store counters for exact HEAD
+requests since authorization may stop before HEAD.
 
 ## Copying an observed Session
 

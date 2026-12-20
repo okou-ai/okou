@@ -6,6 +6,7 @@
 export enum FeatureSwitchKey {
   CloudflareApi = "cloudflareApi",
   SessionOutputRpc = "sessionOutputRpc",
+  SessionRestore = "sessionRestore",
   RealtimeDrafts = "realtimeDrafts",
   ForYouInnerVoice = "forYouInnerVoice",
   ForYouReflection = "forYouReflection",

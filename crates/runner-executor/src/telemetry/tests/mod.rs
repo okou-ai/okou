@@ -1,4 +1,24 @@
 use super::*;
+
+#[test]
+fn session_restore_counts_acknowledged_gets_separately_from_startup() {
+    let mut telemetry = JobTelemetry::new(RunId::new_v4(), None);
+    for (outcome, bytes, gets) in [
+        ("no_grant", None, Some(0)),
+        ("miss", Some(12), Some(1)),
+        ("installed", Some(42), Some(1)),
+        ("uncertain", None, None),
+    ] {
+        telemetry.record_session_restore(Duration::from_millis(20), outcome, bytes);
+        let op = telemetry.pending.operations().last().unwrap();
+        assert_eq!(op.action_type, "runner_session_restore");
+        assert_eq!(op.outcome.as_deref(), Some(outcome));
+        assert_eq!(op.session_backup_downloaded_bytes, bytes);
+        assert_eq!(op.session_backup_get_attempts, gets);
+        assert!(op.home_reuse_result.is_none());
+    }
+}
+
 #[tokio::test]
 async fn first_llm_request_uses_dispatch_time_even_when_the_response_is_interrupted() {
     use std::os::unix::fs::PermissionsExt;
@@ -88,6 +108,8 @@ fn sandbox_op_serializes_base_observations() {
         profile_name: None,
         image_generation: None,
         home_reuse_result: None,
+        session_backup_downloaded_bytes: None,
+        session_backup_get_attempts: None,
         sandbox_reuse_result: None,
         runner_pre_spawn_concurrency_bucket: None,
         runner_resource_budget_vcpu_utilization_bucket: None,

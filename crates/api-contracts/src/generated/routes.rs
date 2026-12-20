@@ -364,6 +364,16 @@ pub mod runners {
             }
         }
     }
+
+    /// Generated route bindings under `runners::session_backups`.
+    pub mod session_backups {
+        /// Publish or read the single private Session backup for a Thread.
+        /// Route contract: `POST /api/runners/session-backups`.
+        pub const ACCESS: crate::Route = crate::Route {
+            method: crate::Method::Post,
+            path: "/api/runners/session-backups",
+        };
+    }
 }
 
 /// Generated route bindings under `runs`.

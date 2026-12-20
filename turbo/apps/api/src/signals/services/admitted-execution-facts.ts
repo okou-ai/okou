@@ -23,6 +23,7 @@ export interface AdmittedExecutionFacts {
   readonly featureFlags: {
     readonly [FeatureSwitchKey.ThreadNodes]: boolean;
     readonly [FeatureSwitchKey.SessionOutputRpc]: boolean;
+    readonly [FeatureSwitchKey.SessionRestore]: boolean;
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
     // Runner protocol field controlled by the chatRunActivity switch.
     readonly agentLiveProgress: boolean;

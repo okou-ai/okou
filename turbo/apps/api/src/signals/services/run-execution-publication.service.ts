@@ -119,6 +119,7 @@ export async function buildExecutionContext(args: {
   const featureFlags = {
     ...(publisher ? { sessionOutputRpc: true } : {}),
     ...(sessionOutputRpc && !publisher ? { skipSessionOutput: true } : {}),
+    ...(preparedFeatureFlags.sessionRestore ? { sessionRestore: true } : {}),
     ...(agentLiveProgress ? { agentLiveProgress: true } : {}),
     ...(onDemandConnectorSkills ? { onDemandConnectorSkills: true } : {}),
     ...(forYouInnerVoice ? { forYouInnerVoice: true } : {}),
