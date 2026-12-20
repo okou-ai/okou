@@ -328,7 +328,7 @@ test("browser-display-regression-006 A resize supersedes the held calibration of
   expect(screen.getByRole("img", { name: "Live browser view" })).toBeVisible();
 });
 
-async function resizeWithPendingFrame() {
+test("browser-display-regression-015 the accepted image survives resize until a 720 by 480 frame enables input", async () => {
   const { cdp, openPage } = workstation();
   const sentry = context.mocks.sentry();
   const backing = createCanvas(900, 600);
@@ -365,24 +365,11 @@ async function resizeWithPendingFrame() {
   await frame.received;
 
   expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
-  expect(
-    screen.getByRole("img", { name: "Live browser view" }),
-  ).toHaveAttribute("width", "900");
+  expect(picture).toHaveAttribute("width", "900");
+  expect(picture).toHaveAttribute("height", "600");
   expect(sample()).toStrictEqual([172, 49, 15, 255]);
   expect(picture).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
-  const expectHealthy = () => {
-    expect(sentry.reports).toStrictEqual([]);
-    expect(
-      cdp.requests.slice(start).map(({ method }) => {
-        return method;
-      }),
-    ).not.toContain("Browser.setWindowBounds");
-  };
-  return { cdp, frame, expectHealthy };
-}
-test("browser-display-regression-015 the accepted image survives resize until a 720 by 480 frame enables input", async () => {
-  const { cdp, frame, expectHealthy } = await resizeWithPendingFrame();
   frame.release();
   await waitFor(() => {
     return expect(cdp.viewport).toStrictEqual({ width: 720, height: 480 });
@@ -393,61 +380,44 @@ test("browser-display-regression-015 the accepted image survives resize until a 
     return expect(visible).toHaveAttribute("width", "720");
   });
   expect(visible).toHaveAttribute("height", "480");
-  expectHealthy();
-});
-test("browser-display-regression-015 withholding the replacement leaves the earlier picture on screen", async () => {
-  const { frame, expectHealthy } = await resizeWithPendingFrame();
-  try {
-    expect(
-      screen.getByRole("img", { name: "Live browser view" }),
-    ).toHaveAttribute("height", "600");
-    expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
-    expectHealthy();
-  } finally {
-    frame.release();
-  }
+  expect(sentry.reports).toStrictEqual([]);
+  expect(
+    cdp.requests.slice(start).map(({ method }) => {
+      return method;
+    }),
+  ).not.toContain("Browser.setWindowBounds");
 });
 
-test.each([
-  ["browser-display-regression-007", "deliver"],
-  ["Withheld control", "withhold"],
-] as const)(
-  "%s %s the restore reply after the viewed page moves fullscreen",
-  async (_label, response) => {
-    const { cdp, openPage } = workstation();
-    await openPage();
-    await fitted(cdp);
-    cdp.setWindowState("fullscreen", 77);
-    await expectStreamingAt(home);
-    const painted = cdp.holdNext("Page.screencastFrameAck");
-    cdp.frame("AAAA", cdp.pageSession("reading"));
-    await painted.received;
-    await painted.release();
-    cdp.setWindowState("maximized", 12, { width: 1440, height: 900 });
-    const restore = cdp.holdNext("Browser.setWindowBounds");
-    await userEvent.click(await fitOption());
-    await restore.received;
-    const afterMove = cdp.requests.length;
-    cdp.move("reading", 77);
-    await screen.findByText("No tabs open");
-    const consumed = context.mocks.deferred<void>();
-    if (response === "deliver") {
-      await restore.release(undefined, () => {
-        if (!consumed.settled()) {
-          consumed.resolve();
-        }
-      });
-      await consumed.promise;
-    }
-    expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
-    expect(cdp.windowState(77)).toBe("fullscreen");
-    expect(
-      cdp.requests.slice(afterMove).map((command) => {
-        return command.method;
-      }),
-    ).not.toContain("Emulation.clearDeviceMetricsOverride");
-  },
-);
+test("browser-display-regression-007 A late restore reply preserves the fullscreen destination window", async () => {
+  const { cdp, openPage } = workstation();
+  await openPage();
+  await fitted(cdp);
+  cdp.setWindowState("fullscreen", 77);
+  await expectStreamingAt(home);
+  const painted = cdp.holdNext("Page.screencastFrameAck");
+  cdp.frame("AAAA", cdp.pageSession("reading"));
+  await painted.received;
+  await painted.release();
+  cdp.setWindowState("maximized", 12, { width: 1440, height: 900 });
+  const restore = cdp.holdNext("Browser.setWindowBounds");
+  await userEvent.click(await fitOption());
+  await restore.received;
+  const afterMove = cdp.requests.length;
+  cdp.move("reading", 77);
+  await screen.findByText("No tabs open");
+  expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
+  expect(cdp.windowState(77)).toBe("fullscreen");
+  const onRead = vi.fn<() => void>();
+  await restore.release(undefined, onRead);
+  expect(onRead).toHaveBeenCalledWith();
+  expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
+  expect(cdp.windowState(77)).toBe("fullscreen");
+  expect(
+    cdp.requests.slice(afterMove).map((command) => {
+      return command.method;
+    }),
+  ).not.toContain("Emulation.clearDeviceMetricsOverride");
+});
 
 const url = "https://example.com",
   target = "example-page";

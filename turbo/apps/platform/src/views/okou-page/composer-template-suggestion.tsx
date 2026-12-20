@@ -1,4 +1,4 @@
-import { TemplateCard } from "./template-card.tsx";
+import { TemplateCard, type TemplatePreviewEvents } from "./template-card.tsx";
 import type { ReactNode } from "react";
 import { Eye } from "lucide-react";
 import { Button, cn, IconButton } from "@okouai/ui";
@@ -111,6 +111,7 @@ export function TemplateSuggestionCard({
   label,
   description,
   previewTitle,
+  previewEvents,
   previewTone,
   children,
   onSelect,
@@ -121,6 +122,7 @@ export function TemplateSuggestionCard({
   readonly title: string;
   readonly label?: string;
   readonly previewTitle?: string;
+  readonly previewEvents?: TemplatePreviewEvents | undefined;
   readonly description?: string;
   readonly ratio?: string;
   readonly children: ReactNode;
@@ -141,6 +143,7 @@ export function TemplateSuggestionCard({
         description={description}
         ratio={ratio}
         opensDialog={page}
+        previewEvents={previewEvents}
         onSelect={page && onPreview ? onPreview : onSelect}
       >
         {children}

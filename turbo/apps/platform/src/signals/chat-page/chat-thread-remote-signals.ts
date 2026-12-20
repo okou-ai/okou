@@ -45,6 +45,7 @@ import {
   type RealtimeInvalidationCommands,
 } from "../realtime.ts";
 import { logger } from "../log.ts";
+import { pageVersion$ } from "../page-signal.ts";
 import {
   reloadSidebarDraftThreads$,
   sidebarDraftThreadIds$,
@@ -646,16 +647,23 @@ function scheduleDraftWrites({
 }) {
   const reset$ = resetSignal();
   const debouncedWrite$ = debounceCommand(write$, 500);
-  const liveWrite$ = throttleCommand(write$, 150);
+  // Workspace drafts survive navigation. A queued save belongs to one page.
+  const liveWrite$ = computed((get) => {
+    get(pageVersion$);
+    return throttleCommand(write$, 150);
+  });
   return {
     queueDraftSync$: command(async ({ get, set }, signal: AbortSignal) => {
+      signal.throwIfAborted();
       set(changes$, (v) => {
         return v + 1;
       });
-      if ((await get(featureSwitches$))[FeatureSwitchKey.RealtimeDrafts]) {
+      const features = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (features[FeatureSwitchKey.RealtimeDrafts]) {
         set(dirty$, true);
         if (!get(sending$)) {
-          await set(liveWrite$, "save", signal);
+          await set(get(liveWrite$), "save", signal);
         }
         return;
       }
@@ -675,6 +683,7 @@ function scheduleDraftWrites({
         if (!(await get(featureSwitches$))[FeatureSwitchKey.RealtimeDrafts]) {
           set(sending$, false);
           set(dirty$, false);
+          signal.throwIfAborted();
           set(reset$);
           return set(write$, "clear", signal);
         }
@@ -706,7 +715,7 @@ function scheduleDraftWrites({
         signal.throwIfAborted();
         if (get(changes$) !== boundary) {
           set(dirty$, true);
-          await set(liveWrite$, "save", signal);
+          await set(get(liveWrite$), "save", signal);
         }
         if (result.status === "rejected") {
           throw result.reason;
