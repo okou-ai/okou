@@ -39,6 +39,12 @@ const expectedBindings = [
     rustConstName: "CONNECTORS",
   },
   {
+    method: "POST",
+    path: "/api/runs/current/inner-voice/suggestions",
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "SUGGESTIONS",
+  },
+  {
     method: "GET",
     path: "/api/runners/runs/:runId/steerable-inputs/next",
     rustModulePath: [

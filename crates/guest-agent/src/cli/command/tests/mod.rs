@@ -199,7 +199,7 @@ async fn passive_claude_hooks_coexist_with_startup_recovery() {
     let env = std::collections::HashMap::new();
     let mut runtime =
         crate::cli::tests::runtime_for_command_test(env::Framework::ClaudeCode, "hi", "", &env);
-    let voice = crate::cli::passive_voice::PassiveVoice::start(std::future::pending()).unwrap();
+    let voice = crate::cli::passive_voice::PassiveVoice::start([std::future::pending()]).unwrap();
     runtime.passive_voice = Some(&voice);
     let args = build_claude_command_for_runtime(&runtime);
     let settings: Value = serde_json::from_str(args.last().unwrap()).unwrap();

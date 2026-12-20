@@ -1,5 +1,5 @@
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { and, eq, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
@@ -7,10 +7,13 @@ import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
 } from "../../lib/db-structured-result";
-import type { ConnectorMember } from "./member-connector-selection";
 
-export function connectorSkillRollout(member: ConnectorMember) {
-  const key = FeatureSwitchKey.OnDemandConnectorSkills;
+export function memberFeatureRollout(
+  member: { readonly orgId: string; readonly userId: string },
+  key:
+    | FeatureSwitchKey.OnDemandConnectorSkills
+    | FeatureSwitchKey.ForYouInnerVoice,
+) {
   const override = new QueryBuilder()
     .select({
       enabled:

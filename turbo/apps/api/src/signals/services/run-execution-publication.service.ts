@@ -112,11 +112,16 @@ export async function buildExecutionContext(args: {
   const refreshes = args.networkPolicyInputs
     ? activeNetworkPolicyRefreshesAt(args.networkPolicyInputs, nowDate())
     : [];
+  const forYouInnerVoice =
+    preparedFeatureFlags.forYouInnerVoice &&
+    !args.run.threadHidden &&
+    args.run.triggerSource !== "proactive";
   const featureFlags = {
     ...(publisher ? { sessionOutputRpc: true } : {}),
     ...(sessionOutputRpc && !publisher ? { skipSessionOutput: true } : {}),
     ...(agentLiveProgress ? { agentLiveProgress: true } : {}),
     ...(onDemandConnectorSkills ? { onDemandConnectorSkills: true } : {}),
+    ...(forYouInnerVoice ? { forYouInnerVoice: true } : {}),
   };
   return {
     ...runnerContext,

@@ -27,6 +27,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,
+    FeatureSwitchKey.ForYouInnerVoice,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.SessionOutputRpc,

@@ -979,11 +979,15 @@ pub async fn execute_cli_with_controls_for_config_started_at(
             codex.ensure_symlink("memories".as_ref(), root)?;
         }
     }
-    let voice = if config.feature_flags.get("onDemandConnectorSkills") == Some(&true) {
-        passive_voice::PassiveVoice::start(http.clone().connector_whisper())
-    } else {
-        None
-    };
+    use api_contracts::generated::routes::runs::current::inner_voice;
+    let sources = [
+        ("forYouInnerVoice", inner_voice::SUGGESTIONS),
+        ("onDemandConnectorSkills", inner_voice::CONNECTORS),
+    ]
+    .into_iter()
+    .filter(|(flag, _)| config.feature_flags.get(*flag) == Some(&true))
+    .map(|(_, route)| http.clone().passive_whisper(route));
+    let voice = passive_voice::PassiveVoice::start(sources);
     let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
     runtime.passive_voice = voice.as_ref();
     let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;

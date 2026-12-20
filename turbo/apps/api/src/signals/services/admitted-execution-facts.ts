@@ -25,6 +25,7 @@ export interface AdmittedExecutionFacts {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
     // Runner protocol field controlled by the chatRunActivity switch.
     readonly agentLiveProgress: boolean;
+    readonly [FeatureSwitchKey.ForYouInnerVoice]: boolean;
     readonly [FeatureSwitchKey.OnDemandConnectorSkills]: boolean;
   };
   readonly nodeAccess: boolean;

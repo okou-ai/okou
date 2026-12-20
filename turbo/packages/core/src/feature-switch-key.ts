@@ -6,6 +6,7 @@
 export enum FeatureSwitchKey {
   SessionOutputRpc = "sessionOutputRpc",
   RealtimeDrafts = "realtimeDrafts",
+  ForYouInnerVoice = "forYouInnerVoice",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerImageCategories = "composerImageCategories",
