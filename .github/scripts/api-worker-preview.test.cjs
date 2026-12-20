@@ -904,3 +904,101 @@ test("control-plane failures withhold credentials and never replay uncertain req
   );
   assert.equal(attempts, 1);
 });
+
+test("Hyperdrive inventory exposes only exact PR identities across all pages", async (t) => {
+  operationEnvironment(t, {
+    CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    CLOUDFLARE_API_TOKEN: "test-token",
+  });
+  const names = [
+    "okou-api-preview-staging",
+    "okou-api-production",
+    "okou-api-preview-pr-0123",
+    "okou-api-preview-pr-123-copy",
+  ];
+  server.use(
+    http.get(`${cfBase}/hyperdrive/configs`, ({ request }) => {
+      const page = new URL(request.url).searchParams.get("page");
+      return HttpResponse.json({
+        success: true,
+        result:
+          page === "1"
+            ? Array.from({ length: 100 }, (_, i) => ({
+                name: names[i] ?? `other-${i}`,
+              }))
+            : [
+                {
+                  name: "okou-api-preview-pr-123",
+                  id: "b".repeat(32),
+                  origin: { user: "private" },
+                },
+              ],
+      });
+    }),
+  );
+  assert.deepEqual(await main("list-previews"), { 123: "b".repeat(32) });
+});
+
+test("scheduled cleanup rechecks bindings and closure and collects orphaned Hyperdrives", async (t) => {
+  const id = "b".repeat(32);
+  const closedAt = "2026-10-02T00:00:00Z";
+  operationEnvironment(t, {
+    JOB_REF: "pr-123",
+    CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    CLOUDFLARE_API_TOKEN: "test-token",
+    GH_TOKEN: "test-token",
+    GITHUB_REPOSITORY: "example/repository",
+    EXPECTED_HYPERDRIVE_ID: id,
+    EXPECTED_CLOSED_AT: closedAt,
+  });
+  const worker = `${cfBase}/workers/scripts/okou-api-preview-pr-123`;
+  const deleted = [];
+  let binding = "c".repeat(32);
+  let closed = true;
+  let reopen = false;
+  server.use(
+    http.get(prUrl, () =>
+      HttpResponse.json({
+        state: closed ? "closed" : "open",
+        closed_at: closed ? closedAt : null,
+      }),
+    ),
+    http.get(`${cfBase}/hyperdrive/configs`, () =>
+      HttpResponse.json({
+        success: true,
+        result: [{ name: "okou-api-preview-pr-123", id }],
+      }),
+    ),
+    http.get(`${worker}/settings`, () => {
+      if (reopen) closed = false;
+      return binding
+        ? HttpResponse.json({
+            success: true,
+            result: { bindings: [{ type: "hyperdrive", id: binding }] },
+          })
+        : new HttpResponse(null, { status: 404 });
+    }),
+    ...[worker, `${cfBase}/hyperdrive/configs/${id}`].map((url) =>
+      http.delete(url, () => {
+        deleted.push(url);
+        return HttpResponse.json({ success: true, result: null });
+      }),
+    ),
+  );
+  process.env.EXPECTED_HYPERDRIVE_ID = "d".repeat(32);
+  await assert.rejects(main("cleanup"), /Hyperdrive changed/);
+  process.env.EXPECTED_HYPERDRIVE_ID = id;
+  await assert.rejects(main("cleanup"), /does not bind/);
+  binding = id;
+  reopen = true;
+  await assert.rejects(main("cleanup"), /PR state/);
+  assert.deepEqual(deleted, []);
+  reopen = false;
+  closed = true;
+  await main("cleanup");
+  assert.deepEqual(deleted, [worker, `${cfBase}/hyperdrive/configs/${id}`]);
+  deleted.length = 0;
+  binding = null;
+  await main("cleanup");
+  assert.deepEqual(deleted, [`${cfBase}/hyperdrive/configs/${id}`]);
+});

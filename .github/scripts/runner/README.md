@@ -303,6 +303,14 @@ each closed PR in turn since CI may start during an earlier deletion. It
 retains active previews for a later pass and honors `DRY_RUN=true` without
 cancelling any workflow.
 
+The same scheduled workflow inventories Cloudflare Hyperdrives independently
+of Neon, since a missing database branch can still leave a configuration
+behind. Only exact `okou-api-preview-pr-N` names for closed, same-repository
+PRs without CI owners enter the cleanup matrix. Each job shares the deployment
+lock with PR-close cleanup and checks ownership again. A changed closure,
+configuration ID or mismatched Worker binding prevents deletion. An absent
+Worker leaves just the configuration to collect. The job has no Neon credentials.
+
 `python3 .github/scripts/runner/cleanup-metal-runners.py` is shared by scheduled
 and PR-close cleanup. It requires `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`,
 `METAL_HOSTS` and `METAL_USER`, plus the established SSH tunnel configuration.

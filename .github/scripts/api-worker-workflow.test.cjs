@@ -902,3 +902,27 @@ test("actual gate shell propagates API job failure and cancellation, retaining a
     }
   }
 });
+
+test("stale Worker collection shares the deployment lock and runs independently of Neon", () => {
+  const stale = jobs(read("cleanup-stale.yml"));
+  const plan = stale["find-api-previews"];
+  const sweep = stale["cleanup-api-worker"];
+  assert.equal(field(sweep, "needs"), "find-api-previews");
+  const number = 123;
+  const lock = render(field(sweep, "group", 6), {
+    matrix: { preview: { number } },
+  });
+  assert.equal(lock, render(field(deploy, "group", 6), context()));
+  assert.equal(field(sweep, "cancel-in-progress", 6), "false");
+  assert.equal(
+    evaluate(field(plan, "if"), { inputs: { "runner-pr-numbers": "123" } }),
+    false,
+  );
+  for (const job of [plan, sweep]) {
+    assert.match(
+      job,
+      /ref: \$\{\{ github.event.repository.default_branch \}\}/,
+    );
+    assert.doesNotMatch(job, /NEON_API_KEY|NEON_PROJECT_ID/);
+  }
+});
