@@ -1,4 +1,4 @@
-import { command, computed, state, type Command } from "ccstate";
+import { command, state, type Command } from "ccstate";
 import { delay } from "signal-timers";
 import { IN_VITEST } from "../env.ts";
 import { now } from "../lib/time.ts";
@@ -325,20 +325,6 @@ export function resetSignal(): Command<AbortSignal, AbortSignal[]> {
     set(controller$, controller);
 
     return AbortSignal.any([controller.signal, ...signals]);
-  });
-}
-
-/** Like resetSignal, but each mounted owner replaces only its own attempt. */
-export function resetSignalByOwner<T extends object>() {
-  const controllers$ = computed(() => {
-    return new WeakMap<T, AbortController>();
-  });
-  return command(({ get }, owner: T, signal: AbortSignal) => {
-    const controllers = get(controllers$);
-    controllers.get(owner)?.abort();
-    const controller = new AbortController();
-    controllers.set(owner, controller);
-    return AbortSignal.any([signal, controller.signal]);
   });
 }
 

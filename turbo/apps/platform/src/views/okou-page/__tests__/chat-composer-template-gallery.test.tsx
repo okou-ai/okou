@@ -587,6 +587,21 @@ test("chat-composer-presentation-options-005 removing presentation discards the 
   ]);
 });
 
+test("Keyboard preview still starts when the pointer passes over another presentation", async () => {
+  await setupPage({ context, path: "/", host: "app.okou.ai" });
+  click(await findAction("button", "Presentation"));
+  const focused = await findAction("button", "Tide");
+  const skipped = await findAction("button", "Prism");
+  const user = userEvent.setup({ delay: null });
+  await user.hover(skipped);
+  focused.focus();
+  await user.unhover(skipped);
+  await waitFor(() => {
+    expect(focused.querySelector("video")).toHaveAttribute("src");
+  });
+  expect(skipped.querySelector("video")).not.toHaveAttribute("src");
+});
+
 test("presentation tabs filter the available designs and keep import in All", async () => {
   await setupPage({
     context,

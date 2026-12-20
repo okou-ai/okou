@@ -1,12 +1,6 @@
 import { command } from "ccstate";
-import { animationFrame, timeout } from "signal-timers";
-import {
-  detach,
-  onRef,
-  onDomEventFn,
-  Reason,
-  resetSignalByOwner,
-} from "../utils.ts";
+import { animationFrame, delay } from "signal-timers";
+import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const CLIPS = "video[data-preview-url]";
@@ -121,61 +115,66 @@ export const bindWebsitePreviews$ = onRef(
   }),
 );
 
-const resetPreview$ = resetSignalByOwner<HTMLVideoElement>();
+// A mouse and a keyboard can be previewing different cards at the same time.
+const resetHover$ = resetSignal();
+const resetFocus$ = resetSignal();
+type PreviewInput = "hover" | "focus";
+const AMBIENT_CLIP = "video[data-ambient]";
 
-// A presentation clip is the bare scene. Only load it for deliberate hover or
-// keyboard focus, leaving the complete cover visible while browsing the grid.
-export const bindAmbientClip$ = onRef(
-  command(({ set }, video: HTMLVideoElement, signal: AbortSignal) => {
-    const tile = video.closest("button");
-    if (!tile) {
+export const startAmbientClip$ = command(
+  async (
+    { set },
+    tile: HTMLElement,
+    input: PreviewInput,
+    pageSignal: AbortSignal,
+  ) => {
+    pageSignal.throwIfAborted();
+    const video = tile.querySelector<HTMLVideoElement>(AMBIENT_CLIP);
+    if (
+      !video?.dataset.previewUrl ||
+      document.hidden ||
+      window.matchMedia(REDUCED_MOTION).matches
+    ) {
       return;
     }
-    const reduced = window.matchMedia(REDUCED_MOTION);
-    const stop = () => {
-      set(resetPreview$, video, signal);
-      pause(video);
-    };
-    const start = () => {
-      timeout(
-        onDomEventFn(() => {
-          if (reduced.matches || document.hidden || !video.dataset.previewUrl) {
-            return;
-          }
-          return playPreview(video, video.dataset.previewUrl);
-        }),
-        200,
-        { signal: set(resetPreview$, video, signal) },
-      );
-    };
-    tile.addEventListener(
-      "pointerenter",
-      (event) => {
-        if (event.pointerType === "mouse") {
-          start();
-        }
-      },
-      { signal },
+    const signal = set(
+      input === "hover" ? resetHover$ : resetFocus$,
+      pageSignal,
     );
-    tile.addEventListener(
-      "focus",
-      () => {
-        if (tile.matches(":focus-visible")) {
-          start();
-        }
-      },
-      { signal },
-    );
-    tile.addEventListener("pointerleave", stop, { signal });
-    tile.addEventListener("blur", stop, { signal });
-    document.addEventListener("visibilitychange", stop, { signal });
-    reduced.addEventListener("change", stop, { signal });
-    signal.addEventListener(
-      "abort",
-      () => {
-        pause(video);
-      },
-      { once: true },
-    );
-  }),
+    await delay(200, { signal });
+    signal.throwIfAborted();
+    if (video.isConnected && video.dataset.previewUrl) {
+      await playPreview(video, video.dataset.previewUrl);
+    }
+  },
 );
+
+export const stopAmbientClip$ = command(
+  ({ set }, tile: HTMLElement, input: PreviewInput) => {
+    set(input === "hover" ? resetHover$ : resetFocus$);
+    const video = tile.querySelector<HTMLVideoElement>(AMBIENT_CLIP);
+    if (video) {
+      pause(video);
+    }
+  },
+);
+
+export const setupAmbientClips$ = command(({ set }, signal: AbortSignal) => {
+  const pauseClips = () => {
+    for (const video of document.querySelectorAll<HTMLVideoElement>(
+      `${AMBIENT_CLIP}[data-active]`,
+    )) {
+      pause(video);
+    }
+  };
+  const stop = () => {
+    set(resetHover$);
+    set(resetFocus$);
+    pauseClips();
+  };
+  document.addEventListener("visibilitychange", stop, { signal });
+  window
+    .matchMedia(REDUCED_MOTION)
+    .addEventListener("change", stop, { signal });
+  signal.addEventListener("abort", pauseClips, { once: true });
+});
