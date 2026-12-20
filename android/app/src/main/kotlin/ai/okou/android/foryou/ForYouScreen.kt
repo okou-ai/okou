@@ -820,7 +820,7 @@ private val feedbackChoices =
         FeedbackChoice(
             ForYouFeedbackRequestKind.NOT_PLANNED,
             R.string.for_you_feedback_not_planned,
-            R.drawable.ic_block,
+            UiR.drawable.okou_ic_block,
         ),
         FeedbackChoice(
             ForYouFeedbackRequestKind.LATER,

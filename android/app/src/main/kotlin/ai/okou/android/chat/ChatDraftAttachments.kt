@@ -657,6 +657,7 @@ internal fun attachmentSummary(type: String, size: Long?, filename: String = "")
                 type.isAttachmentImage -> R.string.chat_attachment_type_image
                 type.isAttachmentPdf -> ArtifactsR.string.artifact_pdf
                 isAttachmentArchive(type, filename) -> ArtifactsR.string.artifact_zip
+                isAttachmentSqlite(type, filename) -> ArtifactsR.string.artifact_database
                 type.startsWith("text/", ignoreCase = true) -> R.string.chat_attachment_type_text
                 else -> ArtifactsR.string.artifact_file
             },
@@ -677,6 +678,7 @@ internal fun attachmentIcon(type: String, filename: String = "") =
         type.isAttachmentImage -> UiR.drawable.okou_ic_image
         type.isAttachmentPdf -> UiR.drawable.okou_ic_description
         isAttachmentArchive(type, filename) -> UiR.drawable.okou_ic_folder_zip
+        isAttachmentSqlite(type, filename) -> UiR.drawable.okou_ic_database
         else -> UiR.drawable.okou_ic_folder
     }
 
