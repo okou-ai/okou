@@ -7,10 +7,12 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -193,6 +195,55 @@ class CreditUsageSettingsTest {
             }
         } finally {
             releasePage2.complete(Unit)
+        }
+    }
+
+    @Test
+    fun aBillingRefreshSupersedesPagingAndCoalescesFurtherInvalidations() = runTest {
+        val pageHeld = CompletableDeferred<Unit>()
+        val refreshHeld = CompletableDeferred<Unit>()
+        val releasePage = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Unit>()
+        var firstPageReads = 0
+        try {
+            withCreditUsage(
+                pageSize = 1,
+                interceptRecord = { _, _, page, proceed ->
+                    val result = proceed()
+                    if (page == 2) {
+                        pageHeld.complete(Unit)
+                        withContext(NonCancellable) { releasePage.await() }
+                    } else if (++firstPageReads == 2) {
+                        refreshHeld.complete(Unit)
+                        releaseRefresh.await()
+                    }
+                    result.copy(totalCredits = firstPageReads.toDouble())
+                },
+            ) { fixture, model, _ ->
+                fixture.creditUsageRecordResponse = { _, _, page, _ ->
+                    """{"period":null,"rows":[{"threadId":"t-$page","title":"Row $page","credits":5,"tokens":50,"breakdown":[],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"}],"totalCredits":10,"pagination":{"page":$page,"pageSize":1,"total":2}}"""
+                }
+                model.show("UTC", isAdmin = false)
+                model.state.first { it.myData.value != null && !it.mySyncPending }
+                model.loadMore()
+                pageHeld.await()
+                model.refreshIfVisible()
+                refreshHeld.await()
+                repeat(3) { model.refreshIfVisible() }
+                releasePage.complete(Unit)
+                runCurrent()
+                assertTrue(model.state.value.mySyncPending)
+                assertFalse(model.state.value.loadingMore)
+                assertEquals(1, model.state.value.myData.value?.rows?.size)
+                releaseRefresh.complete(Unit)
+                val latest =
+                    model.state.first { it.myData.value?.totalCredits == 3.0 && !it.mySyncPending }
+                assertEquals(listOf("t-1"), latest.myData.value!!.rows.map { it.threadId })
+                assertEquals(listOf(1, 2, 1, 1), fixture.creditUsageRecordReads.map { it.third })
+            }
+        } finally {
+            releasePage.complete(Unit)
+            releaseRefresh.complete(Unit)
         }
     }
 
