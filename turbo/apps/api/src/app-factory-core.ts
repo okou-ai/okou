@@ -512,11 +512,6 @@ async function clientCompatibilityMiddleware(
   await next();
 }
 
-function requestPathname(context: Context): string {
-  const url = safeUrlParse(context.req.url);
-  return url?.pathname ?? context.req.path;
-}
-
 function requestHost(context: Context): string {
   const headerHost = requestHeader(context, "host");
   if (headerHost) {
@@ -560,7 +555,8 @@ function axiomRequestLogEvent(
     method: context.req.method,
     status: response.status,
     host: requestHost(context),
-    path_template: requestRouteTemplate(context) ?? requestPathname(context),
+    // Preflights and unknown paths can contain user-supplied identifiers.
+    path_template: requestRouteTemplate(context) ?? "unmatched",
     request_time_ms: Math.max(0, now() - startedAt),
     ...(bodyBytes !== undefined ? { body_bytes_sent: bodyBytes } : {}),
     ...(remoteAddress ? { remote_addr: remoteAddress } : {}),

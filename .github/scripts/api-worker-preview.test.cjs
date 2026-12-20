@@ -475,6 +475,8 @@ test("native deployment binds preconfigured exports without requiring an Axiom d
       assert.ok(
         config.compatibility_flags.includes("global_fetch_strictly_public"),
       );
+      assert.equal(config.observability.redact_query_string, true);
+      assert.equal(config.observability.logs.invocation_logs, false);
       for (const kind of ["logs", "traces"]) {
         assert.equal(config.observability[kind].head_sampling_rate, 1);
         assert.deepEqual(config.observability[kind].destinations, [
@@ -586,8 +588,8 @@ function productionFixture(t, existing = false) {
       GH_TOKEN: undefined,
       GITHUB_REPOSITORY: undefined,
       EXPECTED_PR_HEAD_SHA: undefined,
-      CF_API_LOGS_DESTINATION: "okou-api-prod-logs",
-      CF_API_TRACES_DESTINATION: "okou-api-prod-traces",
+      CF_API_LOGS_DESTINATION: "okou-api-prod-axiom-logs",
+      CF_API_TRACES_DESTINATION: "okou-api-prod-axiom-traces",
       GCP_MTLS_CERTIFICATE_ID: "d".repeat(32),
       GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
       GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
@@ -710,13 +712,18 @@ for (const existing of [false, true]) {
         assert.equal(config.workers_dev, true);
         assert.deepEqual(config.routes, []);
         assert.deepEqual(config.triggers.crons, []);
-        for (const kind of ["logs", "traces"]) {
-          assert.deepEqual(config.observability[kind], {
-            enabled: true,
-            head_sampling_rate: 1,
-            destinations: [`okou-api-prod-${kind}`],
-          });
-        }
+        assert.equal(config.observability.redact_query_string, true);
+        assert.deepEqual(config.observability.logs, {
+          enabled: true,
+          head_sampling_rate: 1,
+          invocation_logs: false,
+          destinations: ["okou-api-prod-axiom-logs"],
+        });
+        assert.deepEqual(config.observability.traces, {
+          enabled: true,
+          head_sampling_rate: 1,
+          destinations: ["okou-api-prod-axiom-traces"],
+        });
         assert.deepEqual(config.hyperdrive, [
           { binding: "HYPERDRIVE", id: hyperdrive.id },
         ]);
@@ -779,7 +786,7 @@ for (const kind of ["logs", "traces"]) {
 }
 
 for (const [kind, destination] of [
-  ["logs", "okou-api-prod-logs"],
+  ["logs", "okou-api-prod-axiom-logs"],
   ["traces", "okou-api-dev-logs"],
 ]) {
   test(`staging rejects a mismatched ${kind} export before changing resources`, async (t) => {
@@ -801,7 +808,7 @@ for (const slug of [undefined, "okou-api-dev-logs"]) {
       t,
       {
         CF_API_LOGS_DESTINATION: slug,
-        CF_API_TRACES_DESTINATION: "okou-api-prod-traces",
+        CF_API_TRACES_DESTINATION: "okou-api-prod-axiom-traces",
       },
       true,
     );

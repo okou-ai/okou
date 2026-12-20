@@ -154,27 +154,33 @@ without the router header. Preserve the independent OpenAI challenge route.
 
 ## Worker observability
 
-Cloudflare exports structured application, request, lifecycle, operation timing
-and run phase records, plus HTTP and SQL spans. Each request emits distinct
-request and lifecycle records. Count requests using only the request records.
-Vercel retains its SDK log transport and trace exporter.
+Cloudflare exports logs and traces [directly to Axiom](https://developers.cloudflare.com/observability/export/opentelemetry/axiom/).
+Vercel retains its SDK transport. Provision the managed destinations outside CI.
+Use Axiom's OTLP `/v1/logs` and `/v1/traces` endpoints with a separate ingest-only
+credential and `X-Axiom-Dataset` for each destination.
 
-| Worker         | GitHub Actions variable                | Cloudflare destination slug |
-| -------------- | -------------------------------------- | --------------------------- |
-| PR and staging | `CF_API_LOGS_DESTINATION`              | `okou-api-dev-logs`         |
-| PR and staging | `CF_API_TRACES_DESTINATION`            | `okou-api-dev-traces`       |
-| Production     | `CF_API_LOGS_DESTINATION_PRODUCTION`   | `okou-api-prod-logs`        |
-| Production     | `CF_API_TRACES_DESTINATION_PRODUCTION` | `okou-api-prod-traces`      |
+| Worker         | GitHub Actions variable                | Cloudflare destination slug  | Axiom dataset         |
+| -------------- | -------------------------------------- | ---------------------------- | --------------------- |
+| PR and staging | `CF_API_LOGS_DESTINATION`              | `okou-api-dev-logs`          | `okou-cf-logs-dev`    |
+| PR and staging | `CF_API_TRACES_DESTINATION`            | `okou-api-dev-traces`        | `okou-cf-traces-dev`  |
+| Production     | `CF_API_LOGS_DESTINATION_PRODUCTION`   | `okou-api-prod-axiom-logs`   | `okou-cf-logs-prod`   |
+| Production     | `CF_API_TRACES_DESTINATION_PRODUCTION` | `okou-api-prod-axiom-traces` | `okou-cf-traces-prod` |
 
-Provision the two [OTLP destinations](https://developers.cloudflare.com/observability/export/opentelemetry/axiom/)
-per environment outside CI. Each destination owns its ingest-only credential
-and physical dataset. Keep production credentials and datasets isolated.
-`axiom_dataset` identifies the logical record type within the logs dataset.
-A mismatched slug or dataset suffix stops the Worker deployment before build
-or Hyperdrive changes. CI cannot verify the destination's underlying headers.
-Verify delivery by correlating a known request in the logs and traces datasets
-by trace ID and release SHA before routing traffic. Include the native datasets
-in dashboards and alerts that read the Vercel datasets.
+CI checks the slugs and environment suffix before build or Hyperdrive changes.
+Verify the destination URLs, signal types and datasets separately. Keep each
+destination stable while any deployed or rollback version references it.
+Correlate a known request across both datasets by trace ID and release SHA.
+Check the platform spans for sensitive URL paths as well as query strings.
+Workers redact query strings and disable invocation logs. Application records
+use registered route templates or `unmatched`. Worker database spans retain
+operation names and timings without SQL text.
+
+Read structured records from `parse_json(tostring(body))`. Filter on the
+Worker's `resource.cloudflare.script_name`, `okou_runtime` and `axiom_dataset`.
+Count only `request-log` events for request volume and `api.request` spans for
+application latency. Lifecycle events and platform spans describe the same
+requests. Combine operation samples from the native and existing datasets
+before computing percentiles. Include both sources in billing monitors.
 
 Private run snapshots may contain prompts. These continue to use the dedicated
 run-context store with request-owned background delivery. The Runner upload
