@@ -195,6 +195,14 @@ data class WorkflowAutomationRuleOrigin(
     val `parameterBindings`: List<WorkflowAutomationRuleOriginParameterBindingsItem>,
 )
 
+@Serializable
+data class ChatWorkflow(
+    val `id`: String,
+    val `name`: String,
+    val `displayName`: String?,
+    val `description`: String?,
+)
+
 @Serializable(with = WorkflowAutomationSerializer::class)
 sealed interface WorkflowAutomation {
     val `id`: String
@@ -203,6 +211,7 @@ sealed interface WorkflowAutomation {
     val `nextRunAt`: String?
     val `lastRunAt`: String?
     val `official`: WorkflowAutomationRuleOrigin?
+    val `workflow`: ChatWorkflow?
 }
 
 @Serializable
@@ -336,6 +345,7 @@ data class WorkflowAutomationVariant1(
     val `kind`: WorkflowAutomationVariant1Kind,
     val `schedule`: WorkflowAutomationVariant1Schedule,
     val `scheduleSummary`: String,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -388,6 +398,7 @@ data class WorkflowAutomationVariant2(
     val `eventConfig`: WorkflowAutomationVariant2EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -481,6 +492,7 @@ data class WorkflowAutomationVariant3(
     val `eventConfig`: WorkflowAutomationVariant3EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -525,6 +537,7 @@ data class WorkflowAutomationVariant4(
     val `eventConfig`: WorkflowAutomationVariant4EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -591,6 +604,7 @@ data class WorkflowAutomationVariant5(
     val `eventConfig`: WorkflowAutomationVariant5EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -649,6 +663,7 @@ data class WorkflowAutomationVariant6(
     val `eventConfig`: WorkflowAutomationVariant6EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -717,6 +732,7 @@ data class WorkflowAutomationVariant7(
     val `eventConfig`: WorkflowAutomationVariant7EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -776,6 +792,7 @@ data class WorkflowAutomationVariant8(
     val `eventConfig`: WorkflowAutomationVariant8EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -843,6 +860,7 @@ data class WorkflowAutomationVariant9(
     val `eventConfig`: WorkflowAutomationVariant9EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -909,6 +927,7 @@ data class WorkflowAutomationVariant10(
     val `eventConfig`: WorkflowAutomationVariant10EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -959,6 +978,7 @@ data class WorkflowAutomationVariant11(
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
     val `warning`: WorkflowAutomationVariant11Warning? = null,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -1009,6 +1029,7 @@ data class WorkflowAutomationVariant12(
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
     val `warning`: WorkflowAutomationVariant12Warning? = null,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -1059,6 +1080,7 @@ data class WorkflowAutomationVariant13(
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
     val `warning`: WorkflowAutomationVariant13Warning? = null,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -1111,6 +1133,7 @@ data class WorkflowAutomationVariant14(
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
     val `warning`: String? = null,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -1164,6 +1187,7 @@ data class WorkflowAutomationVariant15(
     val `eventConfig`: WorkflowAutomationVariant15EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -1216,6 +1240,7 @@ data class WorkflowAutomationVariant16(
     val `eventConfig`: WorkflowAutomationVariant16EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -1268,6 +1293,7 @@ data class WorkflowAutomationVariant17(
     val `eventConfig`: WorkflowAutomationVariant17EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -1418,6 +1444,7 @@ data class WorkflowAutomationVariant18(
     val `eventConfig`: WorkflowAutomationVariant18EventConfig,
     val `schedule`: JsonNull,
     val `scheduleSummary`: JsonNull,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 @Serializable
@@ -1481,6 +1508,7 @@ data class WorkflowAutomationVariant19(
     val `disabledReason`: WorkflowAutomationVariant19DisabledReason? = null,
     val `lastReceivedAt`: String?,
     val `webhookSecret`: String? = null,
+    override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 
 object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
@@ -2015,6 +2043,14 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
         }
     }
 }
+
+typealias ChatWorkflowAutomations = List<WorkflowAutomation>
+
+@Serializable
+data class WorkflowRunResponse(
+    val `chatThreadId`: String,
+    val `runId`: String?,
+)
 
 typealias Workflows = List<WorkflowSummary>
 

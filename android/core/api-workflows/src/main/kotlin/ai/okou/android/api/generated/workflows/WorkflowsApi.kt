@@ -39,6 +39,18 @@ interface WorkflowsApi {
         @Body body: UpdateWorkflowRequest,
     ): Response<WorkflowDetail>
 
+    @GET("/api/chat-threads/{threadId}/workflow-automations")
+    suspend fun `chatWorkflowAutomations`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+    ): Response<ChatWorkflowAutomations>
+
+    @POST("/api/workflow-automations/{id}/run")
+    suspend fun `runWorkflowAutomation`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<WorkflowRunResponse>
+
     @GET("/api/workflow-automations")
     suspend fun `workspaceWorkflowAutomations`(
         @Header("Authorization") token: String,

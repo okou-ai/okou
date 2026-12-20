@@ -16,7 +16,7 @@
     <string name="chat_resources_related">관련 채팅</string>
     <string name="chat_resources_related_access_lost">관련 채팅을 더 이상 사용할 수 없습니다</string>
     <string name="chat_resources_origin">출처</string>
-    <string name="chat_resources_workflows">워크플로 및 자동화</string>
+    <string name="chat_resources_workflows">이전에 실행된 워크플로</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">메시지</string>

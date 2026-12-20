@@ -179,10 +179,7 @@ internal class PredictiveBackGuardRootTest : WorkflowRootTestFixture() {
 
     @Test
     fun cancelledSectionEditorBackDoesNotScrollUnderlayBeforeCommit() = withHardwareKeyboard {
-        app.fixture.additionalRules =
-            List(10) { index ->
-                """{"id":"filler-$index","ownerUserId":"user-a","enabled":false,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/repo-$index","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
-            }
+        app.fixture.additionalRules = fillerGithubRules(10)
         openWorkflowDetail()
         val automationsTab = compose.onNodeWithTag("workflow_tab_automations")
         automationsTab.performClick()

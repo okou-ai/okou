@@ -3,6 +3,13 @@
     <string name="workflow_add_automation">Adicionar automação</string>
     <string name="workflow_all">Todos</string>
     <string name="workflow_automations">Automações</string>
+    <string name="workflow_last_run">Última execução · %1$s</string>
+    <string name="workflow_view_rule">Ver regra</string>
+    <string name="workflow_run_now">Executar agora</string>
+    <string name="workflow_queueing">Adicionando à fila</string>
+    <string name="workflow_queued">Adicionado à fila</string>
+    <string name="workflow_run_rejected">Não foi possível executar esta automação.</string>
+    <string name="workflow_run_unconfirmed">Não foi possível confirmar a execução. Verifique o chat antes de tentar novamente.</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">ID da agenda</string>
     <string name="workflow_chat">Chat</string>

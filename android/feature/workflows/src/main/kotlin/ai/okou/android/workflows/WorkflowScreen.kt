@@ -172,6 +172,7 @@ fun WorkflowDetailHost(
     connectionReturn: WorkflowConnectorVisit?,
     onConnectionFocusRestored: () -> Unit,
     modifier: Modifier = Modifier,
+    initialRuleId: String? = null,
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
     pendingDiscardAction: (() -> Unit)? = null,
@@ -245,7 +246,8 @@ fun WorkflowDetailHost(
     val detailFeedback: @Composable () -> Unit = {
         WorkflowSnackbarHost(detailSnackbar, manageTimeout = false)
     }
-    var editorReturnFocus by rememberWorkflowEditorReturnFocus(workflowId, tab)
+    var editorReturnFocus by
+        rememberWorkflowEditorReturnFocus(workflowId, initialRuleId?.let(::ruleEditorFocusKey))
     val savedRuleId =
         state.savedRuleId?.takeIf { id ->
             editing == null &&
@@ -387,7 +389,12 @@ fun WorkflowDetailHost(
                         wide = wide,
                         timezone = timezone,
                         feedback = detailFeedback,
-                        onTab = { if (it != tab) onTab(it) },
+                        onTab = {
+                            if (it != tab) {
+                                editorReturnFocus = null
+                                onTab(it)
+                            }
+                        },
                         editorReturnFocus =
                             (savedRuleId?.let(::ruleEditorFocusKey) ?: editorReturnFocus).takeIf {
                                 editing == null
@@ -1106,6 +1113,8 @@ private fun WorkflowDetailPane(
             (tab == WorkflowTab.Automations &&
                 targetRuleId != null &&
                 targetRuleIndex < 0 &&
+                // A newly bound rule can be missing from the cached workflow until refresh.
+                state.detailReadStart == null &&
                 detail.canAddAutomation)
     LaunchedWhenInteractive(
         targetRuleId,

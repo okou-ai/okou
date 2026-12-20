@@ -142,14 +142,11 @@ internal class WorkflowApiFixture(
                 sharedAutomation = confirmed
                 jsonResponse(confirmed.response()).setResponseCode(201)
             }
-            "/api/workflow-automations" -> {
-                val rules = buildList {
-                    releaseRules().forEach { add(automationEntry(release(), it)) }
-                    sharedAutomation?.let { add(automationEntry(shared(), it.response())) }
-                    add(automationEntry(feedback(), schedule(id = "feedback", enabled = true)))
-                }
-                jsonResponse(rules.joinToString(prefix = "[", postfix = "]"))
-            }
+            "/api/chat-threads/$CHAT_PERSONAL/workflow-automations" -> automationList(::chatRule)
+            "/api/workflow-automations/weekday/run" ->
+                jsonResponse("""{"chatThreadId":"$CHAT_PERSONAL","runId":null}""")
+                    .setResponseCode(201)
+            "/api/workflow-automations" -> automationList(::automationEntry)
             "/api/workflow-automations/weekday/enable" -> {
                 beforeWeekdayToggle()
                 active.set(true)
@@ -322,6 +319,23 @@ internal class WorkflowApiFixture(
 
     private fun SharedSchedule.response() = schedule("shared-weekday", enabled, cron, timezone)
 
+    private fun automationList(entry: (String, String) -> String): MockResponse {
+        val rules = buildList {
+            releaseRules().forEach { add(entry(release(), it)) }
+            sharedAutomation?.let { add(entry(shared(), it.response())) }
+            add(entry(feedback(), schedule(id = "feedback", enabled = true)))
+        }
+        return jsonResponse(rules.joinToString(prefix = "[", postfix = "]"))
+    }
+
+    private fun chatRule(workflow: String, rule: String): String {
+        val summary =
+            Json.parseToJsonElement(workflow).jsonObject.filterKeys {
+                it in setOf("id", "name", "displayName", "description")
+            }
+        return rule.dropLast(1) + ""","workflow":${JsonObject(summary)}}"""
+    }
+
     private fun automationEntry(workflow: String, rule: String) =
         """{"workflow":$workflow,"automation":$rule}"""
 
@@ -338,10 +352,10 @@ internal class WorkflowApiFixture(
     }
 
     private fun gmail() =
-        """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":${fixtureJson.encodeToString(gmailConfig)},"schedule":null,"scheduleSummary":null}"""
+        """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":${fixtureJson.encodeToString(gmailConfig)},"schedule":null,"scheduleSummary":null}"""
 
     private fun github() =
-        """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
+        """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
 
     private fun calendarIdFromRequest(body: JsonObject) =
         body.getValue("eventConfig").jsonObject.getValue("calendarId").jsonPrimitive.content
@@ -350,7 +364,7 @@ internal class WorkflowApiFixture(
         val event = calendarEvent
         val warning =
             calendarWarning?.let { """, "warning":${Json.encodeToString(it)}""" }.orEmpty()
-        return """{"id":"calendar-$event","ownerUserId":"user-a","enabled":$calendarEnabled,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"google-calendar-event-$event","eventConfig":{"provider":"google-calendar","event":"event_$event","calendarId":${Json.encodeToString(id)}},"schedule":null,"scheduleSummary":null$warning}"""
+        return """{"id":"calendar-$event","ownerUserId":"user-a","enabled":$calendarEnabled,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"google-calendar-event-$event","eventConfig":{"provider":"google-calendar","event":"event_$event","calendarId":${Json.encodeToString(id)}},"schedule":null,"scheduleSummary":null$warning}"""
     }
 
     private fun releaseRules() =

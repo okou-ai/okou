@@ -346,7 +346,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
         val resourcesThread = state.navigation.chatResourcesId ?: return
         if (!returnToActions) chrome.restoreConversationActionsFocus = false
-        state.navigation = state.navigation.copy(chatResourcesId = null)
+        state.navigation = state.navigation.copy(chatResourcesId = null, chatAutomations = false)
         if (!preservePage) {
             chrome.chatDocumentReturn.clearPending()
             models.chatArtifacts?.showArtifactVisit(null)
@@ -1430,12 +1430,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.recoveryNewChatOrigin = origin
     }
 
-    fun openResources(threadId: String, restoreFocus: Boolean) {
+    fun openResources(threadId: String, restoreFocus: Boolean, automations: Boolean = false) {
         platform.cancelNotificationRouting()
         chrome.restoreConversationActionsFocus = restoreFocus
         platform.focus.clearFocus()
         platform.keyboard?.hide()
-        state.navigation = state.navigation.copy(chatResourcesId = threadId)
+        state.navigation =
+            state.navigation.copy(chatResourcesId = threadId, chatAutomations = automations)
     }
 
     fun openFind(selected: ConfirmedChat, restoreFocus: Boolean) {

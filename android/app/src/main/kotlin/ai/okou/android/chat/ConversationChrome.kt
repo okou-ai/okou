@@ -7,6 +7,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryTitleStyle
+import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import androidx.compose.foundation.Image
@@ -70,6 +71,7 @@ internal fun ConversationToolbarActions(
     renameFocus: WorkspaceRenameTarget.Chat?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     openResources: ((restoreFocus: Boolean) -> Unit)? = null,
+    openAutomations: ((restoreFocus: Boolean) -> Unit)? = null,
     openBrowser: (() -> Unit)? = null,
     actionsFocus: FocusRequester? = null,
     onFind: ((restoreFocus: Boolean) -> Unit)? = null,
@@ -83,7 +85,14 @@ internal fun ConversationToolbarActions(
                 thread?.let { listState.value.rowActions(it) }.orEmpty()
             }
         }
-    if (actions.isEmpty() && openResources == null && openBrowser == null && onFind == null) return
+    if (
+        actions.isEmpty() &&
+            openResources == null &&
+            openAutomations == null &&
+            openBrowser == null &&
+            onFind == null
+    )
+        return
     key(thread?.id) {
         var menu by remember { mutableStateOf(false) }
         var delete by remember { mutableStateOf(false) }
@@ -133,6 +142,16 @@ internal fun ConversationToolbarActions(
                             WorkspaceMenuItem(
                                 stringResource(R.string.chat_resources),
                                 UiR.drawable.okou_ic_folder,
+                            ) {
+                                menu = false
+                                open(restoreFocus)
+                                restoreFocus = false
+                            }
+                        },
+                        openAutomations?.let { open ->
+                            WorkspaceMenuItem(
+                                stringResource(WorkflowsR.string.workflow_automations),
+                                UiR.drawable.okou_ic_account_tree,
                             ) {
                                 menu = false
                                 open(restoreFocus)

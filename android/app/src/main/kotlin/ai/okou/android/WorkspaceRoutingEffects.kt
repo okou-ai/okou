@@ -384,6 +384,24 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         state.actions.syncWorkflowDestination(workflowRoute, hub.workflowsFullVisible)
     }
     if (workflows != null) {
+        val automationChat =
+            state.resourcesId.takeIf {
+                state.navigation.chatAutomations && hub.workspaceActive && !hub.workflowsFullVisible
+            }
+        DisposableEffect(workflows, automationChat) {
+            workflows.showChatAutomations(automationChat)
+            onDispose { workflows.showChatAutomations(null) }
+        }
+        val chats = models.chats
+        if (automationChat != null && chats != null) {
+            LaunchedEffect(workflows, chats, automationChat) {
+                chats.chatChanges.collect { changes ->
+                    if (changes.resync || automationChat in changes.automationThreads) {
+                        workflows.invalidateChatAutomations(automationChat)
+                    }
+                }
+            }
+        }
         LifecycleResumeEffect(workflows) {
             workflows.foregroundChanged(true)
             onPauseOrDispose { workflows.foregroundChanged(false) }
@@ -977,7 +995,10 @@ internal fun WorkspaceNavigationEffects(
         hub.workspaceActive,
     ) {
         if (hub.workspaceActive && session.conversationMissing) {
-            if (inlineArtifactLink != null) actions.closeResources()
+            if (state.navigation.chatAutomations) {
+                state.navigation.chatResourcesId?.let { workflows?.forgetChatAutomations(it) }
+                actions.closeResources()
+            } else if (inlineArtifactLink != null) actions.closeResources()
             else if (draftPreviewVisit != null) composer?.closeDraftPreview(restoreFocus = false)
         }
     }
@@ -1205,6 +1226,7 @@ internal fun rememberWorkspaceBackNavigation(
             draftPreviewVisit = draftPreviewVisit,
             conversationMissing = session.conversationMissing,
             resourcesId = resourcesId,
+            chatAutomations = navigation.chatAutomations,
             activeFindVisit = findVisit.takeIf { state.showingFind },
             mainDetailPage = mainDetailPage,
         )

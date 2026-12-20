@@ -1029,14 +1029,19 @@ ${variants
     const fields =
       name === currentBinding?.name ? currentBinding.unionFields : undefined;
     const properties = fields?.map((field) => {
+      const isRequired = (variant: JsonObject) => {
+        return (
+          Array.isArray(variant.required) && variant.required.includes(field)
+        );
+      };
+      const required = isRequired(variants[0]!);
       const schemas = variants.map((variant) => {
         if (
-          !Array.isArray(variant.required) ||
-          !variant.required.includes(field) ||
+          isRequired(variant) !== required ||
           !schemaObject(variant.properties) ||
           !schemaObject(variant.properties[field])
         )
-          throw new Error(`${name}: common field ${field} must be required`);
+          throw new Error(`${name}: inconsistent common field ${field}`);
         return variant.properties[field];
       });
       if (
@@ -1046,7 +1051,11 @@ ${variants
       )
         throw new Error(`${name}: common field ${field} must have one shape`);
       const type = render(schemas[0], `${name}${suffix(field)}`);
-      return `    val ${kotlinIdentifier(field)}: ${type}`;
+      if (!required && !schemas[0]?.$kotlinReference)
+        throw new Error(
+          `${name}: optional common field ${field} must reference a shared model`,
+        );
+      return `    val ${kotlinIdentifier(field)}: ${type}${required ? "" : "?"}`;
     });
     declarations.push(
       `@Serializable(with = ${name}Serializer::class)\nsealed interface ${name}${properties?.length ? ` {\n${properties.join("\n")}\n}` : ""}`,
