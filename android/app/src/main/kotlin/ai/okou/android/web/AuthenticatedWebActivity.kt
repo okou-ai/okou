@@ -17,13 +17,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -136,21 +136,20 @@ class AuthenticatedWebActivity : AppCompatActivity() {
                 LaunchedEffect(windowBackground) {
                     window.setBackgroundDrawable(windowBackground.toDrawable())
                 }
-                if (sessionValid) {
-                    AuthenticatedWebScreen(
-                        destinationUrl = request.url,
-                        initialTitle = request.title,
-                        sessionScope = request.sessionScope,
-                        policy = app.authenticatedWebPolicy,
-                        profileStore = app.authenticatedWebProfileStore,
-                        sessionTransfer = app.authenticatedWebSessionTransfer,
-                        onClose = ::finish,
-                        modifier =
-                            Modifier.fillMaxSize()
-                                .background(colors.background)
-                                .windowInsetsPadding(WindowInsets.safeDrawing),
-                        webViewFactory = app::createAuthenticatedWebView,
-                    )
+                Surface(Modifier.fillMaxSize(), color = colors.background) {
+                    if (sessionValid) {
+                        AuthenticatedWebScreen(
+                            destinationUrl = request.url,
+                            initialTitle = request.title,
+                            sessionScope = request.sessionScope,
+                            policy = app.authenticatedWebPolicy,
+                            profileStore = app.authenticatedWebProfileStore,
+                            sessionTransfer = app.authenticatedWebSessionTransfer,
+                            onClose = ::finish,
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+                            webViewFactory = app::createAuthenticatedWebView,
+                        )
+                    }
                 }
             }
         }

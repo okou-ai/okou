@@ -492,6 +492,11 @@ private fun isolatedPreview(
     onLoaded: (WebView) -> Unit,
 ): WebView =
     PresentationWebView(context).apply {
+        layoutParams =
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
         // Leave the themed frame visible until WebView can draw its first document.
         alpha = 0f
         settings.allowFileAccess = false
