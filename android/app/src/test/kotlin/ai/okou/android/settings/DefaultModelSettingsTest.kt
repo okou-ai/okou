@@ -734,6 +734,38 @@ class DefaultModelSettingsTest {
     }
 
     @Test
+    fun rejectedRetryRollsBackToTheSelectionConfirmedAfterDisconnect() =
+        withDefaultModel { api, fixture ->
+            val connected = api.service.userModels()
+            fixture.onlyAuto = true
+            fixture.selectAutoElsewhere()
+            val disconnected = api.service.userModels()
+            var removed = false
+            val service =
+                api.service
+                    .onModels { if (removed) disconnected else connected }
+                    .onUpdate { throw http(if (removed) 400 else 429) }
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store, service = service, onFailure = {})
+            assertEquals(GPT, m.openAfterSync().selectedModel)
+            m.effort(Effort.HIGH)
+            runCurrent()
+
+            // The subscription disappears during the rate-limit delay.
+            removed = true
+            m.invalidateRealtime()
+            runCurrent()
+            assertEquals(Effort.HIGH, m.ui.pending?.modelSettingsPatch?.effort)
+            assertEquals(GPT, m.ui.selectedModel)
+            assertTrue(m.ui.options?.choices?.isEmpty() == true)
+
+            advance(3_000)
+            assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
+            assertTrue(isAutoDefaultModel(m.ui.selectedModel))
+            assertTrue(isAutoDefaultModel(store.load(api.identity).confirmed.selectedModel))
+        }
+
+    @Test
     fun queuedSaveClearsFastWhenTheSubscriptionRouteLosesIt() = withDefaultModel { api, fixture ->
         val started = gate()
         val release = gate()

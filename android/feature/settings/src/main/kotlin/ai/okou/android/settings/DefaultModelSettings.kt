@@ -451,16 +451,14 @@ class DefaultModelSettings(
                                     return@withLock
                                 }
                                 publishCatalogOptions(modelOptions(response))
-                                if (mutable.value.save == null) {
-                                    publishConfirmed(
-                                        DefaultModelRecord(
-                                            response.preference,
-                                            lastRefreshMillis = nowMillis(),
-                                        ),
-                                    )
-                                } else {
-                                    mutable.value.record?.let { publishConfirmed(it) }
-                                }
+                                // Keep a pending edit over the latest confirmed selection so a
+                                // rejected retry cannot restore a disconnected model.
+                                publishConfirmed(
+                                    DefaultModelRecord(
+                                        response.preference,
+                                        lastRefreshMillis = nowMillis(),
+                                    ),
+                                )
                             }
                         } else {
                             val response = service.userModels()

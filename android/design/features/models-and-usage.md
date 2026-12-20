@@ -21,7 +21,9 @@ when terminal).
 
 Selecting a model keeps the panel open, resets to standard mode when switching
 models (restoring prior supported effort when returning to a prior model), and
-reverts only failed saves with a panel or source Snackbar. If focused Fast mode
+reverts only failed saves with a panel or source Snackbar. If an account change
+resets the default while a save is pending, keep the edit visible and roll back
+to the latest confirmed selection if the save fails. If focused Fast mode
 disappears on model change, move focus to the selected model or Back.
 
 ## Model accounts and quota
