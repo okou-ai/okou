@@ -122,4 +122,7 @@
     <string name="elicitation_load_failed">यह अनुरोध लोड नहीं हो सका।</string>
     <string name="elicitation_notify_approval">सेव की गई मंज़ूरी चैट में भेजें</string>
     <string name="elicitation_notify_refusal">सेव की गई अस्वीकृति चैट में भेजें</string>
+    <string name="authenticated_web_open_in_browser">ब्राउज़र में खोलें</string>
+    <string name="authenticated_web_loading">पेज लोड हो रहा है…</string>
+    <string name="authenticated_web_load_failed">पेज लोड नहीं हो सका।</string>
 </resources>

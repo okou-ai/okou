@@ -65,6 +65,7 @@ fun ContentReadFailure(
     @StringRes message: Int,
     modifier: Modifier = Modifier,
     failureLayout: ContentIllustrationLayout = ContentIllustrationLayout.Viewport,
+    action: (@Composable () -> Unit)? = null,
 ) {
     ContentIllustration(
         R.drawable.okou_load_failed,
@@ -72,6 +73,7 @@ fun ContentReadFailure(
         message,
         modifier,
         failureLayout,
+        action = action,
     )
 }
 

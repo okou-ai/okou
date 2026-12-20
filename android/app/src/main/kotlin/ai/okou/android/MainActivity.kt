@@ -135,6 +135,7 @@ class MainActivity : AppCompatActivity() {
                     notificationReconciler = app.notificationReconciler,
                     appEntries = app.appEntries,
                     homeScreenSync = app.homeScreenSync,
+                    authenticatedWebProfileStore = app.authenticatedWebProfileStore,
                     defaultWorkspaceName = {
                         ContextCompat.getString(app, R.string.auth_default_workspace_name)
                     },

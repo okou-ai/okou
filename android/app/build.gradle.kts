@@ -570,6 +570,7 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
+    implementation(libs.webkit)
     implementation(libs.coroutines.android)
     implementation(libs.retrofit)
     implementation(libs.retrofit.serialization)
