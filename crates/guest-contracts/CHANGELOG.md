@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.48.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.4...guest-contracts-v0.48.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** export versionless session archives offline ([#57587](https://github.com/okou-ai/okou/issues/57587)) ([28b5eda](https://github.com/okou-ai/okou/commit/28b5eda30ccf064ef786a1361112a228fdc4ed0c))
+
 ## [0.47.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.3...guest-contracts-v0.47.4) (2026-12-20)
 
 

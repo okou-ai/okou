@@ -11,6 +11,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.88.0](https://github.com/okou-ai/okou/compare/api-v3.87.0...api-v3.88.0) (2026-12-20)
+
+
+### Features
+
+* authorize custom iroh relay domains through Stripe subscription scopes ([#57894](https://github.com/okou-ai/okou/issues/57894)) ([7aaaea1](https://github.com/okou-ai/okou/commit/7aaaea151b3ef3d4e48986d325e445732020e00f))
+
+
+### Bug Fixes
+
+* **api:** use fetch defaults for outbound redirects across runtimes ([#57888](https://github.com/okou-ai/okou/issues/57888)) ([b0a4835](https://github.com/okou-ai/okou/commit/b0a483515ab5f585ca4fc216804d6557c5165415))
+
+
+### Refactoring
+
+* remove iroh relay priority from candidate selection ([#57891](https://github.com/okou-ai/okou/issues/57891)) ([d6774f8](https://github.com/okou-ai/okou/commit/d6774f80097651ff32c48d90e6584d1e8506546d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.81.0
+    * @okouai/connectors bumped to 3.34.2
+    * @okouai/core bumped to 8.1006.0
+    * @okouai/db bumped to 3.44.0
+    * @okouai/pi-agent-runtime bumped to 1.59.8
+
 ## [3.87.0](https://github.com/okou-ai/okou/compare/api-v3.86.0...api-v3.87.0) (2026-12-20)
 
 

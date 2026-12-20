@@ -14,6 +14,24 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1331.6](https://github.com/okou-ai/okou/compare/app-v0.1331.5...app-v0.1331.6) (2026-12-20)
+
+
+### Bug Fixes
+
+* **api:** use fetch defaults for outbound redirects across runtimes ([#57888](https://github.com/okou-ai/okou/issues/57888)) ([b0a4835](https://github.com/okou-ai/okou/commit/b0a483515ab5f585ca4fc216804d6557c5165415))
+* **app:** center remote desktop on a pure black background ([#57887](https://github.com/okou-ai/okou/issues/57887)) ([857c6df](https://github.com/okou-ai/okou/commit/857c6df46997acb566c191b12ca5faa0483b0169))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.81.0
+    * @okouai/connectors bumped to 3.34.2
+    * @okouai/core bumped to 8.1006.0
+    * @okouai/ui bumped to 1.32.24
+
 ## [0.1331.5](https://github.com/okou-ai/okou/compare/app-v0.1331.4...app-v0.1331.5) (2026-12-20)
 
 

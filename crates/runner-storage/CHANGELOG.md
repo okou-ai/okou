@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.55...runner-storage-v0.14.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** export versionless session archives offline ([#57587](https://github.com/okou-ai/okou/issues/57587)) ([28b5eda](https://github.com/okou-ai/okou/commit/28b5eda30ccf064ef786a1361112a228fdc4ed0c))
+
 ## [0.13.55](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.54...runner-storage-v0.13.55) (2026-12-20)
 
 

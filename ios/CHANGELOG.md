@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.114.2](https://github.com/okou-ai/okou/compare/ios-v0.114.1...ios-v0.114.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **api:** use fetch defaults for outbound redirects across runtimes ([#57888](https://github.com/okou-ai/okou/issues/57888)) ([b0a4835](https://github.com/okou-ai/okou/commit/b0a483515ab5f585ca4fc216804d6557c5165415))
+
 ## [0.114.1](https://github.com/okou-ai/okou/compare/ios-v0.114.0...ios-v0.114.1) (2026-12-20)
 
 
