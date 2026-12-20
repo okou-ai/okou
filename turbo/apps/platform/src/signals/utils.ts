@@ -1,5 +1,5 @@
 import { command, computed, state, type Command } from "ccstate";
-import { delay } from "signal-timers";
+import { delay, timeout } from "signal-timers";
 import { IN_VITEST } from "../env.ts";
 import { now } from "../lib/time.ts";
 import { ApiError } from "../lib/api-error.ts";
@@ -314,6 +314,27 @@ async function internalSetLoop(
       signal,
     });
   }
+}
+
+/** Disposing the deadline stops the timer without aborting a successful request. */
+export function requestDeadline(ms: number, owner: AbortSignal) {
+  const deadline = new AbortController();
+  const timer = new AbortController();
+  timeout(
+    () => {
+      deadline.abort(
+        new DOMException("The operation timed out.", "TimeoutError"),
+      );
+    },
+    ms,
+    { signal: AbortSignal.any([owner, timer.signal]) },
+  );
+  return {
+    signal: AbortSignal.any([owner, deadline.signal]),
+    [Symbol.dispose]() {
+      timer.abort();
+    },
+  };
 }
 
 export function resetSignal(): Command<AbortSignal, AbortSignal[]> {

@@ -50,8 +50,6 @@ interface NodeOptions {
   readonly direct?: boolean;
   /** Answers one `svc:fs` GET; `null` leaves it unanswered. */
   readonly fs: (request: NodeFsRequest) => NodeFsResponse | null;
-  /** The node received a request that `fs` leaves unanswered. */
-  readonly onUnansweredRequest?: () => void;
   /** Lifetime of the tickets the API issues; five minutes by default. */
   readonly ticketTtlSeconds?: number;
 }
@@ -233,7 +231,6 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
           const request = await new Response(readable).text();
           const response = serve(connection, request);
           if (response === null) {
-            options.onUnansweredRequest?.();
             return;
           }
           await answer(response).pipeTo(writable);
