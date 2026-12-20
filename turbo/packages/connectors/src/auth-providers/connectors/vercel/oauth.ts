@@ -125,7 +125,6 @@ export async function requestVercelInstallationToken(
       grant_type: "client_credentials",
       installation_id: installationId.data,
     }),
-    redirect: "error",
     ...(signal ? { signal } : {}),
   });
   const payload: unknown = await response.json().catch(() => {

@@ -266,7 +266,6 @@ export async function replaceSlackEphemeral(
       text,
       blocks: [],
     }),
-    redirect: "error",
     signal,
   });
   if (!response.ok) {

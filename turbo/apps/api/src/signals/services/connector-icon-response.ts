@@ -19,7 +19,7 @@ export async function connectorIconResponse(
 
   // A standalone image has no access to the caller's catalog CSS. Keep its
   // centering and dark-mode treatment in the image, including for PNG marks.
-  const source = await fetch(icon.url, { redirect: "error", signal });
+  const source = await fetch(icon.url, { signal });
   if (!source.ok) {
     return providerUnavailable("Connector icon is temporarily unavailable");
   }
