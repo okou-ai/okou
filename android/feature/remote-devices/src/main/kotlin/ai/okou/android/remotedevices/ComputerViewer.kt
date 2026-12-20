@@ -43,12 +43,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.SoftwareKeyboardControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -214,10 +215,13 @@ private fun ComputerViewer(
 
     val topBar: @Composable (String, @Composable RowScope.() -> Unit) -> Unit = { status, actions ->
         val imeVisible = WindowInsets.isImeVisible
-        val keyboard = LocalSoftwareKeyboardController.current
+        val view = LocalView.current
         WorkspaceDetailTopBar(
             title = stringResource(mode.label),
-            onBack = { if (imeVisible) keyboard?.hide() else onBack() },
+            onBack = {
+                // Termlib owns a native editor, so target the viewer window for both input paths.
+                if (imeVisible) SoftwareKeyboardControllerCompat(view).hide() else onBack()
+            },
             subtitle = {
                 Text(
                     listOf(status, device.displayName)

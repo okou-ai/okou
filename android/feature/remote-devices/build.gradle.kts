@@ -38,6 +38,7 @@ dependencies {
     api(project(":core:network"))
     api(project(":core:ui"))
     implementation(project(":core:api-remote-devices"))
+    implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     implementation(libs.iroh.android)
     implementation(libs.termlib)
