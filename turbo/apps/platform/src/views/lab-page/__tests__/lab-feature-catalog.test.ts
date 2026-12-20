@@ -1,3 +1,4 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { getButtonByName } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
@@ -253,3 +254,65 @@ test("Lab reads the embedded Banking preference before showing the service's lat
     bootstrap.remove();
   }
 });
+
+test.each([
+  { saved: false, toggle: true, expected: "worker" },
+  { saved: true, toggle: false, expected: "worker" },
+  { saved: true, toggle: true, expected: null },
+])(
+  "Cloudflare API preference follows the member to Artifacts (saved=$saved, toggle=$toggle)",
+  async ({ saved, toggle, expected }) => {
+    const key = FeatureSwitchKey.CloudflareApi;
+    let enabled = saved;
+    const controls: (string | null)[] = [];
+    const catalog: (string | null)[] = [];
+    context.mocks.api(
+      featureSwitchesContract.enabled,
+      ({ request, respond }) => {
+        controls.push(request.headers.get("X-Okou-API-Route"));
+        return respond(200, {
+          enabled: enabled
+            ? [FeatureSwitchKey.Lab, key]
+            : [FeatureSwitchKey.Lab],
+        });
+      },
+    );
+    context.mocks.api(featureSwitchesContract.lab, ({ request, respond }) => {
+      controls.push(request.headers.get("X-Okou-API-Route"));
+      return respond(200, { items: buildMockLabItems({ [key]: enabled }) });
+    });
+    context.mocks.api(
+      featureSwitchesContract.update,
+      ({ request, body, respond }) => {
+        controls.push(request.headers.get("X-Okou-API-Route"));
+        enabled = Boolean(body.switches[key]);
+        const switches = { [key]: enabled };
+        return respond(200, { switches, effectiveSwitches: switches });
+      },
+    );
+    context.mocks.api(artifactCatalogContract.list, ({ request, respond }) => {
+      catalog.push(request.headers.get("X-Okou-API-Route"));
+      return respond(200, { artifacts: [], nextCursor: null });
+    });
+
+    await visitLab(false, true);
+    expect(stageOf(key)).toBe("Alpha");
+    const control = screen.getByRole("switch", { name: key });
+    expect(control).toHaveAttribute("aria-checked", String(saved));
+    if (toggle) {
+      click(control);
+    }
+    await waitFor(() => {
+      expect(control).toHaveAttribute(
+        "aria-checked",
+        String(toggle ? !saved : saved),
+      );
+      expect(control).toBeEnabled();
+    });
+    click(screen.getByLabelText("Artifacts"));
+    await waitFor(() => {
+      expect(catalog.at(-1)).toBe(expected);
+    });
+    expect(new Set(controls)).toStrictEqual(new Set([null]));
+  },
+);

@@ -1,9 +1,11 @@
+import { okouApiWorkerPreviewJobRef } from "@okouai/core/platform-service-origin";
 import { apiBackendUrl } from "./api-backend-url";
 import { env } from "./env";
 
 function isTrustedApiHost(hostname: string): boolean {
   return (
     hostname === "api.okou.ai" ||
+    okouApiWorkerPreviewJobRef(hostname) !== null ||
     hostname === "api.vm6.ai" ||
     hostname.endsWith("-api.vm6.ai") ||
     hostname === "api.vm7.ai" ||

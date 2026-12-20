@@ -40,7 +40,7 @@ class PreviewArtifactTests(unittest.TestCase):
                 "CFBundleExecutable": executable,
                 "CFBundleSupportedPlatforms": ["iPhoneOS"],
                 "MinimumOSVersion": "26.0",
-                "APIBaseURL": "https://staging-api.vm6.ai",
+                "APIBaseURL": "https://okou-api-preview-staging.vm0.workers.dev",
                 "WebBaseURL": "https://staging-app-okou-app-preview.vm0.workers.dev",
                 "ConnectorCallbackHost": "staging-app.omby.ai",
                 "ClerkPublishableKey": self.key,
@@ -72,7 +72,7 @@ class PreviewArtifactTests(unittest.TestCase):
         (self.app / "current").symlink_to("Okou")
         manifest = self.invoke()
         self.assertEqual(manifest["environment"], "staging")
-        self.assertEqual(manifest["apiBaseURL"], "https://staging-api.vm6.ai")
+        self.assertEqual(manifest["apiBaseURL"], "https://okou-api-preview-staging.vm0.workers.dev")
         self.assertEqual(manifest["clerkFrontendAPI"], "informed-calf-6.clerk.accounts.dev")
         self.assertEqual(
             manifest["commitSha"],

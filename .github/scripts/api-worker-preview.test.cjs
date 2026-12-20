@@ -233,10 +233,11 @@ function deploymentFixture(
     path.join(os.tmpdir(), "shared-worker-test-"),
   );
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const previewRef = environment.JOB_REF ?? "pr-123";
   const envFile = path.join(directory, "runtime.env");
   fs.writeFileSync(
     envFile,
-    `ENV=preview\nGIT_COMMIT_SHA=${"3".repeat(40)}\nAXIOM_DATASET_SUFFIX=dev\nAXIOM_TOKEN_TELEMETRY=\nPRIVATE_KEY=private-runtime-credential\nAPI_VALIDATED_ENV={"DATABASE_URL":"postgresql://pooled.example.neon.tech/neondb"}\n`,
+    `ENV=preview\nOKOU_API_BACKEND_URL=https://okou-api-preview-${previewRef}.vm0.workers.dev\nGIT_COMMIT_SHA=${"3".repeat(40)}\nAXIOM_DATASET_SUFFIX=dev\nAXIOM_TOKEN_TELEMETRY=\nPRIVATE_KEY=private-runtime-credential\nAPI_VALIDATED_ENV={"DATABASE_URL":"postgresql://pooled.example.neon.tech/neondb"}\n`,
     { mode: 0o600 },
   );
   const outputFile = path.join(directory, "outputs");
@@ -259,7 +260,6 @@ function deploymentFixture(
     GITHUB_STEP_SUMMARY: undefined,
     ...environment,
   });
-  const previewRef = environment.JOB_REF ?? "pr-123";
   const branch = {
     id: production ? "br-shared-production" : "br-shared-preview",
     name: production ? "production" : `preview/${previewRef}`,
@@ -279,7 +279,7 @@ function deploymentFixture(
     http.get(`${cfBase}/workers/subdomain`, () =>
       HttpResponse.json({
         success: true,
-        result: { subdomain: "test-account" },
+        result: { subdomain: production ? "test-account" : "vm0" },
       }),
     ),
     http.get(prUrl, () =>
@@ -368,6 +368,44 @@ function validateEnvironment(args) {
   return { file, runtime };
 }
 
+test("a superseded merge group cannot republish a PR preview after building", async (t) => {
+  const branch = `gh-readonly-queue/main/pr-123-${"2".repeat(40)}`;
+  const { mutations } = deploymentFixture(t, {
+    EXPECTED_PR_HEAD_SHA: undefined,
+    PREVIEW_MERGE_REF: `refs/heads/${branch}`,
+    GITHUB_SHA: "3".repeat(40),
+  });
+  let built = false;
+  server.use(
+    http.get(
+      `https://api.github.com/repos/example/repository/git/ref/heads/${branch}`,
+      () =>
+        HttpResponse.json({ object: { sha: (built ? "4" : "3").repeat(40) } }),
+    ),
+  );
+  t.mock.method(childProcess, "spawnSync", (_command, args) => {
+    if (args.includes("env:validate")) validateEnvironment(args);
+    else if (args.includes("build:worker")) built = true;
+    else assert.fail("Unexpected upload");
+    return { status: 0 };
+  });
+  await assert.rejects(main("deploy"), /Superseded queue revision/);
+  assert.equal(built, true);
+  assert.deepEqual(mutations, []);
+});
+
+test("a Worker cannot publish with a different PR's API callback origin", async (t) => {
+  const { envFile, mutations } = deploymentFixture(t);
+  fs.writeFileSync(
+    envFile,
+    fs
+      .readFileSync(envFile, "utf8")
+      .replace("preview-pr-123.", "preview-pr-456."),
+  );
+  await assert.rejects(main("deploy"), /runtime and Worker origin must match/);
+  assert.deepEqual(mutations, []);
+});
+
 test("native deployment binds preconfigured exports without requiring an Axiom destination credential", async (t) => {
   const { hyperdrive, outputFile } = deploymentFixture(t);
   const commands = [];
@@ -425,7 +463,7 @@ test("native deployment binds preconfigured exports without requiring an Axiom d
   assert.deepEqual(commands, ["validate", "build", "upload"]);
   assert.equal(
     fs.readFileSync(outputFile, "utf8"),
-    `worker-url=https://okou-api-preview-pr-123.test-account.workers.dev\nsource-sha=${"3".repeat(40)}\n`,
+    `worker-url=https://okou-api-preview-pr-123.vm0.workers.dev\nsource-sha=${"3".repeat(40)}\n`,
   );
   assert.equal(fs.existsSync(generatedPath), false);
   assert.equal(fs.existsSync(path.dirname(secretsPath)), false);

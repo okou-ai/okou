@@ -9,6 +9,7 @@ import type {
   InitClientArgs,
   InitClientReturn,
 } from "@okouai/api-contracts/client/types";
+import { API_ROUTE_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import { validateClientResponse } from "@okouai/api-contracts/client/response-validation";
 
 import { IN_VITEST } from "../env.ts";
@@ -29,6 +30,7 @@ export type AuthTokenProvider = (
 interface AuthedClientOptions {
   readonly baseUrl: string;
   readonly clientVersion: string;
+  readonly useCloudflare: boolean;
   readonly getToken: AuthTokenProvider;
   readonly getTokenGuard?: () => () => void;
   readonly getVercelProtectionBypass: () => string | undefined;
@@ -122,6 +124,9 @@ export function createAuthedContractClient<T extends ClientRouter>(
           headers.set("Authorization", `Bearer ${token}`);
         }
         addClientHeaders(headers, options.clientVersion);
+        if (options.useCloudflare) {
+          headers.set(API_ROUTE_HEADER, "worker");
+        }
         const vercelProtectionBypass = options.getVercelProtectionBypass();
         if (vercelProtectionBypass) {
           headers.set("X-Vercel-Protection-Bypass", vercelProtectionBypass);

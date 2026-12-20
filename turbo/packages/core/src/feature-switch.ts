@@ -48,6 +48,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.CloudflareApi]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Send Web API requests to Cloudflare Workers. Turn off to restore normal traffic routing.",
+    enabled: false,
+  },
   [FeatureSwitchKey.OnDemandConnectorSkills]: {
     maintainer: "ethan@okou.ai",
     description:
