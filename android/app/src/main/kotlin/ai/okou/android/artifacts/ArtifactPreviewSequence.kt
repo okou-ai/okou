@@ -291,7 +291,7 @@ private fun ArtifactPreviewSequenceContent(
                 val pagerState = currentSettlement
                 EdgePosition(
                     model.active,
-                    !pagerState.isSettled,
+                    !pagerState.isSettled || pager.isScrollInProgress,
                     pagerState.settledPage,
                     visit.entries.size,
                     visit.edge,

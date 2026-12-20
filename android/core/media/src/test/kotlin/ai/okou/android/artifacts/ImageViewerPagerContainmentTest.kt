@@ -4,6 +4,7 @@ import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.PagerSettlement
 import ai.okou.android.rememberPagerSettlement
 import android.graphics.Bitmap
+import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -73,7 +74,7 @@ class ImageViewerPagerContainmentTest {
             node.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == label } == true
         }
 
-    private fun findPresentationWebView(view: android.view.View): PresentationWebView? {
+    private fun findPresentationWebView(view: View): PresentationWebView? {
         if (view is PresentationWebView) return view
         if (view is ViewGroup) {
             for (i in 0 until view.childCount) {
@@ -240,7 +241,7 @@ class ImageViewerPagerContainmentTest {
     fun presentationWebViewDisablesAndClearsNativeFocusWhenInactiveAndRestoresWhenActive() {
         val pager = PagerState(currentPage = 0) { 2 }
         val secondBitmap = testBitmap()
-        lateinit var rootView: android.view.View
+        lateinit var rootView: View
 
         compose.setContent {
             rootView = LocalView.current
@@ -301,21 +302,33 @@ class ImageViewerPagerContainmentTest {
         val webView = compose.runOnIdle { findPresentationWebView(rootView) }
         assertNotNull("Expected PresentationWebView to mount on active page 0", webView)
         val view = checkNotNull(webView)
-        compose.runOnIdle {
+        val childView = compose.runOnIdle {
             assertTrue(view.isFocusable)
             assertTrue(view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BEFORE_DESCENDANTS, view.descendantFocusability)
-            view.requestFocus()
+            View(view.context)
+                .apply {
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    view.addView(this, ViewGroup.LayoutParams(10, 10))
+                }
+                .also { child ->
+                    assertTrue(child.requestFocus())
+                    assertTrue(view.hasFocus())
+                }
         }
 
         // Scroll to page 1; page 0's WebView stays retained via keepNeighbors = true.
         compose.runOnIdle { runBlocking { pager.scrollToPage(1) } }
         compose.waitForIdle()
         compose.runOnIdle {
+            assertFalse(childView.hasFocus())
             assertFalse(view.hasFocus())
             assertFalse(view.isFocusable)
             assertFalse(view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS, view.descendantFocusability)
+            assertFalse(childView.requestFocus())
+            assertFalse(view.hasFocus())
         }
 
         // Scroll back to page 0; native focusability is restored.
@@ -325,6 +338,8 @@ class ImageViewerPagerContainmentTest {
             assertTrue(view.isFocusable)
             assertTrue(view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BEFORE_DESCENDANTS, view.descendantFocusability)
+            assertTrue(childView.requestFocus())
+            assertTrue(view.hasFocus())
         }
     }
 
