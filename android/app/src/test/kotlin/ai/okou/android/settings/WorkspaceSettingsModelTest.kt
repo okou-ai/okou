@@ -688,16 +688,15 @@ internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture
 
     @Test
     fun conversationRealtimeInvalidationUsesSingleModelsRead() = withSettingsSession { api ->
-        DefaultModelApiFixture(api)
-        var afterRealtimeRead: CompletableDeferred<Unit>? = null
+        // Waiting for HTTP inside runTest can advance virtual time to the next periodic sync.
+        val fixture = DefaultModelApiFixture(api)
+        var catalog = api.service.userModels()
+        fixture.selectAutoElsewhere()
+        val updated = api.service.userModels()
         var modelReads = 0
         val service =
             object : WorkspaceSession by api.service {
-                override suspend fun userModels() =
-                    api.service.userModels().also {
-                        modelReads++
-                        afterRealtimeRead?.complete(Unit)
-                    }
+                override suspend fun userModels() = catalog.also { modelReads++ }
             }
         val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
         val m = settings(api, service = service, realtimeInvalidations = invalidations)
@@ -711,13 +710,13 @@ internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture
             }
         runCurrent()
         val readsAfterOpen = modelReads
+        assertEquals("gpt-test", m.defaultModel.state.value.selectedModel)
 
-        val refreshed = CompletableDeferred<Unit>()
-        afterRealtimeRead = refreshed
+        catalog = updated
         invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
-        refreshed.await()
         runCurrent()
         assertEquals(readsAfterOpen + 1, modelReads)
+        assertEquals("auto", m.defaultModel.state.value.selectedModel)
     }
 
     @Test
