@@ -384,6 +384,7 @@ test("native deployment binds preconfigured exports without requiring an Axiom d
       generatedPath = args[args.indexOf("--config") + 1];
       assert.equal(fs.statSync(generatedPath).mode & 0o777, 0o600);
       const config = JSON.parse(fs.readFileSync(generatedPath, "utf8"));
+      assert.equal(config.placement, undefined);
       for (const kind of ["logs", "traces"]) {
         assert.equal(config.observability[kind].head_sampling_rate, 1);
         assert.deepEqual(config.observability[kind].destinations, [
@@ -551,6 +552,7 @@ for (const existing of [false, true]) {
           releaseRuntime.GIT_COMMIT_SHA,
         );
         assert.equal(config.name, "okou-api-production");
+        assert.deepEqual(config.placement, { region: "aws:us-west-2" });
         assert.equal(config.workers_dev, true);
         assert.deepEqual(config.routes, []);
         assert.deepEqual(config.triggers.crons, []);
@@ -704,6 +706,7 @@ test("staging binds both native dev exports and retains the private product cred
         fs.readFileSync(args[args.indexOf("--config") + 1], "utf8"),
       );
       assert.equal(config.name, "okou-api-preview-staging");
+      assert.equal(config.placement, undefined);
       assert.deepEqual(config.observability.logs.destinations, [
         "okou-api-dev-logs",
       ]);
