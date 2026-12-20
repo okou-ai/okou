@@ -717,7 +717,7 @@ private data class ParsedSuggestionContext(
 )
 
 // The public schemas count Unicode code points. Most strings fit without a second pass.
-private fun String.hasAtMostCodePoints(limit: Int): Boolean =
+internal fun String.hasAtMostCodePoints(limit: Int): Boolean =
     length <= limit || codePointCount(0, length) <= limit
 
 private fun readSuggestionContext(part: JsonElement?): ParsedSuggestionContext? {

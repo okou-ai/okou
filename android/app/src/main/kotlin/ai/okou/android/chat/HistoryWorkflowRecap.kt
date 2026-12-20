@@ -77,6 +77,9 @@ private val flowchart =
         """^(?:flowchart|graph)[\s\p{Z}\uFEFF]+(?:TD|TB|BT|LR|RL)[\s\p{Z}\uFEFF;]+[^\s\p{Z}\uFEFF]""",
     )
 
+private fun String.recapLabel(limit: Int = 120): String? =
+    trim(Char::isWebWhitespace).takeIf { it.isNotEmpty() && it.hasAtMostCodePoints(limit) }
+
 // Mirror api-contracts/validators/workflow-recap.ts without rendering the diagram source.
 internal fun readWorkflowRecap(content: String): HistoryWorkflowRecap? {
     if (!content.startsWith(Opening) || content.length > 24000) return null
@@ -105,8 +108,9 @@ internal fun readWorkflowRecap(content: String): HistoryWorkflowRecap? {
         }
     if (
         saved.version.strictJsonNumberOrNull() != 1.0 ||
-            saved.name.length !in 1..64 ||
-            (saved.displayName?.length ?: 0) > 256 ||
+            saved.name.isEmpty() ||
+            !saved.name.hasAtMostCodePoints(64) ||
+            saved.displayName?.hasAtMostCodePoints(256) == false ||
             saved.workflowId != null && !isStrictUuid(saved.workflowId)
     )
         return null
@@ -121,22 +125,13 @@ internal fun readWorkflowRecap(content: String): HistoryWorkflowRecap? {
     if (!flowchart.containsMatchIn(diagram) || "```" in diagram) return null
     val steps =
         recap.steps.map { step ->
-            val title = step.title.trim(Char::isWebWhitespace)
-            val description = step.description?.trim(Char::isWebWhitespace)
+            val title = step.title.recapLabel() ?: return null
+            val description = step.description?.let { it.recapLabel(360) ?: return null }
             val connectors = step.connectors.orEmpty()
-            if (
-                title.length !in 1..120 ||
-                    description != null && description.length !in 1..360 ||
-                    connectors.size > 8 ||
-                    !connectors.all(::isValidConnectorSlug)
-            )
-                return null
+            if (connectors.size > 8 || !connectors.all(::isValidConnectorSlug)) return null
             step.copy(title = title, description = description)
         }
-    val outputs =
-        recap.outputs.map { output ->
-            output.trim(Char::isWebWhitespace).takeIf { it.length in 1..120 } ?: return null
-        }
+    val outputs = recap.outputs.map { it.recapLabel() ?: return null }
     val normalized = recap.copy(steps = steps, outputs = outputs, mermaid = diagram)
     if (Json.encodeToString(normalized).encodeToByteArray().size > 16384) return null
     val title = saved.displayName?.takeIf { it.isNotEmpty() } ?: saved.name

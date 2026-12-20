@@ -90,6 +90,24 @@ class HistoryWorkflowRecapTest {
     }
 
     @Test
+    fun savedTextLimitsCountUnicodeCodePointsWhileTheFenceCountsUtf16Units() {
+        for ((field, limit) in
+            listOf(
+                "daily-digest" to 64,
+                "Morning digest" to 256,
+                "Fetch changes" to 120,
+                "Read the latest release notes" to 360,
+                "Email" to 120,
+            )) {
+            val text = "a".repeat(limit - 1) + "🌱"
+            val message = fence(Snapshot.replace(field, text))
+            assertNotNull(field, readWorkflowRecap(message.padEnd(24000)))
+            assertNull(field, readWorkflowRecap(message.padEnd(24001)))
+            assertNull(field, readWorkflowRecap(fence(Snapshot.replace(field, text + "a"))))
+        }
+    }
+
+    @Test
     fun userExamplesAndRunCompletionProseStayOrdinaryText() {
         val content = JsonPrimitive(fence(Snapshot))
         val user =
