@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.175.0](https://github.com/okou-ai/okou/compare/android-v0.174.0...android-v0.175.0) (2026-12-20)
+
+
+### Features
+
+* **android:** add unified find and filter inside artifact previews ([#57836](https://github.com/okou-ai/okou/issues/57836)) ([062809d](https://github.com/okou-ai/okou/commit/062809d16cdb2f00b9f0143190238ff5b4afef33))
+* **android:** support gmail attachment picker chat card ([#57860](https://github.com/okou-ai/okou/issues/57860)) ([87e2e2c](https://github.com/okou-ai/okou/commit/87e2e2c05a36e5d1a7aeb4343582b51454ea0556))
+
+
+### Bug Fixes
+
+* **android:** isolate full-viewport pager bring-into-view, focus, and settlement ([#57844](https://github.com/okou-ai/okou/issues/57844)) ([4886ba1](https://github.com/okou-ai/okou/commit/4886ba11b72ce7156d27415342db02c46d550705))
+
 ## [0.174.0](https://github.com/okou-ai/okou/compare/android-v0.173.0...android-v0.174.0) (2026-12-19)
 
 

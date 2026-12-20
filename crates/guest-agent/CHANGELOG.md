@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.138.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.138.2...guest-agent-v0.138.3) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** remove obsolete telemetry webhook schemas and error handling ([#57874](https://github.com/okou-ai/okou/issues/57874)) ([a62e1de](https://github.com/okou-ai/okou/commit/a62e1def5ef5754f6c42a7f239b5974106057896))
+
 ## [0.138.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.138.1...guest-agent-v0.138.2) (2026-12-19)
 
 

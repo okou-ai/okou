@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.114.1](https://github.com/okou-ai/okou/compare/ios-v0.114.0...ios-v0.114.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **ios:** keep computer access entry points in settings ([#57880](https://github.com/okou-ai/okou/issues/57880)) ([8d2f1d1](https://github.com/okou-ai/okou/commit/8d2f1d131b38d571192f1daa8fdfc06f80256257))
+
 ## [0.114.0](https://github.com/okou-ai/okou/compare/ios-v0.113.0...ios-v0.114.0) (2026-12-19)
 
 
