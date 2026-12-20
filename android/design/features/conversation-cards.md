@@ -28,8 +28,7 @@ prose punctuation without stripping signature characters.
   and valid action links inline (invalid actions render as plain text). Outside
   tables, render malformed, retired, cross-chat, or cross-member action URLs as
   a read-only `Action unavailable` card using the shared action-card container,
-  omitting empty wrapper punctuation/quote borders around standalone cards
-  (`12dp` text-to-card gap, `8dp` between cards).
+  omitting empty wrapper punctuation/quote borders around standalone cards.
 - **Artifacts in replies:** Keep artifact cards in reading order (including
   previewable inline links inside tables in the
   [reply preview sequence](artifacts-and-viewers.md#continuous-browsing)).
@@ -37,6 +36,10 @@ prose punctuation without stripping signature characters.
   latest reply already shows the same artifact.
 
 ## Conversation resource cards
+
+Within one reply, leave `8dp` between adjacent cards and `12dp` between a
+card and text. Use the same spacing across saved workflow cards, Markdown
+content and artifact cards retained from collapsed work.
 
 Artifact, mail draft, and Cloud Browser preview cards share one container:
 `Surface`, `16dp` corners, `1dp` `OutlineVariant` border, `0dp` elevation,
@@ -381,9 +384,10 @@ in chat before sending.`), and a primary filled `Choose file` button:
 
 ## Verification
 
-- Verify a saved workflow with and without a following confirmation. Check
-  the toolbar gap, text selection on a step, read-only share previews and
-  the reading position when opening and closing Share conversation.
+- Verify a saved workflow next to another workflow, an artifact card or a
+  text confirmation. Check the card and toolbar gaps, text selection on a
+  step, read-only share previews and the reading position when opening and
+  closing Share conversation.
 - Verify streaming bare URL boundaries, table inline link preservation,
   `Action unavailable` cards (including retired Desktop Shell / Computer Use
   links), and cold-start skeleton placeholders on cached history.

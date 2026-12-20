@@ -233,12 +233,13 @@ internal fun ConversationMessageRow(
                 }
                 val entrance =
                     belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody)
-                for (result in entry.results) {
+                for ((index, result) in entry.results.withIndex()) {
                     val last = result === message
                     // Keep the final body's pending media interaction when another output arrives.
                     key(if (last) null else result.id) {
                         MessageBody(
                             result,
+                            followsCard = index > 0,
                             artifactActions = if (last) replyActions else null,
                             artifactTurnKey = entry.key,
                             earlier = if (last) entry.work else emptyList(),
@@ -256,7 +257,6 @@ internal fun ConversationMessageRow(
                                     )
                                 else Modifier.testTag("message_${result.id}"),
                         )
-                        if (!last) Spacer(Modifier.height(12.dp))
                     }
                 }
             }
@@ -353,16 +353,18 @@ private fun OutgoingMessageBubble(
     }
 }
 
+private fun replyBlockSpacing(betweenCards: Boolean) =
+    if (betweenCards) MarkdownCardSpacing else MarkdownBlockSpacing
+
 @Composable
 private fun EarlierReplyArtifacts(
     group: ReplyArtifactGroup,
     turnKey: String,
     actions: ChatArtifactActions,
 ) {
-    val spacing = if (group.followsCard) MessageArtifactCardSpacing else HistoryMarkdownBlockSpacing
     Column(
-        Modifier.padding(top = spacing),
-        verticalArrangement = Arrangement.spacedBy(MessageArtifactCardSpacing),
+        Modifier.padding(top = replyBlockSpacing(group.followsCard)),
+        verticalArrangement = Arrangement.spacedBy(MarkdownCardSpacing),
     ) {
         for (card in group.cards) {
             key(card.identity) {
@@ -493,6 +495,7 @@ private fun MessageBody(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     earlierReply: Boolean = false,
+    followsCard: Boolean = false,
     artifactActions: ChatArtifactActions? = null,
     artifactTurnKey: String = message.id,
     earlier: List<HistoryMessage> = emptyList(),
@@ -568,6 +571,9 @@ private fun MessageBody(
                 beforeParsedLayout,
             )
         else null to true
+    if (followsCard) {
+        Spacer(Modifier.height(replyBlockSpacing(markdown?.startsWithCard == true)))
+    }
     val group = markdown?.footer ?: ReplyArtifactGroup()
     val missingTurnCard = artifactActions?.takeIf { actions ->
         !earlierReply &&

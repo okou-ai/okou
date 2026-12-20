@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
+import ai.okou.android.WORKFLOW_SHARED
 import ai.okou.android.textLayoutResult
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,11 +79,39 @@ class WorkflowRecapCardTest {
         compose.onNodeWithText("Notify").assertIsDisplayed()
     }
 
+    private fun reply(vararg events: HistoryEvent) =
+        conversationTurns(recapHistory(*events).messages, emptySet()).messages.single()
+
+    @Test
+    fun consecutiveRecapsUseTheCardGapUntilTheConfirmationText() {
+        val first = recapEvent(1)
+        val second =
+            recapEvent(2, checkNotNull(first.content).replace(WORKFLOW_RELEASE, WORKFLOW_SHARED))
+        val row = mutableStateOf(reply(first, second, recapEvent(3, "Saved")))
+        compose.setContent {
+            OkouTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ConversationMessageRow(
+                        row.value,
+                        artifactActions = ChatArtifactActions({ _, _ -> }, null, {}),
+                    )
+                }
+            }
+        }
+        val firstCard = compose.onNodeWithTag("message_${first.id}").getUnclippedBoundsInRoot()
+        fun secondCard() = compose.onNodeWithTag("message_${second.id}").getUnclippedBoundsInRoot()
+        fun gapBefore(text: String) =
+            compose.onNodeWithText(text).getUnclippedBoundsInRoot().top - secondCard().bottom
+
+        assertEquals(8.dp, secondCard().top - firstCard.bottom)
+        assertEquals(12.dp, gapBefore("Saved"))
+        row.value = reply(first, second, recapEvent(4, "[Report](/artifacts/aaaaaaaaaa.pdf)"))
+        assertEquals(8.dp, gapBefore("Report"))
+    }
+
     @Test
     fun replyActionsUseTheGapForTheLastVisibleBlock() {
         val card = recapEvent(1)
-        fun reply(vararg events: HistoryEvent) =
-            conversationTurns(recapHistory(*events).messages, emptySet()).messages.single()
         val row = mutableStateOf(reply(card))
         compose.setContent {
             OkouTheme {

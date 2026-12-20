@@ -168,9 +168,6 @@ private fun conversationParseHooks(actionContext: ConversationActionContext?): M
     )
 }
 
-internal val MessageArtifactCardSpacing = MarkdownCardSpacing
-internal val HistoryMarkdownBlockSpacing = MarkdownBlockSpacing
-
 internal fun imageFocusReply(focusKey: String?): String? =
     focusKey?.takeIf { it.startsWith("image/") }?.substringAfter('/')?.substringBefore('/')
 
@@ -232,7 +229,12 @@ internal class ReplyMarkdown(
                 htmlPreview = actionContext?.htmlPreviewEnabled == true,
             )
     }
-    val footer = earlier.afterLatestReply(parsed)
+    private val recap = blocks.singleOrNull()?.kind == HistoryBlockKind.WorkflowRecap
+    val startsWithCard =
+        recap || parsed.firstOrNull()?.firstOrNull()?.startsWithVisibleCard(artifactCards) == true
+    val footer =
+        if (recap) ReplyArtifactGroup(earlier, followsCard = true)
+        else earlier.afterLatestReply(parsed)
 
     fun previewPages(
         messageId: String,

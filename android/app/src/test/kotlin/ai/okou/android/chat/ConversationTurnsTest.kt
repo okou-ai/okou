@@ -243,14 +243,15 @@ class ConversationTurnsTest {
         val first = assistantMsg("first", "[Checklist]($checklist) and [Notes]($notes)")
         val second = assistantMsg("second", "[Notes again]($notes)")
         val latest = assistantMsg("latest", "[Current checklist]($checklist)")
+        val earlier = earlierReplyArtifacts(listOf(first, second))
         assertEquals(
             ReplyArtifactGroup(listOf(ReplyArtifact(notes, "Notes")), followsCard = true),
-            ReplyMarkdown(
-                    latest.blocks,
-                    interactiveLinks = true,
-                    earlier = earlierReplyArtifacts(listOf(first, second)),
-                )
-                .footer,
+            ReplyMarkdown(latest.blocks, interactiveLinks = true, earlier = earlier).footer,
+        )
+        val recap = recapHistory(recapEvent(1)).messages.single()
+        assertEquals(
+            ReplyArtifactGroup(earlier, followsCard = true),
+            ReplyMarkdown(recap.blocks, interactiveLinks = true, earlier = earlier).footer,
         )
     }
 
