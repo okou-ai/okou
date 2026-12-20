@@ -2,14 +2,9 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.isAccessDeniedFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.markContentReadStart
 import ai.okou.android.state.SettingsDestination
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -18,7 +13,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -55,12 +49,56 @@ data class CreditBalanceState(
     val memberCredits: SettingsRead<List<UsagePackMemberCredits>> = SettingsRead(),
     val orgMembers: SettingsRead<List<WorkspaceMemberProfile>> = SettingsRead(),
     val showWorkspaceCredits: Boolean = false,
-    val refreshFailure: SettingsRefreshFailure? = null,
+    val destination: SettingsDestination? = null,
+    internal val dismissedOrder: Long? = null,
 ) {
     val showMemberCreditBalances: Boolean
         get() =
             showWorkspaceCredits && memberCredits.value != null && (orgMembers.value?.size ?: 0) > 1
+
+    private val memberContentVisible: Boolean
+        get() = memberCredits.value != null && orgMembers.value != null
+
+    // Both reads on a page share one receipt until the last failed read recovers.
+    val refreshFailure: SettingsRefreshFailure?
+        get() =
+            when (destination) {
+                SettingsDestination.CreditBalance ->
+                    usagePack.refreshFailure
+                        ?: workspaceCredits.refreshFailure.takeIf { showWorkspaceCredits }
+                SettingsDestination.MemberCreditBalances ->
+                    if (memberContentVisible)
+                        memberCredits.refreshFailure ?: orgMembers.refreshFailure
+                    else null
+                else -> null
+            }
+
+    // A dismissal covers all reads requested so far, including coalesced work.
+    private fun notice(dismissedAtStart: Long?) =
+        if (dismissedOrder != null && dismissedOrder != dismissedAtStart) null
+        else refreshFailure ?: SettingsRefreshFailure()
+
+    internal fun balanceNotice(dismissedAtStart: Long?) =
+        if (destination == SettingsDestination.CreditBalance) notice(dismissedAtStart) else null
+
+    internal fun memberNotice(dismissedAtStart: Long?) =
+        if (destination == SettingsDestination.MemberCreditBalances && memberContentVisible)
+            notice(dismissedAtStart)
+        else null
+
+    internal fun clearNotices(destination: SettingsDestination?, dismissedOrder: Long? = null) =
+        copy(
+            destination = destination,
+            dismissedOrder = dismissedOrder,
+            usagePack = usagePack.clearNotice(),
+            workspaceCredits = workspaceCredits.clearNotice(),
+            memberCredits = memberCredits.clearNotice(),
+            orgMembers = orgMembers.clearNotice(),
+        )
 }
+
+private fun <T> SettingsRead<T>.clearNotice(): SettingsRead<T> =
+    if (refreshFailure != null) copy(refreshFailure = null) else this
 
 /**
  * Owns Credit balance, admin Member balances, and the shared 10-minute admin member directory for
@@ -74,7 +112,7 @@ class CreditBalanceSettings(
     initialWorkspaceAdmin: Boolean,
     private val readWorkspaceAdmin: suspend () -> Boolean,
     private val authorized: () -> Boolean,
-    private val onSessionFailure: (Exception) -> Unit,
+    onSessionFailure: (Exception) -> Unit,
     private val onAdminAccessChanged: (Boolean) -> Unit,
     private val cache: WorkspaceSettingsCache? = null,
     private val nowMillis: () -> Long = System::currentTimeMillis,
@@ -89,35 +127,51 @@ class CreditBalanceSettings(
     private val orgMembersSnapshots =
         TimedLruSnapshots<Unit, List<WorkspaceMemberProfile>>(capacity = 1, clock = clock)
 
-    private var visible: SettingsDestination? = null
-    private var inAdminMemberSection = false
-    private var failureReportedForVisit = false
+    private val visible: SettingsDestination?
+        get() = mutable.value.destination
 
+    private var inAdminMemberSection = false
     private var restoreJob: Job? = null
     private var restored = cache == null
-    private var usagePackRead: Job? = null
-    private var usagePackRefreshRequested = false
-    private var usagePackRevision = 0L
-    private var workspaceCreditsRead: Job? = null
-    private var workspaceCreditsRefreshRequested = false
-    private var workspaceCreditsRevision = 0L
-    private var orgMembersRead: Job? = null
-    private var orgMembersRevision = 0L
+
+    private val usagePackRead =
+        SettingsReadController(
+            scope,
+            { visible in creditBalanceDestinations && canReadPersisted() },
+            onSessionFailure,
+        ) {
+            mutable.update {
+                it.copy(
+                    usagePack = it.usagePack.withoutActiveRead(),
+                    memberCredits = it.memberCredits.withoutActiveRead(),
+                )
+            }
+        }
+    private val workspaceCreditsRead =
+        SettingsReadController(
+            scope,
+            { visible == SettingsDestination.CreditBalance && canReadPersisted() },
+            onSessionFailure,
+        ) {
+            mutable.update { it.copy(workspaceCredits = it.workspaceCredits.withoutActiveRead()) }
+        }
+    private val orgMembersRead =
+        SettingsReadController(
+            scope,
+            { visible in adminMemberDestinations && authorized() },
+            onSessionFailure,
+        ) {
+            mutable.update { it.copy(orgMembers = it.orgMembers.withoutActiveRead()) }
+        }
 
     fun visible(destination: SettingsDestination?) {
         if (visible == destination) return
-        visible = destination
-        failureReportedForVisit = false
-        mutable.update { if (it.refreshFailure != null) it.copy(refreshFailure = null) else it }
-        if (destination !in creditBalanceDestinations) {
-            cancelUsagePackRead()
-            cancelWorkspaceCreditsRead()
-        } else if (destination != SettingsDestination.CreditBalance) {
-            cancelWorkspaceCreditsRead()
-        }
+        mutable.update { it.clearNotices(destination) }
+        if (destination !in creditBalanceDestinations) usagePackRead.cancel()
+        if (destination != SettingsDestination.CreditBalance) workspaceCreditsRead.cancel()
         if (destination !in adminMemberDestinations) {
             if (destination != null) inAdminMemberSection = false
-            cancelOrgMembersRead()
+            orgMembersRead.cancel()
         } else if (!inAdminMemberSection) {
             inAdminMemberSection = true
             hydrateAdminMemoryCaches()
@@ -135,7 +189,8 @@ class CreditBalanceSettings(
 
     fun dismissRefreshFailure(failure: SettingsRefreshFailure) {
         mutable.update {
-            if (it.refreshFailure === failure) it.copy(refreshFailure = null) else it
+            if (it.refreshFailure === failure) it.clearNotices(it.destination, failure.order)
+            else it
         }
     }
 
@@ -145,99 +200,45 @@ class CreditBalanceSettings(
     }
 
     fun refreshOnBillingInvalidation() {
-        if (!canReadPersisted()) return
-        if (
-            visible in creditBalanceDestinations &&
-                usagePackRead?.isActive != true &&
-                workspaceCreditsRead?.isActive != true
-        ) {
-            failureReportedForVisit = false
-        }
-        if (visible in creditBalanceDestinations) {
-            refreshUsagePack(forceRefresh = true)
-        }
-        if (visible == SettingsDestination.CreditBalance) {
-            refreshWorkspaceCredits(forceRefresh = true)
-        }
+        // Both cards belong to the same refresh even when one must wait for an earlier read.
+        val dismissedAtStart = mutable.value.dismissedOrder
+        usagePackRead.invalidate { refreshUsagePack(dismissedAtStart) }
+        workspaceCreditsRead.invalidate { refreshWorkspaceCredits(dismissedAtStart) }
     }
 
     fun revokeAdminAccess() {
-        workspaceCreditsRefreshRequested = false
-        workspaceCreditsRevision++
-        orgMembersRevision++
-        val retiringCredits = workspaceCreditsRead
-        workspaceCreditsRead = null
-        val retiringMembers = orgMembersRead
-        orgMembersRead = null
-        memberCreditsSnapshots.clear()
-        orgMembersSnapshots.clear()
-        cache?.save(
-            identity,
-            WORKSPACE_CREDITS_CACHE_KEY,
-            WorkspaceCreditSummary.serializer(),
-            null,
-        )
+        workspaceCreditsRead.cancel()
+        orgMembersRead.cancel()
+        evictSnapshots()
+        saveWorkspaceCredits(null)
         mutable.update {
-            reconcileRefreshFailure(
-                it.copy(
-                    showWorkspaceCredits = false,
-                    workspaceCredits = SettingsRead(),
-                    memberCredits = SettingsRead(),
-                    orgMembers = SettingsRead(),
-                ),
+            it.copy(
+                showWorkspaceCredits = false,
+                workspaceCredits = SettingsRead(),
+                memberCredits = SettingsRead(),
+                orgMembers = SettingsRead(),
             )
         }
-        if (!hasVisibleRefreshFailure(mutable.value)) failureReportedForVisit = false
         onAdminAccessChanged(false)
-        retiringCredits?.cancel()
-        retiringMembers?.cancel()
     }
 
     fun synchronizeAfterSessionFailure() {
         if (authorized()) return
         inAdminMemberSection = false
-        usagePackRefreshRequested = false
-        workspaceCreditsRefreshRequested = false
-        usagePackRevision++
-        workspaceCreditsRevision++
-        orgMembersRevision++
-        memberCreditsSnapshots.clear()
-        orgMembersSnapshots.clear()
-        val retiringRestore = restoreJob
+        restoreJob?.cancel()
         restoreJob = null
-        val retiringPack = usagePackRead
-        usagePackRead = null
-        val retiringCredits = workspaceCreditsRead
-        workspaceCreditsRead = null
-        val retiringMembers = orgMembersRead
-        orgMembersRead = null
-        mutable.update { current ->
-            val usagePack = current.usagePack.withoutActiveRead()
-            val workspaceCredits = current.workspaceCredits.withoutActiveRead()
-            val memberCredits = SettingsRead<List<UsagePackMemberCredits>>()
-            val orgMembers = SettingsRead<List<WorkspaceMemberProfile>>()
-            val next =
-                if (
-                    usagePack == current.usagePack &&
-                        workspaceCredits == current.workspaceCredits &&
-                        memberCredits == current.memberCredits &&
-                        orgMembers == current.orgMembers
-                ) {
-                    current
-                } else {
-                    current.copy(
-                        usagePack = usagePack,
-                        workspaceCredits = workspaceCredits,
-                        memberCredits = memberCredits,
-                        orgMembers = orgMembers,
-                    )
-                }
-            reconcileRefreshFailure(next)
+        usagePackRead.cancel()
+        workspaceCreditsRead.cancel()
+        orgMembersRead.cancel()
+        evictSnapshots()
+        mutable.update {
+            it.copy(
+                usagePack = it.usagePack.copy(refreshFailure = null),
+                workspaceCredits = it.workspaceCredits.copy(refreshFailure = null),
+                memberCredits = SettingsRead(),
+                orgMembers = SettingsRead(),
+            )
         }
-        retiringRestore?.cancel()
-        retiringPack?.cancel()
-        retiringCredits?.cancel()
-        retiringMembers?.cancel()
     }
 
     private fun canReadPersisted() = restored && authorized()
@@ -251,11 +252,7 @@ class CreditBalanceSettings(
                 if (freshMembers != null) SettingsRead(freshMembers) else SettingsRead()
             val nextMemberCredits =
                 if (freshMemberCredits != null) SettingsRead(freshMemberCredits) else SettingsRead()
-            if (current.orgMembers == nextMembers && current.memberCredits == nextMemberCredits) {
-                current
-            } else {
-                current.copy(orgMembers = nextMembers, memberCredits = nextMemberCredits)
-            }
+            current.copy(orgMembers = nextMembers, memberCredits = nextMemberCredits)
         }
     }
 
@@ -295,392 +292,202 @@ class CreditBalanceSettings(
     }
 
     private fun refresh() {
-        if (canReadPersisted()) {
-            if (visible in creditBalanceDestinations) {
-                refreshUsagePack()
-            }
-            if (visible == SettingsDestination.CreditBalance) {
-                refreshWorkspaceCredits()
-            }
-        }
+        val dismissedAtStart = mutable.value.dismissedOrder
+        refreshUsagePack(dismissedAtStart)
+        refreshWorkspaceCredits(dismissedAtStart)
         if (
-            (visible == SettingsDestination.MemberCreditBalances ||
-                visible == SettingsDestination.CreditUsage) && authorized()
+            visible == SettingsDestination.MemberCreditBalances ||
+                visible == SettingsDestination.CreditUsage
         ) {
-            refreshOrgMembers(skipAdminCheck = false)
+            refreshOrgMembers(dismissedAtStart, skipAdminCheck = false)
         }
     }
 
-    private fun refreshUsagePack(forceRefresh: Boolean = false) {
-        if (!canReadPersisted() || visible !in creditBalanceDestinations) return
-        if (usagePackRead?.isActive == true) {
-            if (forceRefresh) usagePackRefreshRequested = true
-            return
-        }
-        usagePackRefreshRequested = false
-        val token = ++usagePackRevision
-        val membersFreshOnStart = memberCreditsSnapshots.getFresh(Unit) != null
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    mutable.update { current ->
-                        val pack = current.usagePack
-                        val nextPack =
-                            (if (pack.initialFailure) SettingsRead() else pack).copy(
-                                refreshing = pack.value != null && pack.isStale(nowMillis()),
-                                initialReadStartedAt =
-                                    if (pack.value == null) markContentReadStart(clock) else null,
-                            )
-                        val nextMembers =
-                            if (current.showWorkspaceCredits) {
-                                val members = current.memberCredits
-                                (if (members.initialFailure) SettingsRead() else members).copy(
-                                    refreshing = members.value != null && !membersFreshOnStart,
-                                    initialReadStartedAt =
-                                        if (members.value == null) markContentReadStart(clock)
-                                        else null,
+    private fun refreshUsagePack(dismissedAtStart: Long?) {
+        usagePackRead.start(
+            onStart = {
+                val membersStale = memberCreditsSnapshots.getFresh(Unit) == null
+                mutable.update { current ->
+                    current.copy(
+                        usagePack =
+                            current.usagePack.startingRead(
+                                clock,
+                                current.usagePack.isStale(nowMillis()),
+                                keepFailure = true,
+                            ),
+                        memberCredits =
+                            if (current.showWorkspaceCredits)
+                                current.memberCredits.startingRead(
+                                    clock,
+                                    membersStale,
+                                    keepFailure = true,
                                 )
-                            } else SettingsRead()
-                        current.copy(usagePack = nextPack, memberCredits = nextMembers)
-                    }
-                    val response =
-                        readWithBoundedRetry({
-                            canReadPersisted() &&
-                                usagePackRevision == token &&
-                                visible in creditBalanceDestinations
-                        }) {
-                            service.usagePackCredits()
-                        }
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || usagePackRevision != token) return@launch
-                    val readAt = nowMillis()
-                    cache?.save(
-                        identity,
-                        USAGE_PACK_CACHE_KEY,
-                        UsagePackCredits.serializer(),
-                        ConfirmedSetting(response.personal, readAt),
+                            else SettingsRead(),
                     )
-                    val adminNow = mutable.value.showWorkspaceCredits
-                    val nextMemberCredits: SettingsRead<List<UsagePackMemberCredits>> =
-                        when {
-                            !adminNow -> SettingsRead()
-                            response.memberCredits != null -> {
-                                memberCreditsSnapshots.put(Unit, response.memberCredits)
-                                SettingsRead(response.memberCredits)
-                            }
-                            else -> {
-                                memberCreditsSnapshots.clear()
-                                SettingsRead(value = null, unavailable = true)
-                            }
-                        }
-                    mutable.update { current ->
-                        reconcileRefreshFailure(
-                            current.copy(
-                                usagePack = SettingsRead(response.personal, readAt = readAt),
-                                memberCredits = nextMemberCredits,
-                            ),
-                        )
-                    }
-                    if (!hasVisibleRefreshFailure(mutable.value)) failureReportedForVisit = false
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (usagePackRevision != token) return@launch
-                    onSessionFailure(error)
-                    if (!authorized()) return@launch
-                    val denied = error.isAccessDeniedFailure()
-                    if (denied) {
-                        usagePackRefreshRequested = false
-                        cache?.save(
-                            identity,
-                            USAGE_PACK_CACHE_KEY,
-                            UsagePackCredits.serializer(),
-                            null,
-                        )
-                        memberCreditsSnapshots.clear()
-                    }
-                    mutable.update { current ->
-                        val packValue = current.usagePack.value.takeUnless { denied }
-                        val membersValue =
-                            current.memberCredits.value.takeUnless {
-                                denied || !current.showWorkspaceCredits
-                            }
-                        reconcileRefreshFailure(
-                            current.copy(
-                                usagePack =
-                                    SettingsRead(
-                                        value = packValue,
-                                        unavailable = true,
-                                        readAt =
-                                            current.usagePack.readAt.takeIf { packValue != null },
-                                    ),
-                                memberCredits =
-                                    if (current.showWorkspaceCredits) {
-                                        SettingsRead(value = membersValue, unavailable = true)
-                                    } else SettingsRead(),
-                            ),
-                        )
-                    }
-                    val after = mutable.value
-                    if (!hasVisibleRefreshFailure(after)) failureReportedForVisit = false
-                    if (
-                        (visible == SettingsDestination.CreditBalance &&
-                            after.usagePack.value != null) || memberBalancesContentVisible(after)
-                    ) {
-                        reportRefreshFailure()
-                    }
-                } finally {
-                    if (usagePackRead === currentCoroutineContext()[Job]) {
-                        usagePackRead = null
-                        mutable.update { current ->
-                            val pack = current.usagePack.withoutActiveRead()
-                            val members = current.memberCredits.withoutActiveRead()
-                            if (pack == current.usagePack && members == current.memberCredits) {
-                                current
-                            } else {
-                                current.copy(usagePack = pack, memberCredits = members)
-                            }
-                        }
-                        val rerun =
-                            currentCoroutineContext().isActive &&
-                                usagePackRefreshRequested &&
-                                canReadPersisted() &&
-                                visible in creditBalanceDestinations
-                        usagePackRefreshRequested = false
-                        if (rerun) {
-                            failureReportedForVisit = false
-                            refreshUsagePack()
-                        }
-                    }
                 }
-            }
-        usagePackRead = job
-        job.start()
+            },
+            read = service::usagePackCredits,
+            onSuccess = ::publishUsagePack,
+            onFailure = { denied ->
+                if (denied) {
+                    saveUsagePack(null)
+                    memberCreditsSnapshots.clear()
+                }
+                val current = mutable.value
+                val pack =
+                    current.usagePack.failedRead(denied) { current.balanceNotice(dismissedAtStart) }
+                val members =
+                    if (current.showWorkspaceCredits)
+                        current.memberCredits.failedRead(denied) {
+                            current.memberNotice(dismissedAtStart)
+                        }
+                    else SettingsRead()
+                publishPackReads(pack, members)
+            },
+        )
     }
 
-    private fun refreshWorkspaceCredits(forceRefresh: Boolean = false) {
-        if (!canReadPersisted() || visible != SettingsDestination.CreditBalance) return
-        if (workspaceCreditsRead?.isActive == true) {
-            if (forceRefresh) workspaceCreditsRefreshRequested = true
-            return
+    private fun publishUsagePack(response: UsagePackCreditsResponse) {
+        val readAt = nowMillis()
+        saveUsagePack(ConfirmedSetting(response.personal, readAt))
+        val members = response.memberCredits
+        val memberCredits: SettingsRead<List<UsagePackMemberCredits>> =
+            when {
+                !mutable.value.showWorkspaceCredits -> SettingsRead()
+                members != null -> {
+                    memberCreditsSnapshots.put(Unit, members)
+                    SettingsRead(members)
+                }
+                else -> {
+                    memberCreditsSnapshots.clear()
+                    SettingsRead(unavailable = true)
+                }
+            }
+        publishPackReads(SettingsRead(response.personal, readAt = readAt), memberCredits)
+    }
+
+    private fun publishPackReads(
+        pack: SettingsRead<UsagePackCredits>,
+        members: SettingsRead<List<UsagePackMemberCredits>>,
+    ) {
+        mutable.update {
+            it.copy(
+                usagePack = pack,
+                memberCredits = members,
+                // A missing member projection replaces the whole member page with an inline error.
+                orgMembers =
+                    if (members.value == null) it.orgMembers.clearNotice() else it.orgMembers,
+            )
         }
-        workspaceCreditsRefreshRequested = false
-        val token = ++workspaceCreditsRevision
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    mutable.update { current ->
-                        val before = current.workspaceCredits
+    }
+
+    private fun saveUsagePack(data: ConfirmedSetting<UsagePackCredits>?) {
+        cache?.save(identity, USAGE_PACK_CACHE_KEY, UsagePackCredits.serializer(), data)
+    }
+
+    private fun saveWorkspaceCredits(data: ConfirmedSetting<WorkspaceCreditSummary>?) {
+        cache?.save(
+            identity,
+            WORKSPACE_CREDITS_CACHE_KEY,
+            WorkspaceCreditSummary.serializer(),
+            data,
+        )
+    }
+
+    private fun refreshWorkspaceCredits(dismissedAtStart: Long?) {
+        var accessConfirmed = false
+        workspaceCreditsRead.start(
+            onStart = {
+                mutable.update { current ->
+                    val credits = current.workspaceCredits
+                    current.copy(
+                        workspaceCredits =
+                            credits.startingRead(
+                                clock,
+                                credits.isStale(nowMillis()),
+                                keepFailure = true,
+                            ),
+                    )
+                }
+            },
+            read = {
+                // Only retry the role lookup until it succeeds for this refresh.
+                if (!accessConfirmed) {
+                    if (!confirmWorkspaceCreditAccess(dismissedAtStart)) return@start null
+                    accessConfirmed = true
+                    refreshOrgMembers(dismissedAtStart, skipAdminCheck = true)
+                }
+                service.recoveryBilling()
+            },
+            onSuccess = { billing ->
+                val summary =
+                    WorkspaceCreditSummary(
+                        credits = billing.credits,
+                        creditBreakdown = billing.creditBreakdown,
+                        tier = billing.tier,
+                        autoRecharge = billing.autoRecharge,
+                        creditGrants = billing.creditGrants,
+                    )
+                val readAt = nowMillis()
+                mutable.update {
+                    it.copy(workspaceCredits = SettingsRead(summary, readAt = readAt))
+                }
+                saveWorkspaceCredits(ConfirmedSetting(summary, readAt))
+            },
+            onFailure = { denied ->
+                if (denied) saveWorkspaceCredits(null)
+                val current = mutable.value
+                val failed =
+                    current.workspaceCredits.failedRead(denied) {
+                        current.balanceNotice(dismissedAtStart)
+                    }
+                mutable.update { it.copy(workspaceCredits = failed) }
+            },
+        )
+    }
+
+    private fun refreshOrgMembers(dismissedAtStart: Long?, skipAdminCheck: Boolean) {
+        var accessConfirmed = skipAdminCheck
+        orgMembersRead.start(
+            onStart = {
+                val fresh = orgMembersSnapshots.getFresh(Unit)
+                mutable.update { current ->
+                    if (!current.showWorkspaceCredits) current
+                    else {
+                        val members =
+                            if (fresh != null && current.orgMembers.value == null)
+                                SettingsRead(fresh)
+                            else current.orgMembers
                         current.copy(
-                            workspaceCredits =
-                                (if (before.initialFailure) SettingsRead() else before).copy(
-                                    refreshing =
-                                        before.value != null && before.isStale(nowMillis()),
-                                    initialReadStartedAt =
-                                        if (before.value == null) markContentReadStart(clock)
-                                        else null,
-                                ),
+                            orgMembers =
+                                members.startingRead(clock, fresh == null, keepFailure = true),
                         )
-                    }
-                    var checkAccess: (suspend () -> Boolean)? = {
-                        val admin = confirmWorkspaceCreditAccess()
-                        if (admin && visible == SettingsDestination.CreditBalance) {
-                            refreshOrgMembers(skipAdminCheck = true)
-                        }
-                        admin
-                    }
-                    val summary =
-                        readWithBoundedRetry({
-                            canReadPersisted() &&
-                                workspaceCreditsRevision == token &&
-                                visible == SettingsDestination.CreditBalance
-                        }) {
-                            if (checkAccess?.invoke() == false) return@readWithBoundedRetry null
-                            // A billing retry can reuse the role confirmed for this visible
-                            // refresh.
-                            checkAccess = null
-                            val billing = service.recoveryBilling()
-                            WorkspaceCreditSummary(
-                                credits = billing.credits,
-                                creditBreakdown = billing.creditBreakdown,
-                                tier = billing.tier,
-                                autoRecharge = billing.autoRecharge,
-                                creditGrants = billing.creditGrants,
-                            )
-                        } ?: return@launch
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || workspaceCreditsRevision != token) return@launch
-                    val readAt = nowMillis()
-                    mutable.update {
-                        reconcileRefreshFailure(
-                            it.copy(workspaceCredits = SettingsRead(summary, readAt = readAt)),
-                        )
-                    }
-                    if (!hasVisibleRefreshFailure(mutable.value)) failureReportedForVisit = false
-                    cache?.save(
-                        identity,
-                        WORKSPACE_CREDITS_CACHE_KEY,
-                        WorkspaceCreditSummary.serializer(),
-                        ConfirmedSetting(summary, readAt),
-                    )
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (workspaceCreditsRevision != token) return@launch
-                    onSessionFailure(error)
-                    if (!authorized()) return@launch
-                    val denied = error.isAccessDeniedFailure()
-                    if (denied) {
-                        workspaceCreditsRefreshRequested = false
-                        cache?.save(
-                            identity,
-                            WORKSPACE_CREDITS_CACHE_KEY,
-                            WorkspaceCreditSummary.serializer(),
-                            null,
-                        )
-                    }
-                    mutable.update { current ->
-                        val credits = current.workspaceCredits
-                        val value = credits.value.takeUnless { denied }
-                        reconcileRefreshFailure(
-                            current.copy(
-                                workspaceCredits =
-                                    SettingsRead(
-                                        value = value,
-                                        unavailable = true,
-                                        readAt = credits.readAt.takeIf { value != null },
-                                    ),
-                            ),
-                        )
-                    }
-                    val after = mutable.value
-                    if (!hasVisibleRefreshFailure(after)) failureReportedForVisit = false
-                    if (after.showWorkspaceCredits && after.workspaceCredits.value != null) {
-                        reportRefreshFailure()
-                    }
-                } finally {
-                    if (workspaceCreditsRead === currentCoroutineContext()[Job]) {
-                        workspaceCreditsRead = null
-                        mutable.update { current ->
-                            val credits = current.workspaceCredits.withoutActiveRead()
-                            if (credits == current.workspaceCredits) current
-                            else current.copy(workspaceCredits = credits)
-                        }
-                        val rerun =
-                            currentCoroutineContext().isActive &&
-                                workspaceCreditsRefreshRequested &&
-                                canReadPersisted() &&
-                                visible == SettingsDestination.CreditBalance
-                        workspaceCreditsRefreshRequested = false
-                        if (rerun) {
-                            failureReportedForVisit = false
-                            refreshWorkspaceCredits()
-                        }
                     }
                 }
-            }
-        workspaceCreditsRead = job
-        job.start()
-    }
-
-    private fun refreshOrgMembers(skipAdminCheck: Boolean) {
-        if (!authorized() || visible !in adminMemberDestinations) return
-        if (orgMembersRead?.isActive == true) return
-        val fresh = orgMembersSnapshots.getFresh(Unit)
-        if (
-            fresh != null &&
-                mutable.value.orgMembers.value == null &&
-                mutable.value.showWorkspaceCredits
-        ) {
-            mutable.update { it.copy(orgMembers = SettingsRead(fresh)) }
-        }
-        val token = ++orgMembersRevision
-        val freshOnStart = fresh != null
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    mutable.update { current ->
-                        val before = current.orgMembers
-                        if (!current.showWorkspaceCredits) current
-                        else {
-                            current.copy(
-                                orgMembers =
-                                    (if (before.initialFailure) SettingsRead() else before).copy(
-                                        refreshing = before.value != null && !freshOnStart,
-                                        initialReadStartedAt =
-                                            if (before.value == null) markContentReadStart(clock)
-                                            else null,
-                                    ),
-                            )
-                        }
-                    }
-                    var checkAccess: (suspend () -> Boolean)? =
-                        if (skipAdminCheck) null else ::confirmWorkspaceCreditAccess
-                    val members =
-                        readWithBoundedRetry({
-                            authorized() &&
-                                orgMembersRevision == token &&
-                                visible in adminMemberDestinations
-                        }) {
-                            if (checkAccess?.invoke() == false) return@readWithBoundedRetry null
-                            checkAccess = null
-                            service.orgMembers()
-                        } ?: return@launch
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || orgMembersRevision != token) return@launch
-                    orgMembersSnapshots.put(Unit, members)
-                    mutable.update {
-                        reconcileRefreshFailure(it.copy(orgMembers = SettingsRead(members)))
-                    }
-                    if (!hasVisibleRefreshFailure(mutable.value)) failureReportedForVisit = false
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || orgMembersRevision != token) return@launch
-                    if (error is ApiFailure.Http && error.status == 403) {
-                        revokeAdminAccess()
-                        return@launch
-                    }
-                    onSessionFailure(error)
-                    if (!authorized()) return@launch
-                    val denied = error.isAccessDeniedFailure()
-                    if (denied) orgMembersSnapshots.clear()
-                    mutable.update { current ->
-                        reconcileRefreshFailure(
-                            current.copy(
-                                orgMembers =
-                                    SettingsRead(
-                                        value = current.orgMembers.value.takeUnless { denied },
-                                        unavailable = true,
-                                        refreshing = false,
-                                    ),
-                            ),
-                        )
-                    }
-                    val after = mutable.value
-                    if (!hasVisibleRefreshFailure(after)) failureReportedForVisit = false
-                    if (!denied && memberBalancesContentVisible(after)) {
-                        reportRefreshFailure()
-                    }
-                } finally {
-                    if (orgMembersRead === currentCoroutineContext()[Job]) {
-                        orgMembersRead = null
-                        mutable.update { current ->
-                            val members = current.orgMembers.withoutActiveRead()
-                            if (members == current.orgMembers) current
-                            else current.copy(orgMembers = members)
-                        }
-                    }
+            },
+            read = {
+                if (!accessConfirmed) {
+                    if (!confirmWorkspaceCreditAccess(dismissedAtStart)) return@start null
+                    accessConfirmed = true
                 }
-            }
-        orgMembersRead = job
-        job.start()
+                service.orgMembers()
+            },
+            onSuccess = { members ->
+                orgMembersSnapshots.put(Unit, members)
+                mutable.update { it.copy(orgMembers = SettingsRead(members)) }
+            },
+            onFailure = { denied ->
+                if (denied) orgMembersSnapshots.clear()
+                val current = mutable.value
+                val failed =
+                    current.orgMembers.failedRead(denied) { current.memberNotice(dismissedAtStart) }
+                mutable.update { it.copy(orgMembers = failed) }
+            },
+            onForbidden = ::revokeAdminAccess,
+        )
     }
 
-    private suspend fun confirmWorkspaceCreditAccess(): Boolean {
+    private suspend fun confirmWorkspaceCreditAccess(dismissedAtStart: Long?): Boolean {
         val admin = readWorkspaceAdmin()
         currentCoroutineContext().ensureActive()
         if (!authorized()) return false
@@ -705,80 +512,14 @@ class CreditBalanceSettings(
                 onAdminAccessChanged(true)
                 if (
                     visible in creditBalanceDestinations &&
-                        usagePackRead?.isActive != true &&
+                        !usagePackRead.running &&
                         mutable.value.memberCredits.value == null
                 ) {
-                    refreshUsagePack()
+                    refreshUsagePack(dismissedAtStart)
                 }
             }
         }
         return admin
-    }
-
-    private fun cancelUsagePackRead() {
-        usagePackRefreshRequested = false
-        usagePackRevision++
-        usagePackRead?.cancel()
-        usagePackRead = null
-        mutable.update { current ->
-            val pack = current.usagePack.withoutActiveRead()
-            val members = current.memberCredits.withoutActiveRead()
-            if (pack == current.usagePack && members == current.memberCredits) current
-            else current.copy(usagePack = pack, memberCredits = members)
-        }
-    }
-
-    private fun cancelWorkspaceCreditsRead() {
-        workspaceCreditsRefreshRequested = false
-        workspaceCreditsRevision++
-        workspaceCreditsRead?.cancel()
-        workspaceCreditsRead = null
-        mutable.update { current ->
-            val credits = current.workspaceCredits.withoutActiveRead()
-            if (credits == current.workspaceCredits) current
-            else current.copy(workspaceCredits = credits)
-        }
-    }
-
-    private fun cancelOrgMembersRead() {
-        orgMembersRevision++
-        orgMembersRead?.cancel()
-        orgMembersRead = null
-        mutable.update { current ->
-            val members = current.orgMembers.withoutActiveRead()
-            if (members == current.orgMembers) current else current.copy(orgMembers = members)
-        }
-    }
-
-    private fun hasVisibleRefreshFailure(state: CreditBalanceState): Boolean =
-        when (visible) {
-            SettingsDestination.CreditBalance ->
-                (state.usagePack.value != null && state.usagePack.unavailable) ||
-                    (state.showWorkspaceCredits &&
-                        state.workspaceCredits.value != null &&
-                        state.workspaceCredits.unavailable)
-            SettingsDestination.MemberCreditBalances ->
-                memberBalancesContentVisible(state) &&
-                    (state.memberCredits.unavailable || state.orgMembers.unavailable)
-            else -> false
-        }
-
-    private fun reconcileRefreshFailure(state: CreditBalanceState): CreditBalanceState =
-        if (state.refreshFailure != null && !hasVisibleRefreshFailure(state)) {
-            state.copy(refreshFailure = null)
-        } else state
-
-    private fun memberBalancesContentVisible(
-        state: CreditBalanceState = mutable.value,
-    ): Boolean =
-        visible == SettingsDestination.MemberCreditBalances &&
-            state.orgMembers.value != null &&
-            state.memberCredits.value != null
-
-    private fun reportRefreshFailure() {
-        if (visible !in creditBalanceDestinations || failureReportedForVisit) return
-        failureReportedForVisit = true
-        mutable.update { it.copy(refreshFailure = SettingsRefreshFailure()) }
     }
 
     companion object {

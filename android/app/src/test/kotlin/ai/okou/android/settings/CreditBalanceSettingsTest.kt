@@ -678,6 +678,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 }
                 assertNull(failedMembersPage.memberCredits.value)
                 assertEquals(2, failedMembersPage.orgMembers.value?.size)
+                assertNull(failedMembersPage.orgMembers.refreshFailure)
                 assertNull(failedMembersPage.refreshFailure)
 
                 // Reopening MemberCreditBalances clears memberCredits.unavailable immediately and
@@ -814,6 +815,13 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
             m.awaitCredit { it.usagePack.unavailable && it.workspaceCredits.unavailable }
 
+            // A distinct billing refresh can fail again after the first notice was dismissed.
+            m.creditBalance.dismissRefreshFailure(firstFailure)
+            assertNull(m.credit.refreshFailure)
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val repeated = checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
+            assertNotSame(firstFailure, repeated)
+
             // Subsequent realtime billing recovery clears the stale failure notice.
             fixture.usagePackStatus = 200
             fixture.billingStatus = 200
@@ -830,6 +838,47 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             val secondFailure =
                 checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
             assertNotSame(firstFailure, secondFailure)
+        }
+
+    @Test
+    fun aPartialRecoveryKeepsOneNoticeUntilTheLastVisibleBalanceRecovers() =
+        withSettingsApi { api, fixture ->
+            val releaseBilling = gate()
+            var holdBilling = false
+            val service =
+                api.service.onBilling {
+                    if (holdBilling) releaseBilling.await()
+                    api.service.recoveryBilling()
+                }
+            val m = settings(api, admin = true, service = service)
+            try {
+                m.visible(Dest.CreditBalance)
+                m.awaitCredit { it.usagePack.value != null && it.workspaceCredits.value != null }
+
+                fixture.usagePackStatus = 400
+                fixture.billingStatus = 400
+                m.creditBalance.refreshOnBillingInvalidation()
+                val both = m.awaitCredit {
+                    it.usagePack.unavailable && it.workspaceCredits.unavailable
+                }
+                val notice = checkNotNull(both.refreshFailure)
+                assertSame(notice, both.usagePack.refreshFailure)
+                assertSame(notice, both.workspaceCredits.refreshFailure)
+
+                holdBilling = true
+                fixture.usagePackStatus = 200
+                fixture.billingStatus = 200
+                m.creditBalance.refreshOnBillingInvalidation()
+                val partial = m.awaitCredit { !it.usagePack.unavailable }
+                assertNull(partial.usagePack.refreshFailure)
+                assertSame(notice, partial.refreshFailure)
+
+                releaseBilling.complete(Unit)
+                val recovered = m.awaitCredit { !it.workspaceCredits.unavailable }
+                assertNull(recovered.refreshFailure)
+            } finally {
+                releaseBilling.complete(Unit)
+            }
         }
 
     @Test
@@ -871,6 +920,8 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             val workspaceNotice =
                 checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
             assertNotSame(firstNotice, workspaceNotice)
+            m.creditBalance.dismissRefreshFailure(firstNotice)
+            assertSame(workspaceNotice, m.credit.refreshFailure)
             fixture.billingStatus = 403
             invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
             val workspaceDenied = m.awaitCredit { it.workspaceCredits.initialFailure }

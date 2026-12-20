@@ -405,6 +405,108 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
 internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture() {
     @Test
+    fun lateAdminAndQueuedWorkspaceReadsHonorTheDismissedBalanceNotice() =
+        withSettingsSession { api ->
+            val fixture = SettingsApiFixture(api)
+            val grantAdmin = CompletableDeferred<Boolean>()
+            var roleReads = 0
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val model =
+                settings(
+                    api,
+                    readWorkspaceAdmin = {
+                        if (++roleReads == 1) grantAdmin.await()
+                        else {
+                            fixture.billingStatus = 400
+                            true
+                        }
+                    },
+                    realtimeInvalidations = invalidations,
+                )
+            val balance = model.creditBalance
+            model.visible(Dest.CreditBalance)
+            balance.state.first { it.usagePack.value != null }
+
+            // Only the personal read can run while the first role lookup is pending.
+            fixture.usagePackStatus = 400
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val notice =
+                checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
+            balance.dismissRefreshFailure(notice)
+
+            // Granting access triggers a member pack read. The workspace balance loads, then
+            // the queued billing refresh fails. Neither should repeat the dismissed notice.
+            grantAdmin.complete(true)
+            val late =
+                balance.state.first {
+                    it.memberCredits.initialFailure && it.workspaceCredits.unavailable
+                }
+            assertNotNull(late.usagePack.value)
+            assertNotNull(late.workspaceCredits.value)
+            assertNull(late.refreshFailure)
+        }
+
+    @Test
+    fun aLateBalanceFailureStaysDismissedWhileTheNextBillingRefreshStarts() =
+        withSettingsSession { api ->
+            val fixture = SettingsApiFixture(api)
+            val releaseOldBilling = CompletableDeferred<Unit>()
+            val nextPackStarted = CompletableDeferred<Unit>()
+            val releaseNextRefresh = CompletableDeferred<Unit>()
+            var packReads = 0
+            var billingReads = 0
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun usagePackCredits(): UsagePackCreditsResponse {
+                        if (++packReads == 3) {
+                            nextPackStarted.complete(Unit)
+                            releaseNextRefresh.await()
+                        }
+                        return api.service.usagePackCredits()
+                    }
+
+                    override suspend fun recoveryBilling(): WorkspaceBillingSummary {
+                        when (++billingReads) {
+                            2 -> releaseOldBilling.await()
+                            3 -> releaseNextRefresh.await()
+                        }
+                        return api.service.recoveryBilling()
+                    }
+                }
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val model =
+                settings(
+                    api,
+                    admin = true,
+                    service = service,
+                    realtimeInvalidations = invalidations,
+                )
+            val balance = model.creditBalance
+            model.visible(Dest.CreditBalance)
+            balance.state.first { it.usagePack.value != null && it.workspaceCredits.value != null }
+
+            fixture.usagePackStatus = 400
+            fixture.billingStatus = 400
+            val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
+            invalidations.emit(billing)
+            val first =
+                checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
+            balance.dismissRefreshFailure(first)
+
+            // The personal read can start immediately. The workspace read is still queued
+            // behind the other half of the dismissed refresh.
+            invalidations.emit(billing)
+            nextPackStarted.await()
+            releaseOldBilling.complete(Unit)
+            val late = balance.state.first { it.workspaceCredits.unavailable }
+            assertNull(late.refreshFailure)
+
+            releaseNextRefresh.complete(Unit)
+            val next = balance.state.first { it.refreshFailure != null }
+            assertNotSame(first, next.refreshFailure)
+        }
+
+    @Test
     fun billingRealtimeInvalidationRefreshesActiveCreditsUsagePackAndAccounts() =
         withSettingsSession { api ->
             SettingsApiFixture(api)
