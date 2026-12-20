@@ -393,7 +393,8 @@ in chat before sending.`), and a primary filled `Choose file` button:
 - Verify a saved workflow next to another workflow, an artifact card or a
   text confirmation. Check the card and toolbar gaps, text selection on a
   step, read-only share previews and the reading position when opening and
-  closing Share conversation.
+  closing Share conversation. At the start of a long chat, verify that the
+  first card returns to the same position when the composer reappears.
 - Verify streaming bare URL boundaries, table inline link preservation,
   `Action unavailable` cards (including retired Desktop Shell / Computer Use
   links), and cold-start skeleton placeholders on cached history.

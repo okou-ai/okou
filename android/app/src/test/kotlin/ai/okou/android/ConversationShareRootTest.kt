@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
+import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.conversationShareUrl
 import ai.okou.android.chat.recapEvent
 import ai.okou.android.push.NotificationDestination
@@ -261,6 +262,37 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         tag("conversation_share_choice_${card.id}").assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         text("Workflow saved").assertIsDisplayed()
+    }
+
+    @Test
+    fun closingShareSelectionKeepsTheFirstWorkflowReplyInPlace() {
+        ConversationShareApiFixture(app.fixture)
+        val prompt = RecoveryApiFixture.input(1)
+        val card = recapEvent(2)
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(prompt, card.archiveJson()) +
+                (3L..18L).map { RecoveryApiFixture.input(it) } +
+                listOf(
+                    recapEvent(19, SHARE_ANSWER).archiveJson(),
+                    historyEventWire(
+                        HISTORY_LAST_EVENT,
+                        20,
+                        type = "run.completed",
+                        payload = "null",
+                    ),
+                ),
+        )
+        openConversation()
+        tag("conversation").performScrollToKey(HistoryEvent.decode(prompt).id)
+        val title = text("Morning digest").assertIsDisplayed()
+        val before = title.bounds()
+        startShareSelection()
+        waitExists(hasText("Select all") and isEnabled())
+        tag("conversation_share_choice_${card.id}").assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        awaitText("Keep this draft")
+        assertEquals(before, title.assertIsDisplayed().bounds())
     }
 
     @Test
