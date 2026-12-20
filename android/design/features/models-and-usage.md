@@ -28,8 +28,10 @@ disappears on model change, move focus to the selected model or Back.
 
 Display personal workspace linked subscriptions in **ChatGPT**, **Claude**,
 then **Google AI** order. Show Google AI when adding is enabled or an account
-is already linked. Use the workspace switch observed by Settings or the
-conversation. Direct recovery never waits for or starts a switch read.
+is already linked. When opened from Settings, keep observing its workspace
+switch read and update the open provider picker as soon as eligibility arrives.
+Direct recovery uses the conversation's last known value and never waits for
+or starts a switch read.
 Existing Google AI accounts remain manageable even before eligibility is
 known or when adding is disabled. Keep cold skeletons limited to ChatGPT and Claude.
 Lead each provider heading with a `16dp` monochrome

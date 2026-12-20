@@ -200,6 +200,38 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
+    fun modelAccountPickerReceivesThePendingSettingsSwitchRead() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val previous = app.transport.commandResponse
+        app.settings.enabledFeatureSwitches = listOf("_geminiAntigravity")
+        app.transport.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/feature-switches/enabled" -> {
+                    started.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                    previous(request)
+                }
+                "/api/me/3rd-party-subscriptions" -> jsonResponse("""{"subscriptions":[]}""")
+                else -> previous(request)
+            }
+        }
+        try {
+            openSettings()
+            compose.waitUntil("Settings starts the switch read", 10_000) { started.count == 0L }
+            openSection("Model accounts")
+            awaitClick("Connect account")
+            awaitShown("ChatGPT", "Claude")
+            absent("Google AI")
+            release.countDown()
+            awaitShown("Google AI")
+            assertEquals(1, app.settings.featureSwitchReads.get())
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun connectInBrowserThenDisconnectTheOnlyModelAccount() {
         val linked = AtomicBoolean(false)
         val rejected = AtomicBoolean(false)

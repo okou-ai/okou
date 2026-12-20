@@ -190,6 +190,7 @@ fun WorkspaceSettingsVisibility(
     model: WorkspaceSettingsModel?,
     destination: SettingsDestination?,
     settingsMounted: () -> Boolean = { false },
+    fromSettings: Boolean = false,
 ) {
     if (model == null) return
     val activity = LocalActivity.current
@@ -231,7 +232,7 @@ fun WorkspaceSettingsVisibility(
                 }
             }
         }
-        SideEffect { model.visible(visibleDestination) }
+        SideEffect { model.visible(visibleDestination, fromSettings = fromSettings) }
     } else if (pendingExitReset.value) {
         // Observe mounted Settings scenes only while a deferred exit reset is pending so normal
         // Settings navigation and outside-Settings rendering incur zero extra recompositions.

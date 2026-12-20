@@ -229,8 +229,7 @@ class WorkspaceSettingsModel(
     private var visible: SettingsDestination? = null
     private var conversationVisible = false
 
-    private val settingsDebugObserved: Boolean
-        get() = visible in switchVisibleDestinations
+    private var settingsDebugObserved = false
 
     private val debugObserved: Boolean
         get() = settingsDebugObserved || conversationVisible
@@ -413,9 +412,13 @@ class WorkspaceSettingsModel(
         }
     }
 
-    fun visible(destination: SettingsDestination?) {
-        if (visible == destination) return
+    fun visible(destination: SettingsDestination?, fromSettings: Boolean = false) {
+        val observeSwitches =
+            destination in switchVisibleDestinations ||
+                (destination == SettingsDestination.ModelAccounts && fromSettings)
+        if (visible == destination && settingsDebugObserved == observeSwitches) return
         visible = destination
+        settingsDebugObserved = observeSwitches
         if (destination == null) {
             mutable.update { it.copy(actionFailures = emptyList()) }
         }
