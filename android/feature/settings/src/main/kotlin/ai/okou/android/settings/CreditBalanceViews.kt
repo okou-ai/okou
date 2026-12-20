@@ -1,8 +1,9 @@
 package ai.okou.android.settings
 
 import ai.okou.android.LocalOkouDarkMode
-import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouCategoricalPalette
+import ai.okou.android.OkouMonogramAvatar
+import ai.okou.android.ProvideSystemTimeFormatRevision
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
@@ -13,7 +14,6 @@ import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemTimeFormatRevision
-import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.state.SettingsDestination
@@ -41,7 +41,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -61,9 +59,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,19 +82,6 @@ private data class CreditAdditionRowData(
     val neverExpires: Boolean,
     val overdraftApplied: Long? = null,
 )
-
-@Composable
-private fun ProvideSystemTimeFormatRevision(content: @Composable () -> Unit) {
-    if (LocalSystemTimeFormatRevision.current != null) {
-        content()
-    } else {
-        val timeFormatRevision = rememberSystemTimeFormatRevisionState()
-        CompositionLocalProvider(
-            LocalSystemTimeFormatRevision provides timeFormatRevision,
-            content = content,
-        )
-    }
-}
 
 @Composable
 internal fun CreditBalance(
@@ -534,7 +517,7 @@ private fun MemberCreditBalanceCard(
                     CreditAdditionsSection(
                         additions = additions,
                         showHeading = false,
-                        stackedOverride = stacked,
+                        stacked = stacked,
                     )
                 }
             }
@@ -610,17 +593,23 @@ private fun CreditBreakdownRow(
     val valueStyle =
         typography.bodyMedium.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
 
-    if (stacked) {
-        Column(
-            Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
+    CreditLabelValue(
+        stacked = stacked,
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+    ) { labelModifier, valueModifier, align ->
+        val dotSpacing = if (stacked) 8.dp else 10.dp
+        val indent = 10.dp + dotSpacing
+        Column(labelModifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = if (stacked) Alignment.CenterVertically else Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(dotSpacing),
             ) {
-                Box(Modifier.size(10.dp).background(dotColor, CircleShape))
+                Box(
+                    Modifier.padding(top = if (stacked) 0.dp else 5.dp)
+                        .size(10.dp)
+                        .background(dotColor, CircleShape),
+                )
                 Text(
                     label,
                     modifier = Modifier.weight(1f),
@@ -631,54 +620,19 @@ private fun CreditBreakdownRow(
             if (supporting != null) {
                 Text(
                     supporting,
-                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = indent),
                     style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = colors.onSurfaceVariant,
                 )
             }
-            Text(
-                value,
-                modifier = Modifier.fillMaxWidth().padding(start = 18.dp),
-                style = valueStyle,
-                color = colors.onSurface,
-            )
         }
-    } else {
-        Row(
-            Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                Modifier.weight(1f),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.padding(top = 5.dp).size(10.dp).background(dotColor, CircleShape))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        label,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = typography.bodyMedium,
-                        color = colors.onSurface,
-                    )
-                    if (supporting != null) {
-                        Text(
-                            supporting,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            Text(
-                value,
-                style = valueStyle,
-                color = colors.onSurface,
-                textAlign = TextAlign.End,
-            )
-        }
+        Text(
+            value,
+            modifier = if (stacked) valueModifier.padding(start = indent) else valueModifier,
+            style = valueStyle,
+            color = colors.onSurface,
+            textAlign = align,
+        )
     }
 }
 
@@ -711,40 +665,25 @@ private fun AutoRechargeStatusRow(autoRecharge: WorkspaceAutoRechargeSummary) {
         Modifier.fillMaxWidth().padding(16.dp).semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (stacked) {
+        CreditLabelValue(
+            stacked = stacked,
+            stackedSpacing = 4.dp,
+            verticalAlignment = Alignment.CenterVertically,
+        ) { label, value, align ->
             Text(
                 stringResource(R.string.settings_credit_auto_recharge),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = label,
                 style = typography.bodyMedium,
                 color = colors.onSurface,
             )
             Text(
                 statusText,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = value,
                 style = typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 color = statusColor,
+                textAlign = align,
             )
-        } else {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.settings_credit_auto_recharge),
-                    modifier = Modifier.weight(1f),
-                    style = typography.bodyMedium,
-                    color = colors.onSurface,
-                )
-                Text(
-                    statusText,
-                    style = typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = statusColor,
-                    textAlign = TextAlign.End,
-                )
-            }
         }
         if (supporting != null) {
             Text(
@@ -761,11 +700,10 @@ private fun AutoRechargeStatusRow(autoRecharge: WorkspaceAutoRechargeSummary) {
 private fun CreditAdditionsSection(
     additions: List<CreditAdditionRowData>,
     showHeading: Boolean,
-    stackedOverride: Boolean? = null,
+    stacked: Boolean = settingsDetailsStacked(),
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val stacked = stackedOverride ?: settingsDetailsStacked()
     Column(
         Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -818,80 +756,43 @@ private fun CreditAdditionItemRow(addition: CreditAdditionRowData, stacked: Bool
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        if (stacked) {
+        CreditLabelValue(stacked) { label, value, align ->
             Text(
                 addition.label,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = label,
                 style = typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 color = colors.onSurface,
             )
             Text(
                 addedText,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = value,
                 style =
                     typography.bodyMedium.copy(
                         fontWeight = FontWeight.Medium,
                         fontFeatureSettings = "tnum",
                     ),
                 color = colors.onSurface,
+                textAlign = align,
             )
-            if (metaText != null) {
+        }
+        val metaStyle = typography.bodySmall.copy(fontFeatureSettings = "tnum")
+        CreditLabelValue(stacked) { label, value, align ->
+            if (metaText != null || !stacked) {
                 Text(
-                    metaText,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    metaText.orEmpty(),
+                    modifier = label,
+                    style = metaStyle,
                     color = colors.onSurfaceVariant,
                 )
             }
             Text(
                 leftText,
-                modifier = Modifier.fillMaxWidth(),
-                style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                modifier = value,
+                style = metaStyle,
                 color = colors.onSurfaceVariant,
+                textAlign = align,
             )
-        } else {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Text(
-                    addition.label,
-                    modifier = Modifier.weight(1f),
-                    style = typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onSurface,
-                )
-                Text(
-                    addedText,
-                    style =
-                        typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum",
-                        ),
-                    color = colors.onSurface,
-                    textAlign = TextAlign.End,
-                )
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Text(
-                    metaText.orEmpty(),
-                    modifier = Modifier.weight(1f),
-                    style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.onSurfaceVariant,
-                )
-                Text(
-                    leftText,
-                    style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.End,
-                )
-            }
         }
         val overdraft = addition.overdraftApplied
         if (overdraft != null && overdraft > 0L) {
@@ -917,28 +818,13 @@ internal fun MemberMonogramAvatar(
     val background = remember(memberId, dark) { memberMonogramColor(memberId, dark) }
     val foreground = OkouCategoricalPalette.foregroundColor(dark, colors)
     val initial = remember(displayName, email) { memberMonogramInitial(displayName, email) }
-    val avatarSize = 40.dp
-    val fontSize = with(LocalDensity.current) { (avatarSize * 0.45f).toSp() }
-    Box(
-        modifier =
-            modifier
-                .size(avatarSize)
-                .clip(CircleShape)
-                .background(background)
-                .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = initial,
-            color = foreground,
-            fontSize = fontSize,
-            lineHeight = fontSize,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.sp,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
+    OkouMonogramAvatar(
+        initial = initial,
+        size = 40.dp,
+        contentColor = foreground,
+        containerColor = background,
+        modifier = modifier,
+    )
 }
 
 @Composable

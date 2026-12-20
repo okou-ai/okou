@@ -56,7 +56,7 @@ titles.
 | [Conversation `TopAppBar` title](../features/conversation.md#transcript-and-app-bar) | `18/24sp`, Medium (`500`), `0sp` tracking—keeps dynamic chat titles compact above the model/Project subtitle while other small app bars stay on `titleLarge`. |
 | [Home toolbar update download %](../features/app-updates.md#entry-and-presentation)  | `12sp` Bold (`700`), tabular digits, `0sp` tracking, visual size capped at `16dp` inside the `48dp` slot.                                                |
 | [Workspace avatar monogram](../features/workspace.md#workspace-identity-and-switching) | `SemiBold` (`600`), `0sp` tracking, sized at `44%` of diameter for wide glyphs and `50%` otherwise (`16sp` cap on failed-upload neutral fallback).      |
-| [Custom connector monogram](../features/connectors.md#service-detail-and-accounts)     | `Medium` (`500`), `0sp` tracking, sized at `45%` of circle diameter with a `10dp` floor and matching line height so single-glyph initials stay centered across directory, detail, and card mark sizes. |
+| [Custom connector](../features/connectors.md#service-detail-and-accounts) and [credit member](../features/models-and-usage.md#credit-balance) monograms | `Medium` (`500`), `0sp` tracking, sized at `45%` of circle diameter with a `10dp` floor and matching line height. The decorative initial stays centered at all font scales. The surrounding row announces the name. |
 | [Markdown `<sup>` and `<sub>`](../features/conversation-content.md#markdown-formatting) | `75%` of surrounding text size with raised or lowered baseline.                                                                                          |
 
 ## Spacing, shape, and accessibility

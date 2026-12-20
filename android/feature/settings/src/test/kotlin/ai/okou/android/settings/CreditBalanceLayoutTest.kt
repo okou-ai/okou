@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -66,11 +68,7 @@ class CreditBalanceLayoutTest {
         compose.onNodeWithText("860", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Member balances").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Workspace balance").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Team plan", substring = true).performScrollTo().assertIsDisplayed()
-        compose
-            .onNodeWithText("Monthly plan credits, resets each billing cycle", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
+        assertTeamPlanRow(stacked = false)
         compose.onNodeWithText("Pro plan", substring = true).performScrollTo().assertIsDisplayed()
         compose
             .onNodeWithText("Leftover credits from previous plan", substring = true)
@@ -108,7 +106,7 @@ class CreditBalanceLayoutTest {
         }
 
         compose.onNodeWithText("Alex Chen", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Sam Patel", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("林 明", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("No active usage pack credits").performScrollTo().assertIsDisplayed()
         compose
             .onNodeWithText("Credit additions (1)")
@@ -203,6 +201,7 @@ class CreditBalanceLayoutTest {
 
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
+            assertTeamPlanRow(stacked = true)
             for (text in listOf("Team plan", "Pro plan", "Auto-recharge", "Credit usage")) {
                 val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
                 val count = nodes.fetchSemanticsNodes().size
@@ -243,10 +242,11 @@ class CreditBalanceLayoutTest {
             for (text in
                 listOf(
                     "Alex Chen",
-                    "Sam Patel",
+                    "林 明",
                     "Credit additions (1)",
                     "No active usage pack credits",
                     "A",
+                    "林",
                 )) {
                 val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
                 val count = nodes.fetchSemanticsNodes().size
@@ -259,7 +259,8 @@ class CreditBalanceLayoutTest {
                         assertTrue(it(layouts))
                     }
                     val layout = layouts.single()
-                    if (text == "A") {
+                    if (text == "A" || text == "林") {
+                        compose.onNodeWithText(text).assertDoesNotExist()
                         assertFalse(
                             "Monogram overflowed vertically (dark=$isDark, size=${layout.size})",
                             layout.didOverflowHeight,
@@ -279,6 +280,28 @@ class CreditBalanceLayoutTest {
                     }
                 }
             }
+        }
+    }
+
+    private fun assertTeamPlanRow(stacked: Boolean) {
+        val description = "Monthly plan credits, resets each billing cycle"
+        compose
+            .onNodeWithText("Team plan")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("Team plan", description, "2,000")
+
+        fun bounds(text: String) =
+            compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+        val label = bounds("Team plan")
+        val value = bounds("2,000")
+        if (stacked) {
+            assertTrue(value.top >= bounds(description).bottom)
+            assertEquals(label.left, value.left)
+        } else {
+            assertTrue(value.left >= label.right)
+            assertEquals(label.top, value.top)
         }
     }
 
@@ -399,7 +422,7 @@ class CreditBalanceLayoutTest {
         val members =
             listOf(
                 WorkspaceMemberProfile("user-1", "alex@okou.ai", "Alex", "Chen"),
-                WorkspaceMemberProfile("user-2", "sam@okou.ai", "Sam", "Patel"),
+                WorkspaceMemberProfile("user-2", "lin@okou.ai", "林", "明"),
             )
         return CreditBalanceState(
             usagePack = SettingsRead(pack),

@@ -398,10 +398,10 @@ private fun MyCreditUsageBody(
                                     dates.timestamp(it.toEpochMilliseconds())
                                 }
                             }
-                        CreditUsageThreadRow(
+                        CreditUsageRow(
                             title = displayTitle,
+                            subtitle = timestamp,
                             unavailable = row.threadId == null,
-                            timestamp = timestamp,
                             credits = row.credits,
                             maxCredits = maxCredits,
                             segments = segments,
@@ -524,10 +524,10 @@ private fun TeamCreditUsageBody(
                             remember(member.breakdown) {
                                 buildCreditUsageDisplaySegments(member.breakdown)
                             }
-                        CreditUsageMemberRow(
-                            userId = member.userId,
-                            displayName = displayName,
-                            secondaryEmail = secondaryEmail,
+                        CreditUsageRow(
+                            title = displayName,
+                            subtitle = secondaryEmail,
+                            memberId = member.userId,
                             credits = member.creditsCharged,
                             maxCredits = maxCredits,
                             segments = segments,
@@ -582,271 +582,131 @@ private fun CreditUsageSummaryHeader(
                 color = colors.onSurfaceVariant,
             )
         }
-        if (stacked) {
-            Column(
-                Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CreditUsageKind.entries.forEach { kind ->
-                    Row(
-                        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(
-                            Modifier.size(8.dp)
-                                .background(creditUsageKindColor(kind, dark), CircleShape),
-                        )
-                        Text(
-                            stringResource(kind.labelRes),
-                            modifier = Modifier.weight(1f),
-                            style = typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CreditUsageKind.entries.forEach { kind ->
-                    Row(
-                        Modifier.semantics(mergeDescendants = true) {},
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            Modifier.size(8.dp)
-                                .background(creditUsageKindColor(kind, dark), CircleShape),
-                        )
-                        Text(
-                            stringResource(kind.labelRes),
-                            style = typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CreditUsageThreadRow(
-    title: String,
-    unavailable: Boolean,
-    timestamp: String?,
-    credits: Double,
-    maxCredits: Double,
-    segments: List<CreditUsageDisplaySegment>,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    val stacked = settingsDetailsStacked()
-    val shape = RoundedCornerShape(12.dp)
-    val creditsText = formatBalance(credits)
-
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(min = 72.dp)
-                .clip(shape)
-                .updateFocusOutline(shape, colors.onSurface)
-                .clickable(
-                    interactionSource = null,
-                    indication = settingsRowRipple,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .semantics(mergeDescendants = true) {}
-                .padding(16.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier.size(40.dp)
-                .background(colors.surfaceContainerHigh, RoundedCornerShape(12.dp))
-                .clearAndSetSemantics {},
-            contentAlignment = Alignment.Center,
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_chat_bubble),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = colors.onSurfaceVariant,
-            )
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (stacked) {
-                Text(
-                    title,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = typography.bodyLarge,
-                    color = if (unavailable) colors.onSurfaceVariant else colors.onSurface,
-                )
-                if (timestamp != null) {
-                    Text(
-                        timestamp,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                Text(
-                    creditsText,
-                    modifier = Modifier.fillMaxWidth(),
-                    style =
-                        typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = "tnum",
-                        ),
-                    color = colors.onSurface,
-                )
-            } else {
+            CreditUsageKind.entries.forEach { kind ->
+                val item = if (stacked) Modifier.fillMaxWidth() else Modifier
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top,
+                    item.semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (stacked) 8.dp else 6.dp),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            title,
-                            style = typography.bodyLarge,
-                            color = if (unavailable) colors.onSurfaceVariant else colors.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (timestamp != null) {
-                            Text(
-                                timestamp,
-                                style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Text(
-                        creditsText,
-                        style =
-                            typography.bodyLarge.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontFeatureSettings = "tnum",
-                            ),
-                        color = colors.onSurface,
-                        textAlign = TextAlign.End,
+                    Box(
+                        Modifier.size(8.dp)
+                            .background(creditUsageKindColor(kind, dark), CircleShape),
                     )
-                }
-            }
-            CreditUsageRelativeBar(
-                credits = credits,
-                maxCredits = maxCredits,
-                segments = segments,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CreditUsageMemberRow(
-    userId: String,
-    displayName: String,
-    secondaryEmail: String?,
-    credits: Double,
-    maxCredits: Double,
-    segments: List<CreditUsageDisplaySegment>,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    val stacked = settingsDetailsStacked()
-    val shape = RoundedCornerShape(12.dp)
-    val creditsText = formatBalance(credits)
-
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(min = 72.dp)
-                .clip(shape)
-                .updateFocusOutline(shape, colors.onSurface)
-                .clickable(
-                    interactionSource = null,
-                    indication = settingsRowRipple,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .semantics(mergeDescendants = true) {}
-                .padding(16.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        MemberMonogramAvatar(
-            memberId = userId,
-            displayName = displayName,
-            email = secondaryEmail.orEmpty(),
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (stacked) {
-                Text(
-                    displayName,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = typography.bodyLarge,
-                    color = colors.onSurface,
-                )
-                if (secondaryEmail != null) {
                     Text(
-                        secondaryEmail,
-                        modifier = Modifier.fillMaxWidth(),
+                        stringResource(kind.labelRes),
+                        modifier = if (stacked) Modifier.weight(1f) else Modifier,
                         style = typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditUsageRow(
+    title: String,
+    subtitle: String?,
+    credits: Double,
+    maxCredits: Double,
+    segments: List<CreditUsageDisplaySegment>,
+    onClick: () -> Unit,
+    memberId: String? = null,
+    unavailable: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val stacked = settingsDetailsStacked()
+    val shape = RoundedCornerShape(12.dp)
+    val creditsText = formatBalance(credits)
+
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 72.dp)
+                .clip(shape)
+                .updateFocusOutline(shape, colors.onSurface)
+                .clickable(
+                    interactionSource = null,
+                    indication = settingsRowRipple,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics(mergeDescendants = true) {}
+                .padding(16.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (memberId != null) {
+            MemberMonogramAvatar(
+                memberId = memberId,
+                displayName = title,
+                email = subtitle.orEmpty(),
+            )
+        } else {
+            Box(
+                Modifier.size(40.dp)
+                    .background(colors.surfaceContainerHigh, RoundedCornerShape(12.dp))
+                    .clearAndSetSemantics {},
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_chat_bubble),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.onSurfaceVariant,
+                )
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            CreditLabelValue(stacked, stackedSpacing = 6.dp) { label, value, align ->
+                val textModifier = if (stacked) Modifier.fillMaxWidth() else Modifier
+                Column(
+                    label,
+                    verticalArrangement = Arrangement.spacedBy(if (stacked) 6.dp else 2.dp),
+                ) {
+                    Text(
+                        title,
+                        modifier = textModifier,
+                        style = typography.bodyLarge,
+                        color = if (unavailable) colors.onSurfaceVariant else colors.onSurface,
+                        maxLines = if (stacked) Int.MAX_VALUE else 2,
+                        overflow = if (stacked) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    )
+                    if (subtitle != null) {
+                        val truncateEmail = memberId != null && !stacked
+                        Text(
+                            subtitle,
+                            modifier = textModifier,
+                            style =
+                                if (memberId == null)
+                                    typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                                else typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = if (truncateEmail) 1 else Int.MAX_VALUE,
+                            overflow =
+                                if (truncateEmail) TextOverflow.Ellipsis else TextOverflow.Clip,
+                        )
+                    }
+                }
+                val creditStyle = if (stacked) typography.bodyMedium else typography.bodyLarge
                 Text(
                     creditsText,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = value,
                     style =
-                        typography.bodyMedium.copy(
+                        creditStyle.copy(
                             fontWeight = FontWeight.Medium,
                             fontFeatureSettings = "tnum",
                         ),
                     color = colors.onSurface,
+                    textAlign = align,
                 )
-            } else {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            displayName,
-                            style = typography.bodyLarge,
-                            color = colors.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (secondaryEmail != null) {
-                            Text(
-                                secondaryEmail,
-                                style = typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Text(
-                        creditsText,
-                        style =
-                            typography.bodyLarge.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontFeatureSettings = "tnum",
-                            ),
-                        color = colors.onSurface,
-                        textAlign = TextAlign.End,
-                    )
-                }
             }
             CreditUsageRelativeBar(
                 credits = credits,
@@ -980,40 +840,14 @@ private fun CreditUsageBreakdownSheet(
         detail.segments.forEach { segment ->
             HorizontalDivider(color = colors.outlineVariant)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (stacked) {
-                    Column(
-                        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                Modifier.size(10.dp)
-                                    .background(
-                                        creditUsageKindColor(segment.kind, dark),
-                                        CircleShape,
-                                    ),
-                            )
-                            Text(
-                                stringResource(segment.kind.labelRes),
-                                modifier = Modifier.weight(1f),
-                                style = typography.titleSmall,
-                                color = colors.onSurface,
-                            )
-                        }
-                        Text(
-                            formatBalance(segment.credits),
-                            modifier = Modifier.fillMaxWidth().padding(start = 18.dp),
-                            style = typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                            color = colors.onSurface,
-                        )
-                    }
-                } else {
+                CreditLabelValue(
+                    stacked = stacked,
+                    modifier = Modifier.semantics(mergeDescendants = true) {},
+                    inlineSpacing = 8.dp,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { label, value, align ->
                     Row(
-                        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                        label,
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -1027,16 +861,14 @@ private fun CreditUsageBreakdownSheet(
                             style = typography.titleSmall,
                             color = colors.onSurface,
                         )
-                        Text(
-                            formatBalance(segment.credits),
-                            style =
-                                typography.titleSmall.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            color = colors.onSurface,
-                            textAlign = TextAlign.End,
-                        )
                     }
+                    Text(
+                        formatBalance(segment.credits),
+                        modifier = if (stacked) value.padding(start = 18.dp) else value,
+                        style = typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurface,
+                        textAlign = align,
+                    )
                 }
                 segment.rows.forEach { row ->
                     SettingsDetailRow(

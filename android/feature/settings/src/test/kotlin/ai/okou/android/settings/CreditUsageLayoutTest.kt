@@ -15,9 +15,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -291,6 +293,10 @@ class CreditUsageLayoutTest {
         val maxAvatarPx = (40f * compose.activity.resources.displayMetrics.density).toInt()
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
+            compose
+                .onNodeWithText("Alex Chen")
+                .assertHasClickAction()
+                .assertTextEquals("Alex Chen", "alex@okou.ai", "120.5")
             for (text in listOf("Total credits", "Alex Chen", "alex@okou.ai", "A")) {
                 val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
                 val count = nodes.fetchSemanticsNodes().size
