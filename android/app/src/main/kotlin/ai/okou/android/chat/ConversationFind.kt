@@ -548,6 +548,7 @@ private fun HistoryMessage.findText(
     actionContext: ConversationActionContext? = null,
     timeFormat: MarkdownTimeFormat? = null,
 ): FindText {
+    if (isWorkflowRecap) return FindText(normalizeFindText(blocks.single().text), emptyList())
     val buffer = StringBuilder()
     val passages = buildList {
         if (role == HistoryRole.Assistant) {

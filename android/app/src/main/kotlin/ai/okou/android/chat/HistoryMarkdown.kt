@@ -170,9 +170,6 @@ private fun conversationParseHooks(actionContext: ConversationActionContext?): M
     )
 }
 
-internal val MessageArtifactCardSpacing = MarkdownCardSpacing
-internal val HistoryMarkdownBlockSpacing = MarkdownBlockSpacing
-
 internal fun imageFocusReply(focusKey: String?): String? =
     focusKey?.takeIf { it.startsWith("image/") }?.substringAfter('/')?.substringBefore('/')
 
@@ -186,7 +183,7 @@ internal fun ChatArtifactActions.withReplyCardFocus(
 ): ChatArtifactActions {
     val focus = restoreKey ?: return this
     val reply = imageFocusReply(focus) ?: return this
-    if ("/card/" !in focus || entry.earlier.none { it.id == reply }) return this
+    if ("/card/" !in focus || entry.work.none { it.id == reply }) return this
     // A newer reply moved the card out of the body. Keep its artifact identity.
     return copy(restoreKey = turnCardFocusKey(entry.key, focus.substringAfterLast('/')))
 }
@@ -234,7 +231,12 @@ internal class ReplyMarkdown(
                 htmlPreview = actionContext?.htmlPreviewEnabled == true,
             )
     }
-    val footer = earlier.afterLatestReply(parsed)
+    private val recap = blocks.singleOrNull()?.kind == HistoryBlockKind.WorkflowRecap
+    val startsWithCard =
+        recap || parsed.firstOrNull()?.firstOrNull()?.startsWithVisibleCard(artifactCards) == true
+    val footer =
+        if (recap) ReplyArtifactGroup(earlier, followsCard = true)
+        else earlier.afterLatestReply(parsed)
 
     fun previewPages(
         messageId: String,

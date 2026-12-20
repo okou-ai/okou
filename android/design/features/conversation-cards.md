@@ -28,8 +28,7 @@ prose punctuation without stripping signature characters.
   and valid action links inline (invalid actions render as plain text). Outside
   tables, render malformed, retired, cross-chat, or cross-member action URLs as
   a read-only `Action unavailable` card using the shared action-card container,
-  omitting empty wrapper punctuation/quote borders around standalone cards
-  (`12dp` text-to-card gap, `8dp` between cards).
+  omitting empty wrapper punctuation/quote borders around standalone cards.
 - **Artifacts in replies:** Keep artifact cards in reading order (including
   previewable inline links inside tables in the
   [reply preview sequence](artifacts-and-viewers.md#continuous-browsing)).
@@ -37,6 +36,10 @@ prose punctuation without stripping signature characters.
   latest reply already shows the same artifact.
 
 ## Conversation resource cards
+
+Within one reply, leave `8dp` between adjacent cards and `12dp` between a
+card and text. Use the same spacing across saved workflow cards, Markdown
+content and artifact cards retained from collapsed work.
 
 Artifact, mail draft, and Cloud Browser preview cards share one container:
 `Surface`, `16dp` corners, `1dp` `OutlineVariant` border, `0dp` elevation,
@@ -54,6 +57,42 @@ frame), single clickable target with ripple and `2dp` focus outline.
 - **Cold-start cached history:** Reserve valid standalone mail and Cloud
   Browser card slots with the `250ms` static skeleton (no open action) until
   workspace access settles.
+
+### Workflow recaps
+
+Show saved workflows and the final confirmation together under one reply
+header, after the expandable work history. Keep the cards visible when
+history is collapsed. Within one run, a later save of the same workflow
+replaces its previous recap, including across follow-up prompts. Keep other
+workflows, unidentified recaps and earlier runs intact.
+
+- Use the resource card surface. Only the header opens the workflow, using
+  the same detail and Back behavior as a workflow trigger. Back restores
+  the reading position. Restore focus to the header only for keyboard or
+  D-pad navigation. Show a workflow symbol, the saved title and, when
+  different, the short name in monospace.
+  Omit the chevron and action when the workflow is unavailable or unidentified
+  and in share selection and review.
+- Apply [reply action spacing](conversation.md#reply-actions) to the last
+  visible block. A recap counts as a framed card. When a user selects text
+  inside a card, [Quote and Fork](conversation.md#selection-quote-and-fork)
+  target that saved message. Keep the selection or keyboard focus on the
+  same card when another card or a confirmation arrives, including when
+  a new save replaces the first card in the reply. If a user taps
+  an attachment as it moves below the reply, open the preview at the
+  tapped item in the original gallery.
+- Show each connector once in a wrapping row of chips. Follow with numbered
+  steps, their connector badges and optional descriptions. Separate distinct
+  outputs with a divider and show each with a check mark. Wrap long labels and
+  descriptions at narrow widths and large font sizes.
+- Find and Copy use readable saved text, including steps and outputs. Keep
+  diagrams and internal identifiers out of that text. Copy reply includes
+  the cards and confirmation in order. Share reply includes these results
+  with their prompt. In Share conversation, each card and the confirmation
+  can be selected separately. Keep the current reply in view as it splits
+  into choices and restore the reading position on exit. A follow-up can
+  still be running while an earlier answer is shared. User examples and
+  incomplete or invalid summaries keep their ordinary message formatting.
 
 ## Conversation action cards
 
@@ -351,6 +390,11 @@ in chat before sending.`), and a primary filled `Choose file` button:
 
 ## Verification
 
+- Verify a saved workflow next to another workflow, an artifact card or a
+  text confirmation. Check the card and toolbar gaps, text selection on a
+  step, read-only share previews and the reading position when opening and
+  closing Share conversation. At the start of a long chat, verify that the
+  first card returns to the same position when the composer reappears.
 - Verify streaming bare URL boundaries, table inline link preservation,
   `Action unavailable` cards (including retired Desktop Shell / Computer Use
   links), and cold-start skeleton placeholders on cached history.

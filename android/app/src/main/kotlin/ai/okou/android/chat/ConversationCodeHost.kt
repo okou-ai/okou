@@ -132,10 +132,8 @@ private fun ConversationFullCode(
         remember(messages, target, missing) {
             messages
                 .firstNotNullOfOrNull { row ->
-                    when {
-                        row.message.id == target.messageId -> row.message
-                        else -> row.earlier.firstOrNull { it.id == target.messageId }
-                    }
+                    row.results.firstOrNull { it.id == target.messageId }
+                        ?: row.work.firstOrNull { it.id == target.messageId }
                 }
                 ?.blocks
                 ?.getOrNull(target.bodyIndex)

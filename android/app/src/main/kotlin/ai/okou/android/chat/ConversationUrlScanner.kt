@@ -147,7 +147,7 @@ private fun chatActionIdMatches(claimedId: String?, authoritativeId: String): Bo
         isStrictUuid(authoritativeId) &&
         claimedId!!.lowercase(Locale.ROOT) == authoritativeId.lowercase(Locale.ROOT)
 
-private fun isValidConnectorSlug(value: String?): Boolean =
+internal fun isValidConnectorSlug(value: String?): Boolean =
     value != null &&
         value.length in 1..MaxConnectorSlugLength &&
         connectorSlugPattern.matches(value)

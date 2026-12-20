@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 
 private const val TriggerFocusPrefix = "trigger_source_"
 
+internal fun triggerFocusKey(messageId: String) = TriggerFocusPrefix + messageId
+
 internal fun triggerFocusMessage(key: String?): String? =
     key?.takeIf { it.startsWith(TriggerFocusPrefix) }?.removePrefix(TriggerFocusPrefix)
 
@@ -56,7 +58,7 @@ internal fun ConversationTriggerSource(
     origin: HistoryTriggerOrigin,
     links: ConversationLinkActions?,
 ) {
-    val key = TriggerFocusPrefix + messageId
+    val key = triggerFocusKey(messageId)
     val candidate = remember(origin) { origin.destination() }
     val destination = candidate?.takeIf {
         links != null && links.canOpen(it) && links.canOpenTrigger(it)

@@ -426,10 +426,8 @@ internal fun ConversationRoute(
                         !readingTarget.isRun -> readingTarget.id
                         else ->
                             content
-                                .asSequence()
-                                .flatMap { (it.earlier + it.message).asSequence() }
-                                .firstOrNull { it.runId == readingTarget.id }
-                                ?.id
+                                .firstOrNull { it.message.runId == readingTarget.id }
+                                ?.firstMessageId
                     }
                 }
             key(model, threadId) {
@@ -567,7 +565,8 @@ internal fun ConversationRoute(
                     remember(restoredAnchor, timeline) {
                         restoredAnchor?.let { anchor ->
                             timeline.indexOfFirst {
-                                it is ConversationMessage && it.includes(anchor.eventId)
+                                it is ConversationMessage &&
+                                    (it.key == anchor.eventId || it.includes(anchor.eventId))
                             }
                         } ?: -1
                     }
@@ -1000,16 +999,18 @@ internal fun ConversationRoute(
                 val sourceFocus = artifactActions?.restoreKey ?: restoringLink
                 val imageReply = imageFocusReply(sourceFocus)
                 val attachmentMessage = attachmentFocusMessage(sourceFocus)
+                val artifactTurn = artifactCardFocusTurn(sourceFocus)
                 val returnMessage =
                     imageReply
                         ?: attachmentMessage
-                        ?: artifactCardFocusTurn(sourceFocus)
+                        ?: artifactTurn
                         ?: triggerFocusMessage(restoringLink)
                         ?: markdownLinkFocusReply(restoringLink)
                 if (destinationResumed && returnMessage != null && readingReady) {
                     LaunchedEffect(sourceFocus, visibleTimeline) {
                         val index = visibleTimeline.indexOfFirst {
-                            it is ConversationMessage && it.includes(returnMessage)
+                            it is ConversationMessage &&
+                                (it.key == artifactTurn || it.includes(returnMessage))
                         }
                         val keyboardMode = inputMode.inputMode == InputMode.Keyboard
                         if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
@@ -1838,7 +1839,13 @@ private fun LazyListState.restoreSharePosition(
     position: ConversationSharePosition,
     source: List<ConversationTimelineRow>? = null,
 ) {
-    val index = rows.indexOfFirst { it.key == position.key }
+    // A grouped reply can split into several choices. The reverse list anchors its bottom edge.
+    val anchorKeys = buildSet {
+        add(position.key)
+        val anchor = source?.firstOrNull { it.key == position.key }
+        if (anchor is ConversationMessage) anchor.results.mapTo(this) { it.id }
+    }
+    val index = rows.indexOfFirst { it.key in anchorKeys }
     if (index >= 0) {
         requestScrollToItem(index + 1, position.offset)
         return

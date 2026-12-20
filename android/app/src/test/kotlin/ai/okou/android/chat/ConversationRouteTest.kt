@@ -228,7 +228,9 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                     ConversationMessageRow(message)
                     ConversationReplyActions(
                         actions =
-                            ResolvedTurnActions(copyReply = message.turnActions?.reply?.message),
+                            ResolvedTurnActions(
+                                copyReply = message.turnActions?.reply?.results.orEmpty(),
+                            ),
                     )
                 }
             }

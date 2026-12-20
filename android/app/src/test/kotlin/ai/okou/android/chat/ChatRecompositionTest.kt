@@ -123,8 +123,9 @@ internal class ChatRecompositionTest {
     }
 
     @Test
-    fun retainedTextUpdatesTheFeedbackActionsUntilHistoryReplacesIt() {
+    fun retainedTextUpdatesTheReplyAndFeedbackActionsWithoutLosingTheSavedCard() {
         val prompt = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, text("Question"))
+        val card = recapHistory(recapEvent(1)).messages.single()
         val live =
             HistoryMessage(
                 "reply",
@@ -137,7 +138,7 @@ internal class ChatRecompositionTest {
         val history =
             mutableStateOf(
                 HistoryTranscript(
-                    listOf(prompt),
+                    listOf(prompt, card),
                     HistoryExecution.Running,
                     workSteps = 0,
                     activeRunId = HISTORY_RUN,
@@ -160,7 +161,7 @@ internal class ChatRecompositionTest {
             compose.runOnIdle {
                 history.value =
                     HistoryTranscript(
-                        listOf(prompt, feedback),
+                        listOf(prompt, card, feedback),
                         if (status == "run.failed") HistoryExecution.Failed
                         else HistoryExecution.Cancelled,
                         workSteps = 0,
@@ -180,14 +181,16 @@ internal class ChatRecompositionTest {
                     ),
                     shown,
                 )
-                assertEquals(updated, shown.messages.last().turnActions?.reply?.message)
+                val expected = listOf(card, updated)
+                assertEquals(expected, shown.messages[1].results)
+                assertEquals(expected, shown.messages.last().turnActions?.reply?.results)
             }
         }
         val saved = live.copy(streaming = false, blocks = text("Saved reply"), sourceSeqId = 2)
         compose.runOnIdle {
             history.value =
                 history.value.copy(
-                    messages = listOf(prompt, saved, history.value.messages.last()),
+                    messages = listOf(prompt, card, saved, history.value.messages.last()),
                     persistedIds = setOf(saved.id),
                 )
         }

@@ -579,8 +579,8 @@ class ConversationTurnFeedbackTest {
             compose.runOnIdle {
                 entry.value =
                     ConversationMessage(
-                        reply,
-                        earlier.take(steps),
+                        listOf(reply),
+                        work = earlier.take(steps),
                         summary = ReplySummary(phase, 0L.takeIf { duration != null }, duration),
                     )
             }
