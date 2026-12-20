@@ -4,6 +4,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.textLayoutResult
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -74,6 +76,35 @@ class WorkflowRecapCardTest {
         share.value = true
         header.assertHasNoClickAction()
         compose.onNodeWithText("Notify").assertIsDisplayed()
+    }
+
+    @Test
+    fun replyActionsUseTheGapForTheLastVisibleBlock() {
+        val card = recapEvent(1)
+        fun reply(vararg events: HistoryEvent) =
+            conversationTurns(recapHistory(*events).messages, emptySet()).messages.single()
+        val row = mutableStateOf(reply(card))
+        compose.setContent {
+            OkouTheme {
+                Column {
+                    Box(Modifier.spaceAfterFinalFrame()) { ConversationMessageRow(row.value) }
+                    ConversationReplyActions(
+                        ResolvedTurnActions(copyReply = listOf(row.value.message)),
+                    )
+                }
+            }
+        }
+        fun gap() =
+            compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot().top -
+                compose
+                    .onNodeWithTag("message_${row.value.message.id}")
+                    .getUnclippedBoundsInRoot()
+                    .bottom
+
+        assertEquals(8.dp, gap())
+        row.value = reply(card, recapEvent(2, "Saved"))
+        compose.onNodeWithText("Saved").assertIsDisplayed()
+        assertEquals(4.dp, gap())
     }
 
     @Test

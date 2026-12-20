@@ -509,6 +509,38 @@ internal class ComposerFeedbackUiTest {
     }
 
     @Test
+    fun selectingASavedWorkflowStepTargetsTheCardEvenAfterAConfirmation() {
+        val history = recapHistory(recapEvent(1), recapEvent(2, "Saved"))
+        val row = conversationTurns(history.messages, emptySet()).messages.single()
+        var quoted: ComposerFeedbackSelection? = null
+        var forked: HistoryMessage? = null
+        val provider = renderWithContextMenu {
+            ConversationMessageRow(
+                row,
+                onQuoteSelection = {
+                    quoted = it
+                    true
+                },
+                onForkSelection = { message, _ ->
+                    forked = message
+                    true
+                },
+            )
+        }
+        val items = longClickMenu(provider, "Notify")
+        val quote = items.single { it.key == ConversationTextContextMenuKeys.Quote }
+        invokeMenuItem(provider, quote)
+        assertEquals("Notify", quoted?.quote)
+        assertEquals("save-1", quoted?.eventId)
+        val fork =
+            longClickMenu(provider, "Notify").single {
+                it.key == ConversationTextContextMenuKeys.Fork
+            }
+        invokeMenuItem(provider, fork)
+        assertEquals("save-1", forked?.id)
+    }
+
+    @Test
     fun streamingAndErrorAssistantRepliesDoNotInjectQuoteOrFork() {
         registerProcessTextActivity(
             packageName = "com.example.translate",

@@ -49,7 +49,7 @@ internal fun WorkflowRecapCard(
         }
     }
     ConversationResourceCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().conversationFrame(),
         contentModifier = Modifier.focusRequester(focus),
         onClick = open,
     ) { header ->

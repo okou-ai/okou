@@ -237,6 +237,8 @@ internal fun ConversationMessageRow(
                                 modifier = Modifier.testTag("message_${recap.id}"),
                                 findHighlight = findHighlight?.takeIf { it.messageId == recap.id },
                                 links = links,
+                                onQuoteSelection = onQuoteSelection,
+                                onForkSelection = onForkSelection,
                             )
                             Spacer(Modifier.height(12.dp))
                         }

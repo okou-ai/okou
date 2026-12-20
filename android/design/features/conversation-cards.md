@@ -68,6 +68,10 @@ workflows, unidentified recaps and earlier runs intact.
   symbol, the saved title and, when different, the short name in monospace.
   Omit the chevron and action when the workflow is unavailable or unidentified
   and in share selection and review.
+- Apply [reply action spacing](conversation.md#reply-actions) to the last
+  visible block. A recap counts as a framed card. When a user selects text
+  inside a card, [Quote and Fork](conversation.md#selection-quote-and-fork)
+  target that saved message even if a confirmation follows it.
 - Show each connector once in a wrapping row of chips. Follow with numbered
   steps, their connector badges and optional descriptions. Separate distinct
   outputs with a divider and show each with a check mark. Wrap long labels and
@@ -376,6 +380,8 @@ in chat before sending.`), and a primary filled `Choose file` button:
 
 ## Verification
 
+- Verify a saved workflow with and without a following confirmation. Check
+  the toolbar gap, text selection on a step, and read-only share previews.
 - Verify streaming bare URL boundaries, table inline link preservation,
   `Action unavailable` cards (including retired Desktop Shell / Computer Use
   links), and cold-start skeleton placeholders on cached history.
