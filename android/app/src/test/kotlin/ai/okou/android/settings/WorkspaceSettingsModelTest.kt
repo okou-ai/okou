@@ -862,12 +862,12 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertTrue(loaded.showMemberCreditBalances)
             assertEquals(1, fixture.orgMembersReads.get())
 
-            // Re-entering MemberCreditBalances within 10 minutes keeps cached members without
-            // blanking and resets per-visit credit refresh notices.
+            // Leaving to Overview keeps displayed members intact for exit transitions, and
+            // re-entering within 10 minutes restores fresh members without blanking.
             fixture.usagePackStatus = 400
             fixture.orgMembersStatus = 400
             m.visible(Dest.Overview)
-            assertNull(m.ui.orgMembers.value)
+            assertEquals(2, m.ui.orgMembers.value?.size)
             m.visible(Dest.CreditBalance)
             assertEquals(2, m.ui.orgMembers.value?.size)
             val balanceFailure =
@@ -879,15 +879,27 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             val memberFailure = m.await {
                 it.creditRefreshFailure != null && it.creditRefreshFailure !== balanceFailure
             }
-            assertNotNull(memberFailure.creditRefreshFailure)
+            val memberNotice = memberFailure.creditRefreshFailure
+            assertNotNull(memberNotice)
             assertEquals(2, m.ui.orgMembers.value?.size)
 
-            // Re-entering after the 10-minute memory cache expires treats orgMembers as a cold
-            // first read rather than keeping the expired member list.
-            m.leaveSettings()
-            assertNull(m.ui.orgMembers.value)
+            // Pausing while staying on MemberCreditBalances past 10 minutes keeps already-shown
+            // members on screen instead of blanking on resume.
+            m.visible(null)
             nowMonotonic += 660_000L
             m.visible(Dest.MemberCreditBalances)
+            assertEquals(2, m.ui.orgMembers.value?.size)
+            val resumedFailure = m.await {
+                it.creditRefreshFailure != null && it.creditRefreshFailure !== memberNotice
+            }
+            assertEquals(2, resumedFailure.orgMembers.value?.size)
+
+            // Leaving settings and re-entering after the 10-minute memory cache expires treats
+            // orgMembers as a cold first read rather than keeping the expired member list.
+            m.leaveSettings()
+            assertEquals(2, m.ui.orgMembers.value?.size)
+            m.visible(Dest.MemberCreditBalances)
+            assertNull(m.ui.orgMembers.value)
             val expiredFailure = m.await { it.orgMembers.initialFailure }
             assertNull(expiredFailure.orgMembers.value)
             assertFalse(expiredFailure.showMemberCreditBalances)

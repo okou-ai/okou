@@ -360,6 +360,7 @@ class WorkspaceSettingsModel(
     private var workspaceCreditsRefreshRequested = false
     private var orgMembersRead: Job? = null
     private var orgMembersRevision = 0L
+    private var inAdminMemberDestinations = false
     private var conversationOptionsRead: Job? = null
     private var settingsDebugRefreshedForVisit = false
     private var conversationDebugRefreshedForVisit = false
@@ -456,23 +457,25 @@ class WorkspaceSettingsModel(
             workspaceCreditsRead?.cancel()
         }
         if (destination !in adminMemberDestinations) {
+            if (destination != null) inAdminMemberDestinations = false
             orgMembersRevision++
             orgMembersRead?.cancel()
             orgMembersRead = null
             mutable.update {
-                if (destination != null) {
-                    if (it.orgMembers == SettingsRead<List<WorkspaceMemberProfile>>()) it
-                    else it.copy(orgMembers = SettingsRead())
-                } else if (it.orgMembers.refreshing || it.orgMembers.initialReadStartedAt != null) {
+                if (it.orgMembers.refreshing || it.orgMembers.initialReadStartedAt != null) {
                     it.copy(
                         orgMembers =
                             it.orgMembers.copy(refreshing = false, initialReadStartedAt = null),
                     )
                 } else it
             }
-        } else if (mutable.value.orgMembers.value == null && mutable.value.showWorkspaceCredits) {
-            orgMembersSnapshots.getFresh(Unit)?.let { fresh ->
-                mutable.update { it.copy(orgMembers = SettingsRead(fresh)) }
+        } else if (!inAdminMemberDestinations) {
+            inAdminMemberDestinations = true
+            val fresh =
+                if (mutable.value.showWorkspaceCredits) orgMembersSnapshots.getFresh(Unit) else null
+            mutable.update {
+                val next = if (fresh != null) SettingsRead(fresh) else SettingsRead()
+                if (it.orgMembers == next) it else it.copy(orgMembers = next)
             }
         }
         if (
@@ -544,14 +547,8 @@ class WorkspaceSettingsModel(
     }
 
     fun leaveSettings() {
+        inAdminMemberDestinations = false
         visible(null)
-        orgMembersRevision++
-        orgMembersRead?.cancel()
-        orgMembersRead = null
-        mutable.update {
-            if (it.orgMembers == SettingsRead<List<WorkspaceMemberProfile>>()) it
-            else it.copy(orgMembers = SettingsRead())
-        }
     }
 
     fun showConversation(visible: Boolean) {
@@ -1371,6 +1368,7 @@ class WorkspaceSettingsModel(
         workspaceCreditsRefreshRequested = false
         settingsDebugRefreshedForVisit = false
         conversationDebugRefreshedForVisit = false
+        inAdminMemberDestinations = false
         orgMembersRevision++
         orgMembersSnapshots.clear()
         val retiringRestore = restore
