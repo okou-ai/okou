@@ -107,9 +107,11 @@ import Testing
   func devices(_ control: String, _ forward: String) throws -> [ChatRemoteDevice] {
     let json = """
       [{"id":"\(first)","displayName":"Build","connections":[],"accessDurations":["1h"],
-        "services":[{"service":"exec","action":"\(control)"}]},
+        "accessAllowed":\(control == "allow"),"accessExpiresAt":null,
+        "services":[{"service":"exec","action":"\(control)","expiresAt":null}]},
        {"id":"\(second)","displayName":"Preview","connections":[],"accessDurations":["1h","14d","30d"],
-        "services":[{"service":"forward","action":"\(forward)"}]}]
+        "accessAllowed":\(forward == "allow"),"accessExpiresAt":null,
+        "services":[{"service":"forward","action":"\(forward)","expiresAt":null}]}]
       """
     return try JSONDecoder().decode([ChatRemoteDevice].self, from: Data(json.utf8))
   }
