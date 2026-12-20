@@ -2,7 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.artifacts.ArtifactsTestApplication
 import android.app.Activity
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -36,7 +36,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w400dp-h800dp",
+    application = ArtifactsTestApplication::class,
+)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ConversationMermaidViewerTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()

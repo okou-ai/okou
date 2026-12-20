@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_code_generic">Código</string>
+    <string name="conversation_mermaid_show_source">Mostrar código-fonte</string>
+    <string name="conversation_mermaid_hide_source">Ocultar código-fonte</string>
+    <string name="conversation_mermaid_unavailable">Não foi possível exibir este diagrama</string>
+    <string name="conversation_mermaid_diagram">Diagrama Mermaid</string>
+    <string name="conversation_mermaid_open">Abrir diagrama Mermaid</string>
+    <plurals name="conversation_code_lines">
+        <item quantity="one">Exibindo %1$d de %2$d linha</item>
+        <item quantity="many">Exibindo %1$d de %2$d de linhas</item>
+        <item quantity="other">Exibindo %1$d de %2$d linhas</item>
+    </plurals>
+    <string name="conversation_code_view">Ver o código completo</string>
+    <string name="conversation_code_full">Código completo</string>
+    <string name="conversation_code_loading">Carregando código…</string>
+    <string name="conversation_code_expand">Expandir a visualização do código</string>
+    <string name="conversation_code_collapse">Recolher a visualização do código</string>
+</resources>

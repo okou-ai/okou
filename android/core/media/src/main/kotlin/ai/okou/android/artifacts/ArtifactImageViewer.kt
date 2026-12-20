@@ -457,7 +457,8 @@ fun ImageViewerToolbar(
                 Spacer(Modifier.width(48.dp))
             } else {
                 ImageViewerButton(
-                    if (expanded) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
+                    if (expanded) UiR.drawable.okou_ic_fullscreen_exit
+                    else UiR.drawable.okou_ic_fullscreen,
                     when {
                         imageActions && expanded -> R.string.artifact_image_collapse
                         imageActions -> R.string.artifact_image_expand

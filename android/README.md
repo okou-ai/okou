@@ -548,7 +548,7 @@ for shared media viewer restoration metadata (`rememberArtifactBrowserFocusRetur
 `rememberArtifactImageViewerState`, `rememberArtifactWebScroll`),
 `core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt`
 for shared UI controls (`rememberSettingsFlag`, `rememberSettingsChoiceFocus`,
-`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
+`rememberMermaidSourceExpansion`, `rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
 `feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt` for artifacts
 catalog and preview metadata (`ArtifactCatalogOpening`, `ArtifactPageState`,
 `rememberArtifactPageState`, `rememberArtifactPageHolder`, `ArtifactPreviewPageHistory`,
@@ -604,13 +604,16 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
   `artifact_share_paths.xml`) live in `core/media/src/main/res/` under namespace
   `ai.okou.android.core.media`. Other modules reference them via
   `import ai.okou.android.core.media.R as MediaR`.
+- Shared Markdown/code/Mermaid viewer resources live in `core/markdown/src/main/res/` under
+  namespace `ai.okou.android.core.markdown`. Other modules reference them via
+  `import ai.okou.android.core.markdown.R as MarkdownR`.
 - Notification tray resources (status-bar icon, accent color, and localized notification channel
   strings) live in `core/push/src/main/res/` under namespace `ai.okou.android.core.push`.
 - Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the owning
   `:feature:*` module such as `:feature:artifacts`, `:feature:banking`, `:feature:browser`, `:feature:connectors`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, and
   `:feature:workflows`), with zero duplicate
   resource names across modules.
-- Every translatable string in `:core:media`, `:core:push`, `:core:ui`, `:feature:artifacts`,
+- Every translatable string in `:core:markdown`, `:core:media`, `:core:push`, `:core:ui`, `:feature:artifacts`,
   `:feature:banking`, `:feature:browser`, `:feature:connectors`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:workflows`, `:app`, and future `:feature:*`
   modules
   must be provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,

@@ -9,8 +9,8 @@ import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeActions
+import ai.okou.android.chat.ConversationCodeReturn
 import ai.okou.android.chat.ConversationCodeSource
-import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.ConversationMermaidRenderer
@@ -300,14 +300,6 @@ internal fun rememberDocumentActions(
                     it.codeReturn != null
             }
             ?.codeReturn
-            ?.let {
-                ConversationCodeVisit(
-                    it.artifactId,
-                    it.target,
-                    anchor = null,
-                    previewOffsetPx = it.previewOffsetPx,
-                )
-            }
     fun failure(message: Int) {
         export.onLinkCopyFeedback(CopyFeedbackNotice(message, isError = true))
     }
@@ -455,12 +447,9 @@ internal fun rememberDocumentActions(
                         }
                     }
                 } else null,
-            returning = returningCode,
-            restored = { visit ->
-                model.previewStore.finishDocumentCodeReturn(
-                    ArtifactDocumentCodeReturn(visit.threadId, visit.target, visit.previewOffsetPx),
-                )
-            },
+            returning =
+                returningCode?.let { ConversationCodeReturn(it.target, it.previewOffsetPx) },
+            restored = { returningCode?.let(model.previewStore::finishDocumentCodeReturn) },
             feedback = export.onLinkCopyFeedback,
             mermaid = mermaid,
         ),

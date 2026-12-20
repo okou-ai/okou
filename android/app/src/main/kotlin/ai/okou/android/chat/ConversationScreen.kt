@@ -6,7 +6,6 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
@@ -131,18 +130,6 @@ private const val TimelineActivity = "conversation_activity"
 private val DefaultTimelineEndClearance = 16.dp
 private val ReadingEdgeFadeHeight = 24.dp
 internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
-
-// Provisional replies can copy from the transcript before Full Code navigation is available.
-internal class ConversationCopyActions(val feedback: (CopyFeedbackNotice) -> Unit) {
-    val job = LatestCopyJob()
-}
-
-internal val LocalConversationCopy = compositionLocalOf<ConversationCopyActions?> { null }
-
-// Transcript actions share a clipboard destination. Standalone readers own their own copy.
-@Composable
-internal fun rememberConversationCopyJob(): LatestCopyJob =
-    LocalConversationCopy.current?.job ?: remember { LatestCopyJob() }
 
 internal data class ConversationActivityRow(
     @StringRes val label: Int,
@@ -1072,6 +1059,7 @@ internal fun ConversationRoute(
                     remember(threadId) {
                         ConversationCopyActions { currentCopyFeedback?.invoke(it) }
                     }
+                val activeCodeReturn = returningCode.takeIf { destinationResumed && readingReady }
                 val code = codeReading?.let { reading ->
                     ConversationCodeActions(
                         open = { target, previewOffsetPx ->
@@ -1080,8 +1068,11 @@ internal fun ConversationRoute(
                             codeKeyboard?.hide()
                             reading.open(threadId, target, anchor, previewOffsetPx)
                         },
-                        returning = returningCode.takeIf { destinationResumed && readingReady },
-                        restored = reading::restored,
+                        returning =
+                            activeCodeReturn?.let {
+                                ConversationCodeReturn(it.target, it.previewOffsetPx)
+                            },
+                        restored = { activeCodeReturn?.let(reading::restored) },
                         feedback = copyActions.feedback,
                         mermaid = reading.mermaid,
                     )
