@@ -113,7 +113,8 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
         val fileName = "wide-draft.txt"
         val contents = "Wide route preview body"
         withStagedDraftFile(fileName, contents) { app, _, _ ->
-            compose.waitUntilExactlyOneExists(hasTestTag("chat_list"), 10_000)
+            val personalChat = hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list"))
+            compose.waitUntilExactlyOneExists(personalChat, 10_000)
             compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
             compose.onNodeWithContentDescription(fileName).performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
@@ -142,9 +143,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             // Reopen preview and switch chats directly from the live list pane.
             compose.onNodeWithContentDescription(fileName).performClick()
             compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
-            compose
-                .onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
-                .performClick()
+            compose.onNode(personalChat).performClick()
             awaitPreviewClosed()
         }
     }
