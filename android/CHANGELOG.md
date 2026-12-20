@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.177.0](https://github.com/okou-ai/okou/compare/android-v0.176.0...android-v0.177.0) (2026-12-20)
+
+
+### Features
+
+* **android:** add open browser action to conversation overflow menu ([#57901](https://github.com/okou-ai/okou/issues/57901)) ([8b50a8a](https://github.com/okou-ai/okou/commit/8b50a8a00a09bea5febaba903dfe095227238f0b))
+
 ## [0.176.0](https://github.com/okou-ai/okou/compare/android-v0.175.0...android-v0.176.0) (2026-12-20)
 
 

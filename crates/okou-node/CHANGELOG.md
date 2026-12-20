@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.2](https://github.com/okou-ai/okou/compare/okou-node-v1.33.1...okou-node-v1.33.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **tunnel:** bound local websocket buffers for the quic bridge ([#57892](https://github.com/okou-ai/okou/issues/57892)) ([8d8fb6a](https://github.com/okou-ai/okou/commit/8d8fb6a0ef72bf7b9efc34e6c003aeb57b126fb9))
+
 ## [1.33.1](https://github.com/okou-ai/okou/compare/okou-node-v1.33.0...okou-node-v1.33.1) (2026-12-19)
 
 
