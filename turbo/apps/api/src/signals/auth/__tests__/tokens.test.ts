@@ -21,7 +21,15 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { array, literal, object, string, type infer as zInfer } from "zod";
+import {
+  array,
+  literal,
+  number,
+  object,
+  string,
+  uuid,
+  type infer as zInfer,
+} from "zod";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -90,6 +98,10 @@ const okouClaimsSchema = object({
   userId: string().min(1),
   orgId: string().min(1),
   runId: string().min(1),
+  nodeAssignment: object({
+    runnerId: uuid(),
+    heartbeatGeneration: number().int().positive(),
+  }).optional(),
   capabilities: array(string()),
   cloudBrowserEnabled: literal(true).optional(),
 });
@@ -360,9 +372,9 @@ function createDirectRunnerHarness(group: string) {
   const acceptedByRunId = new Map<string, ExecutionContext>();
   const acceptedOrder: string[] = [];
 
+  const runnerId = randomUUID();
+  const heartbeatGeneration = 1;
   async function register(): Promise<void> {
-    const runnerId = randomUUID();
-    const heartbeatGeneration = 1;
     const hostname = `runner-${runnerId}.okou.app`;
     const expectedAuth = officialRunnerHeaders().authorization;
 
@@ -431,6 +443,7 @@ function createDirectRunnerHarness(group: string) {
 
   return {
     register,
+    assignment: { runnerId, heartbeatGeneration },
     acceptedCount: () => {
       return acceptedOrder.length;
     },
@@ -524,6 +537,7 @@ async function setupTokenRunMember() {
       execution.sandboxToken,
     );
     return {
+      assignment: runner.assignment,
       threadId: sent.body.threadId,
       runId: execution.runId,
       execution,
@@ -739,6 +753,7 @@ describe("auth tokens issued through real Run dispatch", () => {
       expect(claims.userId).toBe(setup.actor.userId);
       expect(claims.orgId).toBe(setup.actor.orgId);
       expect(claims.runId).toBe(launched.runId);
+      expect(claims.nodeAssignment).toStrictEqual(launched.assignment);
       expect(claims.capabilities).toContain("notify:write");
       expect(claims.capabilities).toContain("data-search:read");
       expect(claims.capabilities).toContain("whatsapp:file:write");

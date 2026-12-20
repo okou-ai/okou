@@ -10,11 +10,14 @@ import type {
   RemoteService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomUUID } from "node:crypto";
+import { union } from "zod";
+import { threadNodeRoutes, connectThreadNode$ } from "./thread-node";
 import { sandboxNodeRoutes } from "./sandbox-node";
 import { command, computed } from "ccstate";
 import {
   NODE_TUNNEL_V3_CAPABILITY,
   nodeTunnelContract,
+  threadNodeContract,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
@@ -233,7 +236,18 @@ function matchesService(
   });
 }
 
-const connectV3Body$ = bodyResultOf(nodeTunnelContract.connectV3);
+const deviceDial = nodeTunnelContract.connectV3;
+const threadDial = threadNodeContract.connectV3;
+const connectV3 = Object.freeze({
+  ...deviceDial,
+  query: union([deviceDial.query, threadDial.query]),
+  body: union([deviceDial.body, threadDial.body]),
+  responses: {
+    ...deviceDial.responses,
+    200: union([deviceDial.responses[200], threadDial.responses[200]]),
+  },
+});
+const connectV3Body$ = bodyResultOf(connectV3);
 
 function v3IrohTransportUnavailable() {
   return {
@@ -264,7 +278,7 @@ function v3IrohRelayUnavailable() {
 // user's registered node before releasing any credential to the local socket.
 const verifiedBridgeNonce$ = computed(async (get) => {
   const body = await get(connectV3Body$);
-  if (!body.ok || !body.data.bridge) {
+  if (!body.ok || !("bridge" in body.data) || !body.data.bridge) {
     return undefined;
   }
   const { bridge } = body.data;
@@ -342,6 +356,9 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const auth = get(organizationAuthContext$);
+  if (!("connectionId" in body.data)) {
+    return deviceAccessRequired;
+  }
   const { service, renewEndpoint } = get(queryOf(nodeTunnelContract.connectV3));
   if (!matchesService(body.data.services, service)) {
     return deviceAccessRequired;
@@ -589,7 +606,35 @@ const sessionTunnelAuth = {
   accept: ["session"],
 } as const;
 
+const connectDevice$ = authRoute(nodeTunnelAuth, connectV3Inner$);
+const connectThread$ = authRoute(
+  {
+    requireOrganization: true,
+    missingOrganizationStatus: 401,
+    accept: ["session", "agent"],
+    requiredCapability: "sandbox-node:publish",
+  },
+  command(async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const body = await get(connectV3Body$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    if (!("threadId" in body.data)) {
+      return notFound("No matching Thread node");
+    }
+    return set(connectThreadNode$, body.data, signal);
+  }),
+);
+const connect$ = command(({ get, set }, signal: AbortSignal) => {
+  return get(queryOf(connectV3)).service === "sandbox"
+    ? set(connectThread$, signal)
+    : set(connectDevice$, signal);
+});
+
 export const nodeTunnelRoutes: readonly RouteEntry[] = [
+  ...threadNodeRoutes,
   ...sandboxNodeRoutes,
   { route: nodeTunnelContract.keys, handler: keysInner$ },
   {
@@ -601,7 +646,7 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
     handler: authRoute(sessionTunnelAuth, pairStream$),
   },
   {
-    route: nodeTunnelContract.connectV3,
-    handler: authRoute(nodeTunnelAuth, connectV3Inner$),
+    route: connectV3,
+    handler: connect$,
   },
 ];

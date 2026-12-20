@@ -42,6 +42,11 @@ interface SandboxAuthContext {
   readonly chatThreadId?: string;
 }
 
+export interface NodeAssignment {
+  readonly runnerId: string;
+  readonly heartbeatGeneration: number;
+}
+
 export type AgentAuthContext =
   | {
       readonly tokenType: "agent";
@@ -50,6 +55,7 @@ export type AgentAuthContext =
       readonly orgRole?: ApiOrgRole;
       readonly runId: string;
       readonly chatThreadId?: string;
+      readonly nodeAssignment?: NodeAssignment;
       readonly capabilities: readonly Capability[];
       readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
       readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
@@ -109,6 +115,7 @@ export interface AgentAuth {
   readonly runId: string;
   readonly orgId: string;
   readonly chatThreadId?: string;
+  readonly nodeAssignment?: NodeAssignment;
   readonly capabilities: readonly Capability[];
   readonly cloudBrowserEnabled?: true;
   readonly customConnectorSourceIds?: Readonly<Record<string, string>>;

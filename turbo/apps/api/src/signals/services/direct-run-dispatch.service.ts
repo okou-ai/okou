@@ -14,6 +14,7 @@ import type { output } from "zod";
 import { env } from "../../lib/env";
 import { API_INVOCATION_MAX_DURATION_SECONDS } from "../../lib/invocation-budget";
 import { monotonicNow, now, nowDate } from "../../lib/time";
+import { bindNodeAssignment } from "../auth/tokens";
 import { apiStartTime$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
 import type { RunnerDispatchWarmOrigin } from "../external/runner-dispatch-transport";
@@ -516,7 +517,27 @@ function remainingDelivery(window: DeliveryWindow): number {
 }
 
 function serializeDispatch(envelope: DispatchEnvelope): SerializedDispatch {
-  const body = JSON.stringify(envelope);
+  const { executionContext } = envelope;
+  const { platformEnvironment } = executionContext;
+  const token = platformEnvironment.OKOU_TOKEN;
+  const body = JSON.stringify(
+    platformEnvironment.OKOU_SANDBOX_NODE === "1" && token
+      ? {
+          ...envelope,
+          executionContext: {
+            ...executionContext,
+            platformEnvironment: {
+              ...platformEnvironment,
+              OKOU_TOKEN: bindNodeAssignment(
+                token,
+                executionContext.runId,
+                envelope,
+              ),
+            },
+          },
+        }
+      : envelope,
+  );
   return { body, bodyBytes: Buffer.byteLength(body, "utf8") };
 }
 

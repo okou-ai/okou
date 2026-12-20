@@ -1382,6 +1382,7 @@ export {
 export {
   NODE_TUNNEL_V3_CAPABILITY,
   nodeTunnelContract,
+  threadNodeContract,
   type NodeTunnelService,
 } from "./node-tunnel";
 export {

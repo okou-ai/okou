@@ -530,8 +530,11 @@ import { modelsV2Contract as OriginalModelsV2Contract } from "../contracts/model
 import { modelsV2Contract } from "./models";
 import { morningBriefPreferenceContract as OriginalMorningBriefPreferenceContract } from "../contracts/morning-brief-preference";
 import { morningBriefPreferenceContract } from "./morning-brief-preference";
-import { nodeTunnelContract as OriginalNodeTunnelContract } from "../contracts/node-tunnel";
-import { nodeTunnelContract } from "./node-tunnel";
+import {
+  nodeTunnelContract as OriginalNodeTunnelContract,
+  threadNodeContract as OriginalThreadNodeContract,
+} from "../contracts/node-tunnel";
+import { nodeTunnelContract, threadNodeContract } from "./node-tunnel";
 import { notificationsContract as OriginalNotificationsContract } from "../contracts/notifications";
 import { notificationsContract } from "./notifications";
 import {
@@ -1231,6 +1234,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [modelsV2Contract, OriginalModelsV2Contract],
   [morningBriefPreferenceContract, OriginalMorningBriefPreferenceContract],
   [nodeTunnelContract, OriginalNodeTunnelContract],
+  [threadNodeContract, OriginalThreadNodeContract],
   [notificationsContract, OriginalNotificationsContract],
   [onboardingCompleteContract, OriginalOnboardingCompleteContract],
   [onboardingDraftContract, OriginalOnboardingDraftContract],

@@ -169,7 +169,7 @@ export async function computerUseHostPresence(
     : { online: present, ablyLatencyMs };
 }
 
-export async function createComputerUseHostRealtimeToken(
+export function createComputerUseHostRealtimeToken(
   target: {
     readonly userId: string;
     readonly orgId: string;
@@ -178,17 +178,39 @@ export async function createComputerUseHostRealtimeToken(
   },
   signal: AbortSignal,
 ): Promise<Ably.TokenRequest> {
-  signal.throwIfAborted();
   const channelName = computerUseHostChannelName(
     target.userId,
     target.orgId,
     target.hostId,
     target.connectionGeneration,
   );
+  return createNodePresenceToken(channelName, target.userId, signal);
+}
+
+export async function isNodePresent(
+  channelName: string,
+  userId: string,
+  signal: AbortSignal,
+) {
+  const items = await queryChannelPresenceWithTimeout(
+    channelName,
+    userId,
+    "Node presence is temporarily unavailable",
+    signal,
+  );
+  return items.length > 0;
+}
+
+export async function createNodePresenceToken(
+  channelName: string,
+  userId: string,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
   const token = await ablyClient().auth.createTokenRequest({
     capability: { [channelName]: ["subscribe", "presence"] },
     ttl: 60 * 60 * 1000,
-    clientId: target.userId,
+    clientId: userId,
   });
   signal.throwIfAborted();
   return token;

@@ -1326,7 +1326,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "node-tunnel",
-    contracts: ["nodeTunnelContract"],
+    contracts: ["nodeTunnelContract", "threadNodeContract"],
     bindings: [],
   },
   {
