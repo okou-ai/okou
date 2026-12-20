@@ -397,6 +397,24 @@ class ZipArchiveReaderTest {
     }
 
     @Test
+    fun releasingAnEarlierExtractionKeepsTheReopenedArchiveReadable() {
+        val inner = writeStandardZip("inner.zip", listOf("notes.txt" to "hello".toByteArray()))
+        val outer = writeStandardZip("outer.zip", listOf("inner.zip" to inner.readBytes()))
+        val entry = inspectReady(outer).entries.single()
+        val layer = temporary.newFolder()
+
+        fun extract() =
+            (ZipArchiveReader.extractEntryToFile(outer, entry, layer) as ZipExtractResult.Ready)
+                .file
+
+        val previous = extract()
+        val reopened = extract()
+        // A quick swipe back can reopen the entry before the first inspection releases it.
+        assertTrue(previous.delete())
+        assertEquals("notes.txt", inspectReady(reopened).entries.single().filename)
+    }
+
+    @Test
     fun extractEntryToTextDecodesUtf8StripsBomAndRejectsBinaryNulBytes() {
         val bomUtf8 = "\uFEFFHello UTF-8".toByteArray(Charsets.UTF_8)
         val binaryTxt = byteArrayOf(0x41, 0x42, 0x00, 0x43)
