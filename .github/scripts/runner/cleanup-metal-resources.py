@@ -126,10 +126,66 @@ def expire_cutoffs(directory, before):
     return expired
 
 
+_DEFERRED_SIGNALS = (signal.SIGALRM, signal.SIGTERM, signal.SIGHUP)
+
+
 def command(*args, allow_failure=False, pass_fds=()):
-    result = subprocess.run(
-        args, capture_output=True, text=True, timeout=35, check=False, pass_fds=pass_fds
-    )
+    pending = []
+    previous = {}
+
+    def defer(signum, _frame):
+        pending.append(signum)
+
+    def restore():
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+    # Defer terminating Python signal handlers until Popen has returned the
+    # child PID inside the cleanup try-block so a fast child cannot trigger
+    # SIGALRM/SIGTERM inside Popen.__init__ before kill/wait owns it.
+    try:
+        for signum in _DEFERRED_SIGNALS:
+            handler = signal.getsignal(signum)
+            if callable(handler):
+                previous[signum] = handler
+                signal.signal(signum, defer)
+        try:
+            process = subprocess.Popen(
+                args,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                pass_fds=pass_fds,
+            )
+        except BaseException:
+            restore()
+            while pending:
+                signum = pending.pop(0)
+                previous[signum](signum, None)
+            raise
+        with process:
+            try:
+                restore()
+                while pending:
+                    signum = pending.pop(0)
+                    previous[signum](signum, None)
+                stdout, stderr = process.communicate(timeout=35)
+            except BaseException as exc:
+                # Keep signals deferred while killing and reaping so a second
+                # signal cannot abort wait() before ExitStack releases locks.
+                for signum in previous:
+                    signal.signal(signum, defer)
+                process.kill()
+                process.wait()
+                if pending and not isinstance(exc, SystemExit):
+                    restore()
+                    while pending:
+                        signum = pending.pop(0)
+                        previous[signum](signum, None)
+                raise
+    finally:
+        restore()
+    result = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
     if result.returncode and not allow_failure:
         raise RuntimeError(f"{args[0]} {args[1]} failed: {result.stderr.strip()}")
     return result
@@ -731,7 +787,7 @@ class Host:
     def session(self, numbers):
         """Own the locks in the same process that performs the mutation.
 
-        EOF or an expired heartbeat interrupts the main thread. subprocess.run
+        EOF or an expired heartbeat interrupts the main thread. command()
         retires its current command before ExitStack releases our flock FDs.
         Current Bash-based creators use these exact same host-local lock files.
         """
@@ -906,7 +962,7 @@ if __name__ == "__main__":
         raise SystemExit(124)
 
     # The remote operation is shorter than the caller's transport deadline.
-    # Interrupting subprocess.run also terminates/reaps its current systemctl.
+    # Interrupting command() also terminates and reaps its current systemctl.
     signal.signal(signal.SIGALRM, deadline)
     signal.alarm(120)
     try:
