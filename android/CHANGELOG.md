@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.179.0](https://github.com/okou-ai/okou/compare/android-v0.178.0...android-v0.179.0) (2026-12-20)
+
+
+### Features
+
+* **android:** handle presentation paywall upgrade links in conversation replies ([#57934](https://github.com/okou-ai/okou/issues/57934)) ([c66cb1d](https://github.com/okou-ai/okou/commit/c66cb1d2a6bb142dad5126afbd7e4c5d84d9758e))
+
+
+### Bug Fixes
+
+* **android:** preserve connector naming identity and baseline across state restoration ([#57940](https://github.com/okou-ai/okou/issues/57940)) ([cf85f7c](https://github.com/okou-ai/okou/commit/cf85f7c868ca3e4c3112e0336a3578de7f1c1206))
+* **android:** preserve export save action when promoting neighbor archive ([#57938](https://github.com/okou-ai/okou/issues/57938)) ([3603433](https://github.com/okou-ai/okou/commit/3603433af899e1af6a7d7f68abe9416cbf1892db))
+
+
+### Refactoring
+
+* **android:** extract generic markdown rendering and links engine into :core:markdown ([#57929](https://github.com/okou-ai/okou/issues/57929)) ([90e6bfe](https://github.com/okou-ai/okou/commit/90e6bfe56b03f4dc0be41a5d67c3b75576c917c2))
+* **android:** move composer workflow access into the workflows feature ([#57956](https://github.com/okou-ai/okou/issues/57956)) ([26b56fe](https://github.com/okou-ai/okou/commit/26b56fea6a9c891b2eb8d048104b64864ecb09ec))
+* **android:** unify root time revision, date formatting, and expiry clock ([#57937](https://github.com/okou-ai/okou/issues/57937)) ([d0733c7](https://github.com/okou-ai/okou/commit/d0733c7b0582b875c3487feb23341ab5c4cd7836))
+
 ## [0.178.0](https://github.com/okou-ai/okou/compare/android-v0.177.0...android-v0.178.0) (2026-12-20)
 
 

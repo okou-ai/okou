@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.14.1...runner-storage-v0.15.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** bound uncompressed session backup size limit ([#57946](https://github.com/okou-ai/okou/issues/57946)) ([e776eca](https://github.com/okou-ai/okou/commit/e776eca53321c7e3ed8d25bc88906929bbb37845))
+
 ## [0.14.1](https://github.com/okou-ai/okou/compare/runner-storage-v0.14.0...runner-storage-v0.14.1) (2026-12-20)
 
 ## [0.14.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.55...runner-storage-v0.14.0) (2026-12-20)
