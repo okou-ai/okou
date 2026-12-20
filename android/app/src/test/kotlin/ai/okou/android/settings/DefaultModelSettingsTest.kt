@@ -734,36 +734,102 @@ class DefaultModelSettingsTest {
     }
 
     @Test
-    fun rejectedRetryRollsBackToTheSelectionConfirmedAfterDisconnect() =
+    fun reopenedCatalogUpdatesAPreviouslySyncedDefaultWithoutAnotherNotice() =
         withDefaultModel { api, fixture ->
-            val connected = api.service.userModels()
+            val store = temporary.modelStore(backgroundScope)
+            store.save(
+                api.identity,
+                DefaultModelRecord(
+                    api.service.userModels().preference,
+                    lastRefreshMillis = currentTime,
+                ),
+            )
             fixture.onlyAuto = true
             fixture.selectAutoElsewhere()
-            val disconnected = api.service.userModels()
-            var removed = false
-            val service =
-                api.service
-                    .onModels { if (removed) disconnected else connected }
-                    .onUpdate { throw http(if (removed) 400 else 429) }
-            val store = temporary.modelStore(backgroundScope)
-            val m = model(api, store, service = service, onFailure = {})
-            assertEquals(GPT, m.openAfterSync().selectedModel)
-            m.effort(Effort.HIGH)
-            runCurrent()
-
-            // The subscription disappears during the rate-limit delay.
-            removed = true
-            m.invalidateRealtime()
-            runCurrent()
-            assertEquals(Effort.HIGH, m.ui.pending?.modelSettingsPatch?.effort)
-            assertEquals(GPT, m.ui.selectedModel)
-            assertTrue(m.ui.options?.choices?.isEmpty() == true)
-
-            advance(3_000)
-            assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
-            assertTrue(isAutoDefaultModel(m.ui.selectedModel))
-            assertTrue(isAutoDefaultModel(store.load(api.identity).confirmed.selectedModel))
+            val reopened = model(api, store)
+            assertEquals(GPT, reopened.await { it.record != null }.selectedModel)
+            reopened.openOverview()
+            val refreshed = reopened.await { it.options != null }
+            assertTrue(checkNotNull(refreshed.options).choices.isEmpty())
+            assertEquals("auto", refreshed.selectedModel)
+            assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
         }
+
+    @Test
+    fun anOlderCatalogCannotOverwriteANewerConfirmedSave() = withDefaultModel { api, fixture ->
+        val started = gate()
+        val release = gate()
+        var hold = false
+        val remote =
+            api.service.onModels {
+                val response = api.service.userModels()
+                if (hold) {
+                    started.complete(Unit)
+                    release.await()
+                }
+                response
+            }
+        val store = temporary.modelStore(backgroundScope)
+        val m = model(api, store, service = remote)
+        assertEquals(GPT, m.openAfterSync().selectedModel)
+        m.showSettings(Dest.ModelAccounts)
+        hold = true
+        fixture.gptFastAvailable = false
+        m.showSettings(Dest.Overview)
+        started.await()
+        m.select(CLAUDE)
+        assertEquals(CLAUDE, m.awaitSettled().selectedModel)
+        release.complete(Unit)
+        val refreshed = m.await {
+            it.options?.choices?.any { choice ->
+                choice.id == GPT && choice.fastMultiplier == null
+            } == true
+        }
+        assertEquals(CLAUDE, refreshed.selectedModel)
+        assertEquals(CLAUDE, store.load(api.identity).confirmed.selectedModel)
+    }
+
+    @Test
+    fun rejectedRetryRollsBackToTheSelectionConfirmedAfterDisconnect() =
+        checkRetryAfterDisconnect(Dest.Overview)
+
+    @Test
+    fun rejectedRetryUsesTheDefaultRefreshedOnReturnFromAccounts() =
+        checkRetryAfterDisconnect(Dest.ModelAccounts)
+
+    private fun checkRetryAfterDisconnect(page: Dest) = withDefaultModel { api, fixture ->
+        val connected = api.service.userModels()
+        fixture.onlyAuto = true
+        fixture.selectAutoElsewhere()
+        val disconnected = api.service.userModels()
+        var removed = false
+        val service =
+            api.service
+                .onModels { if (removed) disconnected else connected }
+                .onUpdate { throw http(if (removed) 400 else 429) }
+        val store = temporary.modelStore(backgroundScope)
+        val m = model(api, store, service = service, onFailure = {})
+        assertEquals(GPT, m.openAfterSync().selectedModel)
+        m.effort(Effort.HIGH)
+        runCurrent()
+
+        // The subscription disappears during the rate-limit delay.
+        m.showSettings(page)
+        removed = true
+        m.invalidateRealtime()
+        runCurrent()
+        m.showSettings(Dest.Overview)
+        runCurrent()
+        assertEquals(Effort.HIGH, m.ui.pending?.modelSettingsPatch?.effort)
+        assertEquals(GPT, m.ui.selectedModel)
+        assertEquals("auto", m.ui.record?.confirmed?.selectedModel)
+        assertTrue(m.ui.options?.choices?.isEmpty() == true)
+
+        advance(3_000)
+        assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
+        assertEquals("auto", m.ui.selectedModel)
+        assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
+    }
 
     @Test
     fun queuedSaveClearsFastWhenTheSubscriptionRouteLosesIt() = withDefaultModel { api, fixture ->
@@ -800,23 +866,36 @@ class DefaultModelSettingsTest {
     }
 
     @Test
-    fun read403EvictsConfirmedRecordFromMemoryAndStore() = withDefaultModel { api, _ ->
+    fun read403EvictsConfirmedRecordAndRetiresAnOverlappingSave() = withDefaultModel { api, _ ->
         val store = temporary.modelStore(backgroundScope)
+        val started = gate()
+        val release = gate()
         var failRead = false
         val service =
-            api.service.onModels {
-                if (failRead) throw http(403) else api.service.userModels()
-            }
+            api.service
+                .onModels { if (failRead) throw http(403) else api.service.userModels() }
+                .onUpdate { update ->
+                    started.complete(Unit)
+                    withContext(NonCancellable) {
+                        release.await()
+                        DefaultModelPreference(update.selectedModel, null, emptyMap())
+                    }
+                }
         val m = model(api, store = store, service = service, onFailure = {})
         assertEquals(GPT, m.openAfterSync().selectedModel)
         assertEquals(GPT, store.load(api.identity).confirmed.selectedModel)
 
+        m.select(CLAUDE)
+        started.await()
         failRead = true
         m.foreground(false)
         m.foreground(true)
         val evicted = m.await { it.catalogUnavailable && it.record == null }
+        release.complete(Unit)
+        runCurrent()
         assertNull(evicted.options)
-        assertNull(evicted.record)
+        assertNull(m.ui.pending)
+        assertNull(m.ui.record)
         assertNull(store.load(api.identity).confirmed.selectedModel)
     }
 }

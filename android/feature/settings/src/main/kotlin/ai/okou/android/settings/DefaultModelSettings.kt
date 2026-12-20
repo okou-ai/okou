@@ -26,8 +26,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 fun isAutoDefaultModel(id: String?): Boolean = id == null || id == "auto" || id == "okou-1.0"
 
@@ -136,7 +134,11 @@ class DefaultModelSettings(
 ) {
     private val mutable = MutableStateFlow(DefaultModelState())
     val state = mutable.asStateFlow()
-    private val preferenceRequests = Mutex()
+
+    // Reads and invalidations get a sequence number on arrival, saves on confirmation.
+    private var sequence = 0L
+    private var confirmedRevision = 0L
+    private var requestedRefresh: Long? = null
     private var storeLoaded = false
     private var deniedSinceLoad = false
     private var presented = false
@@ -146,26 +148,18 @@ class DefaultModelSettings(
     private var conversationVisible = false
     private var catalogControlsVisible = false
     private var lastCatalogDestination: SettingsDestination? = null
-    private var pendingCatalogRefresh = false
-    private var realtimePreferenceRefresh = false
-    private var accountRefreshPending = false
     private var preferenceRead: Job? = null
     private var catalogRead: Job? = null
     private var saving: Job? = null
 
-    init {
-        scope.launch {
-            if (!authorized()) return@launch
-            val record = store.load(identity)
-            currentCoroutineContext().ensureActive()
-            if (!authorized()) return@launch
-            storeLoaded = true
-            if (!deniedSinceLoad && mutable.value.record == null) {
-                mutable.value = mutable.value.copy(record = record)
-                if (mutable.value.options != null) publishConfirmed(record)
-            }
-            synchronizeReads()
-        }
+    private val restore = scope.launch {
+        if (!authorized()) return@launch
+        val record = store.load(identity)
+        currentCoroutineContext().ensureActive()
+        if (!authorized()) return@launch
+        storeLoaded = true
+        if (!deniedSinceLoad) mutable.value = mutable.value.copy(record = record)
+        synchronizeReads()
     }
 
     fun showSettings(page: SettingsDestination?) {
@@ -265,37 +259,38 @@ class DefaultModelSettings(
         synchronizeSaves()
     }
 
-    /** Account changes can also reset the server preference while the model picker is hidden. */
+    private val settingsControlsDestination: SettingsDestination?
+        get() = destination.takeIf {
+            it == SettingsDestination.Overview || it == SettingsDestination.Instructions
+        }
+
+    /** A local receipt supersedes any read started before the change was confirmed. */
     internal fun accountsChanged() {
-        accountRefreshPending = true
+        requestedRefresh = ++sequence
         catalogRead?.cancel()
         catalogRead = null
         synchronizeReads()
     }
 
     fun invalidateRealtime() {
-        val active = foreground && authorized()
-        if (!active) return
-        val settingsControlsDestination = destination.takeIf {
-            it == SettingsDestination.Overview || it == SettingsDestination.Instructions
-        }
-        val controlsVisible = composerOptionsVisible || settingsControlsDestination != null
-        if (controlsVisible || conversationVisible) {
-            realtimePreferenceRefresh = true
-            if (catalogRead?.isActive == true) {
-                pendingCatalogRefresh = true
-            } else {
-                launchCatalogRead()
-            }
+        if (!foreground || !authorized()) return
+        val visible =
+            composerOptionsVisible || settingsControlsDestination != null || conversationVisible
+        if (visible || destination == SettingsDestination.ModelAccounts) {
+            // An account notice can arrive before the server repairs the default. When the
+            // picker is hidden, let the next visit consume it instead of reading too early.
+            requestedRefresh = ++sequence
+            if (visible && catalogRead?.isActive != true) launchCatalogRead()
         } else if (presented && destination == null && storeLoaded) {
             preferenceRead?.cancel()
-            val job =
-                scope.launch(start = CoroutineStart.LAZY) {
-                    refreshPreferences(forceImmediate = true)
-                }
-            preferenceRead = job
-            job.start()
+            launchPreferenceRead(forceImmediate = true)
         }
+    }
+
+    private fun launchPreferenceRead(forceImmediate: Boolean = false) {
+        val job = scope.launch(start = CoroutineStart.LAZY) { refreshPreferences(forceImmediate) }
+        preferenceRead = job
+        job.start()
     }
 
     private fun synchronizeReads() {
@@ -306,14 +301,9 @@ class DefaultModelSettings(
             preferenceRead?.cancel()
             preferenceRead = null
         } else if (preferenceRead?.isActive != true) {
-            val job = scope.launch(start = CoroutineStart.LAZY) { refreshPreferences() }
-            preferenceRead = job
-            job.start()
+            launchPreferenceRead()
         }
 
-        val settingsControlsDestination = destination.takeIf {
-            it == SettingsDestination.Overview || it == SettingsDestination.Instructions
-        }
         val controlsVisible =
             active && (composerOptionsVisible || settingsControlsDestination != null)
         val enteringSettingsControls =
@@ -327,21 +317,22 @@ class DefaultModelSettings(
         val catalogVisible =
             controlsVisible ||
                 active &&
-                    (accountRefreshPending ||
+                    (requestedRefresh != null ||
                         conversationVisible &&
                             (current.options == null || catalogRead?.isActive == true))
         if (!catalogVisible || destination != SettingsDestination.Overview)
             clearSettingsCatalogRefreshFailure()
         if (!catalogVisible) {
-            pendingCatalogRefresh = false
-            realtimePreferenceRefresh = false
             val retiring = catalogRead
             catalogRead = null
             val latest = mutable.value
             if (latest.catalogReadStartedAt != null)
                 mutable.value = latest.copy(catalogReadStartedAt = null)
             retiring?.cancel()
-        } else if (catalogRead == null || openingControls && catalogRead?.isCompleted == true) {
+        } else if (
+            catalogRead == null ||
+                (openingControls || requestedRefresh != null) && catalogRead?.isCompleted == true
+        ) {
             launchCatalogRead()
         }
     }
@@ -381,8 +372,7 @@ class DefaultModelSettings(
             mutable.value = current.copy(settingsCatalogRefreshFailure = null)
     }
 
-    private suspend fun refreshPreferences(forceImmediate: Boolean = false) {
-        val callerJob = currentCoroutineContext()[Job]
+    private suspend fun refreshPreferences(forceImmediate: Boolean) {
         var immediate = forceImmediate
         while (authorized()) {
             val last = state.first { it.save == null }.record?.lastRefreshMillis
@@ -391,162 +381,108 @@ class DefaultModelSettings(
                 delay(ContentReadFreshnessMillis - age)
             }
             immediate = false
-            val failure =
-                retryBoundedRead(canRead = authorized) {
-                    try {
-                        preferenceRequests.withLock {
-                            val current = mutable.value
-                            if (current.save != null || current.record?.lastRefreshMillis != last)
-                                return@withLock
-                            val remote = service.userModels().preference
-                            currentCoroutineContext().ensureActive()
-                            if (!authorized()) {
-                                synchronizeAfterSessionFailure(callerJob)
-                                return@withLock
-                            }
-                            if (mutable.value.save == null) {
-                                publishConfirmed(
-                                    DefaultModelRecord(remote, lastRefreshMillis = nowMillis()),
-                                )
-                            }
-                        }
-                        null
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        if (error.isAccessDeniedFailure()) {
-                            evictCatalogOptions(
-                                unavailable = error is ApiFailure.Http && error.status == 403,
-                                callerJob = callerJob,
-                                evictRecord = true,
-                            )
-                        }
-                        onFailure(error)
-                        if (!authorized()) {
-                            synchronizeAfterSessionFailure(callerJob)
-                            return@retryBoundedRead null
-                        }
-                        error
-                    }
-                }
-            if (failure != null) delay(ContentReadFreshnessMillis)
+            if (readModels(catalog = false, scheduledFrom = last) != null) {
+                delay(ContentReadFreshnessMillis)
+            }
         }
     }
 
     private suspend fun refreshCatalog() {
         do {
-            pendingCatalogRefresh = false
-            val syncPreference = realtimePreferenceRefresh || accountRefreshPending
-            realtimePreferenceRefresh = false
-            val failure =
-                retryBoundedRead(canRead = authorized) {
-                    try {
-                        if (syncPreference) {
-                            preferenceRequests.withLock {
-                                val response = service.userModels()
-                                currentCoroutineContext().ensureActive()
-                                if (!authorized()) {
-                                    synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
-                                    return@withLock
-                                }
-                                publishCatalogOptions(modelOptions(response))
-                                // Keep a pending edit over the latest confirmed selection so a
-                                // rejected retry cannot restore a disconnected model.
-                                publishConfirmed(
-                                    DefaultModelRecord(
-                                        response.preference,
-                                        lastRefreshMillis = nowMillis(),
-                                    ),
-                                )
-                            }
-                        } else {
-                            val response = service.userModels()
-                            currentCoroutineContext().ensureActive()
-                            if (!authorized()) {
-                                synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
-                                return@retryBoundedRead null
-                            }
-                            publishCatalogOptions(modelOptions(response))
-                            val existing = mutable.value.record
-                            if (existing != null) {
-                                publishConfirmed(existing)
-                            } else if (storeLoaded && mutable.value.save == null) {
-                                preferenceRequests.withLock {
-                                    if (
-                                        authorized() &&
-                                            mutable.value.record == null &&
-                                            mutable.value.save == null
-                                    ) {
-                                        publishConfirmed(
-                                            DefaultModelRecord(
-                                                response.preference,
-                                                lastRefreshMillis = null,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        null
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        if (error.isAccessDeniedFailure()) {
-                            pendingCatalogRefresh = false
-                            evictCatalogOptions(
-                                callerJob = currentCoroutineContext()[Job],
-                                evictRecord = true,
-                            )
-                        }
-                        onFailure(error)
-                        if (!authorized()) {
-                            synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
-                            return@retryBoundedRead null
-                        }
-                        error
-                    }
-                }
+            val failure = readModels(catalog = true)
             currentCoroutineContext().ensureActive()
             if (failure != null) {
-                val denied = failure.isAccessDeniedFailure()
-                if (denied) {
-                    pendingCatalogRefresh = false
-                    realtimePreferenceRefresh = false
-                }
-                val latest = mutable.value
-                val retainedOptions = if (denied) null else latest.options
+                val current = mutable.value
                 mutable.value =
-                    latest.copy(
-                        options = retainedOptions,
-                        record = if (denied) null else latest.record,
+                    current.copy(
                         catalogUnavailable = true,
                         catalogReadStartedAt = null,
                         settingsCatalogRefreshFailure =
                             if (
-                                !denied &&
-                                    destination == SettingsDestination.Overview &&
-                                    retainedOptions != null
+                                destination == SettingsDestination.Overview &&
+                                    current.options != null
                             )
                                 SettingsRefreshFailure()
                             else null,
                     )
                 return
             }
-            // After a failed refresh the next catalog read still needs the server's selection.
-            accountRefreshPending = false
-        } while (currentCoroutineContext().isActive && authorized() && pendingCatalogRefresh)
+        } while (authorized() && requestedRefresh != null)
     }
 
-    private fun publishCatalogOptions(options: DefaultModelOptions) {
-        mutable.value =
-            mutable.value.copy(
-                options = options,
-                catalogUnavailable = false,
-                catalogReadStartedAt = null,
-                settingsCatalogRefreshFailure = null,
+    private suspend fun readModels(catalog: Boolean, scheduledFrom: Long? = null): Exception? =
+        retryBoundedRead(canRead = authorized) {
+            val current = mutable.value
+            if (
+                !catalog &&
+                    (current.save != null || current.record?.lastRefreshMillis != scheduledFrom)
             )
+                return@retryBoundedRead null
+            val request = ++sequence
+            try {
+                val response = service.userModels()
+                // Start the network read independently, but decide whether the default is
+                // already known only after the authorized cache has loaded.
+                if (!storeLoaded) restore.join()
+                currentCoroutineContext().ensureActive()
+                if (authorized()) {
+                    applyModels(response, request, catalog)
+                } else {
+                    synchronizeAfterSessionFailure(currentCoroutineContext()[Job])
+                }
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                val job = currentCoroutineContext()[Job]
+                if (error.isAccessDeniedFailure()) {
+                    evictCatalogOptions(
+                        unavailable = !catalog && error is ApiFailure.Http && error.status == 403,
+                        callerJob = job,
+                        evictRecord = true,
+                    )
+                }
+                onFailure(error)
+                if (!authorized()) {
+                    synchronizeAfterSessionFailure(job)
+                    return@retryBoundedRead null
+                }
+                error
+            }
+        }
+
+    private fun applyModels(response: UserModelCatalog, request: Long, catalog: Boolean) {
+        val current = mutable.value
+        val refresh = requestedRefresh
+        if (refresh != null && request < refresh) return
+        if (catalog) requestedRefresh = null
+
+        // A picker can load choices before the first sync. Later reads update the
+        // confirmed baseline beneath any pending edit, unless a newer result won.
+        val existing = current.record
+        val sync = !catalog || refresh != null
+        val newer = request > confirmedRevision
+        val cold = !sync && existing != null && existing.lastRefreshMillis == null
+        val preference =
+            if (newer && !cold) {
+                confirmedRevision = request
+                response.preference
+            } else existing?.confirmed ?: return
+
+        // Only a scheduled or explicitly requested sync advances the timer. A slow
+        // sync still completed its interval even if a save supplied the newer value.
+        val lastRefresh = if (sync) nowMillis() else existing?.lastRefreshMillis
+        val next =
+            if (catalog || newer && current.options != null)
+                current.copy(
+                    options = modelOptions(response),
+                    catalogUnavailable = false,
+                    catalogReadStartedAt = null,
+                    settingsCatalogRefreshFailure = null,
+                )
+            else current
+        publishConfirmed(DefaultModelRecord(preference, lastRefresh), next)
     }
 
     private fun synchronizeSaves() {
@@ -582,22 +518,19 @@ class DefaultModelSettings(
                         onFailure(error)
                     },
                 ) {
-                    preferenceRequests.withLock {
-                        val current = mutable.value
-                        if (!authorized() || current.save !== save) return@withLock
-                        if (
-                            save.request.serviceTier != null &&
-                                current.selected?.fastMultiplier == null
-                        ) {
-                            // Capability can change while a save waits for its turn or retries.
-                            save = DefaultModelSave(save.request.copy(serviceTier = null))
-                            mutable.value = current.copy(save = save)
-                        }
-                        val request = save.request
-                        val remote = service.updateDefaultModelPreference(request)
-                        currentCoroutineContext().ensureActive()
-                        if (authorized()) applySaveResponse(request, remote)
+                    val current = mutable.value
+                    if (!authorized() || current.save !== save) return@attemptCoalescedWrite
+                    if (
+                        save.request.serviceTier != null && current.selected?.fastMultiplier == null
+                    ) {
+                        // Capability can change while a save waits for its turn or retries.
+                        save = DefaultModelSave(save.request.copy(serviceTier = null))
+                        mutable.value = current.copy(save = save)
                     }
+                    val request = save.request
+                    val remote = service.updateDefaultModelPreference(request)
+                    currentCoroutineContext().ensureActive()
+                    if (authorized()) applySaveResponse(request, remote)
                 }
             if (
                 outcome is CoalescedWriteAttempt.Rejected ||
@@ -623,9 +556,10 @@ class DefaultModelSettings(
         val current = mutable.value
         val latest = checkNotNull(current.save)
         val fulfilled = latest.request == request
+        confirmedRevision = ++sequence
         publishConfirmed(
             checkNotNull(current.record).confirm(request, response),
-            save = if (fulfilled) null else DefaultModelSave(latest.request),
+            current.copy(save = if (fulfilled) null else DefaultModelSave(latest.request)),
         )
     }
 
@@ -636,9 +570,8 @@ class DefaultModelSettings(
 
     private fun publishConfirmed(
         record: DefaultModelRecord,
-        save: DefaultModelSave? = mutable.value.save,
+        state: DefaultModelState,
     ) {
-        val state = mutable.value
         val selectedModel = record.confirmed.selectedModel
         val label =
             state.options?.let { options ->
@@ -649,7 +582,7 @@ class DefaultModelSettings(
                     ?.takeIf { it.confirmed.selectedModel == selectedModel }
                     ?.confirmedLabel
         val updated = record.copy(confirmedLabel = label)
-        mutable.value = state.copy(record = updated, save = save)
+        mutable.value = state.copy(record = updated)
         if (updated != state.record) store.save(identity, updated)
     }
 
@@ -660,9 +593,8 @@ class DefaultModelSettings(
     ) {
         if (evictRecord) {
             deniedSinceLoad = true
-            pendingCatalogRefresh = false
-            realtimePreferenceRefresh = false
-            accountRefreshPending = false
+            confirmedRevision = ++sequence
+            requestedRefresh = null
         }
         val retiringCatalog = catalogRead?.takeIf { it !== callerJob }
         if (retiringCatalog != null) catalogRead = null
@@ -671,7 +603,7 @@ class DefaultModelSettings(
         if (
             retiringCatalog != null ||
                 current.options != null ||
-                (evictRecord && current.record != null) ||
+                (evictRecord && (current.record != null || current.save != null)) ||
                 (clearReadStart && current.catalogReadStartedAt != null) ||
                 current.settingsCatalogRefreshFailure != null ||
                 (unavailable && !current.catalogUnavailable)
@@ -679,6 +611,7 @@ class DefaultModelSettings(
             mutable.value =
                 current.copy(
                     record = if (evictRecord) null else current.record,
+                    save = if (evictRecord) null else current.save,
                     options = null,
                     catalogUnavailable = unavailable || current.catalogUnavailable,
                     catalogReadStartedAt =
@@ -686,7 +619,10 @@ class DefaultModelSettings(
                     settingsCatalogRefreshFailure = null,
                 )
         }
-        if (evictRecord) store.clear(identity)
+        if (evictRecord) {
+            saving?.cancel()
+            store.clear(identity)
+        }
         retiringCatalog?.cancel()
     }
 

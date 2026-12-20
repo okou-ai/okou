@@ -649,6 +649,44 @@ internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture
         }
 
     @Test
+    fun returningFromAccountsReflectsDisconnectionOnAnotherDevice() = withSettingsSession { api ->
+        SettingsApiFixture(api)
+        val models = DefaultModelApiFixture(api)
+        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+        var disconnected = false
+        val service =
+            object : WorkspaceSession by api.service {
+                override suspend fun recoverySubscriptions() =
+                    if (disconnected) ModelAccountSubscriptions(emptyList())
+                    else api.service.recoverySubscriptions()
+            }
+        val m = settings(api, service = service, realtimeInvalidations = invalidations)
+        val defaults = m.defaultModel
+        fun navigate(page: Dest?) {
+            m.visible(page, fromSettings = true)
+            defaults.showSettings(page)
+        }
+
+        defaults.foreground(true)
+        navigate(null)
+        val _ = defaults.state.first { it.record?.lastRefreshMillis != null }
+        navigate(Dest.Overview)
+        assertEquals("gpt-test", defaults.state.first { it.options != null }.selectedModel)
+        navigate(Dest.ModelAccounts)
+        val _ = m.uiState.first { !it.accounts.value.isNullOrEmpty() }
+
+        // The account notice can precede the server's default selection repair.
+        disconnected = true
+        models.onlyAuto = true
+        invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
+        val _ = m.uiState.first { it.accounts.value?.isEmpty() == true }
+        models.selectAutoElsewhere()
+        navigate(Dest.Overview)
+        val refreshed = defaults.state.first { it.options?.choices?.isEmpty() == true }
+        assertEquals("auto", refreshed.selectedModel)
+    }
+
+    @Test
     fun conversationRealtimeInvalidationUsesSingleModelsRead() = withSettingsSession { api ->
         DefaultModelApiFixture(api)
         var afterRealtimeRead: CompletableDeferred<Unit>? = null

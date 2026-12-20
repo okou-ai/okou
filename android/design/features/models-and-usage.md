@@ -62,8 +62,12 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   Wait for its receipt before reporting success or offering another attempt.
 - **Empty & refresh:** Display cached accounts/quotas immediately and refresh
   on open, foreground return and confirmed changes. After a confirmed change,
-  refresh the available models and default selection together. If that read
-  fails, keep the last authorized selection until the next successful refresh.
+  refresh the available models and default selection together. When returning
+  from Model accounts, reflect changes made on another device in both the
+  list of choices and the previously synced default. Keep the last authorized
+  selection through a failed refresh, even after reopening the app, until a
+  successful refresh updates it. On first load, showing choices alone does
+  not establish a default.
   In the illustrated empty state, offer `Connect account` with a provider picker.
   In a populated list, show a provider action below its accounts (`Connect account`
   when empty, `Add account` otherwise) when adding is allowed.
@@ -255,6 +259,9 @@ to Settings Overview.
   return, cancellation, expiry, code rejection, and removing a standby,
   active or last account. Check independent menu and radio targets at
   `320dp` with large text and both themes.
+- Disconnect the last account elsewhere while Model accounts is open. Return
+  to Settings and verify the new default, including after a failed save.
+  Check that a late refresh cannot overwrite a newer confirmed edit.
 - Verify Model usage chart scrubbing/keyboard selection, `By model` highlight
   toggle, and empty billing-period/zero-usage states.
 - Verify Credit balance and Credit usage are sibling entries on Settings
