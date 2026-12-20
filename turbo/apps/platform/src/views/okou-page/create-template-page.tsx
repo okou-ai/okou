@@ -16,6 +16,7 @@ import {
   ComposerTaskTemplates,
 } from "./composer-task-chips.tsx";
 import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
+import { ComposerVisualizationPage } from "./composer-visualization-options.tsx";
 import {
   TemplatePageHeader,
   revealTemplateTab,
@@ -39,7 +40,8 @@ export function useTemplatePages() {
 }
 
 /** A direct choice shares its title line with the category filter. Create
- * keeps a separate, persistent row of type tabs above that filter. */
+ * keeps a separate, persistent row of type tabs above that filter; every type,
+ * Chart included, then has the same second line and the same grid under it. */
 export function CreateTemplatePage({
   signals,
   selected,
@@ -72,6 +74,8 @@ export function CreateTemplatePage({
     ) : selected === "website" &&
       switches?.[FeatureSwitchKey.ComposerWebsiteCategories] ? (
       <ComposerWebsiteExamples signals={signals} page={page} />
+    ) : selected === "visualization" ? (
+      <ComposerVisualizationPage signals={signals} page={page} />
     ) : (
       <div className="flex min-w-0 flex-col gap-2">
         <TemplatePageHeader page={page} />
@@ -98,13 +102,17 @@ export function CreateTemplatePage({
       }}
       className="min-w-0 pb-16"
     >
-      <div className="sticky top-0 z-30 -mx-3 flex h-16 items-center gap-3 bg-background px-3 pt-4">
+      {/* The type is what the page is about, so it is the page's heading line:
+          `line` tabs at the title's size, their labels on the column's edge.
+          The category line under it keeps `plain`, one size down, so the two
+          levels never share a shape. The row plays the page's entry once. */}
+      <div className="sticky top-0 z-30 -mx-3 flex h-14 items-end gap-3 bg-background px-3 motion-safe:animate-template-header-in">
         <TabsList
-          variant="plain"
+          variant="line"
           aria-label={t(($) => {
             return $.chat.capabilityHome.create.title;
           })}
-          className="h-8 min-w-0 flex-1 justify-start gap-1 overflow-x-auto [scrollbar-width:none]"
+          className="h-10 min-w-0 flex-1 justify-start overflow-x-auto [scrollbar-width:none]"
         >
           {CREATE_TASKS.map(({ task }) => {
             const Icon = COMPOSER_CREATE_ICONS[task];
@@ -121,7 +129,7 @@ export function CreateTemplatePage({
             );
           })}
         </TabsList>
-        {closeButton}
+        <div className="flex h-10 shrink-0 items-center">{closeButton}</div>
       </div>
       <TabsContent value={selected} className="min-w-0">
         {choices}

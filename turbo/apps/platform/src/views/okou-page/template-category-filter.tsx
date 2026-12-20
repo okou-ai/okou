@@ -60,7 +60,11 @@ export function TemplatePageHeader({
     <div
       className={cn(
         "sticky z-30 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pb-2",
-        page.tabbed ? "top-16 pt-1" : "top-0 pt-6",
+        // Under Create's 56px type line, or as the page's own first line. It
+        // remounts with its type, so it eases in on open and on every type
+        // switch, while a category switch leaves it in place.
+        page.tabbed ? "top-14 pt-2" : "top-0 pt-6",
+        "motion-safe:animate-template-header-in",
         search && !page.tabbed && "@max-lg:flex-wrap @max-lg:gap-y-2",
       )}
     >
@@ -141,6 +145,9 @@ export function TemplateCategoryFilter<Value extends string>({
   const list = (
     <TabsList
       variant="plain"
+      // On the page one selection slides between categories; the legacy tray
+      // keeps filling the active tab.
+      indicator={!!page}
       activateOnFocus
       aria-label={label}
       className="-my-1 h-10 min-w-0 flex-1 justify-start gap-1 overflow-x-auto py-1 [scrollbar-width:none]"

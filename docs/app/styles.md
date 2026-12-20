@@ -540,6 +540,25 @@ composer variant. They are not a supported API for a new surface; reach for
 `surfaceVariants` instead. The chat transcript card reads its own
 `--okou-chat-card-*` siblings.
 
+### Template pages
+
+The full-page template gallery (`presentationTemplatePage`) gives every type
+the same anatomy, so switching type never reshapes the page:
+
+| Line               | Component                                               | Holds                                                                                                                                                                                                                                                       |
+| ------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Type (Create only) | `TabsList variant="line"`                               | What the page makes. The page's heading line; one per page.                                                                                                                                                                                                 |
+| Second line        | `TemplateCategoryFilter` (`plain`, sliding `indicator`) | The categories that narrow a catalog; a search may end the line. Chart has no categories: its output format takes the line instead, as a `ToggleGroup` of `quiet` toggles at the tab's height and selected layer, labelled on the line and still clearable. |
+| Catalog            | `ComposerRail page` grid + `TemplateCard` family        | The choices. A card opens its preview; Use appears on hover. Multi-select (Chart) keeps the card face and its selection frame.                                                                                                                              |
+
+Other generation parameters (presentation format, slide count, image model)
+stay in the composer footer. One left edge: a line that has no fill (type
+labels, a page title, the output label) puts its text on the column's edge; a
+line whose selection is a fill (categories) puts the fill's edge there. Motion
+enters with the page and with a type switch, slides the selection between
+tabs, and lets at most the first twelve covers stagger in; nothing keeps an
+animation once it has played (see `--animate-template-*` in `index.css`).
+
 ### Menu and select rows
 
 Every popup list draws one row height: 36px, the same figure `Button` ships as

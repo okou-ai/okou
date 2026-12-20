@@ -300,6 +300,19 @@ test("Add > Create lets a member preview a document, switch to Chart and keep th
   click(await findAction("button", "Line chart"));
   expect(bar).toHaveAttribute("aria-pressed", "true");
   expect(editor).toHaveTextContent("Keep this brief.");
+  // Chart keeps its logic in the page's anatomy: the output format takes the
+  // second line and still clears when pressed again; the charts are not
+  // filtered and the footer gains no output control.
+  const outputs = await screen.findByRole("group", { name: "Output format" });
+  const report = await findAction("button", "Report", outputs);
+  click(report);
+  expect(report).toHaveAttribute("aria-pressed", "true");
+  click(report);
+  expect(report).toHaveAttribute("aria-pressed", "false");
+  await findAction("button", "Word cloud");
+  expect(
+    screen.queryByRole("combobox", { name: "Output format" }),
+  ).not.toBeInTheDocument();
 });
 
 test("an image opens at full size before Use adds it to the draft", async () => {

@@ -74,6 +74,9 @@ function ComposerTemplateSuggestion({
             CORNER_CONTROL,
             cornerTone(previewTone),
             labelHoverInk(previewTone),
+            // Use appears only on the template page; it fades in with the
+            // pointer rather than cutting in over the cover.
+            "motion-safe:transition-[opacity,background-color,color] motion-safe:duration-150 motion-safe:ease-out",
           )}
           onClick={onUse}
         >
