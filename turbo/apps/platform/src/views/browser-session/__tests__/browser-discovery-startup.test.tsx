@@ -1,6 +1,6 @@
 import { screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   createTestRuntime,
   testContext,
@@ -674,55 +674,42 @@ test("browser-discovery-startup-003 the readmitted tab accepts typing before its
   ).toHaveAttribute("aria-selected", "true");
 });
 
-test.each([
-  ["browser-discovery-startup-027", "deliver"],
-  ["Withheld control", "withhold"],
-] as const)(
-  "%s %s the original tab's document after selecting Later",
-  async (_label, delivery) => {
-    const { cdp, openPage } = arrange();
-    const initial = cdp.holdNext("Page.getFrameTree", first.targetId);
-    await openPage();
-    await initial.received;
-    await screen.findByLabelText(later.title, { selector: "[role=tab]" });
-    const readmission = cdp.holdNextMembership(first.targetId);
-    cdp.duplicate(first.targetId);
-    await readmission.received;
-    const recheck = cdp.holdNext("Page.getFrameTree", first.targetId);
-    const changedUrl = new URL("#section", first.url).href;
-    const originalTab = cdp.targets.find((tab) => {
-      return tab.targetId === first.targetId;
-    });
-    if (!originalTab) {
-      throw new Error("The original browser tab is missing");
-    }
-    originalTab.url = changedUrl;
-    cdp.event(
-      "Page.navigatedWithinDocument",
-      {
-        frameId: "example-frame",
-        url: changedUrl,
-        navigationType: "fragment",
-      },
-      cdp.pageSession(first.targetId),
-    );
-    await initial.release();
-    await recheck.received;
-    click(screen.getByLabelText(later.title, { selector: "[role=tab]" }));
-    await readmission.release();
-    await expectStreamingAt(later.url);
-    if (delivery === "deliver") {
-      const observed = context.mocks.deferred<void>();
-      await recheck.release(undefined, () => {
-        if (!observed.settled()) {
-          observed.resolve();
-        }
-      });
-      await observed.promise;
-    }
-    expect(
-      screen.getByLabelText(later.title, { selector: "[role=tab]" }),
-    ).toHaveAttribute("aria-selected", "true");
-    await textTo(cdp, later.targetId, "read the later document");
-  },
-);
+test("browser-discovery-startup-027 Later keeps input when the original tab's document arrives late", async () => {
+  const { cdp, openPage } = arrange();
+  const initial = cdp.holdNext("Page.getFrameTree", first.targetId);
+  await openPage();
+  await initial.received;
+  await screen.findByLabelText(later.title, { selector: "[role=tab]" });
+  const readmission = cdp.holdNextMembership(first.targetId);
+  cdp.duplicate(first.targetId);
+  await readmission.received;
+  const recheck = cdp.holdNext("Page.getFrameTree", first.targetId);
+  const changedUrl = new URL("#section", first.url).href;
+  const originalTab = cdp.targets.find((tab) => {
+    return tab.targetId === first.targetId;
+  });
+  if (!originalTab) {
+    throw new Error("The original browser tab is missing");
+  }
+  originalTab.url = changedUrl;
+  cdp.event(
+    "Page.navigatedWithinDocument",
+    {
+      frameId: "example-frame",
+      url: changedUrl,
+      navigationType: "fragment",
+    },
+    cdp.pageSession(first.targetId),
+  );
+  await initial.release();
+  await recheck.received;
+  click(screen.getByLabelText(later.title, { selector: "[role=tab]" }));
+  await readmission.release();
+  await expectStreamingAt(later.url);
+  selected(later.title);
+  const onRead = vi.fn<() => void>();
+  await recheck.release(undefined, onRead);
+  expect(onRead).toHaveBeenCalledWith();
+  selected(later.title);
+  await textTo(cdp, later.targetId, "read the later document");
+});

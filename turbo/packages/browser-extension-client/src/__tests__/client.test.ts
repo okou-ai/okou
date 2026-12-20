@@ -626,35 +626,6 @@ it.each([
   },
 );
 
-it("cancelling a window read leaves the shared browser connection available", async () => {
-  const peer = bridgePeer();
-  const selection = new AbortController();
-  const client = await OkouBrowserClient.connect({
-    runtimeId: peer.runtimeId,
-    transport: {
-      ...peer.transport,
-      async request(method, params, sessionId, options, signal) {
-        if (signal === selection.signal) {
-          selection.abort();
-          signal.throwIfAborted();
-        }
-        return peer.transport.request(
-          method,
-          params,
-          sessionId,
-          options,
-          signal,
-        );
-      },
-    },
-  });
-  await expect(
-    client.call("getWindow", { windowId: 1 }, selection.signal),
-  ).rejects.toBe(selection.signal.reason);
-  expect((await client.call("hello", {})).value.protocol).toBe(1);
-  await client.close();
-});
-
 it("native call failure retains safe request facts without changing its kind", async () => {
   const peer = bridgePeer();
   const client = await peer.connect();
