@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -119,22 +120,32 @@ private class MarkdownFindSession : MarkdownFind {
         }
         val highlight = run.highlight ?: return null
         val requester = remember { BringIntoViewRequester() }
-        var layout by remember(run) { mutableStateOf<TextLayoutResult?>(null) }
+        val layout = remember(run) { mutableStateOf<TextLayoutResult?>(null) }
         if (highlight.activeRange != null) {
-            BringTextRangeIntoView(
-                requester,
-                layout,
-                highlight.activeRange,
-                navigationKey = highlight,
-            )
+            BringMarkdownMatchIntoView(requester, layout, highlight)
         }
-        return MarkdownFindDecoration(
-            highlight.text,
-            Modifier.bringIntoViewRequester(requester),
-        ) {
-            layout = it
+        return remember(highlight, requester, layout) {
+            MarkdownFindDecoration(highlight.text, Modifier.bringIntoViewRequester(requester)) {
+                layout.value = it
+            }
         }
     }
+}
+
+// Read layout in its own restart scope. Recreating the layout callback during composition of
+// linked text invalidates measurement and can keep the text measuring itself indefinitely.
+@Composable
+private fun BringMarkdownMatchIntoView(
+    requester: BringIntoViewRequester,
+    layout: State<TextLayoutResult?>,
+    highlight: MarkdownHighlight,
+) {
+    BringTextRangeIntoView(
+        requester,
+        layout.value,
+        highlight.activeRange,
+        navigationKey = highlight,
+    )
 }
 
 @Composable
