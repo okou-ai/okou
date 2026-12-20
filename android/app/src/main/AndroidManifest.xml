@@ -101,6 +101,7 @@
         <activity
             android:name=".web.AuthenticatedWebActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize" />
         <service
             android:name=".entry.OkouNewChatTileService"

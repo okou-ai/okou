@@ -48,6 +48,7 @@ import ai.okou.android.web.AuthenticatedWebPolicy
 import ai.okou.android.web.AuthenticatedWebProfileStore
 import ai.okou.android.web.AuthenticatedWebSessionTransfer
 import ai.okou.android.web.ClerkAuthenticatedWebSessionTransfer
+import ai.okou.android.web.canOpenInAppAuthWeb
 import ai.okou.android.widget.DataStoreWidgetSnapshotStore
 import ai.okou.android.widget.StatusChatsWidgetProvider
 import ai.okou.android.widget.StatusChatsWidgetPublisher
@@ -253,6 +254,7 @@ open class OkouApplication :
         }
     }
     internal val authenticatedWebLaunchToken: String = UUID.randomUUID().toString()
+    internal open val authenticatedWebSupported: Boolean by lazy { canOpenInAppAuthWeb(this) }
     internal open val authenticatedWebPolicy: AuthenticatedWebPolicy by lazy {
         AuthenticatedWebPolicy.forApp(BuildConfig.WEB_ORIGIN, BuildConfig.CLERK_PUBLISHABLE_KEY)
     }

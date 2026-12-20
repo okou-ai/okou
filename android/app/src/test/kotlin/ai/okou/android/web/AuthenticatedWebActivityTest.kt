@@ -8,11 +8,16 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.testAuthenticationState
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,7 +38,15 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
     private val testWebScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val transferCalls = CopyOnWriteArrayList<String>()
     val cleared = CopyOnWriteArrayList<Pair<String, Boolean>>()
+    val supportChecks = AtomicInteger(0)
     var attachSucceeds: Boolean = true
+    var authenticatedWebSupportedValue: Boolean = true
+
+    override val authenticatedWebSupported: Boolean
+        get() {
+            supportChecks.incrementAndGet()
+            return authenticatedWebSupportedValue
+        }
 
     override val authenticatedWebProfileStore: AuthenticatedWebProfileStore by lazy {
         AuthenticatedWebProfileStore(
@@ -256,6 +269,43 @@ class AuthenticatedWebActivityTest {
 
             app.updates.requireUpdate(RequiredUpdate("99.0.0"))
             compose.waitUntil(5_000) { activity.isFinishing }
+        }
+    }
+
+    @Test
+    fun manifestDeclaresPrivateSingleTopAuthenticatedWebActivity() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val info =
+            app.packageManager.getActivityInfo(
+                ComponentName(app, AuthenticatedWebActivity::class.java),
+                0,
+            )
+        assertFalse(info.exported)
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
+    }
+
+    @Test
+    fun rememberAuthenticatedWebOpenerDefersCapabilityCheckUntilAllowedDestinationIsQueried() {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java)
+        try {
+            controller.setup()
+            var opener: AuthenticatedWebOpener? = null
+            controller.get().setContent { opener = rememberAuthenticatedWebOpener(scope) }
+            compose.waitUntil(5_000) { opener != null }
+            val resolved = checkNotNull(opener)
+            assertEquals(0, app.supportChecks.get())
+            assertFalse(resolved.canOpen("https://pr-42-app.vm6.ai/browsers/thread-1".toHttpUrl()))
+            assertEquals(0, app.supportChecks.get())
+
+            assertTrue(resolved.canOpen(destination))
+            assertEquals(1, app.supportChecks.get())
+
+            app.authenticatedWebSupportedValue = false
+            assertFalse(resolved.canOpen(destination))
+            assertEquals(2, app.supportChecks.get())
+        } finally {
+            controller.pause().stop().destroy()
         }
     }
 }

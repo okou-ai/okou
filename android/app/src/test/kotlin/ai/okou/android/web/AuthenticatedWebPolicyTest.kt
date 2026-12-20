@@ -53,6 +53,49 @@ class AuthenticatedWebPolicyTest {
     }
 
     @Test
+    fun canOpenInAppAuthWebChecksVersionBeforeLoadingMultiProfileFeature() {
+        var multiProfileChecks = 0
+        assertFalse(
+            canOpenInAppAuthWeb(
+                resolveVersionName = { "137.0.7151.115" },
+                checkMultiProfileSupported = {
+                    multiProfileChecks++
+                    true
+                },
+            ),
+        )
+        assertFalse(
+            canOpenInAppAuthWeb(
+                resolveVersionName = { null },
+                checkMultiProfileSupported = {
+                    multiProfileChecks++
+                    true
+                },
+            ),
+        )
+        assertEquals(0, multiProfileChecks)
+        assertFalse(
+            canOpenInAppAuthWeb(
+                resolveVersionName = { "138.0.7204.63" },
+                checkMultiProfileSupported = {
+                    multiProfileChecks++
+                    false
+                },
+            ),
+        )
+        assertTrue(
+            canOpenInAppAuthWeb(
+                resolveVersionName = { "138.0.7204.63" },
+                checkMultiProfileSupported = {
+                    multiProfileChecks++
+                    true
+                },
+            ),
+        )
+        assertEquals(2, multiProfileChecks)
+    }
+
+    @Test
     fun decideMainFrameNavigationFailsClosedOnTransferFailuresAndAuthForms() {
         assertEquals(
             AuthenticatedWebNavigationDecision.FailClosed,

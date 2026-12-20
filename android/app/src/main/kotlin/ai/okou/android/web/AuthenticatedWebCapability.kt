@@ -29,15 +29,22 @@ internal fun isMultiProfileSupported(): Boolean =
         false
     }
 
-internal fun canOpenInAppAuthWeb(context: Context): Boolean {
-    if (!isMultiProfileSupported()) return false
-    val versionName =
-        try {
-            WebViewCompat.getCurrentWebViewPackage(context)?.versionName
-        } catch (_: AndroidRuntimeException) {
-            null
-        } catch (_: UnsupportedOperationException) {
-            null
-        }
-    return isAuthenticatedWebViewVersionSupported(versionName)
-}
+internal fun canOpenInAppAuthWeb(
+    resolveVersionName: () -> String?,
+    checkMultiProfileSupported: () -> Boolean,
+): Boolean =
+    isAuthenticatedWebViewVersionSupported(resolveVersionName()) && checkMultiProfileSupported()
+
+internal fun canOpenInAppAuthWeb(context: Context): Boolean =
+    canOpenInAppAuthWeb(
+        resolveVersionName = {
+            try {
+                WebViewCompat.getCurrentWebViewPackage(context)?.versionName
+            } catch (_: AndroidRuntimeException) {
+                null
+            } catch (_: UnsupportedOperationException) {
+                null
+            }
+        },
+        checkMultiProfileSupported = ::isMultiProfileSupported,
+    )

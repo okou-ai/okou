@@ -3,6 +3,7 @@ package ai.okou.android.web
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.net.http.SslCertificate
 import android.net.http.SslError
@@ -11,6 +12,7 @@ import android.os.Looper
 import android.os.Message
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -105,7 +107,9 @@ class AuthenticatedWebScreenTest {
         var canGoBackOverride: Boolean = false
         var goBackCalls: Int = 0
         var clearHistoryCalls: Int = 0
-        var destroyed: Boolean = false
+        var destroyCalls: Int = 0
+        val destroyed: Boolean
+            get() = destroyCalls > 0
 
         override fun setWebViewClient(client: WebViewClient) {
             installedClient = client
@@ -135,7 +139,7 @@ class AuthenticatedWebScreenTest {
         }
 
         override fun destroy() {
-            destroyed = true
+            destroyCalls++
             super.destroy()
         }
     }
@@ -395,6 +399,14 @@ class AuthenticatedWebScreenTest {
                     mainFrameRequest("about:blank"),
                 ),
             )
+            // Subframe requests inside an about:blank popup are blocked without consuming popup.
+            assertTrue(
+                popup.installedClient!!.shouldOverrideUrlLoading(
+                    popup,
+                    mainFrameRequest("https://tracker.example.com/pixel", mainFrame = false),
+                ),
+            )
+            assertFalse(popup.destroyed)
             assertTrue(
                 popup.installedClient!!.shouldOverrideUrlLoading(
                     popup,
@@ -402,6 +414,17 @@ class AuthenticatedWebScreenTest {
                 ),
             )
             assertTrue(popup.destroyed)
+
+            // Unnavigated about:blank popup closes cleanly via onCloseWindow.
+            val closeTransport = mainView.WebViewTransport()
+            val closeMessage =
+                Message.obtain(Handler(Looper.getMainLooper())).apply { obj = closeTransport }
+            assertTrue(
+                mainView.installedChrome!!.onCreateWindow(mainView, false, true, closeMessage),
+            )
+            val closedPopup = closeTransport.webView as SpyWebView
+            closedPopup.installedChrome!!.onCloseWindow(closedPopup)
+            assertTrue(closedPopup.destroyed)
 
             // Clerk FAPI popup URLs are blocked rather than forwarded to an external browser.
             val clerkTransport = mainView.WebViewTransport()
@@ -753,6 +776,7 @@ class AuthenticatedWebScreenTest {
         val updatedSpaUrl = "$destination?panel=logs"
         compose.runOnIdle {
             view.installedClient!!.onPageCommitVisible(view, destination.toString())
+            view.installedChrome!!.onReceivedTitle(view, "Logs panel")
             view.installedClient!!.doUpdateVisitedHistory(
                 view,
                 "$updatedSpaUrl&__clerk_handshake=hs-1",
@@ -760,12 +784,13 @@ class AuthenticatedWebScreenTest {
             )
             Snapshot.sendApplyNotifications()
         }
+        compose.waitUntilAtLeastOneExists(hasText("Logs panel"), 5_000)
         compose.onNodeWithTag("authenticated-web-more-actions").performClick()
         compose.onNodeWithText("Open in browser").performClick()
         assertEquals(listOf(updatedSpaUrl.toHttpUrl()), openedExternal)
 
-        // SPA navigation to /sign-in fails closed; retrying resets currentBrowserUrl to
-        // destination.
+        // SPA navigation to /sign-in fails closed; retrying resets currentBrowserUrl and pageTitle
+        // back to the initial destination.
         compose.runOnIdle {
             view.installedClient!!.doUpdateVisitedHistory(
                 view,
@@ -777,6 +802,7 @@ class AuthenticatedWebScreenTest {
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
         compose.onNodeWithTag("authenticated-web-retry").performClick()
         compose.waitUntil(5_000) { transferAttempts.get() == 2 && createdViews.size == 2 }
+        compose.waitUntilAtLeastOneExists(hasText("Cloud Browser"), 5_000)
         compose.onNodeWithTag("authenticated-web-more-actions").performClick()
         compose.onNodeWithText("Open in browser").performClick()
         assertEquals(listOf(updatedSpaUrl.toHttpUrl(), destination), openedExternal)
@@ -849,5 +875,90 @@ class AuthenticatedWebScreenTest {
             Snapshot.sendApplyNotifications()
         }
         compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
+    }
+
+    @Test
+    fun failedAttemptDestroysPendingPopupAndCancelsPendingFileChooserOnRelease() {
+        val backend = FakeProfileBackend()
+        val store = createStore(backend)
+        val createdViews = CopyOnWriteArrayList<SpyWebView>()
+        val openedExternal = CopyOnWriteArrayList<HttpUrl>()
+        val fileChooserInvocations = AtomicInteger(0)
+        var receivedFileUris: Array<Uri>? = arrayOf(Uri.parse("content://sentinel"))
+
+        compose.setContent {
+            OkouTheme(dark = false) {
+                AuthenticatedWebScreen(
+                    destinationUrl = destination,
+                    initialTitle = "Cloud Browser",
+                    sessionScope = sessionScope,
+                    policy = policy,
+                    profileStore = store,
+                    sessionTransfer = { _, _, _ -> AuthenticatedWebTransferResult.Success },
+                    onClose = {},
+                    webViewFactory = { ctx -> SpyWebView(ctx).also(createdViews::add) },
+                    openExternalLink = { _, url ->
+                        openedExternal.add(url)
+                        true
+                    },
+                )
+            }
+        }
+
+        compose.waitUntil(5_000) { createdViews.isNotEmpty() }
+        val mainView = createdViews.first()
+        compose.runOnIdle {
+            val transport = mainView.WebViewTransport()
+            val message = Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport }
+            assertTrue(mainView.installedChrome!!.onCreateWindow(mainView, false, true, message))
+            val pendingPopup = transport.webView as SpyWebView
+
+            val params =
+                object : WebChromeClient.FileChooserParams() {
+                    override fun getMode(): Int = MODE_OPEN
+
+                    override fun getAcceptTypes(): Array<String> = arrayOf("*/*")
+
+                    override fun isCaptureEnabled(): Boolean = false
+
+                    override fun getTitle(): CharSequence? = null
+
+                    override fun getFilenameHint(): String? = null
+
+                    override fun createIntent(): Intent = Intent(Intent.ACTION_GET_CONTENT)
+                }
+            assertTrue(
+                mainView.installedChrome!!.onShowFileChooser(
+                    mainView,
+                    ValueCallback { uris ->
+                        fileChooserInvocations.incrementAndGet()
+                        receivedFileUris = uris
+                    },
+                    params,
+                ),
+            )
+
+            // Main-frame failure immediately destroys pending popups and suppresses late popup
+            // URLs.
+            mainView.installedClient!!.onReceivedHttpError(
+                mainView,
+                mainFrameRequest(destination.toString()),
+                WebResourceResponse("text/html", "UTF-8", 500, "Server Error", emptyMap(), null),
+            )
+            assertEquals(1, pendingPopup.destroyCalls)
+            assertTrue(
+                pendingPopup.installedClient!!.shouldOverrideUrlLoading(
+                    pendingPopup,
+                    mainFrameRequest("https://docs.example.com/late"),
+                ),
+            )
+            assertEquals(1, pendingPopup.destroyCalls)
+            Snapshot.sendApplyNotifications()
+        }
+
+        compose.waitUntilAtLeastOneExists(hasTestTag("authenticated-web-error"), 5_000)
+        assertTrue(openedExternal.isEmpty())
+        assertEquals(1, fileChooserInvocations.get())
+        assertNull(receivedFileUris)
     }
 }

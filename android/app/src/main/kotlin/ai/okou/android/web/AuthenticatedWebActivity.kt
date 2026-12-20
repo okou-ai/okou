@@ -8,7 +8,6 @@ import ai.okou.android.OkouThemeMode
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -66,15 +65,16 @@ internal fun rememberAuthenticatedWebOpener(
 ): AuthenticatedWebOpener? {
     val context = LocalContext.current
     val app = context.applicationContext as? OkouApplication ?: return null
-    val deviceSupported = remember(context) { canOpenInAppAuthWeb(context) }
-    val enabled = supportedOverride ?: deviceSupported
-    if (!enabled) return null
+    if (supportedOverride == false) return null
     val policy = app.authenticatedWebPolicy
     val latestThemeMode by rememberUpdatedState(themeMode)
     val latestColorPalette by rememberUpdatedState(colorPalette)
-    return remember(context, app, policy, sessionScope) {
+    return remember(context, app, policy, sessionScope, supportedOverride) {
         AuthenticatedWebOpener(
-            canOpen = policy::isAllowedDestination,
+            canOpen = { url ->
+                policy.isAllowedDestination(url) &&
+                    (supportedOverride ?: app.authenticatedWebSupported)
+            },
             open = { url, title ->
                 val cleanUrl = policy.stripClerkQueryParams(url)
                 val launchIntent =
@@ -87,13 +87,7 @@ internal fun rememberAuthenticatedWebOpener(
                         themeMode = latestThemeMode(),
                         colorPalette = latestColorPalette(),
                     )
-                try {
-                    context.startActivity(launchIntent)
-                } catch (_: ActivityNotFoundException) {
-                    // Private activity resolves within this application package.
-                } catch (_: SecurityException) {
-                    // System rejected activity launch.
-                }
+                context.startActivity(launchIntent)
             },
         )
     }

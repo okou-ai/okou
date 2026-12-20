@@ -117,7 +117,7 @@ internal fun AuthenticatedWebScreen(
     var loadingProgress by
         remember(destinationUrl, retryToken, sessionScope, policy) { mutableIntStateOf(0) }
     var pageTitle by
-        remember(destinationUrl, initialTitle) {
+        remember(destinationUrl, initialTitle, retryToken, sessionScope, policy) {
             mutableStateOf(initialTitle.ifBlank { fallbackTitle })
         }
     var currentBrowserUrl by
@@ -305,6 +305,7 @@ internal fun AuthenticatedWebScreen(
                                 else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                         },
                         onRelease = { view ->
+                            fileChooserState.cancel()
                             attempt.release()
                             if (activeWebView === view) activeWebView = null
                             if (mountedWebView === view) mountedWebView = null
@@ -409,7 +410,7 @@ internal class AuthenticatedWebAttempt(
     private var started = false
     private var destinationCommitted = false
     private var transferJob: Job? = null
-    private val transportWebViews = mutableSetOf<WebView>()
+    private val transportWebViews = mutableMapOf<WebView, () -> Unit>()
 
     private val inactive: Boolean
         get() = released || failed
@@ -419,6 +420,7 @@ internal class AuthenticatedWebAttempt(
         failed = true
         transferJob?.cancel()
         transferJob = null
+        destroyTransportWebViews()
         view?.stopLoading()
         onFailed()
     }
@@ -619,14 +621,28 @@ internal class AuthenticatedWebAttempt(
             popup.destroy()
             return null
         }
-        transportWebViews.add(popup)
         popup.settings.javaScriptEnabled = false
         popup.settings.allowFileAccess = false
         popup.settings.allowContentAccess = false
         popup.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         var consumed = false
+        fun finalizePopup(popupView: WebView, stopLoading: Boolean = true) {
+            transportWebViews.remove(popupView)
+            if (stopLoading) popupView.stopLoading()
+            popupView.destroy()
+        }
+        fun dismissPopup(popupView: WebView, stopLoading: Boolean = true) {
+            if (consumed) return
+            consumed = true
+            finalizePopup(popupView, stopLoading)
+        }
+        transportWebViews[popup] = { dismissPopup(popup) }
         fun consumePopupUrl(popupView: WebView, rawUrl: String): Boolean {
             if (consumed) return true
+            if (inactive) {
+                dismissPopup(popupView)
+                return true
+            }
             if (rawUrl.equals("about:blank", ignoreCase = true)) return false
             consumed = true
             when (val decision = policy.decidePopupNavigation(rawUrl)) {
@@ -634,9 +650,7 @@ internal class AuthenticatedWebAttempt(
                 is AuthenticatedWebPopupDecision.OpenMailto -> onOpenMailto(decision.uri)
                 AuthenticatedWebPopupDecision.Block -> Unit
             }
-            transportWebViews.remove(popupView)
-            popupView.stopLoading()
-            popupView.destroy()
+            finalizePopup(popupView)
             return true
         }
         popup.webViewClient =
@@ -645,6 +659,7 @@ internal class AuthenticatedWebAttempt(
                     view: WebView,
                     request: WebResourceRequest,
                 ): Boolean {
+                    if (!request.isForMainFrame) return true
                     val rawUrl = request.url?.toString() ?: return true
                     return consumePopupUrl(view, rawUrl)
                 }
@@ -657,25 +672,31 @@ internal class AuthenticatedWebAttempt(
                     view: WebView,
                     detail: RenderProcessGoneDetail,
                 ): Boolean {
-                    if (consumed) return true
-                    consumed = true
-                    transportWebViews.remove(view)
-                    view.destroy()
+                    dismissPopup(view, stopLoading = false)
                     return true
                 }
             }
+        popup.webChromeClient =
+            object : WebChromeClient() {
+                override fun onCloseWindow(window: WebView?) {
+                    dismissPopup(window ?: popup)
+                }
+            }
         return popup
+    }
+
+    private fun destroyTransportWebViews() {
+        val pendingDismissers = transportWebViews.values.toList()
+        transportWebViews.clear()
+        for (dismiss in pendingDismissers) {
+            dismiss()
+        }
     }
 
     fun release() {
         released = true
         transferJob?.cancel()
         transferJob = null
-        val pendingTransports = transportWebViews.toList()
-        transportWebViews.clear()
-        for (popup in pendingTransports) {
-            popup.stopLoading()
-            popup.destroy()
-        }
+        destroyTransportWebViews()
     }
 }
