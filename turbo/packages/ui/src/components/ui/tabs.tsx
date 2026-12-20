@@ -115,9 +115,10 @@ const TabsTrigger = React.forwardRef<HTMLElement, TabsPrimitive.Tab.Props>(
           "inline-flex h-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium text-muted-foreground outline-none transition-colors data-active:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
           // A title tab has no box to fill: its label sits on the column's
           // edge at the page title's size and weight, and hover only inks it
-          // part of the way to the active tab.
+          // part of the way to the active tab. A resting tab recedes no
+          // further than 80% of muted text, which still clears 4.5:1.
           variant === "title"
-            ? "rounded-sm px-0 text-[17px] leading-6 font-semibold tracking-[-0.01em] text-muted-foreground/60 duration-200 not-data-active:hover:text-foreground/80"
+            ? "rounded-sm px-0 text-[17px] leading-6 font-semibold tracking-[-0.01em] text-muted-foreground/80 duration-200 not-data-active:hover:text-foreground/80"
             : "rounded-md px-3 not-data-active:hover:bg-state-hover not-data-active:hover:text-foreground",
           // Same selected treatment as SegmentControl's `plain` variant, unless
           // the list's indicator draws it or the variant has no fill.

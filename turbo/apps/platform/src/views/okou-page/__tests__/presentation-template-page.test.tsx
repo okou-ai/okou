@@ -52,11 +52,11 @@ async function openTemplatePage() {
   return { editor, page };
 }
 
-function serveCustomPresentation() {
+function serveCustomPresentation(title = "Research atlas") {
   const pages = ["https://files.example.org/atlas-1.png"];
   const details: UserTemplateDetail = {
     id: crypto.randomUUID(),
-    title: "Research atlas",
+    title,
     sourceFilename: "atlas.pptx",
     kind: "presentation",
     coverUrl: pages[0],
@@ -306,6 +306,52 @@ test("presentation-template-page-010 the page search finds templates by words or
     "",
   );
   await findAction("button", "Word cloud");
+});
+
+test("presentation-template-page-011 a search ignores accents, sets the import card aside and is empty again after reopening", async () => {
+  const item = serveCustomPresentation("Café atlas");
+  const { page } = await openTemplatePage();
+  const search = await within(page).findByLabelText("Search templates");
+  await findAction("button", item.title, page);
+  expect(within(page).getByLabelText("Import your own deck")).toBeVisible();
+  await fill(search, "CAFE atl");
+  await waitFor(() => {
+    expect(queryAction("button", deck.title, page)).toBeNull();
+  });
+  getAction("button", item.title, page);
+  expect(within(page).queryByLabelText("Import your own deck")).toBeNull();
+  click(await findAction("button", "All capabilities", page));
+  click(await findAction("button", "Presentation"));
+  const reopened = await screen.findByRole("region", { name: "Presentation" });
+  await expect(
+    within(reopened).findByLabelText("Search templates"),
+  ).resolves.toHaveValue("");
+  await findAction("button", deck.title, reopened);
+});
+
+test("presentation-template-page-012 searching charts hides a chosen chart without unchoosing it", async () => {
+  await openHome();
+  const create = await screen.findByRole("region", { name: "Create" });
+  click(within(create).getByTestId("capability-card-cover"));
+  click(await findAction("tab", "Chart"));
+  const bar = await findAction("button", "Bar chart");
+  click(bar);
+  await waitFor(() => {
+    expect(bar).toHaveAttribute("aria-pressed", "true");
+  });
+  const search = await screen.findByLabelText("Search charts");
+  await fill(search, "word");
+  await findAction("button", "Word cloud");
+  expect(queryAction("button", "Bar chart")).toBeNull();
+  await fill(search, "no such chart");
+  await expect(
+    screen.findByText("No matching charts"),
+  ).resolves.toBeInTheDocument();
+  click(await findAction("button", "Clear search"));
+  await expect(findAction("button", "Bar chart")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 test("Add > Create lets a member preview a document, switch to Chart and keep the draft", async () => {

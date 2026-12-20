@@ -1,6 +1,13 @@
-/** Case- and accent-blind text, so "cafe" finds "Café". */
+/**
+ * Case- and accent-blind text, so "cafe" finds "Café". Only the combining
+ * diacritics block is dropped: vowel signs and voicing marks in other scripts
+ * (Devanagari matras, kana dakuten) change the word, so they stay.
+ */
 function fold(text: string) {
-  return text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/gu, "")
+    .toLocaleLowerCase();
 }
 
 /**
