@@ -102,7 +102,6 @@ export function packages(
         : catalogReady);
       return respond(200, {
         teamBasePriceUsd,
-        supportsFreeMembers: true,
         usagePacks: [
           option(20, 1234),
           option(50, 4321),

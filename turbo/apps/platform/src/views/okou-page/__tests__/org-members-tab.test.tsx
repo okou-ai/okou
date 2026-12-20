@@ -603,7 +603,7 @@ function fundedPackage() {
     return respond(200, {
       tier: "pro",
       currentPeriodEnd: null,
-      supportsFreeMembers: true,
+      supportsMemberAdditions: true,
       allocations: [
         {
           id: "8c5fc10a-fd37-4a31-95c9-0644fc71a918",
@@ -620,7 +620,6 @@ function priceBook() {
   packages(context);
   context.mocks.api(billingUsagePackCatalogContract.get, ({ respond }) => {
     return respond(200, {
-      supportsFreeMembers: true,
       teamBasePriceUsd: 160,
       usagePacks: [
         {

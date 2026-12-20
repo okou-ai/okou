@@ -214,7 +214,6 @@ function independentTeamsStatus(
 ): TeamsConnectStatus {
   const active = installation && isTeamsInstallationActive(installation);
   return {
-    workspaceIdentity: true,
     isInstalled: Boolean(active),
     isConnected: Boolean(account),
     isAdmin: args.isAdmin,
@@ -231,9 +230,6 @@ function independentTeamsStatus(
     tenantName: account
       ? (account.installation?.teamsTenantName ?? null)
       : (installation?.teamsTenantName ?? null),
-    teamId: null,
-    teamName: null,
-    botName: teamsBotDisplayName(installation?.botName),
     linkedAccounts: account
       ? [
           {

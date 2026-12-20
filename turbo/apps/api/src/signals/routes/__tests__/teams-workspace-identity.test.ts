@@ -315,7 +315,6 @@ describe("Teams workspace identity", () => {
     );
 
     expect(connected).toMatchObject({
-      workspaceIdentity: true,
       isConnected: true,
       isInstalled: false,
       isAdmin: false,

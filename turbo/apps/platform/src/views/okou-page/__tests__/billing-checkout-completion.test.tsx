@@ -60,7 +60,6 @@ test("A confirmed usage-pack purchase displays its confirmation", async () => {
           totalCredits: 2200,
         },
       ],
-      supportsFreeMembers: true,
     });
   });
   const previewToken = "usage-pack-preview-token";

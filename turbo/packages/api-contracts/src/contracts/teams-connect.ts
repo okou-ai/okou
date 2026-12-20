@@ -15,28 +15,16 @@ const c = initContract();
 
 const nullableStringSchema = string().nullable();
 
-const teamsEnvironmentSchema = object({
-  requiredSecrets: array(string()),
-  requiredVars: array(string()),
-  missingSecrets: array(string()),
-  missingVars: array(string()),
-});
-
 const teamsConnectStatusSchema = object({
-  workspaceIdentity: boolean().optional(),
   isInstalled: boolean(),
   isConnected: boolean(),
   isAdmin: boolean(),
-  installUrl: nullableStringSchema.optional(),
-  connectUrl: nullableStringSchema.optional(),
-  tenantId: nullableStringSchema.optional(),
-  tenantName: nullableStringSchema.optional(),
-  teamId: nullableStringSchema.optional(),
-  teamName: nullableStringSchema.optional(),
-  botName: nullableStringSchema.optional(),
+  installUrl: nullableStringSchema,
+  connectUrl: nullableStringSchema,
+  tenantId: nullableStringSchema,
+  tenantName: nullableStringSchema,
   permissionMismatch: boolean().optional(),
   reinstallUrl: nullableStringSchema.optional(),
-  environment: teamsEnvironmentSchema.optional(),
   linkedAccounts: array(
     object({
       tenantId: string(),

@@ -258,7 +258,7 @@ function TelegramNotReady({
         title={t(($) => {
           return $.connectors.providerConnect.common.connectionFailed;
         })}
-        body={telegramReadinessErrorMessage(status)}
+        body={telegramReadinessErrorMessage(status.readinessError)}
       />
       <TelegramLink
         username={status.installation?.botUsername ?? bot?.username}
