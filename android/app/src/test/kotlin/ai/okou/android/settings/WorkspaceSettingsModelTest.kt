@@ -936,35 +936,66 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
             // An admin with loaded orgMembers and a non-admin cached usagePack (memberCredits ==
             // null) must keep showMemberCreditBalances false until memberCredits are confirmed.
+            var holdRetry = false
+            val retryStarted = CompletableDeferred<Unit>()
+            val releaseRetry = CompletableDeferred<Unit>()
+            val retryService =
+                api.service.onPack {
+                    if (holdRetry) {
+                        retryStarted.complete(Unit)
+                        releaseRetry.await()
+                    }
+                    api.service.usagePackCredits()
+                }
             val promotedAdmin =
                 settings(
                     api,
+                    service = retryService,
                     admin = true,
                     readWorkspaceAdmin = { true },
                     cache = cache,
                     monotonicMillis = { nowMonotonic },
                 )
-            promotedAdmin.visible(Dest.CreditBalance)
-            val unconfirmedAdmin = promotedAdmin.await {
-                it.orgMembers.value?.size == 2 &&
-                    it.usagePack.value != null &&
-                    it.usagePack.unavailable
-            }
-            assertNull(unconfirmedAdmin.usagePack.value?.memberCredits)
-            assertFalse(unconfirmedAdmin.showMemberCreditBalances)
-            assertNotNull(unconfirmedAdmin.creditRefreshFailure)
+            try {
+                promotedAdmin.visible(Dest.CreditBalance)
+                val unconfirmedAdmin = promotedAdmin.await {
+                    it.orgMembers.value?.size == 2 &&
+                        it.usagePack.value != null &&
+                        it.usagePack.unavailable
+                }
+                assertNull(unconfirmedAdmin.usagePack.value?.memberCredits)
+                assertFalse(unconfirmedAdmin.showMemberCreditBalances)
+                assertNotNull(unconfirmedAdmin.creditRefreshFailure)
 
-            // On MemberCreditBalances itself, a failed usagePack read with memberCredits == null
-            // falls through to SettingsReadError() and must not also raise a cached-refresh notice.
-            val readsBeforeMembersPage = fixture.usagePackReads.get()
-            promotedAdmin.visible(Dest.MemberCreditBalances)
-            val unconfirmedMembersPage = promotedAdmin.await {
-                fixture.usagePackReads.get() > readsBeforeMembersPage &&
-                    it.usagePack.unavailable &&
-                    !it.usagePack.refreshing
+                // On MemberCreditBalances itself, a failed usagePack read with memberCredits ==
+                // null falls through to SettingsReadError() and must not also raise a cached
+                // notice.
+                val readsBeforeMembersPage = fixture.usagePackReads.get()
+                promotedAdmin.visible(Dest.MemberCreditBalances)
+                val unconfirmedMembersPage = promotedAdmin.await {
+                    fixture.usagePackReads.get() > readsBeforeMembersPage &&
+                        it.usagePack.unavailable &&
+                        !it.usagePack.refreshing
+                }
+                assertNull(unconfirmedMembersPage.usagePack.value?.memberCredits)
+                assertNull(unconfirmedMembersPage.creditRefreshFailure)
+
+                // Reopening MemberCreditBalances clears usagePack.unavailable immediately while
+                // the retry is in flight so the page transitions out of SettingsReadError().
+                fixture.usagePackStatus = 200
+                holdRetry = true
+                promotedAdmin.reopen(Dest.MemberCreditBalances)
+                retryStarted.await()
+                assertFalse(promotedAdmin.ui.usagePack.unavailable)
+                assertFalse(promotedAdmin.ui.usagePack.refreshing)
+                assertNotNull(promotedAdmin.ui.usagePack.initialReadStartedAt)
+                releaseRetry.complete(Unit)
+                val recoveredMembersPage = promotedAdmin.await { it.showMemberCreditBalances }
+                assertNotNull(recoveredMembersPage.usagePack.value?.memberCredits)
+                assertFalse(recoveredMembersPage.usagePack.unavailable)
+            } finally {
+                releaseRetry.complete(Unit)
             }
-            assertNull(unconfirmedMembersPage.usagePack.value?.memberCredits)
-            assertNull(unconfirmedMembersPage.creditRefreshFailure)
         }
 }
 

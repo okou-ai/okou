@@ -702,6 +702,10 @@ class WorkspaceSettingsModel(
                             } else pack
                         },
                         { mutable.value.usagePack },
+                        missingContent = {
+                            visible == SettingsDestination.MemberCreditBalances &&
+                                it.memberCredits == null
+                        },
                         onCachedFailure = {
                             if (
                                 visible != SettingsDestination.MemberCreditBalances ||
@@ -1237,6 +1241,7 @@ class WorkspaceSettingsModel(
         fetch: suspend () -> T,
         state: () -> SettingsRead<T>,
         canContinue: () -> Boolean = ::canRead,
+        missingContent: (T) -> Boolean = { false },
         onCachedFailure: () -> Unit = {},
         beforeFetch: (suspend () -> Boolean)? = null,
         onConfirmed: (T) -> Unit = {},
@@ -1247,12 +1252,13 @@ class WorkspaceSettingsModel(
         refreshTokens[resource] = token
         try {
             val before = state()
+            val missing = before.value == null || missingContent(before.value)
             publish(
                 (if (before.initialFailure) SettingsRead() else before).copy(
-                    refreshing = before.isStale(nowMillis()),
+                    unavailable = if (missing) false else before.unavailable,
+                    refreshing = !missing && before.isStale(nowMillis()),
                     initialReadStartedAt =
-                        if (before.value == null)
-                            markContentReadStart(monotonicTimeSource(monotonicMillis))
+                        if (missing) markContentReadStart(monotonicTimeSource(monotonicMillis))
                         else null,
                 ),
             )
