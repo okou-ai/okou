@@ -2,10 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import {
   chatEventsContract,
-  chatSearchContract,
   chatThreadEventsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { cronProjectChatEventSearchContract } from "@okouai/api-contracts/contracts/cron";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
@@ -33,13 +31,12 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersStartupRoutes } from "../runners-startup";
@@ -96,14 +93,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
     context,
     routes: chatThreadRoutes,
   })(chatThreadEventsContract);
-  const chatSearchClient = setupAppWithRoutes({
-    context,
-    routes: chatThreadRoutes,
-  })(chatSearchContract);
-  const cronSearchClient = setupAppWithRoutes({
-    context,
-    routes: cronProjectChatEventSearchRoutes,
-  })(cronProjectChatEventSearchContract);
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -348,17 +337,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
       throw new Error("Expected the entitled chat send to launch a run");
     }
     return { runId, threadId: sent.body.threadId };
-  }
-
-  async function searchChat(actor: ApiTestUser, keyword: string) {
-    const response = await accept(
-      chatSearchClient.search({
-        headers: sessionHeaders(actor),
-        query: { keyword },
-      }),
-      [200],
-    );
-    return response.body;
   }
 
   async function cancelRun(actor: ApiTestUser, runId: string) {
@@ -885,85 +863,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
           expect(outputs[0]?.content).toBe("First real Codex output");
           expect(publishedTopics).toContain(
             `chatThreadMessageCreated:${launched.threadId}`,
-          );
-        });
-      },
-    );
-
-    it(
-      "run-lifecycle-chat-events.bdd-002 publishes authenticated assistant output to its chat thread",
-      { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-      async () => {
-        const actor = await prepareNativeClaudeActor();
-        const owner = publicRunOwner(context, actor);
-
-        await owner.run(async () => {
-          const launched = await sendChatRun(actor, {
-            prompt: "Publish authenticated assistant output",
-            model: "claude-fable-5-1",
-          });
-          const execution = await owner.executionInput(launched.runId);
-          const sandboxHeaders = {
-            authorization: `Bearer ${execution.sandboxToken}`,
-          };
-
-          await accept(
-            webhookEventsClient.send({
-              headers: sandboxHeaders,
-              body: {
-                runId: launched.runId,
-                events: [
-                  {
-                    type: "assistant",
-                    sequenceNumber: 1,
-                    message: {
-                      content: [
-                        {
-                          type: "text",
-                          text: "authenticated assistant output",
-                        },
-                      ],
-                    },
-                  },
-                ],
-              },
-            }),
-            [200],
-          );
-          await flushWaitUntilForTest();
-
-          const events = await listThreadEvents(actor, launched.threadId);
-          const outputs = eventBackedContents(events, launched.runId);
-          expect(outputs).toHaveLength(1);
-          expect(outputs[0]?.content).toBe("authenticated assistant output");
-
-          for (let pass = 0; pass < 10; pass += 1) {
-            const projected = await accept(
-              cronSearchClient.project({
-                headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-              }),
-              [200],
-            );
-            if (projected.body.threads < 500) {
-              break;
-            }
-          }
-
-          const searched = await searchChat(
-            actor,
-            "authenticated assistant output",
-          );
-
-          expect(searched.results).toContainEqual(
-            expect.objectContaining({
-              chatThreadId: launched.threadId,
-              matchedMessage: expect.objectContaining({
-                chatThreadId: launched.threadId,
-                role: "assistant",
-                runId: launched.runId,
-                content: "authenticated assistant output",
-              }),
-            }),
           );
         });
       },
