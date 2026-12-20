@@ -76,7 +76,6 @@ export interface IrohSessionStats extends IrohNetworkStats {
 }
 
 export interface NodeTunnelSession {
-  /** Only installed V3 hosts predating session HTTP auth require a bearer. */
   readonly networkStats?: () => IrohSessionStats;
   readonly welcome: NodeTunnelWelcome;
   readonly closed: Promise<string>;
