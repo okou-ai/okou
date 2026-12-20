@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1333.1](https://github.com/okou-ai/okou/compare/app-v0.1333.0...app-v0.1333.1) (2026-12-20)
+
+
+### Refactoring
+
+* **app:** remove node file deadlines and caller abort wrappers ([#57986](https://github.com/okou-ai/okou/issues/57986)) ([6e54855](https://github.com/okou-ai/okou/commit/6e54855763ad87e15796b2eba202845f0979104d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.85.0
+    * @okouai/core bumped to 8.1010.0
+    * @okouai/ui bumped to 1.32.29
+
 ## [0.1333.0](https://github.com/okou-ai/okou/compare/app-v0.1332.0...app-v0.1333.0) (2026-12-20)
 
 
