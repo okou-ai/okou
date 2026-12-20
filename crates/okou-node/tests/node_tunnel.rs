@@ -1226,6 +1226,11 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
     assert_eq!(data["link"]["transport"], "Iroh");
     assert!(data["cores"].as_u64().unwrap() > 0);
     assert!(data["memoryTotal"].as_u64().unwrap() > 0);
+    assert!(matches!(
+        data.get("host"),
+        Some(Value::String(_) | Value::Null)
+    ));
+    assert!(data["load"].is_number());
     node.ctx.revoke_agents();
     assert!(agent.closed().await);
     // Allow scheduling jitter while distinguishing a one-second stream from the old interval.

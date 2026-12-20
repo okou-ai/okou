@@ -29,15 +29,15 @@ APPROVED_ACTIONS = {
     "docker/login-action": "8aa5831fb8d48d8f76594c7ddde61ae58019f550",  # v4.8.0
     "docker/setup-buildx-action": "f87e5991a6d7451dcb8d9637bfbc97413f497069",  # v4.4.1
     "dopplerhq/secrets-fetch-action": "b2b4eeeab4991d60546bcba16f46a189eda9e764",  # v2.0.1
-    "github/codeql-action/analyze": "819595899d1cfe1cc8699600736abce75d59edb3",  # v4.39.6
-    "github/codeql-action/init": "819595899d1cfe1cc8699600736abce75d59edb3",  # v4.39.6
-    "github/codeql-action/upload-sarif": "819595899d1cfe1cc8699600736abce75d59edb3",  # v4.39.6
-    "gradle/actions/setup-gradle": "8da46b539cd8fe6ab27ca75128919a18d757604c",  # v6.4.1
-    "marocchino/sticky-pull-request-comment": "5770ad5eb8f42dd2c4f34da00c94c5381e49af88",  # v3.0.5
+    "github/codeql-action/analyze": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c",  # v4.39.7
+    "github/codeql-action/init": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c",  # v4.39.7
+    "github/codeql-action/upload-sarif": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c",  # v4.39.7
+    "gradle/actions/setup-gradle": "e8fca55a592a1b6a1217db26eec54c8faaf5aceb",  # v6.5.0
+    "marocchino/sticky-pull-request-comment": "c3e6139e1aa911ef0265c0fbefdcf036f68acdfe",  # v4.0.2
     "okou-ai/release-please-action": "9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2",  # v5.0.0-okou
     "pnpm/action-setup": "73e46992e05b19abd31f2f3c20e0e7370d762115",  # v6.1.1
     "slackapi/slack-github-action": "0bc3581177d9a0f8d555e07689384b376528e8fa",  # v4.1.0
-    "taiki-e/install-action": "ddbdb3c12fbe943b2930a6348dda5ca57d70454f",  # v2.90.18
+    "taiki-e/install-action": "501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c",  # v2.91.3
 }
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
 
