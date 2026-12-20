@@ -252,43 +252,13 @@ internal fun PreviewOverlayHost(
                     canExport = entry.canExport && allowed(),
                 )
             }
-            is ZipEntryOverlay -> {
-                val allowed = exportAccess(entry.openerArtifactId)
+            is ZipEntryOverlay ->
                 ZipEntrySequenceScreen(
+                    overlays = overlays,
                     overlay = entry,
                     wide = wide,
-                    previewOnly = entry.previewOnly || !allowed(),
-                    onBack = { overlays.popZipOverlay(entry) },
-                    onOpenNestedZip = { name, file, index, entryIndex, expanded ->
-                        overlays.openArchive(
-                            entry.openerArtifactId,
-                            name,
-                            ArtifactContent.Zip(file, index),
-                            entryIndex,
-                            previewOnly = entry.previewOnly,
-                            initiallyExpanded = expanded,
-                            parent = entry,
-                        )
-                    },
-                    onOpenSqliteObject = { file, schemaObject, canExport, expanded ->
-                        overlays.openTable(
-                            entry.openerArtifactId,
-                            file,
-                            schemaObject,
-                            canExport,
-                            expanded,
-                            parent = entry,
-                        )
-                    },
-                    returnFocus = overlays.returnFocusFor(entry.openerArtifactId, entry.overlayId),
-                    onConsumeReturnFocus = overlays::consumeReturnFocus,
-                    canExportArchive = allowed,
-                    isCurrentOverlay = {
-                        overlays.zipEntryStack.lastOrNull() === entry &&
-                            overlays.sqliteTableOverlay == null
-                    },
+                    canExportArchive = exportAccess(entry.openerArtifactId),
                 )
-            }
             else -> base(entry as? ArtifactDocumentOverlay)
         }
     }

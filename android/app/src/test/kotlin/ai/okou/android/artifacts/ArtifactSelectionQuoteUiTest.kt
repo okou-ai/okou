@@ -989,31 +989,27 @@ internal class ArtifactSelectionQuoteUiTest {
                         as? ZipInspectResult.Ready)
                     ?.index,
             )
-        val overlay =
-            ZipEntryOverlay(
-                depth = 0,
-                openerArtifactId = "art-zip-1",
-                parentOverlayId = null,
-                archiveName = "bundle.zip",
-                archiveFile = zipFile,
-                index = index,
-                initialEntryIndex = 0,
-                previewOnly = false,
-                tempDir = temporary.newFolder("zip-extract"),
-                initiallyExpanded = false,
-                overlayId = nextZipOverlayId(),
+        val overlays =
+            PreviewOverlayStack(
+                createDir = { temporary.newFolder("entry-$it") },
+                deleteDirs = { dirs -> dirs.forEach { it.deleteRecursively() } },
             )
+        assertTrue(
+            overlays.openArchive(
+                "art-zip-1",
+                zipFile.name,
+                ArtifactContent.Zip(zipFile, index),
+                0,
+                false,
+                false,
+            ),
+        )
         val zipProvider = renderWithContextMenu {
             ZipEntrySequenceScreen(
-                overlay = overlay,
+                overlays = overlays,
+                overlay = overlays.zipEntryStack.single(),
                 wide = false,
-                previewOnly = false,
-                onBack = {},
-                onOpenNestedZip = { _, _, _, _, _ -> },
-                returnFocus = null,
-                onConsumeReturnFocus = {},
                 canExportArchive = { true },
-                isCurrentOverlay = { true },
             )
         }
         await {

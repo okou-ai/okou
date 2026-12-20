@@ -10,19 +10,17 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.testImageContext
 import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -31,6 +29,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -55,9 +54,9 @@ class ArtifactZipPreviewStoreTest {
         override fun applicationDispatcher() = dispatcher
     }
 
-    private fun assertExtractionDirectoryRemoved(layer: ZipEntryOverlay) {
+    private fun assertExtractionDirectoryRemoved(file: File) {
         (testImageContext() as ZipCleanupApplication).dispatcher.scheduler.runCurrent()
-        assertFalse(layer.tempDir.exists())
+        assertFalse(checkNotNull(file.parentFile).exists())
     }
 
     private class ZipRoutes(private val api: ChatListApiFixture) {
@@ -307,129 +306,68 @@ class ArtifactZipPreviewStoreTest {
 
     @Test
     @Config(application = ZipCleanupApplication::class)
-    fun supportsUnboundedNestedZipStackPushPopAndFocusRestoration() {
+    fun nestedPreviewsKeepTheirSourceUntilBackAndRejectClicksFromPreviousEntries() {
         val id = zipId(8)
-        val leafZip = textZip("leaf-a.txt" to "A", "leaf-b.txt" to "B")
-        val midZip = buildZipBytes(listOf("leaf.zip" to leafZip, "mid.txt" to "M".toByteArray()))
-        val rootZip = buildZipBytes(listOf("mid.zip" to midZip, "root.txt" to "R".toByteArray()))
-        withZipCatalog(setup = { zip(id, "nested.zip", rootZip) }) { model ->
+        val leaf = textZip("a.txt" to "A", "b.txt" to "B")
+        val mid = buildZipBytes(listOf("leaf.zip" to leaf))
+        val bytes = buildZipBytes(listOf("a.zip" to mid, "b.zip" to mid))
+        withZipCatalog(setup = { zip(id, "nested.zip", bytes) }) { model ->
             val store = model.previewStore
-            fun push(
-                parent: ZipEntryOverlay,
-                idx: ZipArchiveIndex,
-                name: String,
-            ): Pair<ZipEntryOverlay, ZipArchiveIndex> {
-                val entry = idx.entries.first { it.filename == name }
-                val ext =
-                    ZipArchiveReader.extractEntryToFile(parent.archiveFile, entry, parent.tempDir)
-                        as ZipExtractResult.Ready
-                val nested = (ZipArchiveReader.inspect(ext.file) as ZipInspectResult.Ready).index
-                assertTrue(
-                    store.overlays.openArchive(
-                        id,
-                        name,
-                        ArtifactContent.Zip(ext.file, nested),
-                        0,
-                        previewOnly = parent.previewOnly,
-                        initiallyExpanded = false,
-                        parent = parent,
-                    ),
-                )
-                return store.overlays.zipEntryStack.last() to nested
-            }
-            fun popAt1(layer: ZipEntryOverlay) {
-                layer.settledEntryIndex = 1
-                store.overlays.popZipOverlay(layer)
-            }
-
+            val stack = store.overlays
             model.select(id)
             val root = model.awaitZip(id)
             assertTrue(store.openRootZipEntry(id, "Nested Bundle", root.index, 0))
-            assertEquals(1, store.overlays.zipEntryStack.size)
-            val layer0 = store.overlays.zipEntryStack.last()
+            val parent = stack.zipEntryStack.single()
+            stack.prepareEntry(parent, 0)
+            val first = parent.selection
+            assertTrue(stack.openNestedArchive(first, 0, false))
+            val child = stack.zipEntryStack.last()
 
-            val (layer1, midIdx) = push(layer0, root.index, "mid.zip")
-            assertEquals(1, layer1.depth)
-            val (layer2, leafIdx) = push(layer1, midIdx, "leaf.zip")
-            assertEquals(3, store.overlays.zipEntryStack.size)
-            assertEquals(2, layer2.depth)
-
-            popAt1(layer2)
-            assertEquals(2, store.overlays.zipEntryStack.size)
+            // A pager may settle in the outgoing scene after its child has opened.
+            stack.prepareEntry(parent, 1)
+            stack.prepareEntry(child, 0)
+            val output = ByteArrayOutputStream()
+            ZipArchiveReader.extractEntryToStream(
+                child.archiveFile,
+                child.index.entries.single(),
+                MAX_ZIP_ENTRY_EXTRACT_BYTES,
+                output,
+            )
+            assertArrayEquals(leaf, output.toByteArray())
+            assertTrue(stack.openNestedArchive(child.selection, 0, false))
+            val inner = stack.zipEntryStack.last()
+            stack.prepareEntry(inner, 1)
+            stack.popZipOverlay(inner)
             assertEquals(
-                PreviewReturnFocus(id, layer1.overlayId, leafIdx.entries[1].key),
-                store.overlays.returnFocus,
+                PreviewReturnFocus(id, child.overlayId, inner.index.entries[1].key),
+                stack.returnFocus,
             )
-
-            popAt1(layer1)
-            assertEquals(1, store.overlays.zipEntryStack.size)
-            assertExtractionDirectoryRemoved(layer1)
-            // The parent still owns the archive it extracted for this child.
-            assertTrue(layer1.archiveFile.isFile)
-            assertEquals(layer0.overlayId, store.overlays.returnFocus?.targetOverlayId)
-
-            popAt1(layer0)
-            assertTrue(store.overlays.zipEntryStack.isEmpty())
-            assertExtractionDirectoryRemoved(layer0)
-            assertTrue(store.overlays.returnFocusFor(id) != null)
+            stack.popZipOverlay(child)
+            assertExtractionDirectoryRemoved(inner.archiveFile)
+            assertTrue(child.archiveFile.isFile)
+            assertEquals(0, parent.selection.index)
             assertEquals(
-                PreviewReturnFocus(id, null, root.index.entries[1].key),
-                store.overlays.returnFocus,
+                PreviewReturnFocus(id, parent.overlayId, child.index.entries.single().key),
+                stack.returnFocus,
             )
+
+            // Both entries have the same directory. A delayed click still belongs to a.zip.
+            stack.prepareEntry(parent, 1)
+            assertExtractionDirectoryRemoved(child.archiveFile)
+            assertNull(stack.returnFocus)
+            assertFalse(stack.openNestedArchive(first, 0, false))
+            val second = checkNotNull(parent.selection.prepared.extractedFile)
+            stack.popZipOverlay(parent)
+            assertExtractionDirectoryRemoved(second)
+            assertEquals(PreviewReturnFocus(id, null, root.index.entries[1].key), stack.returnFocus)
         }
-    }
-
-    @Test
-    fun releasesAnInFlightExtractionAndRejectsPagerSettlementsAfterExit() = runTest {
-        val file = temporary.newFile("local.zip")
-        file.writeBytes(textZip("private.pdf" to "private bytes"))
-        val index = (ZipArchiveReader.inspect(file) as ZipInspectResult.Ready).index
-        val stack =
-            PreviewOverlayStack(
-                createDir = { temporary.newFolder("layer-$it") },
-                deleteDirs = { dirs -> dirs.forEach { it.deleteRecursively() } },
-            )
-        fun open(): ZipEntryOverlay {
-            assertTrue(
-                stack.openArchive(
-                    "local",
-                    file.name,
-                    ArtifactContent.Zip(file, index),
-                    0,
-                    previewOnly = false,
-                    initiallyExpanded = false,
-                ),
-            )
-            return stack.zipEntryStack.single()
-        }
-
-        val exiting = open()
-        val resume = CompletableDeferred<Unit>()
-        val read =
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                exiting.prepareEntry(0) { entry ->
-                    resume.await()
-                    val result = ZipArchiveReader.extractEntryToFile(file, entry, exiting.tempDir)
-                    ZipEntryPrepared.FileReady((result as ZipExtractResult.Ready).file)
-                }
-            }
-        stack.popZipOverlay(exiting)
-        resume.complete(Unit)
-        read.join()
-        assertFalse(exiting.tempDir.exists())
-        assertNull(exiting.prepared.extractedFile)
-
-        val cleared = open()
-        stack.clear()
-        cleared.prepareEntry(0) { error("A departing pager started another extraction") }
-        assertFalse(cleared.tempDir.exists())
     }
 
     @Test
     @Config(application = ZipCleanupApplication::class)
     fun removesExtractedFilesOnChatEvictionDismissalAndAccessRevocation() {
         val id = zipId(9)
-        val zipBytes = textZip("notes.txt" to "hello")
+        val zipBytes = textZip("notes.pdf" to "hello")
         val unavailable = MutableStateFlow<Set<String>>(emptySet())
         val denied = AtomicBoolean(false)
         withZipCatalog(
@@ -438,15 +376,15 @@ class ArtifactZipPreviewStoreTest {
             setup = { zip(id, "private.zip", zipBytes, deny = { denied.get() }) },
         ) { model ->
             val store = model.previewStore
-            suspend fun openAndExtract(): ZipEntryOverlay {
+            suspend fun openAndExtract(): File {
                 model.select(id)
                 val root = model.awaitZip(id)
                 assertTrue(store.openRootZipEntry(id, "Private ZIP", root.index, 0))
                 val layer = store.overlays.zipEntryStack.single()
-                val entry = root.index.entries.single()
-                val extracted = ZipArchiveReader.extractEntryToFile(root.file, entry, layer.tempDir)
-                assertTrue(extracted is ZipExtractResult.Ready)
-                return layer
+                store.overlays.prepareEntry(layer, 0)
+                return checkNotNull(layer.selection.prepared.extractedFile).also {
+                    assertTrue(it.isFile)
+                }
             }
 
             val evicted = openAndExtract()

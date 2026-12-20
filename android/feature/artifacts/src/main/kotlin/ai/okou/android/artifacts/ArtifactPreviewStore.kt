@@ -511,16 +511,12 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val state = activePreviews[artifactId]?.state ?: return false
         if (state.problem.isImageUnavailable) return false
         val database = state.content as? ArtifactContent.Sqlite ?: return false
-        // A refresh can replace the database before the rendered row handles the tap.
-        val currentObject =
-            database.index.objects.firstOrNull { it.key == schemaObject.key } ?: return false
         return overlays.openTable(
             artifactId,
-            database.file,
-            currentObject,
+            database,
+            schemaObject.key,
             canExport = state.access?.save != null && !state.access.previewOnly,
             initiallyExpanded = initiallyExpanded,
-            source = database.source,
         )
     }
 

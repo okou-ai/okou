@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalPagerSettled
 import ai.okou.android.chat.ConversationHtmlViewport
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.LocalHtmlViewport
@@ -590,13 +591,14 @@ fun FilePreviewBody(
     modifier: Modifier = Modifier,
     @StringRes unsafeLabel: Int = R.string.artifact_zip_invalid,
 ) {
+    val settled = LocalPagerSettled.current
     val status =
         when (content) {
             is ArtifactContent.Zip -> {
                 ArtifactZipArchiveBody(
                     index = content.index,
                     active = active,
-                    onOpenEntry = { onOpenEntry(content, it) },
+                    onOpenEntry = { if (settled) onOpenEntry(content, it) },
                     modifier = modifier,
                     returnFocusKey = returnFocusKey,
                     onReturnFocusConsumed = onReturnFocusConsumed,
@@ -608,7 +610,7 @@ fun FilePreviewBody(
                 ArtifactSqliteOverviewBody(
                     index = content.index,
                     active = active,
-                    onOpenObject = { onOpenObject(content, it) },
+                    onOpenObject = { if (settled) onOpenObject(content, it) },
                     modifier = modifier,
                     returnFocusKey = returnFocusKey,
                     onReturnFocusConsumed = onReturnFocusConsumed,

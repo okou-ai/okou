@@ -583,8 +583,8 @@ internal fun LocalFileViewer(
                                 export.cancelHandoff()
                                 overlays.openTable(
                                     item.accessKey,
-                                    database.file,
-                                    schemaObject,
+                                    database,
+                                    schemaObject.key,
                                     canExport = canExport(item.accessKey),
                                     initiallyExpanded = expandedState.value,
                                 )

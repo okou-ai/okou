@@ -29,59 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-
-private suspend fun ZipEntryOverlay.prepareFile(entry: ZipArchiveEntry): ZipEntryPrepared {
-    val format =
-        when (entry.kind) {
-            ZipEntryKind.Zip ->
-                PreviewFileFormat.Archive(checkNotNull(archiveFormatForFilename(entry.filename)))
-            ZipEntryKind.Database -> PreviewFileFormat.Database
-            else -> null
-        }
-    var pending: File? = null
-    try {
-        val extracted =
-            withContext(Dispatchers.IO) {
-                val context = currentCoroutineContext()
-                ZipArchiveReader.extractEntryToFile(
-                        archiveFile = archiveFile,
-                        entry = entry,
-                        targetDir = tempDir,
-                        maxBytes = ZipArchiveReader.previewByteLimit(entry.kind),
-                        checkActive = { context.ensureActive() },
-                        format = index.format,
-                    )
-                    .also { pending = (it as? ZipExtractResult.Ready)?.file }
-            }
-        val result =
-            when (extracted) {
-                is ZipExtractResult.Ready ->
-                    if (format == null) ZipEntryPrepared.FileReady(extracted.file)
-                    else ZipEntryPrepared.Inspected(format.inspect(extracted.file, entry.filename))
-                ZipExtractResult.TooLarge ->
-                    if (format != null) ZipEntryPrepared.Inspected(format.oversized)
-                    else ZipEntryPrepared.TooLarge
-                ZipExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
-                ZipExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
-                ZipExtractResult.Failed ->
-                    if (format is PreviewFileFormat.Archive)
-                        ZipEntryPrepared.Inspected(ArtifactContent.ZipInvalid)
-                    else ZipEntryPrepared.Failed
-            }
-        if (result.extractedFile != null) pending = null
-        return result
-    } finally {
-        // Cancellation can arrive between extraction on IO and inspection on the caller.
-        pending?.let { file -> withContext(NonCancellable + Dispatchers.IO) { file.delete() } }
-    }
-}
 
 private val ZipArchiveEntry.usesFullViewport: Boolean
     get() =
@@ -90,120 +42,61 @@ private val ZipArchiveEntry.usesFullViewport: Boolean
 
 internal fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
     if (initiallyExpanded) return false
-    val indexInList = if (settled) settledEntryIndex else initialEntryIndex
+    val indexInList = if (settled) selection.index else initialEntryIndex
     val entry = index.entries.getOrNull(indexInList) ?: return false
     return !entry.isEncrypted && entry.kind == ZipEntryKind.Image
 }
 
 @Composable
 internal fun ZipEntrySequenceScreen(
+    overlays: PreviewOverlayStack,
     overlay: ZipEntryOverlay,
     wide: Boolean,
-    previewOnly: Boolean,
-    onBack: () -> Unit,
-    onOpenNestedZip:
-        (
-            archiveName: String,
-            archiveFile: File,
-            index: ZipArchiveIndex,
-            entryIndex: Int,
-            expanded: Boolean,
-        ) -> Unit,
-    onOpenSqliteObject:
-        (
-            databaseFile: File,
-            schemaObject: SqliteSchemaObject,
-            canExport: Boolean,
-            expanded: Boolean,
-        ) -> Unit =
-        { _, _, _, _ ->
-        },
-    returnFocus: PreviewReturnFocus? = null,
-    onConsumeReturnFocus: (PreviewReturnFocus) -> Unit = {},
-    canExportArchive: () -> Boolean = { true },
-    isCurrentOverlay: () -> Boolean = { true },
+    canExportArchive: () -> Boolean,
 ) {
     val entries = overlay.index.entries
-    if (entries.isEmpty()) return
     val context = LocalContext.current
-    val pager =
-        remember(overlay.overlayId) {
-            PagerState(overlay.settledEntryIndex.coerceIn(0, entries.lastIndex)) { entries.size }
-        }
+    val selection = overlay.selection
+    val isTop = overlays.topArchive === overlay
+    // An outgoing scene can stay composed through a quick Back. Drop its in-flight scroll.
+    val pager = remember(overlay, isTop) { PagerState(selection.index) { entries.size } }
     val settlement = rememberPagerSettlement(pager)
-    val expandedState = rememberImageViewerExpanded(overlay.initiallyExpanded)
-    val settledIndex = settlement.settledPage.coerceIn(0, entries.lastIndex)
-    val paging = !settlement.isSettled
-    val settledEntry = entries[settledIndex]
-    val findPageKey = Pair(overlay.overlayId, settledIndex)
-    val find = rememberPreviewFindController(pageKey = findPageKey, store = overlay.findStore)
-
-    LaunchedEffect(overlay, settledIndex) {
-        overlay.prepareEntry(settledIndex) { entry ->
-            if (entry.kind == ZipEntryKind.Document) {
-                val extracted =
-                    withContext(Dispatchers.IO) {
-                        val coroutineContext = currentCoroutineContext()
-                        ZipArchiveReader.extractEntryToText(
-                            archiveFile = overlay.archiveFile,
-                            entry = entry,
-                            maxBytes = MAX_ZIP_TEXT_BYTES,
-                            checkActive = { coroutineContext.ensureActive() },
-                            format = overlay.index.format,
-                        )
-                    }
-                when (extracted) {
-                    is ZipTextExtractResult.Ready -> {
-                        val prepared =
-                            prepareArtifactDocumentPreview(
-                                contentType = entry.mimeType,
-                                filename = entry.filename,
-                                rawText = extracted.text,
-                                byteTruncated = extracted.truncated,
-                                previewBytes = extracted.previewBytes,
-                                totalBytes = extracted.totalBytes,
-                            ) { text ->
-                                ArtifactMarkdownDocument(text, inlineImages = false) {
-                                    markdownTimeFormat(context)
-                                }
-                            }
-                        ZipEntryPrepared.TextReady(prepared)
-                    }
-                    ZipTextExtractResult.TooLarge -> ZipEntryPrepared.TooLarge
-                    ZipTextExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
-                    ZipTextExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
-                    ZipTextExtractResult.Binary -> ZipEntryPrepared.Unsupported
-                    ZipTextExtractResult.Failed -> ZipEntryPrepared.Failed
-                }
-            } else overlay.prepareFile(entry)
+    if (isTop) {
+        LaunchedEffect(pager, settlement.settledPage) {
+            overlays.prepareEntry(overlay, settlement.settledPage) { text ->
+                ArtifactMarkdownDocument(text, inlineImages = false) { markdownTimeFormat(context) }
+            }
         }
     }
 
-    val currentPreviewOnly by rememberUpdatedState(previewOnly)
+    val expandedState = rememberImageViewerExpanded(overlay.initiallyExpanded)
+    val settledIndex = selection.index
+    val settledEntry = overlay.selectedEntry
+    val settledPrepared = selection.prepared
+    val paging = !settlement.isSettled
+    val findPageKey = Pair(overlay.overlayId, settledIndex)
+    val find = rememberPreviewFindController(pageKey = findPageKey, store = overlay.findStore)
+    val returnFocus = overlays.returnFocusFor(overlay.openerArtifactId, overlay.overlayId)
     val currentCanExportArchive by rememberUpdatedState(canExportArchive)
-    val currentIsCurrentOverlay by rememberUpdatedState(isCurrentOverlay)
-    val currentSettledKey by rememberUpdatedState(settledEntry.key)
     val entriesByKey = remember(overlay.overlayId) { entries.associateBy { it.key } }
 
     fun canExportEntryKey(key: String): Boolean {
         val entry = entriesByKey[key] ?: return false
-        return !currentPreviewOnly && !entry.isEncrypted && currentCanExportArchive()
+        return !overlay.previewOnly && !entry.isEncrypted && currentCanExportArchive()
     }
 
     fun canCommitEntry(key: String): Boolean =
-        currentIsCurrentOverlay() && key == currentSettledKey && canExportEntryKey(key)
+        overlays.topArchive === overlay &&
+            key == overlay.selectedEntry.key &&
+            canExportEntryKey(key)
 
-    val archiveExportable = !previewOnly && canExportArchive()
+    val archiveExportable = !overlay.previewOnly && canExportArchive()
     val canExportSettled = archiveExportable && !settledEntry.isEncrypted
-    val settledPrepared =
-        overlay.prepared.takeIf {
-            overlay.settledEntryIndex == settledIndex && it != ZipEntryPrepared.Loading
-        } ?: settledEntry.previewPlaceholder
     val fileExport =
         rememberPreviewFileExport(
             settledEntry.mimeType,
             settledEntry.filename,
-            (settledPrepared as? ZipEntryPrepared.Inspected)?.preview,
+            settledPrepared.inspection,
             archive = settledEntry.kind == ZipEntryKind.Zip,
             blocked =
                 settledPrepared == ZipEntryPrepared.Unsafe ||
@@ -221,7 +114,7 @@ internal fun ZipEntrySequenceScreen(
             feedbackKey = "${overlay.overlayId}:${settledEntry.key}",
             canStartExport = ::canExportEntryKey,
             openEnabled = canExportSettled && openContentType != null,
-            isCurrentDestination = { currentIsCurrentOverlay() },
+            isCurrentDestination = { overlays.topArchive === overlay },
             acceptSaveDestination = { key -> key in entriesByKey },
             writeSave = { key, uri ->
                 val target = entriesByKey[key]
@@ -237,9 +130,10 @@ internal fun ZipEntrySequenceScreen(
             shouldPublishSaveResult = { key, outcome ->
                 when (outcome) {
                     ArtifactSaveResult.Saving -> true
-                    ArtifactSaveResult.Saved -> key == currentSettledKey && canExportEntryKey(key)
+                    ArtifactSaveResult.Saved ->
+                        key == overlay.selectedEntry.key && canExportEntryKey(key)
                     ArtifactSaveResult.Denied,
-                    ArtifactSaveResult.Failed -> key == currentSettledKey
+                    ArtifactSaveResult.Failed -> key == overlay.selectedEntry.key
                 }
             },
         )
@@ -295,7 +189,7 @@ internal fun ZipEntrySequenceScreen(
                     backLabel = R.string.artifact_zip_back,
                     onBack = {
                         export.cancelHandoff()
-                        onBack()
+                        overlays.popZipOverlay(overlay)
                     },
                     wide = wide,
                     expanded = fullWindow,
@@ -422,28 +316,32 @@ internal fun ZipEntrySequenceScreen(
                         onOpenWith = openSettledExternally.takeIf { active },
                         openWithEnabled = export.enabled,
                         onFeedback = export::reportFeedback,
-                        onOpenNestedZip = { file, nestedIndex, entryIdx ->
-                            export.cancelHandoff()
-                            onOpenNestedZip(
-                                entry.filename,
-                                file,
-                                nestedIndex,
-                                entryIdx,
-                                expandedState.value,
-                            )
+                        onOpenNestedZip = { entryIndex ->
+                            if (
+                                overlays.openNestedArchive(
+                                    selection,
+                                    entryIndex,
+                                    expandedState.value,
+                                )
+                            ) {
+                                export.cancelHandoff()
+                            }
                         },
-                        onOpenSqliteObject = { file, schemaObject ->
-                            export.cancelHandoff()
-                            onOpenSqliteObject(
-                                file,
-                                schemaObject,
-                                archiveExportable && !entry.isEncrypted,
-                                expandedState.value,
-                            )
+                        onOpenSqliteObject = { objectKey ->
+                            if (
+                                overlays.openNestedTable(
+                                    selection,
+                                    objectKey,
+                                    archiveExportable,
+                                    expandedState.value,
+                                )
+                            ) {
+                                export.cancelHandoff()
+                            }
                         },
                         returnFocusKey = matchingReturn?.key,
                         onReturnFocusConsumed = {
-                            if (matchingReturn != null) onConsumeReturnFocus(matchingReturn)
+                            if (matchingReturn != null) overlays.consumeReturnFocus(matchingReturn)
                         },
                         find = find.takeIf { active },
                         modifier = pageModifier,
@@ -468,8 +366,8 @@ private fun ZipEntryReadingPage(
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
-    onOpenNestedZip: (File, ZipArchiveIndex, Int) -> Unit,
-    onOpenSqliteObject: (File, SqliteSchemaObject) -> Unit,
+    onOpenNestedZip: (Int) -> Unit,
+    onOpenSqliteObject: (String) -> Unit,
     returnFocusKey: String?,
     onReturnFocusConsumed: () -> Unit,
     find: PreviewFindController?,
@@ -482,7 +380,7 @@ private fun ZipEntryReadingPage(
         if ((prepared as? ZipEntryPrepared.TextReady)?.document?.markdown != null) {
             rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
         } else null
-    val inspection = (prepared as? ZipEntryPrepared.Inspected)?.preview
+    val inspection = prepared.inspection
     val supportsFindBranch =
         prepared is ZipEntryPrepared.Loading ||
             prepared is ZipEntryPrepared.TextReady ||
@@ -548,12 +446,8 @@ private fun ZipEntryReadingPage(
                     content = prepared.preview,
                     active = active,
                     modifier = surface,
-                    onOpenEntry = { archive, index ->
-                        onOpenNestedZip(archive.file, archive.index, index)
-                    },
-                    onOpenObject = { database, schema ->
-                        onOpenSqliteObject(database.file, schema)
-                    },
+                    onOpenEntry = { _, index -> onOpenNestedZip(index) },
+                    onOpenObject = { _, schema -> onOpenSqliteObject(schema.key) },
                     returnFocusKey = returnFocusKey,
                     onReturnFocusConsumed = onReturnFocusConsumed,
                     find = find,

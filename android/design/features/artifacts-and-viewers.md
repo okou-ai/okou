@@ -308,13 +308,15 @@ entries stream on demand without caching an intermediate decoded file on disk.
   `Open with`, `Share file`, and `Save file` (when exportable and unencrypted;
   never parent link/source actions). Nested archive entries (`.zip` and
   ZIP-container packages, `.tar`, `.tar.gz`, `.tgz`, and `.gz`) push unbounded
-  child archive layers across formats on demand, extracting only the active settled entry and cleaning temporary files
-  immediately when swiping away, popping Back, closing, or losing
-  access—restoring scroll position and row focus on Back. Returning to an
-  unchanged local or nested archive keeps its listing and filter visible on
-  the first frame. Returning from a table in an extracted SQLite database
-  likewise shows its overview immediately. Reuse the settled entry's file
-  and inspection until the user switches entries or closes the layer.
+  child archive layers across formats on demand. Only the top viewer can
+  switch entries. Wait for paging to settle before accepting a directory
+  or table tap. While a child is open, keep the parent’s settled entry,
+  file, inspection and Find state together. On Back, restore scroll position
+  and row focus. Show the unchanged local or nested listing and filter, or
+  the extracted database overview, on the first frame.
+  Extract only the active settled entry. Release its temporary files on
+  entry change, Back, close or loss of access. A cancelled or superseded
+  extraction must discard only its own output.
 
 ### SQLite databases
 

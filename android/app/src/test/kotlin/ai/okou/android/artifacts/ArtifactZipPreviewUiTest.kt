@@ -20,6 +20,7 @@ import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -349,6 +350,33 @@ class ArtifactZipPreviewUiTest {
             // Swipe left to unsupported binary entry.
             compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
             waitText(str(MediaR.string.artifact_preview_unsupported))
+        }
+    }
+
+    @Test
+    fun movingPagerIgnoresAnActivationOfThePreviousDirectoryRow() {
+        val inner = buildZipBytes(listOf("leaf.txt" to "Leaf".encodeToByteArray()))
+        val outer =
+            buildZipBytes(listOf("a.zip" to inner, "b.txt" to "Second entry".encodeToByteArray()))
+        mountZipArtifact(outer) { model, _ ->
+            openEntry("a.zip")
+            waitText("leaf.txt")
+            compose.waitForIdle()
+            compose.runWithManualClock {
+                val pager = compose.onNodeWithTag("image_viewer_pager")
+                pager.performTouchInput {
+                    down(center)
+                    moveBy(Offset(-width * 0.35f, 0f))
+                }
+                compose.mainClock.advanceTimeByFrame()
+                compose.onNodeWithText("leaf.txt").performSemanticsAction(SemanticsActions.OnClick)
+                pager.performTouchInput {
+                    moveBy(Offset(-width * 0.3f, 0f))
+                    up()
+                }
+            }
+            waitText("Second entry")
+            assertEquals(1, model.previewStore.overlays.zipEntryStack.size)
         }
     }
 

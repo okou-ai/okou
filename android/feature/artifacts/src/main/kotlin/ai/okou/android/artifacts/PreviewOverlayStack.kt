@@ -1,109 +1,50 @@
 package ai.okou.android.artifacts
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-private val nextZipOverlayNumber = AtomicLong(1L)
+private val nextOverlayId = AtomicLong(1L)
+private val nextExtractionId = AtomicLong(1L)
 
-fun nextZipOverlayId(): Long = nextZipOverlayNumber.getAndIncrement()
+/** Reopening the same entry starts a new selection, even if its directory is identical. */
+class ZipEntrySelection
+internal constructor(
+    val index: Int,
+    val prepared: ZipEntryPrepared,
+    internal val directory: File? = null,
+)
 
-sealed interface ZipEntryPrepared {
-    data object Loading : ZipEntryPrepared
-
-    data object Encrypted : ZipEntryPrepared
-
-    data object Unsupported : ZipEntryPrepared
-
-    data object TooLarge : ZipEntryPrepared
-
-    data object Unsafe : ZipEntryPrepared
-
-    data object Failed : ZipEntryPrepared
-
-    data class FileReady(val file: File) : ZipEntryPrepared
-
-    data class TextReady(val document: PreparedArtifactDocument<*>) : ZipEntryPrepared
-
-    data class Inspected(val preview: ArtifactContent.FilePreview) : ZipEntryPrepared
-
-    val extractedFile: File?
-        get() =
-            when (this) {
-                is FileReady -> file
-                is Inspected -> (preview as? ArtifactContent.ReadyFile)?.file
-                else -> null
-            }
-}
-
-val ZipArchiveEntry.previewPlaceholder: ZipEntryPrepared
-    get() =
-        when {
-            isEncrypted -> ZipEntryPrepared.Encrypted
-            kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
-            else -> ZipEntryPrepared.Loading
-        }
-
-class ZipEntryOverlay(
-    val depth: Int,
+class ZipEntryOverlay
+internal constructor(
     val openerArtifactId: String,
-    val parentOverlayId: Long?,
     val archiveName: String,
     val archiveFile: File,
     val index: ZipArchiveIndex,
     val initialEntryIndex: Int,
     val previewOnly: Boolean,
-    val tempDir: File,
-    val sourcePin: Closeable? = null,
-    val initiallyExpanded: Boolean = false,
-    val overlayId: Long = nextZipOverlayNumber.getAndIncrement(),
+    internal val sourcePin: Closeable?,
+    val initiallyExpanded: Boolean,
 ) {
+    val overlayId = nextOverlayId.getAndIncrement()
     val findStore = PreviewFindStore()
-    var settledEntryIndex by
-        mutableIntStateOf(initialEntryIndex.coerceIn(0, index.entries.lastIndex.coerceAtLeast(0)))
-    // A child can outlive the parent page's composition and still uses its extracted file.
-    var prepared by mutableStateOf<ZipEntryPrepared>(ZipEntryPrepared.Loading)
-        private set
+    var selection by
+        mutableStateOf(
+            ZipEntrySelection(
+                initialEntryIndex,
+                index.entries[initialEntryIndex].previewPlaceholder,
+            ),
+        )
+        internal set
 
-    // A pager can settle during its exit animation. A cancelled read can also still be on IO.
-    private var activePreparations = 0
-    private var deleteOnRelease: ((List<File>) -> Unit)? = null
-
-    suspend fun prepareEntry(entryIndex: Int, load: suspend (ZipArchiveEntry) -> ZipEntryPrepared) {
-        if (deleteOnRelease != null) return
-        if (settledEntryIndex == entryIndex && prepared != ZipEntryPrepared.Loading) return
-        val previous = prepared.extractedFile
-        val entry = index.entries[entryIndex]
-        settledEntryIndex = entryIndex
-        prepared = entry.previewPlaceholder
-        if (previous != null) withContext(NonCancellable + Dispatchers.IO) { previous.delete() }
-        if (deleteOnRelease != null || prepared != ZipEntryPrepared.Loading) return
-
-        activePreparations++
-        try {
-            val result = load(entry)
-            if (deleteOnRelease == null) prepared = result
-        } finally {
-            activePreparations--
-            if (activePreparations == 0) deleteOnRelease?.invoke(listOf(tempDir))
-        }
-    }
-
-    /**
-     * Return idle directories for batch deletion. The last running preparation releases its own.
-     */
-    internal fun release(deleteDirs: (List<File>) -> Unit): File? {
-        sourcePin?.close()
-        deleteOnRelease = deleteDirs
-        return tempDir.takeIf { activePreparations == 0 }
-    }
+    val selectedEntry: ZipArchiveEntry
+        get() = index.entries[selection.index]
 }
 
 data class PreviewReturnFocus(
@@ -112,23 +53,22 @@ data class PreviewReturnFocus(
     val key: String,
 )
 
-private val nextSqliteOverlayNumber = AtomicLong(1L)
-
 class SqliteTableOverlay(
     val openerArtifactId: String,
-    val parentOverlayId: Long?,
     val databaseFile: File,
     val schemaObject: SqliteSchemaObject,
     val canExport: Boolean,
     val sourcePin: Closeable? = null,
     val initiallyExpanded: Boolean = false,
-    val overlayId: Long = nextSqliteOverlayNumber.getAndIncrement(),
-)
+) {
+    val overlayId = nextOverlayId.getAndIncrement()
+}
 
 /** A root file may own recursive archive pages with a single table detail on top. */
 class PreviewOverlayStack(
     private val createDir: (Long) -> File,
     private val deleteDirs: (List<File>) -> Unit,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     var zipEntryStack by mutableStateOf<List<ZipEntryOverlay>>(emptyList())
         private set
@@ -142,6 +82,46 @@ class PreviewOverlayStack(
     val atRoot: Boolean
         get() = zipEntryStack.isEmpty() && sqliteTableOverlay == null
 
+    val topArchive: ZipEntryOverlay?
+        get() = if (sqliteTableOverlay == null) zipEntryStack.lastOrNull() else null
+
+    suspend fun prepareEntry(
+        overlay: ZipEntryOverlay,
+        index: Int,
+        parseMarkdown: (String) -> ArtifactMarkdownContent? = { null },
+    ) {
+        if (topArchive !== overlay) return
+        val previous = overlay.selection
+        if (previous.index == index && previous.prepared != ZipEntryPrepared.Loading) return
+
+        val entry = overlay.index.entries[index]
+        val selection = ZipEntrySelection(index, entry.previewPlaceholder)
+        overlay.selection = selection
+        returnFocus = null
+        previous.directory?.let { deleteDirs(listOf(it)) }
+        if (selection.prepared != ZipEntryPrepared.Loading) return
+
+        // Until publication this read alone owns the directory, including during cancellation.
+        val directory =
+            if (entry.kind == ZipEntryKind.Document) null
+            else createDir(nextExtractionId.getAndIncrement())
+        try {
+            val result =
+                withContext(ioDispatcher) { overlay.loadEntry(entry, directory, parseMarkdown) }
+            if (topArchive === overlay && overlay.selection === selection) {
+                overlay.selection =
+                    ZipEntrySelection(
+                        index,
+                        result,
+                        directory.takeIf { result.extractedFile != null },
+                    )
+            }
+        } finally {
+            if (directory != null && overlay.selection.directory != directory)
+                deleteDirs(listOf(directory))
+        }
+    }
+
     fun openArchive(
         artifactId: String,
         archiveName: String,
@@ -149,65 +129,98 @@ class PreviewOverlayStack(
         entryIndex: Int,
         previewOnly: Boolean,
         initiallyExpanded: Boolean,
-        parent: ZipEntryOverlay? = null,
-    ): Boolean {
-        if (
-            archive.index.entries.isEmpty() ||
-                parent !== zipEntryStack.lastOrNull() ||
-                sqliteTableOverlay != null
+    ): Boolean =
+        atRoot &&
+            pushArchive(
+                artifactId,
+                archiveName,
+                archive,
+                entryIndex,
+                previewOnly,
+                initiallyExpanded,
+            )
+
+    fun openNestedArchive(from: ZipEntrySelection, entryIndex: Int, expanded: Boolean): Boolean {
+        val parent = topArchive?.takeIf { it.selection === from } ?: return false
+        val archive = from.prepared.inspection as? ArtifactContent.Zip ?: return false
+        return pushArchive(
+            parent.openerArtifactId,
+            parent.selectedEntry.filename,
+            archive,
+            entryIndex,
+            parent.previewOnly,
+            expanded,
         )
-            return false
+    }
+
+    private fun pushArchive(
+        artifactId: String,
+        archiveName: String,
+        archive: ArtifactContent.Zip,
+        entryIndex: Int,
+        previewOnly: Boolean,
+        initiallyExpanded: Boolean,
+    ): Boolean {
+        if (entryIndex !in archive.index.entries.indices) return false
         val pin = archive.source?.let { it.pin() ?: return false }
-        val id = nextZipOverlayId()
-        val dir =
-            try {
-                createDir(id)
-            } catch (_: Exception) {
-                pin?.close()
-                return false
-            }
         returnFocus = null
         zipEntryStack =
             zipEntryStack +
                 ZipEntryOverlay(
-                    depth = zipEntryStack.size,
                     openerArtifactId = artifactId,
-                    parentOverlayId = parent?.overlayId,
                     archiveName = archiveName,
                     archiveFile = archive.file,
                     index = archive.index,
-                    initialEntryIndex = entryIndex.coerceIn(0, archive.index.entries.lastIndex),
+                    initialEntryIndex = entryIndex,
                     previewOnly = previewOnly,
-                    tempDir = dir,
-                    sourcePin = pin,
                     initiallyExpanded = initiallyExpanded,
-                    overlayId = id,
+                    sourcePin = pin,
                 )
         return true
     }
 
     fun openTable(
         artifactId: String,
-        databaseFile: File,
-        schemaObject: SqliteSchemaObject,
+        database: ArtifactContent.Sqlite,
+        objectKey: String,
         canExport: Boolean,
         initiallyExpanded: Boolean,
-        parent: ZipEntryOverlay? = null,
-        source: PinnedDiskFile? = null,
+    ): Boolean = atRoot && pushTable(artifactId, database, objectKey, canExport, initiallyExpanded)
+
+    fun openNestedTable(
+        from: ZipEntrySelection,
+        objectKey: String,
+        canExport: Boolean,
+        expanded: Boolean,
     ): Boolean {
-        if (
-            schemaObject.kind == SqliteObjectKind.VirtualTable ||
-                parent !== zipEntryStack.lastOrNull() ||
-                sqliteTableOverlay != null
+        val parent = topArchive?.takeIf { it.selection === from } ?: return false
+        val database = from.prepared.inspection as? ArtifactContent.Sqlite ?: return false
+        return pushTable(
+            parent.openerArtifactId,
+            database,
+            objectKey,
+            canExport && !parent.previewOnly,
+            expanded,
         )
-            return false
-        val pin = source?.let { it.pin() ?: return false }
+    }
+
+    private fun pushTable(
+        artifactId: String,
+        database: ArtifactContent.Sqlite,
+        objectKey: String,
+        canExport: Boolean,
+        initiallyExpanded: Boolean,
+    ): Boolean {
+        // A refresh can replace the database before the rendered row handles the tap.
+        val schemaObject =
+            database.index.objects.firstOrNull { it.key == objectKey } ?: return false
+        if (schemaObject.kind == SqliteObjectKind.VirtualTable) return false
+        val pin = database.source?.let { it.pin() ?: return false }
         returnFocus = null
         sqliteTableOverlay =
             SqliteTableOverlay(
                 openerArtifactId = artifactId,
-                parentOverlayId = parent?.overlayId,
-                databaseFile = databaseFile,
+                databaseFile = database.file,
                 schemaObject = schemaObject,
                 canExport = canExport,
                 sourcePin = pin,
@@ -217,12 +230,14 @@ class PreviewOverlayStack(
     }
 
     fun popZipOverlay(expected: ZipEntryOverlay) {
-        if (zipEntryStack.lastOrNull() !== expected || sqliteTableOverlay != null) return
-        val settled = expected.index.entries.getOrNull(expected.settledEntryIndex)
+        if (topArchive !== expected) return
         zipEntryStack = zipEntryStack.dropLast(1)
-        returnFocus = settled?.let {
-            PreviewReturnFocus(expected.openerArtifactId, expected.parentOverlayId, it.key)
-        }
+        returnFocus =
+            PreviewReturnFocus(
+                expected.openerArtifactId,
+                topArchive?.overlayId,
+                expected.selectedEntry.key,
+            )
         releaseArchives(listOf(expected))
     }
 
@@ -232,7 +247,7 @@ class PreviewOverlayStack(
         returnFocus =
             PreviewReturnFocus(
                 expected.openerArtifactId,
-                expected.parentOverlayId,
+                topArchive?.overlayId,
                 expected.schemaObject.key,
             )
         expected.sourcePin?.close()
@@ -263,7 +278,10 @@ class PreviewOverlayStack(
     }
 
     private fun releaseArchives(archives: List<ZipEntryOverlay>) {
-        val dirs = archives.mapNotNull { it.release(deleteDirs) }
+        val dirs = archives.mapNotNull {
+            it.sourcePin?.close()
+            it.selection.directory
+        }
         if (dirs.isNotEmpty()) deleteDirs(dirs)
     }
 }
