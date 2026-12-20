@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import {
   createPrivateKey,
   createPublicKey,
@@ -15,11 +15,9 @@ import type {
 
 import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
+import { irohRelayNodes as nodes } from "@okouai/db/runtime/iroh-relay";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
-import {
-  irohRelayNodes as nodes,
-  orgIrohRelayScopes as grants,
-} from "@okouai/db/schema/iroh-relay";
+import { orgIrohRelayScopes as grants } from "@okouai/db/schema/iroh-relay";
 import { env, envSingleton } from "../../lib/env";
 import { now } from "../../lib/time";
 import { db$ } from "../external/db";
@@ -242,8 +240,8 @@ export const resolveIrohRelaySession$ = command(
       )
       .orderBy(
         ...(preferred ? [desc(eq(nodes.hostname, preferred))] : []),
-        desc(nodes.priority),
-        nodes.hostname,
+        // Keep the cutoff stable across database locales.
+        sql`${nodes.hostname} COLLATE "C"`,
       )
       .limit(MAX_RELAY_URLS);
     signal?.throwIfAborted();

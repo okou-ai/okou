@@ -1,13 +1,6 @@
 import { sql } from "drizzle-orm";
-import {
-  boolean,
-  check,
-  integer,
-  pgTable,
-  primaryKey,
-  text,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { check, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import { irohRelayNodeColumns } from "../columns/iroh-relay";
 
 // Match okou-relay's scope grammar. A scope may cover several independent nodes.
 const scopePattern = sql`'^[a-z0-9][a-z0-9_-]{0,63}$'`;
@@ -15,11 +8,9 @@ const scopePattern = sql`'^[a-z0-9][a-z0-9_-]{0,63}$'`;
 export const irohRelayNodes = pgTable(
   "iroh_relay_nodes",
   {
-    id: uuid("id").defaultRandom().primaryKey(),
-    hostname: text("hostname").notNull().unique(),
-    scope: text("scope").notNull(),
-    enabled: boolean("enabled").notNull().default(false),
-    priority: integer("priority").notNull().default(0),
+    ...irohRelayNodeColumns(),
+    // Physical schema only until APIs ordering by priority drain and are excluded from rollback.
+    legacyPriority: integer("priority").notNull().default(0),
   },
   (t) => {
     return [

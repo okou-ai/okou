@@ -39,12 +39,17 @@ export const makeIrohTransport = (
 };
 
 export const standardRelayUrls = [
-  "https://wnam.relay.okou.site",
-  "https://enam.relay.okou.site",
-  "https://weur.relay.okou.site",
-  "https://eeur.relay.okou.site",
   "https://apac.relay.okou.site",
+  "https://eeur.relay.okou.site",
+  "https://enam.relay.okou.site",
   "https://sam.relay.okou.site",
+  "https://weur.relay.okou.site",
+  "https://wnam.relay.okou.site",
+] as const;
+
+export const standardRelayUrlsWithWnamHome = [
+  "https://wnam.relay.okou.site",
+  ...standardRelayUrls.slice(0, -1),
 ] as const;
 
 export const setupOkouRelayEnv = (
