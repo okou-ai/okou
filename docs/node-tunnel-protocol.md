@@ -757,6 +757,40 @@ audience and carries the publisher's protocol. Both tickets authorize only
 `svc:agent`. A claim consumes one offer even when a browser and a peer race.
 No TCP port, host override or device approval grants agent access.
 
+### Thread-addressed Sandbox nodes
+
+With `threadNodes` enabled, a Run with `sandbox-node:publish` and a signed
+`nodeAssignment` can register its temporary endpoint via
+`POST /api/node-tunnel/v3/register`. Each eligible dispatch binds the Run
+token to the selected Runner ID and heartbeat generation. The Thread ID is
+the stable node ID. Each Run uses a fresh endpoint key. No device entry or
+service inventory is created by this registration.
+
+The request carries only `irohTransport`. Use the same endpoint proof as a
+device, replacing the installation ID in the signed message with
+`thread:<threadId>:<runId>:<runnerId>:<heartbeatGeneration>` from the signed
+Run claims. The API checks those claims against the currently running,
+attached Run. Refreshes can update hints for the same endpoint. Withdraw an
+endpoint by sending its `endpointId` to `POST /api/node-tunnel/v3/unregister`
+before registering a replacement. Reassignment clears the binding.
+
+Registration returns the node and Run IDs, verification keys, subject, relay
+credentials and `v3Channel`. Send the registered `endpointId` to
+`POST /api/node-tunnel/v3/realtime-token` for Ably presence and subscription
+rights on that instance's channel. Presence never grants tunnel access.
+
+`POST /api/node-tunnel/v3/connect?service=sandbox` accepts `threadId` and one
+exact `target`. Browser sessions can request only `svc:agent:context`.
+A different eligible Run owned by the same user and organization can request
+a canonical `tcp://127.0.0.1:<port>` or, with `chat-event:write`, an agent
+target. The API checks presence and rechecks the Run assignments before
+signing. Tickets last at most 60 seconds and bind `aud` to the Thread ID,
+`runId` to the target Run, `eid` to its endpoint and `scope` to the exact target.
+They convey no device operations. A receiver must check all of those claims,
+isolate built-in Context from custom agent publishers and enforce the current
+local publication before opening a stream. A ticket alone cannot publish
+a service or authorize a replacement publisher.
+
 ### Assignment and lifecycle
 
 - `POST /api/node-tunnel/sandbox/offer` derives the Run and owner from the

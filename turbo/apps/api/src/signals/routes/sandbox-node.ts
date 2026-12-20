@@ -53,15 +53,22 @@ const occupied = {
   },
 } as const;
 
-function ownedRun(auth: Principal, runId: string, assignment?: NodeAssignment) {
+export function ownedRun(
+  auth: Principal,
+  target: string | { threadId: string },
+  assignment?: NodeAssignment,
+) {
   return and(
-    eq(runs.runId, runId),
+    typeof target === "string"
+      ? eq(runs.runId, target)
+      : eq(runs.chatThreadId, target.threadId),
     eq(runs.orgId, auth.orgId),
     eq(runs.userId, auth.userId),
     eq(runs.status, "running"),
     inArray(runs.triggerSource, [...sandboxNodeSources]),
     isNotNull(runs.chatThreadId),
-    // Existing leases can belong to a Run dispatched before assignment claims.
+    // Keep unbound lease callers (including release$) until pre-claim dispatchers
+    // are excluded from rollback and their last Runners finish finalization.
     assignment
       ? eq(runs.runnerId, assignment.runnerId)
       : isNotNull(runs.runnerId),
@@ -71,7 +78,7 @@ function ownedRun(auth: Principal, runId: string, assignment?: NodeAssignment) {
   );
 }
 
-const invalidSandboxIroh = {
+export const invalidSandboxIroh = {
   status: 400,
   body: {
     error: {
@@ -81,7 +88,7 @@ const invalidSandboxIroh = {
   },
 } as const;
 
-const irohRelayUnavailable = {
+export const irohRelayUnavailable = {
   status: 503,
   body: {
     error: {
@@ -318,6 +325,7 @@ const release$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const db = set(writeDb$);
   const { runId, nodeAssignment } = auth;
+  // Remove the unbound lease path with the same dispatch drain as ownedRun.
   const publication = (table: typeof nodes | typeof ports) => {
     return and(
       eq(table.runId, runId),

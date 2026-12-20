@@ -14,6 +14,7 @@ import {
 
 import { authHeadersSchema, initContract } from "./base";
 import { loopbackChallengeSchema } from "../validators/computer-use";
+import { ablyTokenRequestSchema } from "./realtime";
 import { apiErrorSchema } from "./errors";
 
 export const NODE_SERVICE_CAPABILITY = "node.service.v1";
@@ -141,8 +142,10 @@ export const threadNodeRegistrationSchema = object({
 // a caller-selected Run, a bridge challenge or a replacement endpoint.
 export const threadNodeConnectSchema = object({
   threadId: uuid(),
-  target: sandboxTargetSchema,
+  target: sandboxTargetSchema.brand<"ThreadNodeTarget">(),
 }).strict();
+
+export type ThreadNodeConnectRequest = zInfer<typeof threadNodeConnectSchema>;
 
 // Select the narrower schema from the authenticated principal, never from
 // a client-provided role. A custom agent publisher cannot serve Context.
@@ -328,3 +331,43 @@ export type NodeTunnelV3ConnectResponse = zInfer<
 >;
 
 export type NodeTunnelService = zInfer<typeof nodeTunnelServiceSchema>;
+
+// Keep the installed device clients' view of connectV3 unchanged. The server
+// validates both shapes and dispatches by service before issuing credentials.
+const registeredEndpoint = object({
+  endpointId: irohEndpointIdSchema,
+}).strict();
+const threadErrors = { ...sandboxErrors, 503: apiErrorSchema };
+export const threadNodeContract = initContract().router({
+  register: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/register",
+    headers: authHeadersSchema,
+    body: threadNodeRegistrationSchema,
+    responses: { 200: threadNodeRegistrationResponseSchema, ...threadErrors },
+    summary: "Register the current Run's endpoint for its Thread",
+  },
+  unregister: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/unregister",
+    headers: authHeadersSchema,
+    body: registeredEndpoint,
+    responses: { 200: object({ ok: literal(true) }), ...threadErrors },
+    summary: "Withdraw this Run's matching endpoint",
+  },
+  realtimeToken: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/realtime-token",
+    headers: authHeadersSchema,
+    body: registeredEndpoint,
+    responses: { 200: ablyTokenRequestSchema, ...threadErrors },
+    summary: "Authenticate presence for this Run's registered endpoint",
+  },
+  connectV3: {
+    ...nodeTunnelContract.connectV3,
+    query: object({ service: literal("sandbox") }).strict(),
+    body: threadNodeConnectSchema,
+    responses: { 200: threadNodeConnectResponseSchema, ...threadErrors },
+    summary: "Authorize one exact target on a Thread's current Run",
+  },
+});

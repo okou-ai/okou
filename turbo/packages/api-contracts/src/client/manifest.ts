@@ -571,7 +571,7 @@ export const clientDescriptorManifest = [
   },
   {
     module: "node-tunnel",
-    contracts: ["nodeTunnelContract"],
+    contracts: ["nodeTunnelContract", "threadNodeContract"],
   },
   {
     module: "notifications",
