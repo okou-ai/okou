@@ -209,6 +209,7 @@ fun SettingsRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     title,
+                    modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 if (supportingText != null) {

@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import kotlin.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -240,19 +239,14 @@ class CreditBalanceLayoutTest {
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
             assertTeamPlanRow(stacked = true)
-            fun overflow(text: String): String? {
+            for (text in listOf("Team plan", "Pro plan", "Auto-recharge", "Credit usage")) {
                 for ((index, layout) in textLayouts(text).withIndex()) {
-                    if (layout.hasVisualOverflow) {
-                        return "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})"
-                    }
+                    val detail =
+                        "Text '$text'[$index] (dark=$isDark, lines=${layout.lineCount}, size=${layout.size})"
+                    assertFalse("$detail overflowed horizontally", layout.didOverflowWidth)
+                    assertFalse("$detail overflowed vertically", layout.didOverflowHeight)
                 }
-                return null
             }
-
-            assertNull(overflow("Team plan"))
-            assertNull(overflow("Pro plan"))
-            assertNull(overflow("Auto-recharge"))
-            assertNull(overflow("Credit usage"))
         }
     }
 
