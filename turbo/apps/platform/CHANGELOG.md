@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1332.0](https://github.com/okou-ai/okou/compare/app-v0.1331.8...app-v0.1332.0) (2026-12-20)
+
+
+### Features
+
+* localize relay regions from the authorized tunnel directory ([#57951](https://github.com/okou-ai/okou/issues/57951)) ([0c2a90b](https://github.com/okou-ai/okou/commit/0c2a90b8257b5396ae1910f17e6f571aa70613b7))
+
+
+### Bug Fixes
+
+* **app:** cancel node file request timers on completion ([#57950](https://github.com/okou-ai/okou/issues/57950)) ([3b4ba8e](https://github.com/okou-ai/okou/commit/3b4ba8e76831a353a1fded23728de70f3b48f60c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.83.0
+    * @okouai/core bumped to 8.1008.0
+    * @okouai/ui bumped to 1.32.27
+
 ## [0.1331.8](https://github.com/okou-ai/okou/compare/app-v0.1331.7...app-v0.1331.8) (2026-12-20)
 
 

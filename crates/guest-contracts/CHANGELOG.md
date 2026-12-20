@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.48.1...guest-contracts-v0.49.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** bound uncompressed session backup size limit ([#57946](https://github.com/okou-ai/okou/issues/57946)) ([e776eca](https://github.com/okou-ai/okou/commit/e776eca53321c7e3ed8d25bc88906929bbb37845))
+
 ## [0.48.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.48.0...guest-contracts-v0.48.1) (2026-12-20)
 
 ## [0.48.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.4...guest-contracts-v0.48.0) (2026-12-20)
