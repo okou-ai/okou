@@ -716,7 +716,7 @@ if [[ $name == sdkmanager && $FAILURE == license ]]; then
 fi
 if [[ $name == sdkmanager && $FAILURE == image-* ]]; then
   echo partial > "$ANDROID_HOME/x86_64-35_r09.zip"
-  echo 'Warning: An error occurred while preparing SDK package Google APIs Intel x86_64 Atom System Image: Error on ZipFile unknown archive.' >&2
+  echo 'Warning: An error occurred while preparing SDK package Google APIs System Image: Error on ZipFile unknown archive.' >&2
   exit 1
 fi
 if [[ $FAILURE == cancel-restore && $name == sdkmanager ]]; then exit 0; fi
