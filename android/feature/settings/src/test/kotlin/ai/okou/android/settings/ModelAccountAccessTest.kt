@@ -80,14 +80,15 @@ class ModelAccountAccessTest {
     private suspend fun ModelAccountAccess.awaitLink(phase: LinkPhase) =
         prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
 
+    private fun chatGptSession() =
+        jsonResponse(
+            """{"sessionToken":"first","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":60,"browserUrl":"https://auth.example/device"}""",
+        )
+
     @Test
     fun chatGptWaitsForThePollIntervalAndRequiresACompletionReceipt() =
         withAccess { server, access ->
-            server.enqueue(
-                jsonResponse(
-                    """{"sessionToken":"first","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":60,"browserUrl":"https://auth.example/device"}""",
-                ),
-            )
+            server.enqueue(chatGptSession())
             server.enqueue(jsonResponse("""{"status":"pending","errorMessage":null}"""))
             server.enqueue(jsonResponse("""{"status":"complete","created":true}"""))
             access.connect(ModelAccountProvider.ChatGPT, null)
@@ -106,6 +107,26 @@ class ModelAccountAccessTest {
             }
             assertEquals(listOf<String?>(null), changes)
         }
+
+    @Test
+    fun supersededChatGptSessionStopsPollingAndClearsTheCode() = withAccess { server, access ->
+        server.enqueue(chatGptSession())
+        server.enqueue(
+            jsonResponse(
+                """{"status":"pending","errorMessage":"Codex device auth session was superseded"}""",
+            ),
+        )
+        server.enqueue(jsonResponse("""{"status":"cancelled"}"""))
+        access.connect(ModelAccountProvider.ChatGPT, null)
+        access.awaitLink(LinkPhase.Waiting)
+        server.requireRequest()
+        assertNull(access.awaitLink(LinkPhase.Failed).session)
+        assertTrue(changes.isEmpty())
+        runCurrent()
+        val token = """{"sessionToken":"first"}"""
+        server.expectPost("codex/device-auth/sessions/complete", token)
+        server.expectPost("codex/device-auth/sessions/cancel", token)
+    }
 
     @Test
     fun restrictedGoogleCanRepairItsOwnIdAndCorrectTheRedirectWithoutRestarting() =

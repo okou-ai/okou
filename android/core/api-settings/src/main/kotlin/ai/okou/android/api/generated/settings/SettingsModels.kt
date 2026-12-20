@@ -66,6 +66,7 @@ enum class CompleteCodexAccountAuthResultStatus {
 @Serializable
 data class CompleteCodexAccountAuthResult(
     val `status`: CompleteCodexAccountAuthResultStatus,
+    val `errorMessage`: String? = null,
 )
 
 @Serializable

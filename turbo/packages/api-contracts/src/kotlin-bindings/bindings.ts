@@ -1763,6 +1763,7 @@ const accountAuthTypes = accountAuthRoutes.flatMap(
                   schema.options[0].shape.status,
                   schema.options[1].shape.status,
                 ]),
+                errorMessage: schema.options[0].shape.errorMessage.optional(),
               })
             : "provider" in schema.shape
               ? object({ status: schema.shape.status })

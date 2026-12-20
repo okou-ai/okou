@@ -99,12 +99,17 @@ internal constructor(
                     .run { ModelAccountSession(provider, sessionToken, browserUrl, expiresIn) }
         }
 
-    internal suspend fun poll(session: ModelAccountSession): Boolean =
-        transport
-            .write(api) {
+    internal suspend fun poll(session: ModelAccountSession): Boolean {
+        val result =
+            transport.write(api) {
                 completeCodexAccountAuth(it, CompleteCodexAccountAuthRequest(session.token))
             }
-            .status == CompleteCodexAccountAuthResultStatus.COMPLETE
+        // Superseded sessions also return "pending", but carry a terminal error.
+        if (result.errorMessage != null) throw CodexAuthorizationEnded()
+        return result.status == CompleteCodexAccountAuthResultStatus.COMPLETE
+    }
+
+    private class CodexAuthorizationEnded : Exception()
 
     internal suspend fun submit(session: ModelAccountSession, code: String) {
         when (session.provider) {

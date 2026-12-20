@@ -64,7 +64,9 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   Explain that signing in with a different account replaces the selected
   connection. Open the sign-in URL using [External links](../shared/layout-and-navigation.md#external-links).
   For ChatGPT show a selectable monospace `titleLarge` verification code
-  and poll at the supplied interval. For Claude and Google AI use a labeled
+  and poll at the supplied interval. If a new sign-in replaces the session,
+  stop polling, remove the old code and offer `Retry`.
+  For Claude and Google AI use a labeled
   sensitive field for the authorization code or final redirect URL respectively.
   Keep secrets out of saved state. Confirm only on a successful server receipt.
   Use the panel Snackbar for browser launch failures. Keep rejected input in
