@@ -126,10 +126,50 @@ def expire_cutoffs(directory, before):
     return expired
 
 
+_DEFERRED_SIGNALS = (signal.SIGALRM, signal.SIGTERM, signal.SIGHUP)
+
+
 def command(*args, allow_failure=False, pass_fds=()):
-    result = subprocess.run(
-        args, capture_output=True, text=True, timeout=35, check=False, pass_fds=pass_fds
-    )
+    pending = []
+    previous = {}
+
+    def defer(signum, _frame):
+        pending.append(signum)
+
+    # Defer terminating Python signal handlers until Popen has returned the
+    # child PID inside the cleanup try-block so a fast child cannot trigger
+    # SIGALRM/SIGTERM inside Popen.__init__ before kill/wait owns it.
+    for signum in _DEFERRED_SIGNALS:
+        handler = signal.getsignal(signum)
+        if callable(handler):
+            previous[signum] = handler
+            signal.signal(signum, defer)
+    try:
+        process = subprocess.Popen(
+            args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            pass_fds=pass_fds,
+        )
+        with process:
+            try:
+                for signum, handler in previous.items():
+                    signal.signal(signum, handler)
+                if pending:
+                    previous[pending[0]](pending[0], None)
+                stdout, stderr = process.communicate(timeout=35)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise
+            except BaseException:
+                process.kill()
+                raise
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+    result = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
     if result.returncode and not allow_failure:
         raise RuntimeError(f"{args[0]} {args[1]} failed: {result.stderr.strip()}")
     return result
