@@ -831,4 +831,85 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
             assertNotSame(firstFailure, secondFailure)
         }
+
+    @Test
+    fun deniedRefreshClearsStaleRefreshFailureWhenSectionSwitchesToInitialError() =
+        withSettingsApi { api, fixture ->
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val m =
+                settings(
+                    api,
+                    admin = true,
+                    readWorkspaceAdmin = { true },
+                    realtimeInvalidations = invalidations,
+                )
+            m.visible(Dest.CreditBalance)
+            val _ = m.awaitCredit {
+                it.usagePack.value != null && it.workspaceCredits.value != null
+            }
+
+            // Cached usage-pack failure raises a Snackbar while workspace balance stays clean.
+            fixture.usagePackStatus = 400
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val firstNotice =
+                checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
+
+            // A subsequent 403 evicts usage-pack to an inline initial error; because workspace
+            // balance is clean, the cached-balance Snackbar must clear instead of persisting.
+            fixture.usagePackStatus = 403
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val packDenied = m.awaitCredit { it.usagePack.initialFailure }
+            assertNull(packDenied.refreshFailure)
+
+            // Restore both, fail cached workspace balance, then clear it via 403 -> clears
+            // Snackbar too.
+            fixture.usagePackStatus = 200
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val _ = m.awaitCredit { it.usagePack.value != null && !it.usagePack.unavailable }
+            fixture.billingStatus = 400
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val workspaceNotice =
+                checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
+            assertNotSame(firstNotice, workspaceNotice)
+            fixture.billingStatus = 403
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val workspaceDenied = m.awaitCredit { it.workspaceCredits.initialFailure }
+            assertNull(workspaceDenied.refreshFailure)
+        }
+
+    @Test
+    fun revokingAdminAccessClearsWorkspaceRefreshFailureAndAllowsSubsequentPersonalNotice() =
+        withSettingsApi { api, fixture ->
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val m =
+                settings(
+                    api,
+                    admin = true,
+                    readWorkspaceAdmin = { true },
+                    realtimeInvalidations = invalidations,
+                )
+            m.visible(Dest.CreditBalance)
+            val _ = m.awaitCredit {
+                it.usagePack.value != null && it.workspaceCredits.value != null
+            }
+
+            // Fail cached workspace balance while personal usage pack remains fresh.
+            fixture.billingStatus = 400
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val workspaceNotice =
+                checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
+
+            // Revoking admin hides the workspace balance card, leaving only a clean personal card:
+            // the stale workspace Snackbar must clear and allow a future personal notice.
+            m.creditBalance.revokeAdminAccess()
+            val revoked = m.credit
+            assertFalse(revoked.showWorkspaceCredits)
+            assertNull(revoked.refreshFailure)
+
+            fixture.usagePackStatus = 400
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val personalNotice =
+                checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
+            assertNotSame(workspaceNotice, personalNotice)
+        }
 }

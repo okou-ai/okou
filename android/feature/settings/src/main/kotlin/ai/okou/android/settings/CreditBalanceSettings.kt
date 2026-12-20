@@ -178,13 +178,16 @@ class CreditBalanceSettings(
             null,
         )
         mutable.update {
-            it.copy(
-                showWorkspaceCredits = false,
-                workspaceCredits = SettingsRead(),
-                memberCredits = SettingsRead(),
-                orgMembers = SettingsRead(),
+            reconcileRefreshFailure(
+                it.copy(
+                    showWorkspaceCredits = false,
+                    workspaceCredits = SettingsRead(),
+                    memberCredits = SettingsRead(),
+                    orgMembers = SettingsRead(),
+                ),
             )
         }
+        if (!hasVisibleRefreshFailure(mutable.value)) failureReportedForVisit = false
         onAdminAccessChanged(false)
         retiringCredits?.cancel()
         retiringMembers?.cancel()
@@ -213,21 +216,23 @@ class CreditBalanceSettings(
             val workspaceCredits = current.workspaceCredits.withoutActiveRead()
             val memberCredits = SettingsRead<List<UsagePackMemberCredits>>()
             val orgMembers = SettingsRead<List<WorkspaceMemberProfile>>()
-            if (
-                usagePack == current.usagePack &&
-                    workspaceCredits == current.workspaceCredits &&
-                    memberCredits == current.memberCredits &&
-                    orgMembers == current.orgMembers
-            ) {
-                current
-            } else {
-                current.copy(
-                    usagePack = usagePack,
-                    workspaceCredits = workspaceCredits,
-                    memberCredits = memberCredits,
-                    orgMembers = orgMembers,
-                )
-            }
+            val next =
+                if (
+                    usagePack == current.usagePack &&
+                        workspaceCredits == current.workspaceCredits &&
+                        memberCredits == current.memberCredits &&
+                        orgMembers == current.orgMembers
+                ) {
+                    current
+                } else {
+                    current.copy(
+                        usagePack = usagePack,
+                        workspaceCredits = workspaceCredits,
+                        memberCredits = memberCredits,
+                        orgMembers = orgMembers,
+                    )
+                }
+            reconcileRefreshFailure(next)
         }
         retiringRestore?.cancel()
         retiringPack?.cancel()
@@ -369,21 +374,14 @@ class CreditBalanceSettings(
                             }
                         }
                     mutable.update { current ->
-                        val updated =
+                        reconcileRefreshFailure(
                             current.copy(
                                 usagePack = SettingsRead(response.personal, readAt = readAt),
                                 memberCredits = nextMemberCredits,
-                                refreshFailure =
-                                    if (
-                                        visible == SettingsDestination.MemberCreditBalances &&
-                                            nextMemberCredits.initialFailure
-                                    ) {
-                                        null
-                                    } else current.refreshFailure,
-                            )
-                        clearRecoveredRefreshFailure(updated)
+                            ),
+                        )
                     }
-                    if (isVisiblePageClean(mutable.value)) failureReportedForVisit = false
+                    if (!hasVisibleRefreshFailure(mutable.value)) failureReportedForVisit = false
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -408,27 +406,24 @@ class CreditBalanceSettings(
                             current.memberCredits.value.takeUnless {
                                 denied || !current.showWorkspaceCredits
                             }
-                        current.copy(
-                            usagePack =
-                                SettingsRead(
-                                    value = packValue,
-                                    unavailable = true,
-                                    readAt = current.usagePack.readAt.takeIf { packValue != null },
-                                ),
-                            memberCredits =
-                                if (current.showWorkspaceCredits) {
-                                    SettingsRead(value = membersValue, unavailable = true)
-                                } else SettingsRead(),
-                            refreshFailure =
-                                if (
-                                    visible == SettingsDestination.MemberCreditBalances &&
-                                        membersValue == null
-                                ) {
-                                    null
-                                } else current.refreshFailure,
+                        reconcileRefreshFailure(
+                            current.copy(
+                                usagePack =
+                                    SettingsRead(
+                                        value = packValue,
+                                        unavailable = true,
+                                        readAt =
+                                            current.usagePack.readAt.takeIf { packValue != null },
+                                    ),
+                                memberCredits =
+                                    if (current.showWorkspaceCredits) {
+                                        SettingsRead(value = membersValue, unavailable = true)
+                                    } else SettingsRead(),
+                            ),
                         )
                     }
                     val after = mutable.value
+                    if (!hasVisibleRefreshFailure(after)) failureReportedForVisit = false
                     if (
                         (visible == SettingsDestination.CreditBalance &&
                             after.usagePack.value != null) || memberBalancesContentVisible(after)
@@ -518,11 +513,11 @@ class CreditBalanceSettings(
                     if (!authorized() || workspaceCreditsRevision != token) return@launch
                     val readAt = nowMillis()
                     mutable.update {
-                        clearRecoveredRefreshFailure(
+                        reconcileRefreshFailure(
                             it.copy(workspaceCredits = SettingsRead(summary, readAt = readAt)),
                         )
                     }
-                    if (isVisiblePageClean(mutable.value)) failureReportedForVisit = false
+                    if (!hasVisibleRefreshFailure(mutable.value)) failureReportedForVisit = false
                     cache?.save(
                         identity,
                         WORKSPACE_CREDITS_CACHE_KEY,
@@ -546,19 +541,25 @@ class CreditBalanceSettings(
                             null,
                         )
                     }
-                    val current = mutable.value.workspaceCredits
-                    val value = current.value.takeUnless { denied }
-                    mutable.update {
-                        it.copy(
-                            workspaceCredits =
-                                SettingsRead(
-                                    value = value,
-                                    unavailable = true,
-                                    readAt = current.readAt.takeIf { value != null },
-                                ),
+                    mutable.update { current ->
+                        val credits = current.workspaceCredits
+                        val value = credits.value.takeUnless { denied }
+                        reconcileRefreshFailure(
+                            current.copy(
+                                workspaceCredits =
+                                    SettingsRead(
+                                        value = value,
+                                        unavailable = true,
+                                        readAt = credits.readAt.takeIf { value != null },
+                                    ),
+                            ),
                         )
                     }
-                    if (value != null) reportRefreshFailure()
+                    val after = mutable.value
+                    if (!hasVisibleRefreshFailure(after)) failureReportedForVisit = false
+                    if (after.showWorkspaceCredits && after.workspaceCredits.value != null) {
+                        reportRefreshFailure()
+                    }
                 } finally {
                     if (workspaceCreditsRead === currentCoroutineContext()[Job]) {
                         workspaceCreditsRead = null
@@ -631,9 +632,9 @@ class CreditBalanceSettings(
                     if (!authorized() || orgMembersRevision != token) return@launch
                     orgMembersSnapshots.put(Unit, members)
                     mutable.update {
-                        clearRecoveredRefreshFailure(it.copy(orgMembers = SettingsRead(members)))
+                        reconcileRefreshFailure(it.copy(orgMembers = SettingsRead(members)))
                     }
-                    if (isVisiblePageClean(mutable.value)) failureReportedForVisit = false
+                    if (!hasVisibleRefreshFailure(mutable.value)) failureReportedForVisit = false
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -648,16 +649,20 @@ class CreditBalanceSettings(
                     val denied = error.isAccessDeniedFailure()
                     if (denied) orgMembersSnapshots.clear()
                     mutable.update { current ->
-                        current.copy(
-                            orgMembers =
-                                SettingsRead(
-                                    value = current.orgMembers.value.takeUnless { denied },
-                                    unavailable = true,
-                                    refreshing = false,
-                                ),
+                        reconcileRefreshFailure(
+                            current.copy(
+                                orgMembers =
+                                    SettingsRead(
+                                        value = current.orgMembers.value.takeUnless { denied },
+                                        unavailable = true,
+                                        refreshing = false,
+                                    ),
+                            ),
                         )
                     }
-                    if (!denied && memberBalancesContentVisible()) {
+                    val after = mutable.value
+                    if (!hasVisibleRefreshFailure(after)) failureReportedForVisit = false
+                    if (!denied && memberBalancesContentVisible(after)) {
                         reportRefreshFailure()
                     }
                 } finally {
@@ -745,18 +750,21 @@ class CreditBalanceSettings(
         }
     }
 
-    private fun isVisiblePageClean(state: CreditBalanceState): Boolean =
+    private fun hasVisibleRefreshFailure(state: CreditBalanceState): Boolean =
         when (visible) {
             SettingsDestination.CreditBalance ->
-                !state.usagePack.unavailable &&
-                    (!state.showWorkspaceCredits || !state.workspaceCredits.unavailable)
+                (state.usagePack.value != null && state.usagePack.unavailable) ||
+                    (state.showWorkspaceCredits &&
+                        state.workspaceCredits.value != null &&
+                        state.workspaceCredits.unavailable)
             SettingsDestination.MemberCreditBalances ->
-                !state.memberCredits.unavailable && !state.orgMembers.unavailable
+                memberBalancesContentVisible(state) &&
+                    (state.memberCredits.unavailable || state.orgMembers.unavailable)
             else -> false
         }
 
-    private fun clearRecoveredRefreshFailure(state: CreditBalanceState): CreditBalanceState =
-        if (state.refreshFailure != null && isVisiblePageClean(state)) {
+    private fun reconcileRefreshFailure(state: CreditBalanceState): CreditBalanceState =
+        if (state.refreshFailure != null && !hasVisibleRefreshFailure(state)) {
             state.copy(refreshFailure = null)
         } else state
 
