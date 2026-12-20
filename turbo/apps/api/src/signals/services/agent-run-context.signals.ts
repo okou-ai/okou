@@ -1,6 +1,6 @@
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import type { FirewallPolicies } from "@okouai/connectors/firewall-types";
-import { connectorSkillRollout } from "./connector-skill-rollout";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectors } from "@okouai/db/runtime/connector";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
@@ -496,6 +496,7 @@ function createIdentityContext(
   const { foldedExecutionPackageSources$, ...connectorContext } =
     createConnectorContext(
       scope,
+      featureSwitchContext$,
       requestInputs?.newThread ?? false,
       preloadedEnvironment !== undefined
         ? preloadedEnvironment.executionPackages !== null
@@ -777,13 +778,15 @@ function bootstrapConnectorAccountRows(
 
 function bootstrapEnvironmentCtes(
   member: ChatRunContextIdentity,
-  features?: BootstrapFeatureSwitchContext,
+  features: BootstrapFeatureSwitchContext,
 ) {
   const { userId, orgId } = member;
   const variableRows = bootstrapVariableRows(userId, orgId);
   const memberSnapshot = bootstrapMemberSnapshot(
     variableRows,
-    connectorSkillRollout(member, features),
+    isFeatureEnabled(FeatureSwitchKey.OnDemandConnectorSkills, features)
+      ? sql`true`
+      : sql`false`,
   );
   const connectorVariableSnapshot =
     bootstrapConnectorVariableSnapshot(variableRows);
@@ -933,12 +936,14 @@ export function materializeBootstrapEnvironmentSnapshot(args: {
 /** Accounts, definitions, bindings, values, grants and Chat settings share one observation. */
 function createAgentEnvironment(
   member: ChatRunContextIdentity,
+  featureSwitches$: AgentRunContextSignals["featureSwitches$"],
   newThread: boolean,
   includeExecutionPackages: boolean,
 ) {
   return computed(async (get) => {
     const { userId, orgId } = member;
     const db = get(db$);
+    const features = await get(featureSwitches$);
     const catalogBootstrap = currentRunCatalogBootstrapCapture();
     const {
       variableRows,
@@ -948,7 +953,7 @@ function createAgentEnvironment(
       catalogIdentity,
       catalogSlugs,
       accountRows,
-    } = bootstrapEnvironmentCtes(member);
+    } = bootstrapEnvironmentCtes(member, features);
     // Scalar rowsets keep the envelope at one row, without multiplying selection
     // or permission payloads by the member's number of accounts.
     const statement = db
@@ -1110,6 +1115,7 @@ function bootstrapCredentialSnapshot(userId: string, orgId: string) {
 /** Connector groups share one environment statement and one catalog capture. */
 function createConnectorContext(
   member: ChatRunContextIdentity,
+  featureSwitches$: AgentRunContextSignals["featureSwitches$"],
   newThread: boolean,
   includeExecutionPackages: boolean,
   preloadedEnvironment?: BootstrapEnvironmentSnapshot,
@@ -1118,7 +1124,12 @@ function createConnectorContext(
     ? computed(() => {
         return Promise.resolve(preloadedEnvironment);
       })
-    : createAgentEnvironment(member, newThread, includeExecutionPackages);
+    : createAgentEnvironment(
+        member,
+        featureSwitches$,
+        newThread,
+        includeExecutionPackages,
+      );
   const foldedExecutionPackageSources$ = includeExecutionPackages
     ? computed(async (get) => {
         const snapshot = await get(environmentSnapshot$);

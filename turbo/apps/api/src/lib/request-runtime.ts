@@ -19,7 +19,6 @@ export interface RequestRuntime {
     readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   };
   readonly database: () => ApiDb;
-  readonly idleDatabaseConnections?: () => number;
   readonly waitUntil: (work: Promise<unknown>) => void;
   readonly traceQuery: (
     name: string,
