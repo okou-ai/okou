@@ -16,7 +16,6 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
-import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceDetailTopBar
@@ -31,6 +30,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
@@ -767,25 +767,15 @@ fun WorkflowCatalogBody(
                                 .coerceAtLeast(0.dp)
                         @Composable
                         fun rowModifier(id: String): Modifier =
-                            when {
-                                returnRow?.key == id ->
-                                    Modifier.then(PreserveReturnRowPosition)
-                                        .focusRequester(rowFocus)
-                                        .onFocusChanged {
-                                            if (
-                                                !it.hasFocus &&
-                                                    returnRequest?.refreshRow?.key == id &&
-                                                    rowStillPresent(id)
-                                            ) {
-                                                returnFocus.finish(returnRequest)
-                                            }
-                                        }
-                                canChooseAlternative ->
-                                    with(returnFocus) {
-                                        PreserveReturnRowPosition.alternativeRow(id)
-                                    }
-                                else -> Modifier
-                            }
+                            Modifier.directoryReturnRowFocus(
+                                returnFocus = returnFocus,
+                                rowKey = id,
+                                returnRowKey = returnRow?.key,
+                                requester = rowFocus,
+                                canChooseAlternative = canChooseAlternative,
+                                request = returnRequest,
+                                rowStillPresent = { rowStillPresent(id) },
+                            )
                         LazyColumn(
                             Modifier.fillMaxSize(),
                             state = position,

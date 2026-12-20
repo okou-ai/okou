@@ -19,7 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 
-private fun String?.restorableArtifactId(): String? =
+fun String?.restorableArtifactId(): String? =
     this?.takeIf { it.isNotEmpty() && !it.isInMemoryOnlyArtifactLink() }
 
 @Composable
@@ -34,21 +34,8 @@ fun rememberLocalFileSaveTarget(): MutableState<String?> =
         mutableStateOf(null)
     }
 
-fun restoreArtifactPreviewMode(
-    raw: Any?,
-    isImage: Any?,
-    isVideo: Any?,
-    isPdf: Any?,
-    isPresentation: Any?,
-): ArtifactPreviewMode =
-    ArtifactPreviewMode.entries.firstOrNull { it.name == raw }
-        ?: when {
-            isImage == true -> ArtifactPreviewMode.Image
-            isVideo == true -> ArtifactPreviewMode.Video
-            isPdf == true -> ArtifactPreviewMode.Pdf
-            isPresentation == true -> ArtifactPreviewMode.Presentation
-            else -> ArtifactPreviewMode.Standard
-        }
+fun restoreArtifactPreviewMode(raw: Any?): ArtifactPreviewMode =
+    ArtifactPreviewMode.entries.firstOrNull { it.name == raw } ?: ArtifactPreviewMode.Standard
 
 data class ArtifactCatalogOpening(
     val query: ArtifactQuery,
@@ -135,13 +122,7 @@ fun rememberArtifactPageState(
                                             }
                                             .orEmpty(),
                                     ),
-                                    restoreArtifactPreviewMode(
-                                        raw = fields["openingMode"],
-                                        isImage = fields["openingImage"],
-                                        isVideo = fields["openingVideo"],
-                                        isPdf = fields["openingPdf"],
-                                        isPresentation = fields["openingPresentation"],
-                                    ),
+                                    restoreArtifactPreviewMode(fields["openingMode"]),
                                 )
                             },
                     )

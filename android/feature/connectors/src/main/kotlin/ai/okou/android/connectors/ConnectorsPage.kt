@@ -12,7 +12,6 @@ import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneReadAnnouncements
-import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceMenuItem
@@ -23,6 +22,7 @@ import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -80,7 +80,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
@@ -864,25 +863,16 @@ fun ConnectorCatalogBody(
             @Composable
             fun rowModifier(target: ConnectorTarget): Modifier {
                 val rowKey = target.rowKey
-                return when {
-                    returnRow?.key == rowKey ->
-                        Modifier.then(PreserveReturnRowPosition)
-                            .focusRequester(restoreFocus)
-                            .onFocusChanged {
-                                if (
-                                    !it.hasFocus &&
-                                        returnRequest?.refreshRow?.key == rowKey &&
-                                        rowStillPresent(target)
-                                ) {
-                                    returnFocus.finish(returnRequest)
-                                }
-                            }
-                    canChooseAlternative ->
-                        with(returnFocus) {
-                            PreserveReturnRowPosition.alternativeRow(rowKey)
-                        }
-                    else -> Modifier
-                }.testTag(rowKey)
+                return Modifier.directoryReturnRowFocus(
+                        returnFocus = returnFocus,
+                        rowKey = rowKey,
+                        returnRowKey = returnRow?.key,
+                        requester = restoreFocus,
+                        canChooseAlternative = canChooseAlternative,
+                        request = returnRequest,
+                        rowStillPresent = { rowStillPresent(target) },
+                    )
+                    .testTag(rowKey)
             }
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("connector-directory"),

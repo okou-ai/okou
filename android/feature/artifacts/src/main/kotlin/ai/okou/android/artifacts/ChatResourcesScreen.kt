@@ -9,7 +9,6 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneReadAnnouncements
-import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspacePageDirection
@@ -17,6 +16,7 @@ import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
@@ -39,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -434,47 +433,40 @@ private fun ChatResourcesList(
         }
     @Composable
     fun resourceRowFocus(key: String, clickable: Boolean = true): Modifier =
-        when {
-            !clickable -> Modifier
-            returnRequest != null && key == returnRow?.key ->
-                Modifier.then(PreserveReturnRowPosition).focusRequester(rowFocus).onFocusChanged {
-                    if (!it.hasFocus && returnRequest.refreshRow?.key == key) {
-                        val stillPresent =
-                            when {
-                                key.startsWith("workflow:") ->
-                                    model
-                                        .observeCatalog(query)
-                                        .value
-                                        .workflows
-                                        .confirmed
-                                        ?.items
-                                        ?.any { item ->
-                                            item.id in workflowIds && "workflow:${item.id}" == key
-                                        } == true
-                                key.startsWith("related:") -> {
-                                    val relatedId = key.substringAfter(':')
-                                    val latestRelated =
-                                        model.observeCatalog(query).value.relatedChats
-                                    val forwardedStillPresent =
-                                        forwarded?.threadId == relatedId &&
-                                            relatedId in availableRelatedChats &&
-                                            latestRelated.failure !=
-                                                RelatedChatReadFailure.AccessLost &&
-                                            latestRelated.confirmed?.unavailable(relatedId) != true
-                                    forwardedStillPresent ||
-                                        latestRelated.confirmed?.rows()?.any { peer ->
-                                            peer.threadId in availableRelatedChats &&
-                                                peer.threadId == relatedId
-                                        } == true
-                                }
-                                else -> true
-                            }
-                        if (stillPresent) focusReturn.finish(returnRequest)
+        if (!clickable) {
+            Modifier
+        } else {
+            Modifier.directoryReturnRowFocus(
+                returnFocus = focusReturn,
+                rowKey = key,
+                returnRowKey = returnRow?.key,
+                requester = rowFocus,
+                canChooseAlternative = canChooseAlternative,
+                request = returnRequest,
+                rowStillPresent = {
+                    when {
+                        key.startsWith("workflow:") ->
+                            model.observeCatalog(query).value.workflows.confirmed?.items?.any { item ->
+                                item.id in workflowIds && "workflow:${item.id}" == key
+                            } == true
+                        key.startsWith("related:") -> {
+                            val relatedId = key.substringAfter(':')
+                            val latestRelated = model.observeCatalog(query).value.relatedChats
+                            val forwardedStillPresent =
+                                forwarded?.threadId == relatedId &&
+                                    relatedId in availableRelatedChats &&
+                                    latestRelated.failure != RelatedChatReadFailure.AccessLost &&
+                                    latestRelated.confirmed?.unavailable(relatedId) != true
+                            forwardedStillPresent ||
+                                latestRelated.confirmed?.rows()?.any { peer ->
+                                    peer.threadId in availableRelatedChats &&
+                                        peer.threadId == relatedId
+                                } == true
+                        }
+                        else -> true
                     }
-                }
-            canChooseAlternative ->
-                with(focusReturn) { PreserveReturnRowPosition.alternativeRow(key) }
-            else -> Modifier
+                },
+            )
         }
     LoadNextArtifactPage(
         position,
@@ -588,22 +580,19 @@ private fun ChatResourcesList(
                 val artifactSegmentCount = artifacts.size + if (loadingMoreArtifacts) 1 else 0
                 itemsIndexed(artifacts, key = { _, it -> it.id }) { index, item ->
                     val focusModifier =
-                        when {
-                            returnRequest != null && item.id == returnRow?.key ->
-                                Modifier.artifactReturnRowFocus(
-                                    focusReturn,
-                                    returnRequest,
-                                    rowFocus,
-                                    item.id,
-                                    model,
-                                    query,
-                                )
-                            canChooseAlternative ->
-                                with(focusReturn) {
-                                    PreserveReturnRowPosition.alternativeRow(item.id)
-                                }
-                            else -> Modifier
-                        }
+                        Modifier.directoryReturnRowFocus(
+                            returnFocus = focusReturn,
+                            rowKey = item.id,
+                            returnRowKey = returnRow?.key,
+                            requester = rowFocus,
+                            canChooseAlternative = canChooseAlternative,
+                            request = returnRequest,
+                            rowStillPresent = {
+                                model.observeCatalog(query).value.page?.items?.any {
+                                    it.id == item.id
+                                } == true
+                            },
+                        )
                     ChatResourceRow(
                         item.title,
                         stringResource(

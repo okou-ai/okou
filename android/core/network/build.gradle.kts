@@ -5,13 +5,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
-
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-
 val versionFixtures = rootProject.file("../turbo/packages/api-contracts/src/validators/fixtures")
 
 sourceSets["test"].resources.srcDir(versionFixtures)

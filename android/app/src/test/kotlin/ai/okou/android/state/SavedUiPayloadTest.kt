@@ -5,6 +5,8 @@ import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.ExternalImagePreviewPrefix
+import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
@@ -266,25 +268,37 @@ class SavedUiPayloadTest {
                 assertTrue(t.positioned)
                 host.visit =
                     ConversationFindVisit(
-                        transcript = null,
-                        rows = emptyList(),
-                        artifactCards = false,
-                        restoreActionsFocus = false,
-                        threadId = "thread",
-                        initialQuery = "query",
-                        initialTarget =
-                            ConversationFindTarget(
-                                id = "run",
-                                markdownBlockPath = "block",
-                                markdownImage = "x".repeat(600),
-                                initiallyPositioned = true,
-                            ),
-                        initialFocusOnEntry = false,
-                    )
+                            transcript = null,
+                            rows = emptyList(),
+                            artifactCards = false,
+                            restoreActionsFocus = false,
+                            threadId = "thread",
+                            initialQuery = "query",
+                            initialTarget =
+                                ConversationFindTarget(
+                                    id = "run",
+                                    markdownBlockPath = "block",
+                                    markdownImage = "x".repeat(600),
+                                    initiallyPositioned = true,
+                                ),
+                            initialFocusOnEntry = false,
+                        )
+                        .also {
+                            it.returnFocus.returningFrom(
+                                "touch-return",
+                                InputMode.Touch,
+                                keyboardOnly = false,
+                            )
+                        }
             }
             restore { (host, _) ->
                 val find = checkNotNull(host.visit)
                 assertFalse(find.focusOnEntry)
+                assertFalse(find.restoreActionsFocus)
+                assertNull(find.focusedResult)
+                val touchReturn = checkNotNull(find.returnFocus.pending)
+                assertEquals("touch-return", touchReturn.rowKey)
+                assertEquals(InputMode.Touch, touchReturn.inputMode)
                 val t = checkNotNull(find.target)
                 assertEquals("run", t.id)
                 assertEquals("block", t.markdownBlockPath)
@@ -292,6 +306,68 @@ class SavedUiPayloadTest {
                 assertTrue(t.positioned)
                 assertFalse(t.highlighted)
             }
+        }
+    }
+
+    @Test
+    fun workspaceNavigationDropsNonRestorableArtifactResultIdsAndFindOmitsEmptyPadding() {
+        val captured = mutableListOf<Map<*, *>>()
+        val nonRestorableIds =
+            listOf(
+                "${ExternalImagePreviewPrefix}https://cdn.example/secret.png",
+                "https://pv-capability-slug.okou.app/",
+                "a".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1),
+            )
+        withParcel(
+            rememberState = { rememberWorkspaceNavigation() to rememberConversationFindHost() },
+            transform = { saved ->
+                if (saved is Map<*, *> && "threadId" in saved) captured += saved
+                saved
+            },
+        ) {
+            for (unsafeId in nonRestorableIds) {
+                mutate { (nav, host) ->
+                    nav.value =
+                        WorkspaceNavigation(
+                            artifacts =
+                                ArtifactsDestination(
+                                    sourceId = "source",
+                                    searchResultId = unsafeId,
+                                ),
+                        )
+                    host.visit =
+                        ConversationFindVisit(
+                            transcript = null,
+                            rows = emptyList(),
+                            artifactCards = false,
+                            restoreActionsFocus = false,
+                            threadId = "thread",
+                            initialQuery = "query",
+                            initialFocusOnEntry = false,
+                        )
+                }
+                restore { (nav, _) ->
+                    assertEquals("source", nav.value.artifacts?.sourceId)
+                    assertNull(unsafeId, nav.value.artifacts?.searchResultId)
+                }
+            }
+        }
+        val fields = captured.first()
+        for (omitted in
+            listOf(
+                "focusedResult",
+                "returnKey",
+                "returnByKeyboard",
+                "restoreActionsFocus",
+                "focusOnEntry",
+                "hasTarget",
+                "targetId",
+                "markdownBlockPath",
+                "isRun",
+                "markdownImage",
+                "positioned",
+            )) {
+            assertFalse("Expected $omitted to be omitted", omitted in fields)
         }
     }
 

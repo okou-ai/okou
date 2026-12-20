@@ -820,7 +820,7 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
         "chatArtifactFocusKey" to
             chatArtifactFocusKey?.takeIf { it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS },
         "messageSequence" to searchMessageAnchor?.sequence,
-        "artifactResult" to artifacts?.searchResultId,
+        "artifactResult" to artifacts?.searchResultId.restorableArtifactId(),
         "messageRangeStart" to searchMessageAnchor?.range?.first,
         "messageRangeEnd" to searchMessageAnchor?.range?.last,
         "forYouReturnThread" to forYouReturnThread,
@@ -847,15 +847,8 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
         if (fields["hasArtifacts"] == true) {
             ArtifactsDestination(
                 sourceId = (fields["artifactSource"] as? String)?.ifEmpty { null },
-                searchResultId = (fields["artifactResult"] as? String)?.ifEmpty { null },
-                searchResultMode =
-                    restoreArtifactPreviewMode(
-                        raw = fields["artifactOpening"],
-                        isImage = fields["artifactIsImage"],
-                        isVideo = fields["artifactIsVideo"],
-                        isPdf = fields["artifactIsPdf"],
-                        isPresentation = fields["artifactIsPresentation"],
-                    ),
+                searchResultId = (fields["artifactResult"] as? String).restorableArtifactId(),
+                searchResultMode = restoreArtifactPreviewMode(fields["artifactOpening"]),
                 documentOrigin = restoreDocumentChatOrigin(fields["artifactDocOrigin"]),
             )
         } else null
@@ -1034,12 +1027,13 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
                         return@Saver null
                     }
                     val focusedResult =
-                        visit.focusedResult
-                            ?.takeIf { it.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS }
-                            .orEmpty()
+                        visit.focusedResult?.takeIf {
+                            it.isNotEmpty() && it.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS
+                        }
                     val pendingReturn =
                         visit.returnFocus.pending?.takeIf {
-                            it.rowKey.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS
+                            it.rowKey.isNotEmpty() &&
+                                it.rowKey.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS
                         }
                     savedRecord(
                         "threadId" to visit.threadId,
@@ -1051,21 +1045,24 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
                         "focusedResult" to focusedResult,
                         "openingIndex" to visit.openingRow?.index,
                         "openingOffset" to visit.openingRow?.offset,
-                        "returnKey" to pendingReturn?.rowKey.orEmpty(),
-                        "returnByKeyboard" to (pendingReturn?.inputMode == InputMode.Keyboard),
+                        "returnKey" to pendingReturn?.rowKey,
+                        "returnByKeyboard" to
+                            pendingReturn?.let { it.inputMode == InputMode.Keyboard },
                         "returnPreviousIndex" to pendingReturn?.previousIndex,
                         "returnRowOffset" to pendingReturn?.rowOffset,
-                        "restoreActionsFocus" to visit.restoreActionsFocus,
-                        "focusOnEntry" to visit.focusOnEntry,
-                        "hasTarget" to (target != null),
-                        "targetId" to target?.id.orEmpty(),
+                        "restoreActionsFocus" to visit.restoreActionsFocus.takeIf { it },
+                        "focusOnEntry" to visit.focusOnEntry.takeIf { it },
+                        "hasTarget" to true.takeIf { target != null },
+                        "targetId" to target?.id?.takeIf { it.isNotEmpty() },
                         "markdownBlockPath" to
-                            (target?.markdownBlockPath?.takeIf { it.length <= 128 }.orEmpty()),
-                        "isRun" to (target?.isRun == true),
+                            target?.markdownBlockPath?.takeIf {
+                                it.isNotEmpty() && it.length <= 128
+                            },
+                        "isRun" to true.takeIf { target?.isRun == true },
                         "bodyIndex" to target?.bodyIndex,
                         "markdownImage" to
-                            (target?.markdownImage?.takeIf { it.length <= 512 }.orEmpty()),
-                        "positioned" to (target?.positioned == true),
+                            target?.markdownImage?.takeIf { it.isNotEmpty() && it.length <= 512 },
+                        "positioned" to true.takeIf { target?.positioned == true },
                     )
                 },
                 restore = { fields ->

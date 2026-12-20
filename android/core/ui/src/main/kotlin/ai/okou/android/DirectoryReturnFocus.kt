@@ -227,3 +227,35 @@ class ReturnRowPositionNode : Modifier.Node(), BringIntoViewModifierNode {
         boundsProvider: () -> Rect?,
     ) = Unit
 }
+
+/**
+ * Attaches return-row focus handling for a directory item, clearing a pending refresh-return
+ * request when focus leaves a row that is still present in the latest catalog.
+ */
+@Composable
+fun Modifier.directoryReturnRowFocus(
+    returnFocus: DirectoryReturnFocus,
+    rowKey: String,
+    returnRowKey: String?,
+    requester: FocusRequester,
+    canChooseAlternative: Boolean,
+    request: DirectoryReturnFocus.Request? = returnFocus.pending,
+    rowStillPresent: (() -> Boolean)? = null,
+): Modifier =
+    when {
+        request != null && rowKey == returnRowKey -> {
+            val base = then(PreserveReturnRowPosition).focusRequester(requester)
+            if (rowStillPresent == null) {
+                base
+            } else {
+                base.onFocusChanged {
+                    if (!it.hasFocus && request.refreshRow?.key == rowKey && rowStillPresent()) {
+                        returnFocus.finish(request)
+                    }
+                }
+            }
+        }
+        canChooseAlternative ->
+            then(with(returnFocus) { PreserveReturnRowPosition.alternativeRow(rowKey) })
+        else -> this
+    }

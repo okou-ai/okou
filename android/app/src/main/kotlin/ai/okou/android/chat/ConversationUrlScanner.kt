@@ -111,10 +111,6 @@ private fun parseRemoteService(value: String?): RemoteDeviceService? =
         else -> null
     }
 
-private val strictUuidPattern =
-    Regex(
-        "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-    )
 private val connectorSlugPattern = Regex("^[a-z0-9][a-z0-9-]*$")
 private val customConnectorSlugPattern = Regex("^_[a-z0-9][a-z0-9-]{0,60}[a-z0-9]$")
 private val subscriptionResetPath = Regex("^/subscriptions/([^/]+)/reset$")
@@ -145,9 +141,6 @@ private const val MaxBrowserCallbackPromptLength = 200
 
 internal fun mailReviewLink(value: String): MailReviewLink? =
     mailReviewLink(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
-
-internal fun isStrictUuid(value: String?): Boolean =
-    value != null && strictUuidPattern.matches(value)
 
 private fun chatActionIdMatches(claimedId: String?, authoritativeId: String): Boolean =
     isStrictUuid(claimedId) &&

@@ -151,30 +151,15 @@ class ArtifactsSavedStateTest {
 
 class ArtifactsSavedStateRestoreModeTest {
     @Test
-    fun restoreArtifactPreviewModeSupportsExplicitNameAndLegacyFlags() {
+    fun restoreArtifactPreviewModeMapsKnownNamesAndDefaultsToStandard() {
         assertEquals(
             ArtifactPreviewMode.Presentation,
-            restoreArtifactPreviewMode("Presentation", null, null, null, null),
+            restoreArtifactPreviewMode("Presentation"),
         )
-        assertEquals(
-            ArtifactPreviewMode.Image,
-            restoreArtifactPreviewMode(null, isImage = true, null, null, null),
-        )
-        assertEquals(
-            ArtifactPreviewMode.Video,
-            restoreArtifactPreviewMode(null, null, isVideo = true, null, null),
-        )
-        assertEquals(
-            ArtifactPreviewMode.Pdf,
-            restoreArtifactPreviewMode(null, null, null, isPdf = true, null),
-        )
-        assertEquals(
-            ArtifactPreviewMode.Presentation,
-            restoreArtifactPreviewMode(null, null, null, null, isPresentation = true),
-        )
-        assertEquals(
-            ArtifactPreviewMode.Standard,
-            restoreArtifactPreviewMode("Unknown", null, null, null, null),
-        )
+        assertEquals(ArtifactPreviewMode.Image, restoreArtifactPreviewMode("Image"))
+        assertEquals(ArtifactPreviewMode.Video, restoreArtifactPreviewMode("Video"))
+        assertEquals(ArtifactPreviewMode.Pdf, restoreArtifactPreviewMode("Pdf"))
+        assertEquals(ArtifactPreviewMode.Standard, restoreArtifactPreviewMode(null))
+        assertEquals(ArtifactPreviewMode.Standard, restoreArtifactPreviewMode("Unknown"))
     }
 }

@@ -111,7 +111,7 @@ class MediaSavedStateTest {
     }
 
     @Test
-    fun imageViewerStateRestoresLegacyFourElementFormatWithLeadingExpandedFlag() {
+    fun imageViewerStateIgnoresMalformedSavedViewpointPayloads() {
         val initialRegistry = SaveableStateRegistry(restoredValues = null) { true }
         val registryState = mutableStateOf(initialRegistry)
         val mounted = mutableStateOf(true)
@@ -135,13 +135,11 @@ class MediaSavedStateTest {
         }
 
         compose.runOnIdle {
-            val legacyValues = mapOf(savedKey to listOf(listOf(true, 3.0f, 64f, 96f)))
-            registryState.value = SaveableStateRegistry(restoredValues = legacyValues) { true }
+            val invalidValues = mapOf(savedKey to listOf(listOf(true, 3.0f, 64f, 96f)))
+            registryState.value = SaveableStateRegistry(restoredValues = invalidValues) { true }
             mounted.value = true
         }
 
-        compose.runOnIdle {
-            assertEquals(ArtifactImageViewpoint(3.0f, 64f, 96f), viewer.pendingViewpoint)
-        }
+        compose.runOnIdle { assertNull(viewer.pendingViewpoint) }
     }
 }
