@@ -8,7 +8,6 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
@@ -27,6 +26,7 @@ import ai.okou.android.state.rememberComposerDestinationPanel
 import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberUploadedAttachmentReturn
+import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workspaceListPaneWidth
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -777,7 +777,7 @@ internal fun ChatComposerField(
             onDispose { workflowOverlay.unregister(workflowOwner) }
         }
     }
-    fun chooseWorkflow(item: ComposerWorkflowsItem, token: WorkflowToken?) {
+    fun chooseWorkflow(item: ComposerWorkflow, token: WorkflowToken?) {
         if (!editingEnabled) return
         val currentController = latestActiveController
         currentController.synchronize()

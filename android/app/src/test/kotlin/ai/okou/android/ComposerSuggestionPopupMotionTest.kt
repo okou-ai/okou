@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.chat.ComposerMentionRows
 import ai.okou.android.chat.ComposerMentionSource
 import ai.okou.android.chat.ComposerMentionTarget
@@ -11,6 +10,7 @@ import ai.okou.android.chat.ComposerWorkflowState
 import ai.okou.android.chat.MentionCandidate
 import ai.okou.android.chat.WorkflowCandidates
 import ai.okou.android.chat.WorkflowMatch
+import ai.okou.android.workflows.ComposerWorkflow
 import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
@@ -294,7 +294,7 @@ internal class ComposerSuggestionPopupMotionTest {
         var workflowClicks = 0
         var mentionClicks = 0
         val workflow =
-            ComposerWorkflowsItem(
+            ComposerWorkflow(
                 id = "wf-1",
                 name = "release-check",
                 displayName = "Release check",

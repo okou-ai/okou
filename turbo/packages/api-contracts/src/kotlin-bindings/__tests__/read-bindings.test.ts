@@ -151,6 +151,28 @@ describe("selected Kotlin chat readers", () => {
     expect(source).not.toContain("PolymorphicSerializer");
   });
 
+  it("omits the Retrofit Query import for an empty query object", () => {
+    const response = object({ value: string() });
+    const files = renderKotlinFiles({
+      types: [{ name: "Fixture", schema: response, direction: "output" }],
+      routes: [
+        {
+          name: "read",
+          response: "Fixture",
+          route: {
+            method: "GET",
+            path: "/api/fixture",
+            query: object({}),
+            responses: { 200: response },
+          },
+        },
+      ],
+    });
+    expect(files.get("CanonicalApi.kt")).not.toContain(
+      "import retrofit2.http.Query",
+    );
+  });
+
   it("binds optional queries and keeps server-defaulted scalars explicit", () => {
     const response = object({ value: string() });
     const files = renderKotlinFiles({

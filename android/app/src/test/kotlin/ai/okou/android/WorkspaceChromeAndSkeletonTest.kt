@@ -1,7 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ComposerWorkflows
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.ArtifactCatalogBody
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactCatalogState
@@ -19,7 +17,6 @@ import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ComposerWorkflowCatalog
 import ai.okou.android.chat.ComposerWorkflowPickerContent
-import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationToolbarActions
@@ -48,6 +45,8 @@ import ai.okou.android.settings.SettingsRead
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberChatSearchHost
+import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import ai.okou.android.workflows.WorkflowPaneLayout
 import android.os.Looper
@@ -423,9 +422,9 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     fun composerWorkflowPickerRetainsQuerySnapshotThroughCompositionRangeChanges() {
-        val alpha = ComposerWorkflowsItem("alpha", "deploy-alpha", "Alpha workflow", null)
-        val beta = ComposerWorkflowsItem("beta", "deploy-beta", "Beta workflow", null)
-        val unrelated = ComposerWorkflowsItem("other", "aaa-triage", "Other workflow", null)
+        val alpha = ComposerWorkflow("alpha", "deploy-alpha", "Alpha workflow", null)
+        val beta = ComposerWorkflow("beta", "deploy-beta", "Beta workflow", null)
+        val unrelated = ComposerWorkflow("other", "aaa-triage", "Other workflow", null)
         val currentRows = AtomicReference(listOf(unrelated, alpha))
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.Main.immediate)
@@ -435,7 +434,7 @@ class WorkspaceChromeAndSkeletonTest {
                 ComposerWorkflowCatalog(
                     service =
                         object : ComposerWorkflowService {
-                            override suspend fun composerWorkflows(): ComposerWorkflows =
+                            override suspend fun composerWorkflows(): List<ComposerWorkflow> =
                                 currentRows.get()
 
                             override suspend fun recentComposerWorkflows(): List<String> =
@@ -511,7 +510,7 @@ class WorkspaceChromeAndSkeletonTest {
                 .assertIsFocused()
             compose.waitUntil(5_000) { ime.connection != null }
             val remountedConnection = checkNotNull(ime.connection)
-            val gamma = ComposerWorkflowsItem("gamma", "deploy-gamma", "Gamma workflow", null)
+            val gamma = ComposerWorkflow("gamma", "deploy-gamma", "Gamma workflow", null)
             compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
             awaitCatalogIdle()
             compose.runOnIdle {

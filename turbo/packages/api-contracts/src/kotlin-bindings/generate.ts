@@ -329,11 +329,10 @@ function collectRouteImports(
     if (request === "MultipartBody") imports.add("okhttp3.MultipartBody");
     if (request) imports.add("retrofit2.http.Body");
     if (route.pathParams) imports.add("retrofit2.http.Path");
-    if (route.query) {
+    const query = queries[index]!;
+    if (query.parameters.length > 0) {
       imports.add(
-        queries[index]!.type
-          ? "retrofit2.http.QueryMap"
-          : "retrofit2.http.Query",
+        query.type ? "retrofit2.http.QueryMap" : "retrofit2.http.Query",
       );
     }
   }

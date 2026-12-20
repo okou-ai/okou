@@ -676,16 +676,19 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: workflowsCollectionContract.list,
   },
   {
+    domain: "workflows",
     name: "composerWorkflows",
     response: "ComposerWorkflows",
     route: workflowsCollectionContract.composer,
   },
   {
+    domain: "workflows",
     name: "recentComposerWorkflows",
     response: "RecentComposerWorkflows",
     route: workflowsCollectionContract.recent,
   },
   {
+    domain: "workflows",
     name: "recordComposerWorkflowUse",
     request: "RecordComposerWorkflowUseRequest",
     response: "RecordedComposerWorkflowUse",
@@ -2045,21 +2048,25 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "ComposerWorkflows",
     schema: workflowsCollectionContract.composer.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "RecentComposerWorkflows",
     schema: workflowsCollectionContract.recent.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "RecordComposerWorkflowUseRequest",
     schema: workflowsCollectionContract.recordRecentUse.body,
     direction: "input",
   },
   {
+    domain: "workflows",
     name: "RecordedComposerWorkflowUse",
     schema: workflowsCollectionContract.recordRecentUse.responses[200],
     direction: "output",

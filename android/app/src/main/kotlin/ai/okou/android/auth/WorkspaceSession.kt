@@ -47,7 +47,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListService
-import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
 import ai.okou.android.chat.ConversationRunUsageService
@@ -96,6 +95,7 @@ import ai.okou.android.settings.DefaultModelPreferenceUpdate
 import ai.okou.android.settings.ModelUsageRange
 import ai.okou.android.settings.ProactivePreferencesService
 import ai.okou.android.settings.WorkspaceSettingsService
+import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowService
 import ai.okou.android.workflows.workflowDisplayTitle
 import java.io.Closeable
@@ -195,7 +195,7 @@ class CanonicalWorkspaceSession(
     locale: MemberLocale = initialLocale(Locale.getDefault()),
     timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
-) : WorkspaceSession, ChatAttachmentService, ComposerWorkflowService, ConversationShareService {
+) : WorkspaceSession, ChatAttachmentService, ConversationShareService {
     override val forYou: ai.okou.android.foryou.ForYouService by lazy {
         ai.okou.android.foryou.CanonicalForYouService(
             api,
@@ -214,14 +214,7 @@ class CanonicalWorkspaceSession(
     }
 
     override val composerWorkflowService: ComposerWorkflowService
-        get() = this
-
-    override suspend fun composerWorkflows() = api.composerWorkflows()
-
-    override suspend fun recentComposerWorkflows() = api.recentComposerWorkflows()
-
-    override suspend fun recordComposerWorkflowUse(ids: List<String>) =
-        api.recordComposerWorkflowUse(ids)
+        get() = workflowService.composer
 
     private val transport =
         ApiTransport(

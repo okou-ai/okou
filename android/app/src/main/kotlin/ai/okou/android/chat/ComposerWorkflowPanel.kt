@@ -8,7 +8,6 @@ import ai.okou.android.OkouMotion
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.WorkspaceSearchInput
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.hasPendingSearchText
@@ -16,6 +15,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.settingsRowRipple
+import ai.okou.android.workflows.ComposerWorkflow
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -329,7 +329,7 @@ internal fun ComposerWorkflowPickerContent(
     catalog: ComposerWorkflowCatalog,
     pickerState: ComposerSuggestionPickerState,
     refreshOnOpen: Boolean = true,
-    select: (ComposerWorkflowsItem) -> Unit,
+    select: (ComposerWorkflow) -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
     val committedQuery = pickerState.committedQuery
@@ -412,7 +412,7 @@ internal fun ComposerWorkflowRows(
     highlighted: String?,
     focusableRows: Boolean,
     interactive: Boolean = true,
-    select: (ComposerWorkflowsItem) -> Unit,
+    select: (ComposerWorkflow) -> Unit,
 ) {
     val grouped = candidates.recent.isNotEmpty()
     if (candidates.rows.isEmpty()) {
@@ -471,7 +471,7 @@ private fun WorkflowCandidate(
     highlighted: Boolean,
     focusable: Boolean,
     interactive: Boolean,
-    select: (ComposerWorkflowsItem) -> Unit,
+    select: (ComposerWorkflow) -> Unit,
 ) {
     val item = match.workflow
     val colors = MaterialTheme.colorScheme
