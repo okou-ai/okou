@@ -216,7 +216,7 @@ class ArtifactZipPreviewStoreTest {
             assertEquals(1, dl1.get())
 
             model.previewStore.prepareNeighbors(visit, index = 0, ready = true)
-            assertNull(model.await<ArtifactContent.PreparedZip>(id2).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedFile>(id2).access?.save)
             assertEquals(0, dl2.get())
 
             visit.selectedIndex = 1
@@ -291,41 +291,54 @@ class ArtifactZipPreviewStoreTest {
                     ZipArchiveReader.extractEntryToFile(parent.archiveFile, entry, parent.tempDir)
                         as ZipExtractResult.Ready
                 val nested = (ZipArchiveReader.inspect(ext.file) as ZipInspectResult.Ready).index
-                assertTrue(store.pushNestedZipOverlay(parent, name, ext.file, nested, 0))
-                return store.zipEntryStack.last() to nested
+                assertTrue(
+                    store.overlays.openArchive(
+                        id,
+                        name,
+                        ArtifactContent.Zip(ext.file, nested),
+                        0,
+                        previewOnly = parent.previewOnly,
+                        initiallyExpanded = false,
+                        parent = parent,
+                    ),
+                )
+                return store.overlays.zipEntryStack.last() to nested
             }
             fun popAt1(layer: ZipEntryOverlay) {
                 layer.settledEntryIndex = 1
-                store.popZipOverlay(layer)
+                store.overlays.popZipOverlay(layer)
             }
 
             model.select(id)
             val root = model.awaitZip(id)
             assertTrue(store.openRootZipEntry(id, "Nested Bundle", root.index, 0))
-            assertEquals(1, store.zipEntryStack.size)
-            val layer0 = store.zipEntryStack.last()
+            assertEquals(1, store.overlays.zipEntryStack.size)
+            val layer0 = store.overlays.zipEntryStack.last()
 
             val (layer1, midIdx) = push(layer0, root.index, "mid.zip")
             assertEquals(1, layer1.depth)
             val (layer2, leafIdx) = push(layer1, midIdx, "leaf.zip")
-            assertEquals(3, store.zipEntryStack.size)
+            assertEquals(3, store.overlays.zipEntryStack.size)
             assertEquals(2, layer2.depth)
 
             popAt1(layer2)
-            assertEquals(2, store.zipEntryStack.size)
+            assertEquals(2, store.overlays.zipEntryStack.size)
             assertEquals(
-                ZipReturnFocus(id, layer1.overlayId, leafIdx.entries[1].key),
-                store.zipReturnFocus,
+                PreviewReturnFocus(id, layer1.overlayId, leafIdx.entries[1].key),
+                store.overlays.returnFocus,
             )
 
             popAt1(layer1)
-            assertEquals(1, store.zipEntryStack.size)
-            assertEquals(layer0.overlayId, store.zipReturnFocus?.targetOverlayId)
+            assertEquals(1, store.overlays.zipEntryStack.size)
+            assertEquals(layer0.overlayId, store.overlays.returnFocus?.targetOverlayId)
 
             popAt1(layer0)
-            assertTrue(store.zipEntryStack.isEmpty())
-            assertTrue(store.hasPendingZipReturn(id))
-            assertEquals(ZipReturnFocus(id, null, root.index.entries[1].key), store.zipReturnFocus)
+            assertTrue(store.overlays.zipEntryStack.isEmpty())
+            assertTrue(store.overlays.returnFocusFor(id) != null)
+            assertEquals(
+                PreviewReturnFocus(id, null, root.index.entries[1].key),
+                store.overlays.returnFocus,
+            )
         }
     }
 
@@ -343,25 +356,25 @@ class ArtifactZipPreviewStoreTest {
             val store = model.previewStore
             model.select(id)
             assertTrue(store.openRootZipEntry(id, "Private ZIP", model.awaitZip(id).index, 0))
-            val dir1 = store.zipEntryStack.single().tempDir
+            val dir1 = store.overlays.zipEntryStack.single().tempDir
             assertTrue(dir1.mkdirs() || dir1.isDirectory)
             File(dir1, "marker.txt").writeText("x")
             assertTrue(dir1.exists())
 
             unavailable.value = setOf(CHAT_PERSONAL)
             model.awaitProblem(id, ArtifactProblem.Missing)
-            assertTrue(store.zipEntryStack.isEmpty())
+            assertTrue(store.overlays.zipEntryStack.isEmpty())
 
             unavailable.value = emptySet()
             runCurrent()
             model.select(null)
             model.select(id)
             assertTrue(store.openRootZipEntry(id, "Private ZIP", model.awaitZip(id).index, 0))
-            assertEquals(1, store.zipEntryStack.size)
+            assertEquals(1, store.overlays.zipEntryStack.size)
             denied.set(true)
             model.pauseResume()
             model.awaitProblem(id, ArtifactProblem.Denied)
-            assertTrue(store.zipEntryStack.isEmpty())
+            assertTrue(store.overlays.zipEntryStack.isEmpty())
             assertTrue(
                 (testImageContext().applicationContext as OkouApplication).zipDiskCache.size >= 0L,
             )
@@ -435,8 +448,8 @@ class ArtifactZipPreviewStoreTest {
                     0,
                 ),
             )
-            assertTrue(store.zipEntryStack.single().previewOnly)
-            store.clearZipOverlays()
+            assertTrue(store.overlays.zipEntryStack.single().previewOnly)
+            store.overlays.clear()
 
             val localItem = ArtifactItem(localId, "Local ZIP", ArtifactKind.Zip, null)
             val entry =
@@ -448,8 +461,8 @@ class ArtifactZipPreviewStoreTest {
                 )
             model.showArtifactVisit(ArtifactPreviewVisit(CHAT_PERSONAL, listOf(entry), start = 0))
             model.select(localId, localItem)
-            val localZip =
-                model.await<ArtifactContent.LocalZip>(localId).content as ArtifactContent.LocalZip
+            val localZip = model.await<ArtifactContent.Zip>(localId).content as ArtifactContent.Zip
+            assertNull(localZip.source)
             assertEquals(localFile, localZip.file)
 
             revokeLocal.set(true)
@@ -458,7 +471,9 @@ class ArtifactZipPreviewStoreTest {
 
             revokeLocal.set(false)
             model.pauseResume()
-            assertEquals("readme.txt", model.awaitZip(localId).index.entries.single().filename)
+            val restored = model.awaitZip(localId)
+            assertNotNull(restored.source)
+            assertEquals("readme.txt", restored.index.entries.single().filename)
         }
     }
 
@@ -509,8 +524,8 @@ class ArtifactZipPreviewStoreTest {
             model.awaitZip(firstId)
 
             model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
-            assertNull(model.await<ArtifactContent.PreparedZip>(hugeId).access?.save)
-            assertNull(model.await<ArtifactContent.PreparedZip>(emptyId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedFile>(hugeId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedFile>(emptyId).access?.save)
             assertEquals(0, hugeDownloads.get())
             assertEquals(1, emptyDownloads.get())
 
@@ -582,16 +597,17 @@ class ArtifactZipPreviewStoreTest {
             model.awaitZip(firstId)
 
             model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
-            assertNull(model.await<ArtifactContent.PreparedZip>(localId).access?.save)
-            assertNull(model.await<ArtifactContent.PreparedZip>(corruptId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedFile>(localId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedFile>(corruptId).access?.save)
             assertEquals(0, localDownloads.get())
             assertEquals(0, corruptDownloads.get())
 
             visit.selectedIndex = 0
             model.select(localId, localItem)
-            val localState = model.await<ArtifactContent.LocalZip>(localId)
-            val localZip = localState.content as ArtifactContent.LocalZip
+            val localState = model.await<ArtifactContent.Zip>(localId)
+            val localZip = localState.content as ArtifactContent.Zip
             assertNotNull(localState.access?.save)
+            assertNull(localZip.source)
             assertEquals(localFile, localZip.file)
             assertEquals(0, localDownloads.get())
 

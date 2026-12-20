@@ -149,17 +149,17 @@ class ArtifactSqlitePreviewStoreTest {
                     schemaObject = usersTable,
                 ),
             )
-            val overlay = checkNotNull(model.previewStore.sqliteTableOverlay)
+            val overlay = checkNotNull(model.previewStore.overlays.sqliteTableOverlay)
             assertEquals(id, overlay.openerArtifactId)
             assertNotNull(overlay.sourcePin)
 
-            model.previewStore.popSqliteTableOverlay(overlay)
-            assertNull(model.previewStore.sqliteTableOverlay)
-            val returnFocus = checkNotNull(model.previewStore.sqliteReturnFocus)
+            model.previewStore.overlays.popSqliteTableOverlay(overlay)
+            assertNull(model.previewStore.overlays.sqliteTableOverlay)
+            val returnFocus = checkNotNull(model.previewStore.overlays.returnFocus)
             assertEquals(id, returnFocus.targetArtifactId)
-            assertEquals(usersTable.key, returnFocus.objectKey)
-            model.previewStore.consumeSqliteReturnFocus(returnFocus)
-            assertNull(model.previewStore.sqliteReturnFocus)
+            assertEquals(usersTable.key, returnFocus.key)
+            model.previewStore.overlays.consumeReturnFocus(returnFocus)
+            assertNull(model.previewStore.overlays.returnFocus)
         }
     }
 
@@ -258,8 +258,8 @@ class ArtifactSqlitePreviewStoreTest {
             model.await<ArtifactContent.Sqlite>(firstId)
 
             model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
-            assertNull(model.await<ArtifactContent.PreparedSqlite>(hugeId).access?.save)
-            assertNull(model.await<ArtifactContent.PreparedSqlite>(emptyId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedFile>(hugeId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedFile>(emptyId).access?.save)
             assertEquals(0, hugeDownloads.get())
 
             visit.selectedIndex = 2
@@ -322,11 +322,11 @@ class ArtifactSqlitePreviewStoreTest {
                     schemaObject = sqlite.index.tables.single(),
                 ),
             )
-            assertNotNull(model.previewStore.sqliteTableOverlay)
+            assertNotNull(model.previewStore.overlays.sqliteTableOverlay)
 
             unavailable.value = setOf(CHAT_PERSONAL)
             runCurrent()
-            assertNull(model.previewStore.sqliteTableOverlay)
+            assertNull(model.previewStore.overlays.sqliteTableOverlay)
         }
     }
 

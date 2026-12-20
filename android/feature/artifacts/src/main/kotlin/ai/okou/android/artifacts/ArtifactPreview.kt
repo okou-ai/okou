@@ -213,11 +213,9 @@ fun ArtifactPreview(
     mediaState: ArtifactPreviewMediaState? = null,
     onOpenZipEntry: ((archiveName: String, index: ZipArchiveIndex, entryIndex: Int) -> Unit)? =
         null,
-    zipReturnFocusKey: String? = null,
-    onConsumeZipReturnFocus: () -> Unit = {},
     onOpenSqliteObject: ((SqliteSchemaObject) -> Unit)? = null,
-    sqliteReturnFocusKey: String? = null,
-    onConsumeSqliteReturnFocus: () -> Unit = {},
+    returnFocusKey: String? = null,
+    onReturnFocusConsumed: () -> Unit = {},
     onOpenWith: (() -> Unit)? = null,
     openWithEnabled: Boolean = true,
     find: PreviewFindController? = null,
@@ -357,11 +355,9 @@ fun ArtifactPreview(
             mediaState = mediaState,
             onCopyFeedback = chrome.onFeedback,
             onOpenZipEntry = onOpenZipEntry,
-            zipReturnFocusKey = zipReturnFocusKey,
-            onConsumeZipReturnFocus = onConsumeZipReturnFocus,
             onOpenSqliteObject = onOpenSqliteObject,
-            sqliteReturnFocusKey = sqliteReturnFocusKey,
-            onConsumeSqliteReturnFocus = onConsumeSqliteReturnFocus,
+            returnFocusKey = returnFocusKey,
+            onReturnFocusConsumed = onReturnFocusConsumed,
             onOpenWith = onOpenWith,
             openWithEnabled = openWithEnabled,
             find = find,
@@ -435,11 +431,9 @@ private fun PreviewContent(
     mediaState: ArtifactPreviewMediaState?,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     onOpenZipEntry: ((archiveName: String, index: ZipArchiveIndex, entryIndex: Int) -> Unit)?,
-    zipReturnFocusKey: String?,
-    onConsumeZipReturnFocus: () -> Unit,
     onOpenSqliteObject: ((SqliteSchemaObject) -> Unit)?,
-    sqliteReturnFocusKey: String?,
-    onConsumeSqliteReturnFocus: () -> Unit,
+    returnFocusKey: String?,
+    onReturnFocusConsumed: () -> Unit,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
     find: PreviewFindController?,
@@ -460,9 +454,7 @@ private fun PreviewContent(
         localAudioState is LocalFileState.Loading && !problem.isImageUnavailable
     val waiting =
         (problem == null &&
-            (content == null ||
-                content is ArtifactContent.PreparedZip ||
-                content is ArtifactContent.PreparedSqlite) &&
+            (content == null || content is ArtifactContent.PreparedFile) &&
             !readableLocalAudio) || checkingLocalAudio
     val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
     val localAudioLoading = rememberPreparationSkeleton(preparing = checkingLocalAudio)
@@ -475,10 +467,7 @@ private fun PreviewContent(
     // A page can briefly show a placeholder while leaving or reentering the pager's
     // prepared range. Keep block state until the document itself is composed again.
     val documentState = rememberArtifactPageHolder()
-    val supportsFindBranch =
-        content is ArtifactContent.Text ||
-            content is ArtifactContent.Zip ||
-            content is ArtifactContent.LocalZip
+    val supportsFindBranch = content is ArtifactContent.Text || content is ArtifactContent.Zip
     if (active && !waiting && !supportsFindBranch) {
         DisablePreviewFind(find)
     }
@@ -519,94 +508,26 @@ private fun PreviewContent(
                 surface.aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height),
                 contentScale = ContentScale.Fit,
             )
-        content is ArtifactContent.Zip || content is ArtifactContent.LocalZip -> {
-            val zipIndex =
-                when (content) {
-                    is ArtifactContent.Zip -> content.index
-                    is ArtifactContent.LocalZip -> content.index
-                }
+        content is ArtifactContent.FilePreview && content != ArtifactContent.Unsupported -> {
             val archiveName =
                 preview.item?.title?.takeIf { it.isNotBlank() }
                     ?: preview.access?.name?.takeIf { it.isNotBlank() }
                     ?: stringResource(R.string.artifact_zip)
-            ArtifactZipArchiveBody(
-                index = zipIndex,
+            FilePreviewBody(
+                content = content,
                 active = active,
-                onOpenEntry = { entryIndex ->
-                    onOpenZipEntry?.invoke(archiveName, zipIndex, entryIndex)
+                modifier = surface,
+                onOpenEntry = { archive, index ->
+                    onOpenZipEntry?.invoke(archiveName, archive.index, index)
                 },
-                modifier = surface,
-                returnFocusKey = zipReturnFocusKey,
-                onReturnFocusConsumed = onConsumeZipReturnFocus,
+                onOpenObject = { _, schemaObject -> onOpenSqliteObject?.invoke(schemaObject) },
+                returnFocusKey = returnFocusKey,
+                onReturnFocusConsumed = onReturnFocusConsumed,
                 find = find,
+                onOpenWith = onOpenWith.takeIf { problem == null },
+                openWithEnabled = openWithEnabled,
             )
         }
-        content is ArtifactContent.ZipEmpty ->
-            Box(surface) { PreviewStatus(R.string.artifact_zip_empty) }
-        content is ArtifactContent.ZipOversized ->
-            Box(surface) {
-                PreviewStatus(
-                    R.string.artifact_zip_too_large,
-                    onOpenWith = onOpenWith.takeIf { problem == null },
-                    openWithEnabled = openWithEnabled,
-                    openWithFocusable = interactiveActive,
-                )
-            }
-        content is ArtifactContent.ZipTooManyEntries ->
-            Box(surface) {
-                PreviewStatus(
-                    R.string.artifact_zip_too_many_entries,
-                    onOpenWith = onOpenWith.takeIf { problem == null },
-                    openWithEnabled = openWithEnabled,
-                    openWithFocusable = interactiveActive,
-                )
-            }
-        content is ArtifactContent.ZipUnsafe ->
-            Box(surface) { PreviewStatus(R.string.artifact_zip_invalid) }
-        content is ArtifactContent.ZipInvalid ->
-            Box(surface) {
-                PreviewStatus(
-                    R.string.artifact_zip_invalid,
-                    onOpenWith = onOpenWith.takeIf { problem == null },
-                    openWithEnabled = openWithEnabled,
-                    openWithFocusable = interactiveActive,
-                )
-            }
-        content is ArtifactContent.Sqlite || content is ArtifactContent.LocalSqlite -> {
-            val dbIndex =
-                when (content) {
-                    is ArtifactContent.Sqlite -> content.index
-                    is ArtifactContent.LocalSqlite -> content.index
-                }
-            ArtifactSqliteOverviewBody(
-                index = dbIndex,
-                active = active,
-                onOpenObject = { schemaObject -> onOpenSqliteObject?.invoke(schemaObject) },
-                modifier = surface,
-                returnFocusKey = sqliteReturnFocusKey,
-                onReturnFocusConsumed = onConsumeSqliteReturnFocus,
-            )
-        }
-        content is ArtifactContent.SqliteEmpty ->
-            Box(surface) { PreviewStatus(R.string.artifact_sqlite_empty) }
-        content is ArtifactContent.SqliteOversized ->
-            Box(surface) {
-                PreviewStatus(
-                    R.string.artifact_sqlite_too_large,
-                    onOpenWith = onOpenWith.takeIf { problem == null },
-                    openWithEnabled = openWithEnabled,
-                    openWithFocusable = interactiveActive,
-                )
-            }
-        content is ArtifactContent.SqliteInvalid ->
-            Box(surface) {
-                PreviewStatus(
-                    R.string.artifact_sqlite_invalid,
-                    onOpenWith = onOpenWith.takeIf { problem == null },
-                    openWithEnabled = openWithEnabled,
-                    openWithFocusable = interactiveActive,
-                )
-            }
         !checkingLocalAudio &&
             ((content is ArtifactContent.Media && !content.video) || readableLocalAudio) ->
             key(preview?.id) {
@@ -652,6 +573,69 @@ private fun PreviewContent(
                     announce = interactiveActive && waited,
                 )
             }
+    }
+}
+
+@Composable
+fun FilePreviewBody(
+    content: ArtifactContent.FilePreview,
+    active: Boolean,
+    onOpenEntry: (ArtifactContent.Zip, Int) -> Unit,
+    onOpenObject: (ArtifactContent.Sqlite, SqliteSchemaObject) -> Unit,
+    returnFocusKey: String?,
+    onReturnFocusConsumed: () -> Unit,
+    find: PreviewFindController?,
+    onOpenWith: (() -> Unit)?,
+    openWithEnabled: Boolean,
+    modifier: Modifier = Modifier,
+    @StringRes unsafeLabel: Int = R.string.artifact_zip_invalid,
+) {
+    val status =
+        when (content) {
+            is ArtifactContent.Zip -> {
+                ArtifactZipArchiveBody(
+                    index = content.index,
+                    active = active,
+                    onOpenEntry = { onOpenEntry(content, it) },
+                    modifier = modifier,
+                    returnFocusKey = returnFocusKey,
+                    onReturnFocusConsumed = onReturnFocusConsumed,
+                    find = find,
+                )
+                return
+            }
+            is ArtifactContent.Sqlite -> {
+                ArtifactSqliteOverviewBody(
+                    index = content.index,
+                    active = active,
+                    onOpenObject = { onOpenObject(content, it) },
+                    modifier = modifier,
+                    returnFocusKey = returnFocusKey,
+                    onReturnFocusConsumed = onReturnFocusConsumed,
+                )
+                return
+            }
+            ArtifactContent.ZipEmpty -> R.string.artifact_zip_empty
+            ArtifactContent.ZipOversized -> R.string.artifact_zip_too_large
+            ArtifactContent.ZipTooManyEntries -> R.string.artifact_zip_too_many_entries
+            ArtifactContent.ZipUnsafe -> unsafeLabel
+            ArtifactContent.ZipInvalid -> R.string.artifact_zip_invalid
+            ArtifactContent.SqliteEmpty -> R.string.artifact_sqlite_empty
+            ArtifactContent.SqliteOversized -> R.string.artifact_sqlite_too_large
+            ArtifactContent.SqliteInvalid -> R.string.artifact_sqlite_invalid
+            ArtifactContent.Unsupported -> MediaR.string.artifact_preview_unsupported
+        }
+    val allowOpen =
+        content.allowsExternalOpen &&
+            content != ArtifactContent.ZipEmpty &&
+            content != ArtifactContent.SqliteEmpty
+    Box(modifier) {
+        PreviewStatus(
+            status,
+            onOpenWith = onOpenWith.takeIf { allowOpen },
+            openWithEnabled = openWithEnabled,
+            openWithFocusable = active && LocalDestinationInteractive.current,
+        )
     }
 }
 

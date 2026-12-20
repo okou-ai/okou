@@ -30,7 +30,6 @@ import ai.okou.android.state.rememberImageViewerExpanded
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -101,146 +100,28 @@ internal fun ArtifactDocumentHost(
 ) {
     val interactive = LocalDestinationInteractive.current
     val overlay = retainLivePageContent(interactive, model.previewStore.documentOverlay)
-    val zipStack = retainLivePageContent(interactive, model.previewStore.zipEntryStack)
-    val sqliteOverlay = retainLivePageContent(interactive, model.previewStore.sqliteTableOverlay)
-    val backStack: List<Any> = buildList {
-        add(RootDocumentPage)
-        if (overlay != null) add(overlay)
-        addAll(zipStack)
-        if (sqliteOverlay != null) add(sqliteOverlay)
-    }
     val rootReading = rememberArtifactPageHolder()
-    val zipFindStores = remember { mutableMapOf<Long, PreviewFindStore>() }
-    LaunchedEffect(zipStack) {
-        val activeIds = zipStack.mapTo(mutableSetOf()) { it.overlayId }
-        zipFindStores.keys.retainAll(activeIds)
-    }
-    val topZip = zipStack.lastOrNull()
-    val backHandler: (() -> Unit)? =
-        when {
-            sqliteOverlay != null -> ({ model.previewStore.popSqliteTableOverlay(sqliteOverlay) })
-            topZip != null -> ({ model.previewStore.popZipOverlay(topZip) })
-            overlay != null -> ({ model.previewStore.closeDocumentOverlay(overlay) })
-            else -> null
-        }
-    OkouNavDisplay(
-        backStack = backStack,
-        modifier = Modifier.fillMaxSize(),
-        contentKey = { page ->
-            when (page) {
-                is ArtifactDocumentOverlay -> "doc:${page.overlayId}"
-                is ZipEntryOverlay -> "zip:${page.overlayId}"
-                is SqliteTableOverlay -> "sqlite:${page.overlayId}"
-                else -> RootDocumentPage
+    PreviewOverlayHost(
+        overlays = model.previewStore.overlays,
+        wide = wide,
+        overlay = overlay,
+        closeDocument = { model.previewStore.closeDocumentOverlay(it) },
+        exportAccess = { id ->
+            val preview by
+                remember(model, id) { model.observePreview(id) }.collectAsStateWithLifecycle()
+            val allowed: () -> Boolean = {
+                val live = preview
+                live != null &&
+                    !live.problem.isImageUnavailable &&
+                    live.access?.previewOnly != true &&
+                    live.access?.save != null
             }
-        },
-        onBack = backHandler,
-        pauseOnDrag = true,
-        transition = { from, to, stackDirection ->
-            val direction =
-                stackDirection
-                    ?: WorkspacePageDirection.Push.takeIf {
-                        from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay
-                    }
-                    ?: return@OkouNavDisplay null
-            val image =
-                if (direction == WorkspacePageDirection.Push) {
-                    when (to) {
-                        is ArtifactDocumentOverlay -> to.usesImageTransition()
-                        is ZipEntryOverlay -> to.usesImageTransition(settled = false)
-                        else -> false
-                    }
-                } else {
-                    when (from) {
-                        is ArtifactDocumentOverlay -> from.usesImageTransition()
-                        is ZipEntryOverlay -> from.usesImageTransition(settled = true)
-                        else -> false
-                    }
-                }
-            artifactPreviewTransition(direction, image)
+            allowed
         },
     ) { entry ->
-        if (entry is SqliteTableOverlay) {
-            val preview by
-                remember(model, entry.openerArtifactId) {
-                        model.observePreview(entry.openerArtifactId)
-                    }
-                    .collectAsStateWithLifecycle()
-            val liveCanExport =
-                entry.canExport &&
-                    preview?.let {
-                        !it.problem.isImageUnavailable &&
-                            it.access?.previewOnly != true &&
-                            it.access?.save != null
-                    } != false
-            SqliteTableDetailScreen(
-                overlay = entry,
-                wide = wide,
-                onBack = { model.previewStore.popSqliteTableOverlay(entry) },
-                canExport = liveCanExport,
-            )
-            return@OkouNavDisplay
-        }
-        if (entry is ZipEntryOverlay) {
-            val preview by
-                remember(model, entry.openerArtifactId) {
-                        model.observePreview(entry.openerArtifactId)
-                    }
-                    .collectAsStateWithLifecycle()
-            val latestPreview by rememberUpdatedState(preview)
-            val effectivePreviewOnly =
-                entry.previewOnly ||
-                    preview?.access?.previewOnly == true ||
-                    preview?.access?.save == null
-            ZipEntrySequenceScreen(
-                overlay = entry,
-                wide = wide,
-                previewOnly = effectivePreviewOnly,
-                onBack = { model.previewStore.popZipOverlay(entry) },
-                onOpenNestedZip = { name, file, index, entryIndex, expanded ->
-                    model.previewStore.pushNestedZipOverlay(
-                        parent = entry,
-                        archiveName = name,
-                        archiveFile = file,
-                        index = index,
-                        entryIndex = entryIndex,
-                        initiallyExpanded = expanded,
-                    )
-                },
-                onOpenSqliteObject = { file, schemaObject, canExport, expanded ->
-                    model.previewStore.openZipSqliteTableOverlay(
-                        parent = entry,
-                        databaseFile = file,
-                        schemaObject = schemaObject,
-                        canExport = canExport,
-                        initiallyExpanded = expanded,
-                    )
-                },
-                returnFocus = model.previewStore.zipReturnFocus,
-                onConsumeReturnFocus = model.previewStore::consumeZipReturnFocus,
-                sqliteReturnFocus = model.previewStore.sqliteReturnFocus,
-                onConsumeSqliteReturnFocus = model.previewStore::consumeSqliteReturnFocus,
-                canExportArchive = {
-                    val live = latestPreview
-                    live != null &&
-                        !live.problem.isImageUnavailable &&
-                        live.access?.previewOnly != true &&
-                        live.access?.save != null
-                },
-                isCurrentOverlay = {
-                    model.previewStore.zipEntryStack.lastOrNull() === entry &&
-                        model.previewStore.sqliteTableOverlay == null
-                },
-                findStore =
-                    if (zipStack.any { it.overlayId == entry.overlayId }) {
-                        zipFindStores.getOrPut(entry.overlayId) { PreviewFindStore() }
-                    } else null,
-            )
-            return@OkouNavDisplay
-        }
-        if (entry !is ArtifactDocumentOverlay) {
+        if (entry == null) {
             rootReading.SaveableStateProvider("root") { root() }
-            return@OkouNavDisplay
+            return@PreviewOverlayHost
         }
         val close = { model.previewStore.closeDocumentOverlay(entry) }
         when (entry) {
@@ -294,6 +175,121 @@ internal fun ArtifactDocumentHost(
                     quoteHandler = quoteHandler,
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun PreviewOverlayHost(
+    overlays: PreviewOverlayStack,
+    wide: Boolean,
+    exportAccess: @Composable (String) -> (() -> Boolean),
+    overlay: ArtifactDocumentOverlay? = null,
+    closeDocument: (ArtifactDocumentOverlay) -> Unit = {},
+    base: @Composable (ArtifactDocumentOverlay?) -> Unit,
+) {
+    val interactive = LocalDestinationInteractive.current
+    val zipStack = retainLivePageContent(interactive, overlays.zipEntryStack)
+    val sqliteOverlay = retainLivePageContent(interactive, overlays.sqliteTableOverlay)
+    val backStack: List<Any> = buildList {
+        add(RootDocumentPage)
+        if (overlay != null) add(overlay)
+        addAll(zipStack)
+        if (sqliteOverlay != null) add(sqliteOverlay)
+    }
+    val topZip = zipStack.lastOrNull()
+    val backHandler: (() -> Unit)? =
+        when {
+            sqliteOverlay != null -> ({ overlays.popSqliteTableOverlay(sqliteOverlay) })
+            topZip != null -> ({ overlays.popZipOverlay(topZip) })
+            overlay != null -> ({ closeDocument(overlay) })
+            else -> null
+        }
+    OkouNavDisplay(
+        backStack = backStack,
+        modifier = Modifier.fillMaxSize(),
+        contentKey = { page ->
+            when (page) {
+                is ArtifactDocumentOverlay -> "doc:${page.overlayId}"
+                is ZipEntryOverlay -> "zip:${page.overlayId}"
+                is SqliteTableOverlay -> "sqlite:${page.overlayId}"
+                else -> RootDocumentPage
+            }
+        },
+        onBack = backHandler,
+        pauseOnDrag = true,
+        transition = { from, to, stackDirection ->
+            val direction =
+                stackDirection
+                    ?: WorkspacePageDirection.Push.takeIf {
+                        from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay
+                    }
+                    ?: return@OkouNavDisplay null
+            val image =
+                if (direction == WorkspacePageDirection.Push) {
+                    when (to) {
+                        is ArtifactDocumentOverlay -> to.usesImageTransition()
+                        is ZipEntryOverlay -> to.usesImageTransition(settled = false)
+                        else -> false
+                    }
+                } else {
+                    when (from) {
+                        is ArtifactDocumentOverlay -> from.usesImageTransition()
+                        is ZipEntryOverlay -> from.usesImageTransition(settled = true)
+                        else -> false
+                    }
+                }
+            artifactPreviewTransition(direction, image)
+        },
+    ) { entry ->
+        when (entry) {
+            is SqliteTableOverlay -> {
+                val allowed = exportAccess(entry.openerArtifactId)
+                SqliteTableDetailScreen(
+                    overlay = entry,
+                    wide = wide,
+                    onBack = { overlays.popSqliteTableOverlay(entry) },
+                    canExport = entry.canExport && allowed(),
+                )
+            }
+            is ZipEntryOverlay -> {
+                val allowed = exportAccess(entry.openerArtifactId)
+                ZipEntrySequenceScreen(
+                    overlay = entry,
+                    wide = wide,
+                    previewOnly = entry.previewOnly || !allowed(),
+                    onBack = { overlays.popZipOverlay(entry) },
+                    onOpenNestedZip = { name, file, index, entryIndex, expanded ->
+                        overlays.openArchive(
+                            entry.openerArtifactId,
+                            name,
+                            ArtifactContent.Zip(file, index),
+                            entryIndex,
+                            previewOnly = entry.previewOnly,
+                            initiallyExpanded = expanded,
+                            parent = entry,
+                        )
+                    },
+                    onOpenSqliteObject = { file, schemaObject, canExport, expanded ->
+                        overlays.openTable(
+                            entry.openerArtifactId,
+                            file,
+                            schemaObject,
+                            canExport,
+                            expanded,
+                            parent = entry,
+                        )
+                    },
+                    returnFocus = overlays.returnFocusFor(entry.openerArtifactId, entry.overlayId),
+                    onConsumeReturnFocus = overlays::consumeReturnFocus,
+                    canExportArchive = allowed,
+                    isCurrentOverlay = {
+                        overlays.zipEntryStack.lastOrNull() === entry &&
+                            overlays.sqliteTableOverlay == null
+                    },
+                )
+            }
+            else -> base(entry as? ArtifactDocumentOverlay)
         }
     }
 }

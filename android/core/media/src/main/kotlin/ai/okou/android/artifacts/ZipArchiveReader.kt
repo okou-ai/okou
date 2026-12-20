@@ -351,6 +351,8 @@ object ZipArchiveReader {
         checkActive: () -> Unit = {},
         archiveFilename: String = file.name,
     ): ZipInspectResult {
+        if (!file.isFile || !file.canRead()) return ZipInspectResult.Corrupt
+        if (file.length() > MAX_ZIP_BYTES) return ZipInspectResult.Oversized
         when (format) {
             ArchiveFormat.Tar ->
                 return TarArchiveReader.inspect(
@@ -375,7 +377,6 @@ object ZipArchiveReader {
                 )
             ArchiveFormat.Zip -> Unit
         }
-        if (!file.isFile || !file.canRead()) return ZipInspectResult.Corrupt
         val scan =
             try {
                 scanCentralDirectory(file, maxEntries)

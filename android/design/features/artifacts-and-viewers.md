@@ -308,7 +308,9 @@ entries stream on demand without caching an intermediate decoded file on disk.
   ZIP-container packages, `.tar`, `.tar.gz`, `.tgz`, and `.gz`) push unbounded
   child archive layers across formats on demand, extracting only the active settled entry and cleaning temporary files
   immediately when swiping away, popping Back, closing, or losing
-  access—restoring scroll position and row focus on Back.
+  access—restoring scroll position and row focus on Back. Returning to an
+  unchanged local archive from an entry keeps the completed listing and its
+  filter visible without a new loading state.
 
 ### SQLite databases
 

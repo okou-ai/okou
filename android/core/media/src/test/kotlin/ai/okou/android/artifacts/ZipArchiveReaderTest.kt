@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.Charset
@@ -339,6 +340,18 @@ class ZipArchiveReaderTest {
             ZipArchiveReader.inspect(file, maxEntries = 5),
         )
         assertTrue(ZipArchiveReader.inspect(file, maxEntries = 6) is ZipInspectResult.Ready)
+    }
+
+    @Test
+    fun oversizedLocalArchivesAreRejectedBeforeFormatSpecificParsing() {
+        val file = temporary.newFile("oversized")
+        RandomAccessFile(file, "rw").use { it.setLength(MAX_ZIP_BYTES + 1) }
+        for (format in ArchiveFormat.entries) {
+            assertEquals(
+                ZipInspectResult.Oversized,
+                ZipArchiveReader.inspect(file, format = format),
+            )
+        }
     }
 
     @Test
