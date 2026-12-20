@@ -544,20 +544,41 @@ private fun HistoryMarkdownBlocks(
     val imageLabel = stringResource(ArtifactsR.string.artifact_image)
     val mermaidPreview = artifacts?.toMermaidPreviewActions()
     val htmlImages = artifacts?.images?.let { ChatHtmlPreviewImageResolver(it, artifacts.threadId) }
-    val embeds =
-        MarkdownEmbedSlots(
-            showCards = artifacts != null,
-            showInlineImages = artifacts?.images != null,
-            mermaidPreview = mermaidPreview,
-            htmlImages = htmlImages,
-            renderCard = { insert, path ->
+    val renderCard: (@Composable (MarkdownInsert.Card, String) -> Unit)? =
+        if (artifacts == null) null
+        else {
+            { insert, path ->
                 MessageArtifactCard(
                     insert.toReplyArtifact(),
                     artifactTurnKey,
-                    checkNotNull(artifacts),
+                    artifacts,
                     imageKey = insert.viewerFocusKey(focusPrefix, path),
                 )
-            },
+            }
+        }
+    val renderImage: (@Composable (MarkdownInsert.Image, String) -> Unit)? =
+        if (artifacts == null || artifacts.images == null) null
+        else {
+            { insert, path ->
+                val imagePath = "$path/${insert.ordinal}"
+                key(insert.ordinal, insert.source) {
+                    ConversationInlineImage(
+                        insert.description,
+                        insert.source,
+                        insert.outerLink,
+                        imageFocusKey(focusPrefix, imagePath, insert.source),
+                        artifacts,
+                        links,
+                        highlight.takeIf { findImage == imagePath },
+                    )
+                }
+            }
+        }
+    val embeds =
+        MarkdownEmbedSlots(
+            mermaidPreview = mermaidPreview,
+            htmlImages = htmlImages,
+            renderCard = renderCard,
             renderAction = { insert, actionFocusPrefix, inlineText ->
                 ConversationMarkdownActionCard(
                     insert = insert,
@@ -568,20 +589,7 @@ private fun HistoryMarkdownBlocks(
                     inlineText = inlineText,
                 )
             },
-            renderImage = { insert, path ->
-                val imagePath = "$path/${insert.ordinal}"
-                key(insert.ordinal, insert.source) {
-                    ConversationInlineImage(
-                        insert.description,
-                        insert.source,
-                        insert.outerLink,
-                        imageFocusKey(focusPrefix, imagePath, insert.source),
-                        checkNotNull(artifacts),
-                        links,
-                        highlight.takeIf { findImage == imagePath },
-                    )
-                }
-            },
+            renderImage = renderImage,
             copyTable = { source, path ->
                 withCurrentCopyImages(artifacts) { authorized ->
                     val document =
@@ -692,7 +700,7 @@ private fun ConversationMarkdownActionCard(
                         }
                     ConnectorMark(providerMark.icon, size)
                 },
-                content = inlineText,
+                unavailable = inlineText,
             )
         }
     }

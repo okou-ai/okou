@@ -403,8 +403,7 @@ fun MarkdownBlock.indexedImages(path: String): Sequence<Pair<String, MarkdownIns
 fun MarkdownBlock.indexedContents(path: String): Sequence<Pair<String, MarkdownContent>> =
     when (this) {
         is MarkdownBlock.Paragraph -> sequenceOf(path to content)
-        is MarkdownBlock.Math ->
-            sequenceOf(path to MarkdownContent(AnnotatedString(formula.raw)))
+        is MarkdownBlock.Math -> sequenceOf(path to MarkdownContent(AnnotatedString(formula.raw)))
         is MarkdownBlock.Code,
         is MarkdownBlock.Divider -> emptySequence()
         is MarkdownBlock.Quote ->
@@ -612,10 +611,8 @@ fun markdownBlocks(
     // Share has no link actions, but still excludes URL fragments from color previews.
     val readOnlyColors = readOnlyImageLabel != null && '#' in source
     val needsUrlParser =
-        (artifactCards ||
-            interactiveLinks ||
-            parseHooks?.hasActions == true ||
-            readOnlyColors) && mayContainUrlCandidate(source)
+        (artifactCards || interactiveLinks || parseHooks?.hasActions == true || readOnlyColors) &&
+            mayContainUrlCandidate(source)
     val document =
         when {
             disableRawHtml ->
@@ -1329,7 +1326,8 @@ private fun renderMarkdownNode(
                     if (copyHooks != null) {
                         if (artifact != null && !artifact.mayRenderInlineMedia) {
                             append(description.ifBlank { artifact.defaultTitle })
-                            copyHooks.formatTarget(node.destination, outer ?: node.destination)
+                            copyHooks
+                                .formatTarget(node.destination, outer ?: node.destination)
                                 ?.let { append(" [$it]") }
                             copiedImages++
                             return

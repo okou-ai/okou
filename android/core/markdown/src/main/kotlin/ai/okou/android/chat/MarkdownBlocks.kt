@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.commonmark.ext.gfm.tables.TableBlock
 
 val MarkdownCardSpacing = 8.dp
@@ -61,7 +63,9 @@ private val MarkdownTableCellPadding =
 class MarkdownHighlightSlots(
     val isHighlighted: (path: String) -> Boolean = { false },
     val applyModifier: @Composable (Modifier, path: String, padding: PaddingValues?) -> Modifier =
-        { modifier, _, _ -> modifier },
+        { modifier, _, _ ->
+            modifier
+        },
 )
 
 typealias MarkdownActionSlot =
@@ -73,8 +77,6 @@ typealias MarkdownActionSlot =
     ) -> Unit
 
 class MarkdownEmbedSlots(
-    val showCards: Boolean = false,
-    val showInlineImages: Boolean = false,
     val mermaidPreview: MermaidPreviewActions? = null,
     val htmlImages: HtmlPreviewImageResolver? = null,
     val renderCard: (@Composable (MarkdownInsert.Card, path: String) -> Unit)? = null,
@@ -129,8 +131,8 @@ fun MarkdownBlocks(
     parentHighlighted: Boolean = false,
     htmlBlockScope: String = focusPrefix,
 ) {
-    val showCards = embeds.showCards && !compactReply
-    val showInlineImages = embeds.showInlineImages
+    val showCards = embeds.renderCard != null && !compactReply
+    val showInlineImages = embeds.renderImage != null
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     Column(modifier) {
@@ -398,7 +400,7 @@ private fun MarkdownContentView(
     alignment: TextAlign? = null,
 ) {
     val text = content.text
-    val showImages = embeds.showInlineImages && embeds.renderImage != null
+    val showImages = embeds.renderImage != null
     val showArtifactCards = showCards && embeds.renderCard != null
     val showActions = embeds.renderAction != null
     val inserts =
@@ -564,9 +566,12 @@ private fun MarkdownTableCopyHeader(
         onCopy = {
             if (!latestInteractive) return@ConversationBlockHeader
             copy.job.launch(scope) {
+                val customCopy = latestCopyTable
                 val text =
-                    latestCopyTable?.invoke(source, path)
-                        ?: run {
+                    if (customCopy != null) {
+                        customCopy(source, path)
+                    } else {
+                        withContext(Dispatchers.Default) {
                             val document =
                                 if (mayContainUrlCandidate(source.text)) {
                                     parseConversationMarkdownWithLinks(source.text)
@@ -578,6 +583,7 @@ private fun MarkdownTableCopyHeader(
                                 source.timeFormat,
                             )
                         }
+                    }
                 if (text == null) {
                     copy.feedback(
                         CopyFeedbackNotice(
