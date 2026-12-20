@@ -403,12 +403,11 @@ internal abstract class ChatComposerModelTestFixture {
 
     protected fun checkOpened(
         target: ComposerTarget = existing,
-        settle: Boolean = false,
         sendClock: TestTimeSource = TestTimeSource(),
         action: suspend TestScope.(Service, ComposerJournalStore, ChatComposerModel) -> Unit,
     ) =
         check(sendClock = sendClock) { service, store, create ->
-            action(service, store, openModel(create, target, settle = settle))
+            action(service, store, openModel(create, target))
         }
 
     protected fun TestScope.openModel(

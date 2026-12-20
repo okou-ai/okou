@@ -136,10 +136,9 @@ internal fun testPopupWindows() =
             WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
     }
 
-internal fun testPngBytes(width: Int = 16, height: Int = width, color: Int? = null): ByteArray {
-    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+internal fun testPngBytes(): ByteArray {
+    val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
     try {
-        if (color != null) bitmap.eraseColor(color)
         return ByteArrayOutputStream().use { output ->
             assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
             output.toByteArray()

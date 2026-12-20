@@ -1191,24 +1191,18 @@ internal class ChatListSyncAndRecoveryRootTest : ChatListRootTestFixture() {
     private fun withCachedFixture(
         warm: Boolean = true,
         setup: (ChatListApiFixture) -> Unit = {},
-        block:
-            (
-                ChatListApplication,
-                ChatListApiFixture,
-                (CountDownLatch, CountDownLatch?) -> Unit,
-            ) -> Unit,
+        block: (ChatListApiFixture, (CountDownLatch, CountDownLatch?) -> Unit) -> Unit,
     ) {
-        val app = chatApp
-        val fixture = app.fixture
+        val fixture = chatApp.fixture
         val rowsResponse = fixture.historyRows
         val snapshotResponse = fixture.historySnapshot
         val markReadResponse = fixture.historyMarkRead
         val activeGates = mutableListOf<CountDownLatch>()
-        setup(fixture)
-        startList()
-        if (warm) waitFor { chatsModel().warming.state.value.phase == ChatReadPhase.Ready }
         try {
-            block(app, fixture) { gate, requested ->
+            setup(fixture)
+            startList()
+            if (warm) waitFor { chatsModel().warming.state.value.phase == ChatReadPhase.Ready }
+            block(fixture) { gate, requested ->
                 activeGates += gate
                 fixture.historySnapshot = {
                     requested?.countDown()
@@ -1247,8 +1241,7 @@ internal class ChatListSyncAndRecoveryRootTest : ChatListRootTestFixture() {
         val syncRequested = CountDownLatch(1)
         val syncGate = CountDownLatch(1)
         val unread = AtomicBoolean(true)
-        withCachedFixture(setup = { it.configureUnreadReceipt(unread) }) { _, fixture, gateHistory
-            ->
+        withCachedFixture(setup = { it.configureUnreadReceipt(unread) }) { fixture, gateHistory ->
             gateHistory(syncGate, syncRequested)
             openFilter("Unread")
             setResearchExpanded(true)
@@ -1285,7 +1278,7 @@ internal class ChatListSyncAndRecoveryRootTest : ChatListRootTestFixture() {
                         receiptGate.await()
                     }
                 },
-            ) { _, fixture, gateHistory ->
+            ) { fixture, gateHistory ->
                 gateHistory(syncGate, null)
                 val unreadCount = stateDesc("Unread 1")
                 val project = node(hasText("Research") and inTag("chat_list")).assert(unreadCount)
@@ -1339,7 +1332,7 @@ internal class ChatListSyncAndRecoveryRootTest : ChatListRootTestFixture() {
                     jsonResponse("""{"lastReadAt":"$newer"}""")
                 }
             },
-        ) { _, fixture, gateHistory ->
+        ) { fixture, gateHistory ->
             unreadAt.set(true)
             fixture.setHistoryEvents(
                 CHAT_IN_PROJECT,
@@ -1428,7 +1421,7 @@ internal class ChatListSyncAndRecoveryRootTest : ChatListRootTestFixture() {
                 fixture.setHistoryEvents(CHAT_IN_PROJECT, longRows)
                 fixture.configureUnreadReceipt(unread)
             },
-        ) { _, fixture, gateHistory ->
+        ) { fixture, gateHistory ->
             setResearchExpanded(true)
             chatRow(CHAT_IN_PROJECT).performClick()
             awaitHistoryPhase(HistoryPhase.Ready)

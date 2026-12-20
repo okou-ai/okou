@@ -526,10 +526,10 @@ internal class NativeCaseScope(
         return directory
     }
 
-    fun launchMain(awaitChatList: Boolean = true): ActivityScenario<MainActivity> {
+    fun launchMain(): ActivityScenario<MainActivity> {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         onCleanup { scenario.close() }
-        if (awaitChatList) device.awaitChatList(app)
+        device.awaitChatList(app)
         return scenario
     }
 

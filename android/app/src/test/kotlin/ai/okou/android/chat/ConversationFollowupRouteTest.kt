@@ -131,18 +131,14 @@ internal abstract class ConversationRouteTestFixture {
         return model
     }
 
-    protected fun awaitOpen(
-        model: ChatListModel,
-        threadId: String = CHAT_PERSONAL,
-        timeoutMs: Long = 10_000,
-    ) {
-        compose.waitUntil(timeoutMs) {
+    protected fun awaitOpen(model: ChatListModel, threadId: String = CHAT_PERSONAL) {
+        compose.waitUntil(10_000) {
             compose.runOnIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
         }
         compose.runOnIdle {
             model.history.open(model.uiState.value.threads.single { it.id == threadId })
         }
-        compose.waitUntil(timeoutMs) {
+        compose.waitUntil(10_000) {
             compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
         }
     }

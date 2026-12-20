@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.text.TextStyle
 import androidx.lifecycle.ViewModelStore
 import java.io.Closeable
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +49,6 @@ internal fun singleArtifactCatalogJson(id: String): String =
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun withArtifactCatalogModel(
-    timeout: Duration = 15.seconds,
     wallMillis: () -> Long = System::currentTimeMillis,
     catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
     unavailableThreads: Flow<Set<String>> = emptyFlow(),
@@ -58,7 +56,7 @@ internal fun withArtifactCatalogModel(
     configureApi: (ArtifactsTestApi) -> Unit = {},
     block: suspend TestScope.(ArtifactsTestApi, ArtifactCatalogModel, ViewModelStore) -> Unit,
 ) =
-    runTest(timeout = timeout) {
+    runTest(timeout = 15.seconds) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val owners = ViewModelStore()
         try {

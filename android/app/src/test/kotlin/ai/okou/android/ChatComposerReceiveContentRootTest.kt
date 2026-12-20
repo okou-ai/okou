@@ -279,7 +279,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
                 path = "photo",
                 displayName = null,
                 mimeType = null,
-                bytes = testPngBytes(width = 2),
+                bytes = testPngBytes(),
                 contentResolver = compose.activity.contentResolver,
             )
         val input = openFocusedInput()
@@ -371,7 +371,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         authority: String,
         filename: String,
         mimeType: String = "image/png",
-        bytes: ByteArray = testPngBytes(width = 2),
+        bytes: ByteArray = testPngBytes(),
     ): Uri =
         registerTestContentProvider(
             context = compose.activity.application,
@@ -437,7 +437,7 @@ internal class ChatComposerReceiveContentPreparingTest {
                 path = "early.png",
                 displayName = "early.png",
                 mimeType = "image/png",
-                bytes = testPngBytes(width = 2),
+                bytes = testPngBytes(),
             )
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)

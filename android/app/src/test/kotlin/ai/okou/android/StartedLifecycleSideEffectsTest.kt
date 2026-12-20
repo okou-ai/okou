@@ -24,12 +24,15 @@ import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.LoadNextArtifactPage
 import ai.okou.android.artifacts.PresentationViewerPage
 import ai.okou.android.auth.WorkspaceChooser
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceLogo
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.AppMailAttachmentHost
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ConversationActionCardStores
+import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationCodeActions
 import ai.okou.android.chat.ConversationCodeBody
 import ai.okou.android.chat.ConversationCodeCard
@@ -42,9 +45,16 @@ import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.LocalConversationActionCards
+import ai.okou.android.chat.MailDraft
 import ai.okou.android.chat.MailDraftAttachment
+import ai.okou.android.chat.MailDraftBatch
+import ai.okou.android.chat.MailDraftBatchSendResponse
 import ai.okou.android.chat.MailDraftBody
 import ai.okou.android.chat.MailDraftImage
+import ai.okou.android.chat.MailDraftModel
+import ai.okou.android.chat.MailDraftProvider
+import ai.okou.android.chat.MailDraftService
+import ai.okou.android.chat.MailDraftStatus
 import ai.okou.android.chat.MailPartPreview
 import ai.okou.android.chat.MailReviewCard
 import ai.okou.android.chat.MailReviewLink
@@ -441,7 +451,7 @@ internal class StartedLifecycleSideEffectsTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun mailReviewCardAndInlineImageDeferWhileStartedAndKeepCacheAcrossPause() {
-        val png = testPngBytes(width = 2)
+        val png = testPngBytes()
         val draftId = "10000000-0000-4000-8000-000000000010"
         val draft =
             testMailDraft(
@@ -450,7 +460,7 @@ internal class StartedLifecycleSideEffectsTest {
             )
         val draftReads = AtomicInteger()
         val partReads = AtomicInteger()
-        compose.withMailCards(
+        withMailCards(
             testMailDraftService(
                 get = { draft.also { draftReads.incrementAndGet() } },
                 onPart = { _, _ -> png.also { partReads.incrementAndGet() } },
@@ -495,7 +505,7 @@ internal class StartedLifecycleSideEffectsTest {
         val attachment = MailDraftAttachment("notes.txt", "text/plain", 12L, partId = "att-1")
         val downloads = AtomicInteger()
         var downloadedFile: File? = null
-        compose.withMailCards(
+        withMailCards(
             testMailDraftService(
                 onDownloadPart = { _, _, file ->
                     downloads.incrementAndGet()
@@ -525,7 +535,7 @@ internal class StartedLifecycleSideEffectsTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun connectorIconAndWorkspaceLogoDisableNetworkWhileStartedAndFetchOnResume() {
-        val png = testPngBytes(width = 2)
+        val png = testPngBytes()
         withHttpsServer({
             MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(png))
         }) { transport, paths ->
@@ -1099,6 +1109,82 @@ internal class StartedLifecycleSideEffectsTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 condition()
             }
+        }
+    }
+
+    private fun testMailDraft(bodyHtml: String, inlineImages: List<MailDraftImage>) =
+        MailDraft(
+            from = "sender@okou.ai",
+            to = listOf("reader@okou.ai"),
+            cc = emptyList(),
+            bcc = emptyList(),
+            subject = "Release update",
+            body = "Hello",
+            bodyHtml = bodyHtml,
+            inlineImages = inlineImages,
+            status = MailDraftStatus.DRAFT,
+            detailAvailable = true,
+            attachments = emptyList(),
+            gmailMessageId = "msg-1",
+            provider = MailDraftProvider.GMAIL,
+        )
+
+    private fun testMailDraftService(
+        get: suspend (String) -> MailDraft = { error("Unexpected draft read") },
+        onPart: suspend (String, String) -> ByteArray = { _, _ -> error("Unexpected part read") },
+        onDownloadPart: suspend (String, String, File) -> Unit = { _, _, _ ->
+            error("Unexpected download")
+        },
+    ): MailDraftService =
+        object : MailDraftService {
+            override suspend fun get(id: String) = get(id)
+
+            override suspend fun getBatch(id: String): MailDraftBatch =
+                error("Unexpected batch read")
+
+            override fun reviewBatch(id: String) = error("Unexpected batch review")
+
+            override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+            override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
+                error("Unexpected batch send")
+
+            override suspend fun delete(id: String) = error("Unexpected delete")
+
+            override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
+                onPart(id, partId)
+
+            override suspend fun downloadPart(
+                id: String,
+                partId: String,
+                file: File,
+                maxBytes: Long,
+            ) = onDownloadPart(id, partId, file)
+        }
+
+    private fun withMailCards(
+        service: MailDraftService,
+        block: (ConversationActionCards, MailDraftModel) -> Unit,
+    ) {
+        compose.withViewModelStore { store ->
+            val cards = compose.runOnUiThread {
+                val switches = store.own("switches", WorkspaceFeatureSwitches({ emptySet() }))
+                store.own(
+                    "cards",
+                    ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            mailDrafts =
+                                MailDraftModel(
+                                    service,
+                                    switches,
+                                    { throw AssertionError(it) },
+                                    scope,
+                                ),
+                        )
+                    },
+                )
+            }
+            block(cards, checkNotNull(cards.mailDrafts))
         }
     }
 }

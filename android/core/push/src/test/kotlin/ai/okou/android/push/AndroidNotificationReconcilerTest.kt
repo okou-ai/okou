@@ -343,23 +343,17 @@ class AndroidNotificationReconcilerTest {
         assertEquals("sess-a2", h.store.items.single().sessionId)
     }
 
-    private fun runPayload(
-        id: String,
-        threadId: String = UUID.randomUUID().toString(),
-        runId: String = UUID.randomUUID().toString(),
-        status: AndroidPushRunStatus = AndroidPushRunStatus.Completed,
-        body: String = "Run finished",
-    ) =
+    private fun runPayload(id: String) =
         AndroidPushPayload(
             version = 1,
             userId = "user-a",
             workspaceId = "org-a",
-            threadId = threadId,
-            runId = runId,
-            status = status,
+            threadId = UUID.randomUUID().toString(),
+            runId = UUID.randomUUID().toString(),
+            status = AndroidPushRunStatus.Completed,
             notificationId = id,
             title = "Okou",
-            body = body,
+            body = "Run finished",
         )
 
     @Test

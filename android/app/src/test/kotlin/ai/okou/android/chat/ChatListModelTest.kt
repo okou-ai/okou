@@ -288,12 +288,8 @@ private fun TestScope.deleteProject(
     settle: Boolean = false,
 ) = model.deleteProject(projectId).also { step(settle) }
 
-private fun TestScope.renameThread(
-    model: ChatListModel,
-    title: String,
-    threadId: String = CHAT_PERSONAL,
-    settle: Boolean = false,
-) = model.renameThread(threadId, title).also { step(settle) }
+private fun TestScope.renameThread(model: ChatListModel, title: String) =
+    model.renameThread(CHAT_PERSONAL, title).also { runCurrent() }
 
 private fun TestScope.renameProject(
     model: ChatListModel,
@@ -302,12 +298,8 @@ private fun TestScope.renameProject(
     settle: Boolean = false,
 ) = model.renameProject(projectId, name).also { step(settle) }
 
-private fun TestScope.moveThread(
-    model: ChatListModel,
-    threadId: String,
-    projectId: String?,
-    settle: Boolean = false,
-) = assertTrue(model.moveThreadToProject(threadId, projectId)).also { step(settle) }
+private fun TestScope.moveThread(model: ChatListModel, threadId: String, projectId: String?) =
+    assertTrue(model.moveThreadToProject(threadId, projectId)).also { runCurrent() }
 
 private fun TestScope.undoRow(
     model: ChatListModel,
@@ -813,15 +805,12 @@ internal abstract class ChatListModelTestFixture {
         )
 
     protected fun catchUpModelTest(
-        realtime: TestRealtimeService? = null,
         wallMillis: () -> Long = System::currentTimeMillis,
         setup: Service.() -> Unit = {},
         exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
     ) = runTest {
         val service = Service().apply(setup)
-        withCatchUpModel(service, realtime = realtime, wallMillis = wallMillis) { model ->
-            exercise(service, model)
-        }
+        withCatchUpModel(service, wallMillis = wallMillis) { model -> exercise(service, model) }
     }
 
     protected fun foregroundModelTest(
@@ -5880,13 +5869,13 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
                     withContext(NonCancellable) { releaseCancelledIndicator.await() }
                 }
             }
-            refreshAll(model)
-            model.assertPhases(list = Phase.Loading, indicators = Phase.Loading)
-
-            model.activityForegroundChanged(false)
-            runCurrent()
             val returnedUnread = mapOf(CHAT_PERSONAL to CHAT_DATE)
             try {
+                refreshAll(model)
+                model.assertPhases(list = Phase.Loading, indicators = Phase.Loading)
+
+                model.activityForegroundChanged(false)
+                runCurrent()
                 assertEquals(setOf("list", "indicators"), cancelled)
                 assertEquals(cached.threads, model.state.threads)
                 assertEquals(cached.indicators, model.state.indicators)
