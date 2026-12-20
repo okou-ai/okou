@@ -24,6 +24,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createRequire } = require("node:module");
+const { stripVTControlCharacters } = require("node:util");
 const childProcess = require("node:child_process");
 
 // Locally created errors carry only reviewed diagnostics; native failures do not.
@@ -230,6 +231,14 @@ function command(label, args, env, cwd) {
     throw new Error(
       `${label} failed${diagnostics ? ` (${diagnostics})` : ""} (output withheld to protect credentials)`,
     );
+  }
+  // Wrangler reports Cloudflare's measurement after upload. Only allow the
+  // numeric field through, and tolerate versions that omit this line.
+  if (args.includes("wrangler")) {
+    const stdout = stripVTControlCharacters(String(result.stdout ?? ""));
+    return /^[ \t]*Worker Startup Time:[ \t]+(\d{1,6}(?:\.\d{1,6})?)[ \t]+ms[ \t]*$/m.exec(
+      stdout,
+    )?.[1];
   }
 }
 
@@ -526,7 +535,7 @@ async function main(mode) {
     fs.writeFileSync(secretPath, JSON.stringify(packSecrets(validated)), {
       mode: 0o600,
     });
-    command(
+    const startupMs = command(
       `Deploy API Worker ${production ? "production" : "preview"}`,
       [
         "--dir",
@@ -553,6 +562,10 @@ async function main(mode) {
     const url = `https://${names.worker}.${subdomain}.workers.dev`;
     console.log(`API Worker ${production ? "production" : "preview"}: ${url}`);
     console.log(`API Worker source revision: ${runtime.GIT_COMMIT_SHA}`);
+    const timing = startupMs
+      ? `Cloudflare Worker startup_time_ms=${startupMs}`
+      : "";
+    if (timing) console.log(timing);
     if (process.env.GITHUB_OUTPUT)
       fs.appendFileSync(
         process.env.GITHUB_OUTPUT,
@@ -561,7 +574,8 @@ async function main(mode) {
     if (process.env.GITHUB_STEP_SUMMARY)
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `API Worker ${production ? "production" : "preview"}: ${url}\n\nSource: \`${runtime.GIT_COMMIT_SHA}\`\n\nNative OTLP destinations: ${destinations.logs}, ${destinations.traces}\n`,
+        `API Worker ${production ? "production" : "preview"}: ${url}\n\nSource: \`${runtime.GIT_COMMIT_SHA}\`\n\nNative OTLP destinations: ${destinations.logs}, ${destinations.traces}\n` +
+          (timing ? `\n${timing}\n` : ""),
       );
   } finally {
     fs.rmSync(generatedPath, { force: true });

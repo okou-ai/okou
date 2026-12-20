@@ -99,24 +99,9 @@ test("optional React renderer initializes safely and never fabricates email HTML
   }, /Supply pre-rendered html\/text to Resend/);
 });
 
-test("Worker contracts allocate only the requested fields and preserve shared Zod values", async () => {
+async function loadContracts(source) {
   const dir = resolve(apiRoot, "../../packages/api-contracts/src/contracts");
-  const contents = lowerSchemas(
-    resolve(dir, "fixture.ts"),
-    `
-    import { initContract } from "./trpc-contract";
-    import { string as text, object } from "zod";
-    const c = initContract();
-    const shared = object({ label: text() });
-    export const visible = text();
-    export const routes = c.router({
-      edit: { method:"POST", path:"/edit", body: shared, query: object({ id: text() }),
-        responses: { 200: shared, 400: text(), 404: visible } }
-    });
-    export function read() { return { shared }; }
-    export function shadow(shared) { return shared; }
-  `,
-  );
+  const contents = lowerSchemas(resolve(dir, "fixture.ts"), source);
   const calls = [];
   const zod = runtimeRequire("zod");
   const result = await build({
@@ -132,14 +117,30 @@ test("Worker contracts allocate only the requested fields and preserve shared Zo
     assert.equal(name, "zod");
     return {
       ...zod,
-      string() {
-        const schema = zod.string();
+      string(...args) {
+        const schema = zod.string(...args);
         calls.push(schema);
         return schema;
       },
     };
   }, mod);
-  const { routes, visible, shadow, read } = mod.exports;
+  return { ...mod.exports, calls };
+}
+
+test("Worker contracts allocate only the requested fields and preserve shared Zod values", async () => {
+  const { routes, visible, shadow, read, calls } = await loadContracts(`
+    import { initContract } from "./trpc-contract";
+    import { string as text, object } from "zod";
+    const c = initContract();
+    const shared = object({ label: text() });
+    export const visible = text();
+    export const routes = c.router({
+      edit: { method:"POST", path:"/edit", body: shared, query: object({ id: text() }),
+        responses: { 200: shared, 400: text(), 404: visible } }
+    });
+    export function read() { return { shared }; }
+    export function shadow(shared) { return shared; }
+  `);
   assert.deepEqual(calls, [visible]);
   assert.equal(shadow("local"), "local");
   const route = routes.edit;
@@ -149,11 +150,41 @@ test("Worker contracts allocate only the requested fields and preserve shared Zo
   assert.equal(calls.length, 2);
   assert.equal(route.body, route.responses[200]);
   assert.equal(route.body, read().shared);
+  assert.equal(calls.length, 2);
+  const clone = route.body.clone();
+  assert.equal(clone.shape.label, route.body.shape.label);
+  assert.equal(route.body.safeParse({ label: 1 }).success, false);
   assert.equal(calls.length, 3);
   const query = route.query;
   assert.deepEqual(query.parse({ id: "1", drop: true }), { id: "1" });
   assert.equal(route.query, query);
   assert.equal(calls.length, 4);
+});
+
+test("Worker defers pure fields of an exported shape without delaying effects or changing validation", async () => {
+  const { effects, value, projected, calls } = await loadContracts(`
+    import { strictObject as record, string, object } from "zod";
+    export const effects = [];
+    function configure() {
+      effects.push("configured");
+      return {};
+    }
+    export const value = record({
+      label: string().trim().min(1),
+      nested: object({ tag: string(), marker: string(configure()) })
+    });
+    export const projected = value.pick({ label: true });
+  `);
+  assert.deepEqual(effects, ["configured"]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(projected.parse({ label: " hi " }), { label: "hi" });
+  assert.equal(calls.length, 2);
+  assert.equal(value.shape.label, projected.shape.label);
+  const data = { label: "hi", nested: { tag: "a", marker: "b" } };
+  assert.deepEqual(value.parse(data), data);
+  assert.equal(value.safeParse({ ...data, extra: true }).success, false);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(effects, ["configured"]);
 });
 
 test("Worker leaves effects, metadata and ordinary JSON initializers eager", () => {

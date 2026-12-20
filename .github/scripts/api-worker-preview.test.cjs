@@ -755,6 +755,33 @@ test("resolver literal environment records preserve multiline credentials and eq
   });
 });
 
+test("deployment reports only Wrangler's startup measurement alongside the source revision", async (t) => {
+  const { outputFile } = deploymentFixture(t);
+  const summary = path.join(path.dirname(outputFile), "summary");
+  operationEnvironment(t, { GITHUB_STEP_SUMMARY: summary });
+  const logs = [];
+  t.mock.method(console, "log", (...args) => logs.push(args.join(" ")));
+  t.mock.method(childProcess, "spawnSync", (_command, args) => {
+    if (args.includes("env:validate")) validateEnvironment(args);
+    return {
+      status: 0,
+      stdout: Buffer.from(
+        args.includes("deploy")
+          ? "secret-value\nWorker Startup Time: 123 ms secret-value\nWorker Startup Time: \x1b[32m704.5\x1b[0m ms\r\n"
+          : "Worker Startup Time: 99 ms\n",
+      ),
+      stderr: Buffer.from("secret-value"),
+    };
+  });
+  await main("deploy");
+  const report = fs.readFileSync(summary, "utf8");
+  for (const output of [report, logs.join("\n")]) {
+    assert.ok(output.includes("3".repeat(40)));
+    assert.match(output, /^Cloudflare Worker startup_time_ms=704\.5$/m);
+    assert.doesNotMatch(output, /secret-value|startup_time_ms=(?:99|123)/);
+  }
+});
+
 test("deployment failures expose numeric diagnostics without printing credentials or provider messages", (t) => {
   const secret = "postgres://secret:password@database";
   t.mock.method(childProcess, "spawnSync", () => ({

@@ -256,6 +256,7 @@ export function lowerSchemas(path, text) {
   function deferField(prop) {
     const value = unwrap(prop.initializer);
     if (!schema(value)) {
+      deferShape(value);
       return;
     }
     const memo = ts.isIdentifier(value) ? "" : slot() + "??=";
@@ -265,6 +266,28 @@ export function lowerSchemas(path, text) {
       `get ${prop.name.getText(file)}(){return ${memo}(`,
     );
     output.appendLeft(prop.initializer.end, ")}");
+  }
+
+  // Zod 4 copies a shape on first read. Even when the object itself has
+  // eager consumers, its pure fields can wait. A clone may read the same
+  // shape independently, so share the memoized values across reads.
+  function deferShape(call) {
+    if (
+      !ts.isCallExpression(call) ||
+      call.questionDotToken ||
+      !ts.isIdentifier(call.expression)
+    ) {
+      return;
+    }
+    const name = zod.get(symbol(call.expression));
+    if (name !== "object" && name !== "strictObject") {
+      return;
+    }
+    for (const field of properties(call.arguments[0])) {
+      if (ts.isIdentifier(field.name) && field.name.text !== "__proto__") {
+        deferField(field);
+      }
+    }
   }
 
   for (const stmt of file.statements) {
@@ -283,6 +306,7 @@ export function lowerSchemas(path, text) {
     if (!ts.isCallExpression(n)) {
       continue;
     }
+    deferShape(n);
     const fn = n.expression;
     const id = bindingId(decl.name);
     if (ts.isIdentifier(fn) && factories.has(symbol(fn))) {
