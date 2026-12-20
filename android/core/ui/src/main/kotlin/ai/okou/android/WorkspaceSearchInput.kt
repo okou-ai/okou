@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -57,6 +56,7 @@ fun WorkspaceSearchInput(
     inputTransformation: InputTransformation? = null,
     leadingAction: (@Composable () -> Unit)? = null,
     containerModifier: Modifier = Modifier,
+    onSearchAction: (() -> Unit)? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val style = workspaceSearchTextStyle().copy(color = MaterialTheme.colorScheme.onSurface)
@@ -138,7 +138,7 @@ fun WorkspaceSearchInput(
                 textStyle = style,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                onKeyboardAction = { keyboard?.hide() },
+                onKeyboardAction = { onSearchAction?.invoke() ?: keyboard?.hide() },
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorator = { input ->
                     SearchInputPlaceholderBox(
@@ -165,7 +165,7 @@ fun WorkspaceSearchInput(
         textStyle = style,
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        onKeyboardAction = { keyboard?.hide() },
+        onKeyboardAction = { onSearchAction?.invoke() ?: keyboard?.hide() },
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         decorator = { input ->
             SearchInputDecoration(
@@ -188,7 +188,6 @@ fun WorkspaceSearchBackButton(
 ) {
     IconButton(
         onClick = onBack,
-        modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
     ) {
         Icon(
             painterResource(R.drawable.okou_ic_arrow_back),
@@ -228,7 +227,6 @@ private fun SearchClearIconButton(onClear: () -> Unit, clearLabel: String, enabl
     IconButton(
         onClick = onClear,
         enabled = enabled,
-        modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
     ) {
         Icon(
             painterResource(R.drawable.okou_ic_close),

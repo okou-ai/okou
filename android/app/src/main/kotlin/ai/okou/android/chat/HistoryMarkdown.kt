@@ -12,6 +12,8 @@ import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ChatArtifactDocumentActions
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.artifacts.InlineImageRequest
+import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.PreviewTarget
 import ai.okou.android.artifacts.icon
@@ -26,6 +28,7 @@ import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image as ComposeImage
 import androidx.compose.foundation.background
@@ -94,6 +97,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isSpecified
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okio.ByteString.Companion.encodeUtf8
@@ -137,6 +142,53 @@ internal data class ChatArtifactActions(
     val openInlineVideo: ((String, String) -> Unit)? = null,
     val canOpenInlineMedia: Boolean = true,
 )
+
+private fun ChatArtifactActions.toMermaidPreviewActions(): MermaidPreviewActions =
+    MermaidPreviewActions(
+        open =
+            openPreview?.let { open ->
+                { selection ->
+                    val page =
+                        ArtifactPreviewEntry(
+                            MermaidChatImageSource,
+                            selection.description,
+                            diagram =
+                                MermaidDiagramVisit(
+                                    selection.bitmap,
+                                    selection.renderer,
+                                    selection.request,
+                                ),
+                        )
+                    open(ArtifactPreviewVisit(threadId, listOf(page), 0), selection.focusKey)
+                }
+            },
+        restoreKey = restoreKey,
+        restored = restored,
+        restoreReply = restoreReply,
+    )
+
+private class ChatHtmlPreviewImageResolver(
+    private val images: InlineArtifactImages,
+    private val threadId: String,
+) : HtmlPreviewImageResolver {
+    override val cacheKey: Any = Pair(images, threadId)
+
+    override suspend fun resolveManagedImage(
+        url: String,
+        awaitReady: suspend () -> Boolean,
+    ): Bitmap? {
+        val managed =
+            inlineImageSource(url)?.takeUnless {
+                parsePreviewTarget(it) is PreviewTarget.ExternalMedia
+            } ?: return null
+        if (!awaitReady()) return null
+        val image =
+            images.observe(InlineImageRequest(threadId, managed, 800)).filterNotNull().first {
+                it.status != InlineImageStatus.Loading
+            }
+        return image.bitmap
+    }
+}
 
 internal val MessageArtifactCardSpacing = 8.dp
 internal val HistoryMarkdownBlockSpacing = 12.dp
@@ -478,31 +530,6 @@ private fun RestoreMarkdownFocus(
     }
 }
 
-/** The first layout is needed during composition. Later updates can reuse its geometry. */
-@Composable
-internal fun <Input, Layout> rememberMarkdownLayout(
-    input: Input,
-    beforeUpdate: (() -> Unit)? = null,
-    render: (Input) -> Layout,
-): Layout = rememberCurrentMarkdownLayout(input, beforeUpdate, render).first
-
-@Composable
-private fun <Input, Layout> rememberCurrentMarkdownLayout(
-    input: Input,
-    beforeUpdate: (() -> Unit)? = null,
-    render: (Input) -> Layout,
-): Pair<Layout, Boolean> {
-    var rendered by remember { mutableStateOf(input to render(input)) }
-    val onBeforeUpdate by rememberUpdatedState(beforeUpdate)
-    LaunchedEffect(input) {
-        if (rendered.first == input) return@LaunchedEffect
-        val layout = withContext(Dispatchers.Default) { render(input) }
-        onBeforeUpdate?.invoke()
-        rendered = input to layout
-    }
-    return rendered.second to (rendered.first == input)
-}
-
 @Composable
 private fun HistoryMarkdownBlocks(
     blocks: List<HistoryMarkdownBlock>,
@@ -524,6 +551,8 @@ private fun HistoryMarkdownBlocks(
 ) {
     val showCards = artifacts != null && !compactReply
     val showInlineImages = artifacts?.images != null
+    val mermaidPreview = artifacts?.toMermaidPreviewActions()
+    val htmlImages = artifacts?.images?.let { ChatHtmlPreviewImageResolver(it, artifacts.threadId) }
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     Column(modifier) {
@@ -558,14 +587,14 @@ private fun HistoryMarkdownBlocks(
                             code,
                             blockPath,
                             blockModifier,
-                            artifacts,
+                            mermaidPreview,
                         )
                     }
                     if (block.htmlPreview)
                         ConversationHtmlPreview(
                             block.source,
                             "$htmlBlockScope/$blockPath",
-                            artifacts,
+                            htmlImages,
                             blockModifier,
                             source,
                         )
@@ -920,6 +949,8 @@ private fun HistoryMarkdownContent(
                                 links = links,
                                 modifier = Modifier.conversationFrame(),
                             )
+                        is ConversationActionBlock.GmailAttachment ->
+                            GmailAttachmentCard(Modifier.conversationFrame())
                         is ConversationActionBlock.BrowserUserAction ->
                             BrowserUserActionConversationCard(
                                 insert.block.request,
@@ -1528,20 +1559,6 @@ private fun HistoryMarkdownContent.findPassages(
     }
     if (start < text.length) yield(MarkdownFindPassage(index, visibleFindSlice(start, text.length)))
 }
-
-private fun Node.blockAt(path: String): Node? =
-    path.split('/').fold<String, Node?>(this) { parent, index ->
-        index.toIntOrNull()?.let {
-            val children =
-                if (parent is ListItem) parent.listItemContentBlocks() else parent?.children()
-            children?.elementAtOrNull(it)
-        }
-    }
-
-internal fun conversationMarkdownCode(source: String, path: String): ConversationCodeSource? =
-    parseCodeMarkdownDocument(source)
-        .blockAt(path)
-        ?.conversationCodeSource(source.markdownLineEndings())
 
 internal fun workspaceSearchMarkdownExcerpt(
     source: String,
@@ -2188,7 +2205,7 @@ private fun TableCopyHeader(
                             if (mayContainUrlCandidate(source.text))
                                 parseConversationMarkdownWithLinks(source.text)
                             else parseCodeMarkdownDocument(source.text)
-                        (document.blockAt(path) as? TableBlock)?.markdownForCopy(
+                        (document.markdownBlockAt(path) as? TableBlock)?.markdownForCopy(
                             imageLabel,
                             authorized,
                             source.timeFormat,

@@ -1174,7 +1174,10 @@ private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() 
                     Modifier.offset(x = 8.dp)
                         .size(16.dp)
                         .clip(CircleShape)
-                        .indication(interactions, ripple(bounded = false)),
+                        .indication(
+                            interactions,
+                            ripple(bounded = false, focusRingShape = CircleShape),
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     RejectedDeliveryIcon()

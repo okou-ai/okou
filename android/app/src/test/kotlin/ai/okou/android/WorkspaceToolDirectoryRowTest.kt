@@ -275,10 +275,10 @@ class WorkspaceToolDirectoryRowTest {
         clear.assertIsFocused()
         val focusedBar = barNode.captureToImage().toPixelMap()
         val clearCenterX = focusedBar.width - 28
-        assertEquals(colors.surfaceContainerHigh.toArgb(), unfocusedBar[clearCenterX, 6].toArgb())
+        assertEquals(colors.surfaceContainerHigh.toArgb(), unfocusedBar[clearCenterX, 10].toArgb())
         assertNotEquals(
             colors.surfaceContainerHigh.toArgb(),
-            focusedBar[clearCenterX, 6].toArgb(),
+            focusedBar[clearCenterX, 10].toArgb(),
         )
     }
 

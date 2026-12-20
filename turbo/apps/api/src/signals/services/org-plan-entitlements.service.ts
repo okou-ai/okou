@@ -36,6 +36,15 @@ export function parseCn2RelayAllowedMetadata(
   return metadata?.cn2RelayAllowed === "true";
 }
 
+// Invoice and usage-pack projections retain only the subscription metadata
+// needed to resolve relays. A renewal without the key clears the old grant.
+export function subscriptionRelayMetadata(
+  metadata: Readonly<Record<string, string | undefined>> | null | undefined,
+): OrgPlanEntitlementSourceMetadata {
+  const relayScopes = metadata?.relayScopes;
+  return relayScopes === undefined ? {} : { relayScopes };
+}
+
 interface ResolvedStripeSubscriptionSnapshot {
   readonly stripeSubscriptionId: string | null;
   readonly sourceMetadata: OrgPlanEntitlementSourceMetadata;
@@ -161,7 +170,7 @@ export function usagePackSubscriptionEntitlementValues(args: {
               stripeSubscriptionSnapshotSkipped:
                 "duplicate_stripe_subscription_id",
             }
-          : {},
+          : subscriptionRelayMetadata(args.subscription.metadata),
       },
     ),
     stripeProductId: null,

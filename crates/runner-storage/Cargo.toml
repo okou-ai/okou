@@ -1,6 +1,6 @@
 [package]
 name = "runner-storage"
-version = "0.13.54"
+version = "0.13.55"
 edition.workspace = true
 description = "Runner storage planning, archive delivery, and host/R2 caches"
 
@@ -11,7 +11,7 @@ test-support = ["dep:aws-smithy-mocks", "dep:http-body"]
 [dependencies]
 uuid = { workspace = true }
 api-contracts.workspace = true
-guest-contracts.workspace = true
+guest-contracts = { workspace = true, features = ["session-files"] }
 runner-host.workspace = true
 runner-types.workspace = true
 sandbox.workspace = true
@@ -20,6 +20,7 @@ aws-sdk-s3 = { workspace = true, features = ["behavior-version-latest", "default
 aws-smithy-mocks = { workspace = true, optional = true }
 bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["now", "serde"] }
+ext4-view = { workspace = true, features = ["std"] }
 flate2 = { workspace = true, features = ["runtime_detection", "rust_backend"] }
 futures-util = { workspace = true, features = ["async-await", "async-await-macro", "sink", "std"] }
 hex = { workspace = true, features = ["std"] }
@@ -32,6 +33,7 @@ serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 sha2 = { workspace = true, features = ["alloc", "oid"] }
 tar = { workspace = true, features = ["xattr"] }
+tempfile = { workspace = true, features = ["getrandom"] }
 thiserror = { workspace = true, features = ["std"] }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true, features = ["io", "io-util", "rt"] }
@@ -56,7 +58,7 @@ http-body.workspace = true
 httpmock = { workspace = true, features = ["cookies"] }
 sandbox-mock.workspace = true
 rcgen = { workspace = true, features = ["crypto", "ring", "pem"] }
-tempfile = { workspace = true, features = ["getrandom"] }
+rusqlite = { workspace = true, features = ["bundled"] }
 tokio = { workspace = true, features = ["process", "signal", "test-util"] }
 
 [lints]

@@ -19,7 +19,6 @@ import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
-import ai.okou.android.updateFocusOutline
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Animatable
 import androidx.annotation.DrawableRes
@@ -35,7 +34,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -406,10 +404,12 @@ fun ImageViewerToolbar(
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     onOpenInBrowser: (() -> Unit)? = null,
     onOpenWith: (() -> Unit)? = null,
+    onFind: (() -> Unit)? = null,
 ) {
     val actionsFocus = remember { FocusRequester() }
     val hasActions =
-        onOpenInBrowser != null ||
+        onFind != null ||
+            onOpenInBrowser != null ||
             onOpenWith != null ||
             onShare != null ||
             onSave != null ||
@@ -457,7 +457,8 @@ fun ImageViewerToolbar(
                 Spacer(Modifier.width(48.dp))
             } else {
                 ImageViewerButton(
-                    if (expanded) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
+                    if (expanded) UiR.drawable.okou_ic_fullscreen_exit
+                    else UiR.drawable.okou_ic_fullscreen,
                     when {
                         imageActions && expanded -> R.string.artifact_image_collapse
                         imageActions -> R.string.artifact_image_expand
@@ -472,6 +473,14 @@ fun ImageViewerToolbar(
         }
         if (hasActions) {
             val previewItems = buildList {
+                if (onFind != null)
+                    add(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.artifact_find),
+                            UiR.drawable.okou_ic_search,
+                            onClick = onFind,
+                        ),
+                    )
                 if (onOpenInBrowser != null)
                     add(
                         WorkspaceMenuItem(
@@ -563,14 +572,7 @@ fun ViewerOverflowMenu(
                 overflowActions.onOpen()
                 expanded = true
             },
-            modifier =
-                Modifier.focusRequester(focus)
-                    .onFocusChanged { focused = it.isFocused }
-                    .updateFocusOutline(
-                        CircleShape,
-                        MaterialTheme.colorScheme.onSurface,
-                        keyboardOnly = true,
-                    ),
+            modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         ) {
             Icon(
                 painterResource(R.drawable.ic_more_vert),
@@ -605,12 +607,7 @@ private fun ImageViewerButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier =
-            modifier.updateFocusOutline(
-                CircleShape,
-                MaterialTheme.colorScheme.onSurface,
-                keyboardOnly = true,
-            ),
+        modifier = modifier,
     ) {
         Icon(
             painterResource(icon),

@@ -5,13 +5,13 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.HtmlSizeKey
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.startChatWebView
+import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.ArtifactPageState
 import android.content.ClipboardManager
@@ -548,7 +548,7 @@ class ArtifactMarkdownHtmlPreviewTest {
             }
             val (model, _) = loadSummaryModel(api, fixture)
             val page = ArtifactPageState()
-            val viewCodeLabel = compose.activity.getString(R.string.conversation_code_view)
+            val viewCodeLabel = compose.activity.getString(MarkdownR.string.conversation_code_view)
             setPreviewContent(interactive = { true }) {
                 SummarySelectionPreview(model, page, fixture.summary.id)
             }

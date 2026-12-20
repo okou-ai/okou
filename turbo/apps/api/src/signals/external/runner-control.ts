@@ -53,7 +53,6 @@ export function fetchRunnerControl(
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       body,
-      redirect: "error",
       cache: "no-store",
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
     },

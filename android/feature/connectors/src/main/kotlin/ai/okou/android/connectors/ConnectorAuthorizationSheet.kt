@@ -129,7 +129,7 @@ fun ConnectorRenameSheet(
                 modifier = Modifier.padding(top = OkouFormLayout.ActionGap),
                 cancelEnabled = action?.busy != true,
                 confirmLayoutLabels = listOf(saveLabel, savingLabel),
-                keepConfirmFocusWhilePending = saving,
+                confirmPending = saving,
             )
         },
     ) {
@@ -623,7 +623,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                                 )
                             else -> emptyList()
                         },
-                    keepConfirmFocusWhilePending =
+                    confirmPending =
                         !idle || waitingForDevice || step is ConnectorAuthorization.GoogleNative,
                     secondaryAction = {
                         if (browserVerification || browserReceipt)

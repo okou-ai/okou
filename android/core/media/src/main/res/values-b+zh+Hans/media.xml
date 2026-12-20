@@ -62,4 +62,5 @@
     <string name="artifact_view_source">查看来源对话</string>
     <string name="inline_video_loading">正在加载视频</string>
     <string name="inline_video_unavailable">视频不可用</string>
+    <string name="artifact_find">查找</string>
 </resources>

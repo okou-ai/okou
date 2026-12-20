@@ -15,6 +15,7 @@ import ai.okou.android.hasPendingSearchText
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
+import ai.okou.android.settingsRowRipple
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -513,8 +514,15 @@ private fun WorkflowCandidate(
                 .focusProperties { canFocus = focusable && interactive }
                 .onFocusChanged { focused = it.isFocused }
                 .then(
-                    if (interactive) Modifier.clickable(role = Role.Button) { select(item) }
-                    else Modifier,
+                    if (interactive) {
+                        Modifier.clickable(
+                            interactionSource = null,
+                            indication = settingsRowRipple,
+                            role = Role.Button,
+                        ) {
+                            select(item)
+                        }
+                    } else Modifier,
                 )
                 .semantics { selected = active && highlighted }
                 .padding(8.dp),

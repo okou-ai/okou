@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -65,7 +64,6 @@ internal fun WorkspaceSearchEntry(
                 .focusRequester(searchFocus)
                 .focusProperties { canFocus = true }
                 .onFocusChanged { onSearchFocusChanged(it.isFocused) }
-                .workspaceSearchFocusOutline(CircleShape)
                 .testTag("workspace_search_entry")
                 .semantics { contentDescription = label },
             onClick = openSearch,
@@ -231,26 +229,23 @@ internal fun WorkspaceToolbarActions(
     if (update == null) {
         if (showFilter) {
             Box {
-                WithButtonFocusOutline(colors.onSurface) {
-                    IconButton(
-                        onClick = {
-                            restoreMenuAnchor = filterFocused
-                            menu = WorkspaceMenuPage.Filter
-                        },
-                        enabled = canOpenFilter,
-                        colors =
-                            IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
-                        modifier =
-                            Modifier.size(48.dp)
-                                .focusRequester(filterFocus)
-                                .onFocusChanged { filterFocused = it.isFocused }
-                                .semantics { stateDescription = currentFilter },
-                    ) {
-                        Icon(
-                            painterResource(UiR.drawable.okou_ic_filter_list),
-                            stringResource(R.string.chat_filter),
-                        )
-                    }
+                IconButton(
+                    onClick = {
+                        restoreMenuAnchor = filterFocused
+                        menu = WorkspaceMenuPage.Filter
+                    },
+                    enabled = canOpenFilter,
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
+                    modifier =
+                        Modifier.size(48.dp)
+                            .focusRequester(filterFocus)
+                            .onFocusChanged { filterFocused = it.isFocused }
+                            .semantics { stateDescription = currentFilter },
+                ) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_filter_list),
+                        stringResource(R.string.chat_filter),
+                    )
                 }
                 menuContent(activeMenu == WorkspaceMenuPage.Filter)
             }
@@ -260,39 +255,35 @@ internal fun WorkspaceToolbarActions(
     }
     if (hasUpdate) {
         Box {
-            WithButtonFocusOutline(colors.onSurface) {
-                IconButton(
-                    modifier =
-                        settingsAnchor.semantics {
-                            if (showFilter) stateDescription = currentFilter
-                        },
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
-                    onClick = {
-                        restoreMenuAnchor = anchorFocused
-                        menu = WorkspaceMenuPage.Overflow
+            IconButton(
+                modifier =
+                    settingsAnchor.semantics {
+                        if (showFilter) stateDescription = currentFilter
                     },
-                ) {
-                    Icon(
-                        painterResource(UiR.drawable.okou_ic_more_horiz),
-                        stringResource(UiR.string.chat_more_actions),
-                    )
-                }
+                colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
+                onClick = {
+                    restoreMenuAnchor = anchorFocused
+                    menu = WorkspaceMenuPage.Overflow
+                },
+            ) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_more_horiz),
+                    stringResource(UiR.string.chat_more_actions),
+                )
             }
             menuContent(activeMenu != null)
         }
     } else {
-        WithButtonFocusOutline(colors.onSurface) {
-            IconButton(
-                modifier = settingsAnchor,
-                onClick = { openSettings?.invoke(anchorFocused) },
-                enabled = openSettings != null,
-                colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
-            ) {
-                Icon(
-                    painterResource(UiR.drawable.okou_ic_settings),
-                    stringResource(R.string.settings),
-                )
-            }
+        IconButton(
+            modifier = settingsAnchor,
+            onClick = { openSettings?.invoke(anchorFocused) },
+            enabled = openSettings != null,
+            colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
+        ) {
+            Icon(
+                painterResource(UiR.drawable.okou_ic_settings),
+                stringResource(R.string.settings),
+            )
         }
     }
 }

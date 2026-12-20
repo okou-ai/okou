@@ -62,4 +62,5 @@
     <string name="artifact_view_source">Ver conversa de origem</string>
     <string name="inline_video_loading">Carregando vídeo…</string>
     <string name="inline_video_unavailable">Vídeo indisponível</string>
+    <string name="artifact_find">Buscar</string>
 </resources>

@@ -16,7 +16,7 @@ prose punctuation without stripping signature characters.
   `chat` icon (`4dp` gap), wrapping naturally, jumping to the target chat or
   message and restoring draft/anchor/focus on return (case-insensitive chat
   IDs; explain unavailable targets in the source). Keep remote-device approval
-  links out of plain chat-jump routing.
+  and `#gmail-attachment` links out of plain chat-jump routing.
 - **External & provisional links:** External URLs and valid platform links
   without a native card use
   [External links](../shared/layout-and-navigation.md#external-links). During a
@@ -93,7 +93,9 @@ and status.
 
 Promote trusted current-chat browser session links (bare or Markdown, outside
 tables) to a [resource card](#conversation-resource-cards) (`480dp` max width,
-leading `language`, trailing `open_in_new`) with a fixed `16:10`
+leading `language`, trailing `24dp` `chevron_right` in `OnSurfaceVariant` when
+opening in the [authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview),
+or `20dp` `open_in_new` when falling back to Custom Tabs) with a fixed `16:10`
 `SurfaceContainerHigh` screenshot frame beneath the header.
 
 - Status roles: `Primary` for `Live`, `Error` for `Authorization required`,
@@ -102,9 +104,12 @@ leading `language`, trailing `open_in_new`) with a fixed `16:10`
 - Fade newly loaded screenshots in over `150ms` decelerating (immediate at
   reduced motion) without animating frame size; a missing/failed screenshot
   keeps the placeholder without changing session status.
-- Refresh mounted cards on foreground return, session updates, and realtime
-  resync without acquiring a viewer, extending leases, or resuming runs.
-  Tapping opens the trusted link in Custom Tabs in every state.
+- Refresh mounted cards on foreground return (including returning from the
+  authenticated in-app WebView), session updates, and realtime resync without
+  acquiring a viewer, extending leases, or resuming runs. Tapping opens the
+  trusted `WEB_ORIGIN` link in the authenticated in-app WebView when supported,
+  falling back to Custom Tabs in every state (and reporting
+  `Couldn’t open a browser.` on launch failure).
 
 ## Remote device access
 
@@ -278,6 +283,25 @@ table links inline):
   `Follow-up revoked`), while failed writes show an `Error` live-region note
   and keep the chosen option ready for retry.
 
+## Gmail attachment picker
+
+Promote trusted current-chat `/chats/<threadId>#gmail-attachment` links (bare or
+Markdown, exact `#gmail-attachment` fragment, no query string, outside tables)
+in assistant replies to an [action card](#conversation-action-cards) displaying
+`Add a Gmail attachment`, short guidance copy (`Choose a saved file. Review it
+in chat before sending.`), and a primary filled `Choose file` button:
+
+- Cross-thread, malformed, query-bearing, trailing-slash, untrusted-origin, and
+  user-message variants stay out of native picker promotion, and
+  `#gmail-attachment` never misroutes as a plain chat-jump link (keeping normal
+  `/chats/<id>`, `#event-`, and `#run-` links unaffected).
+- Tapping `Choose file` launches the active chat composer’s native document
+  picker (`OpenMultipleDocuments`, matching the composer’s `Files` attachment
+  flow). Disable `Choose file` when composer attachment picking is unavailable
+  (share mode, reply share sheet, provisional/unconfirmed or read-only state,
+  unloaded draft journal, missing attachment service, or an active picker/camera
+  session).
+
 ## Cloud Browser authorization and usage resets
 
 - **Cloud Browser authorization:** Verify against source chat before enabling
@@ -319,8 +343,9 @@ table links inline):
   Browser input color/file/secure fields, MCP inline vs. sheet forms and native
   member confirmation (preview-before-load, reverification, saved decision
   recovery), Options switcher/preview/`{{variable}}`
-  highlighting/prefill/reconciliation, Codex idempotent reset, and Link Wallet
-  consent continuation.
+  highlighting/prefill/reconciliation, Gmail attachment picker recognition, link
+  non-interference, composer picker launch, and disabled states, Codex
+  idempotent reset, and Link Wallet consent continuation.
 - Verify error vs. supporting color roles, passive chat-history follow-up
   settlement, and wrapping/reachability across light/dark, compact height, and
   `320dp` at `200%` font scale.

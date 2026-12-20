@@ -113,7 +113,6 @@ function readDownload(
 ): Promise<Response> {
   return fetch(url, {
     credentials: "same-origin",
-    redirect: "error",
     cache: "no-store",
     signal,
   });
@@ -208,7 +207,6 @@ async function changeFavorite(siteId: string, favorited: boolean) {
     {
       method: "POST",
       credentials: "same-origin",
-      redirect: "error",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ siteId, favorited }),

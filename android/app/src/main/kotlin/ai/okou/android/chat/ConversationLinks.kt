@@ -105,7 +105,12 @@ internal fun conversationLink(
     val trusted = relative || TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin)
     if (trusted && isRetiredRemoteAuthorizationUrl(url)) return null
     val threadId = chatLinkPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)
-    if (trusted && threadId != null && !isRemoteDeviceApprovalUrl(url)) {
+    if (
+        trusted &&
+            threadId != null &&
+            !isRemoteDeviceApprovalUrl(url) &&
+            !isGmailAttachmentFragment(url)
+    ) {
         val fragment = url.fragment.orEmpty()
         val isRun = fragment.startsWith("run-")
         val anchor =

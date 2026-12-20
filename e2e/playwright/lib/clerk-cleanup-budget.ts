@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
+import { getGlobalDispatcher } from "undici";
 
 interface CleanupBudget {
   readonly signal: AbortSignal;
@@ -79,27 +80,46 @@ export async function fetchClerkRequest(
   if (!budget) {
     return await fetch(url, init);
   }
-  assertClerkCleanupCanRequest();
-  if (budget.lastRequestAt !== undefined) {
-    await waitForClerkRequest(
-      Math.max(
-        0,
-        Math.ceil(
-          budget.lastRequestAt + budget.requestIntervalMs - performance.now(),
-        ),
-      ),
-    );
-  }
-  assertClerkCleanupCanRequest();
-  budget.lastRequestAt = performance.now();
-  budget.attempts += 1;
-  // Fetch's signal also governs reading the body after headers have arrived.
+  const controller = new AbortController();
   const signal = AbortSignal.any([
+    controller.signal,
     budget.signal,
     AbortSignal.timeout(10_000),
     ...(init.signal ? [init.signal] : []),
   ]);
-  return await fetch(url, { ...init, redirect: "error", signal });
+  // One fetch can issue multiple HTTP requests. Charge and pace each one.
+  const dispatcher = getGlobalDispatcher().compose((dispatch) => {
+    return (options, handler) => {
+      void reserveClerkRequest(budget, signal)
+        .then(() => {
+          dispatch(options, handler);
+        })
+        .catch((error: unknown) => {
+          controller.abort(error);
+        });
+      return true;
+    };
+  });
+  const options = { ...init, signal, dispatcher };
+  return await fetch(url, options);
+}
+
+async function reserveClerkRequest(
+  budget: CleanupBudget,
+  signal: AbortSignal,
+): Promise<void> {
+  assertClerkCleanupCanRequest();
+  if (budget.lastRequestAt !== undefined) {
+    const nextRequestAt = budget.lastRequestAt + budget.requestIntervalMs;
+    const remaining = Math.ceil(nextRequestAt - performance.now());
+    if (remaining > 0) {
+      await delay(remaining, undefined, { signal });
+    }
+  }
+  signal.throwIfAborted();
+  assertClerkCleanupCanRequest();
+  budget.lastRequestAt = performance.now();
+  budget.attempts += 1;
 }
 
 export async function waitForClerkRequest(delayMs: number): Promise<void> {

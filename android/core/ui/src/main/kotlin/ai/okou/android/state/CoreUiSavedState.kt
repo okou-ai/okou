@@ -25,6 +25,11 @@ fun rememberSettingsFlag(): MutableState<Boolean> = rememberSaveable { mutableSt
 @Composable
 fun rememberSettingsChoiceFocus(): MutableState<String?> = rememberSaveable { mutableStateOf(null) }
 
+@Composable
+fun rememberMermaidSourceExpansion(): MutableState<Boolean?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
 data class DirectoryOpeningRow(val index: Int, val offset: Int?)
 
 @Composable

@@ -62,4 +62,5 @@
     <string name="artifact_view_source">元の会話を表示</string>
     <string name="inline_video_loading">動画を読み込み中…</string>
     <string name="inline_video_unavailable">動画を表示できません</string>
+    <string name="artifact_find">検索</string>
 </resources>

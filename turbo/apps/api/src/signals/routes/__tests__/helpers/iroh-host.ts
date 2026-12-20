@@ -1,5 +1,3 @@
-import { server } from "../../../../mocks/server";
-import { http, HttpResponse } from "msw";
 import { generateKeyPairSync, sign } from "node:crypto";
 import type { IrohHostTransport } from "@okouai/api-contracts/contracts/node-tunnel";
 import { mockEnv } from "../../../../lib/env";
@@ -40,12 +38,21 @@ export const makeIrohTransport = (
   };
 };
 
-export const OKOU_RELAY_LIST_URL = "https://relay.okou.site/v1/relays";
+export const standardRelayUrls = [
+  "https://apac.relay.okou.site",
+  "https://eeur.relay.okou.site",
+  "https://enam.relay.okou.site",
+  "https://sam.relay.okou.site",
+  "https://weur.relay.okou.site",
+  "https://wnam.relay.okou.site",
+] as const;
+
+export const standardRelayUrlsWithWnamHome = [
+  "https://wnam.relay.okou.site",
+  ...standardRelayUrls.slice(0, -1),
+] as const;
+
 export const setupOkouRelayEnv = (
-  relays: readonly string[] = [
-    "https://wnam.relay.okou.site/",
-    "https://apac.relay.okou.site/",
-  ],
   relayEnv: "preview" | "staging" | "production" = "preview",
 ) => {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -55,10 +62,5 @@ export const setupOkouRelayEnv = (
   const publicKeyBase64Url = spki.subarray(-32).toString("base64url");
   mockEnv("OKOU_RELAY_ENV", relayEnv);
   mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", seedBase64Url);
-  server.use(
-    http.get(OKOU_RELAY_LIST_URL, () => {
-      return HttpResponse.json({ relays });
-    }),
-  );
-  return { publicKeyBase64Url, seedBase64Url };
+  return { publicKeyBase64Url };
 };

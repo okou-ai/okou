@@ -62,4 +62,5 @@
     <string name="artifact_view_source">원본 대화 보기</string>
     <string name="inline_video_loading">동영상 불러오는 중…</string>
     <string name="inline_video_unavailable">동영상을 사용할 수 없음</string>
+    <string name="artifact_find">찾기</string>
 </resources>

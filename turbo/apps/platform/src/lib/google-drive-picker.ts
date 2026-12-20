@@ -200,7 +200,6 @@ export async function readGoogleDriveAccountEmail(
     {
       headers: { Authorization: `Bearer ${accessToken}` },
       cache: "no-store",
-      redirect: "error",
     },
     signal,
   );

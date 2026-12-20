@@ -111,7 +111,7 @@ fun BrowserUserActionSheet(
                     confirmEnabled = entry.operation == null && (preflightNeeded || form != null),
                     cancelEnabled = !locked,
                     confirmLayoutLabels = confirmLayoutLabels,
-                    keepConfirmFocusWhilePending = confirmPending,
+                    confirmPending = confirmPending,
                 )
             }
         },

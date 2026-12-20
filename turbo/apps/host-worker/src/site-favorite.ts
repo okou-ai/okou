@@ -65,7 +65,6 @@ export async function hostedSiteFavorite(
   endpoint.searchParams.set("origin", url.origin);
   const response = await fetch(endpoint, {
     method: "PUT",
-    redirect: "manual",
     cache: "no-store",
     headers: {
       Authorization: `Bearer ${token}`,

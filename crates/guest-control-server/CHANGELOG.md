@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.60](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.59...guest-control-server-v0.25.60) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
 ## [0.25.59](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.58...guest-control-server-v0.25.59) (2026-12-19)
 
 ## [0.25.58](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.57...guest-control-server-v0.25.58) (2026-12-19)

@@ -55,6 +55,7 @@ dependencies {
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.ui.compose)
     implementation(libs.media3.ui.compose.material3)
+    implementation(libs.sqlite.bundled)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":core:network")))
     testImplementation(testFixtures(project(":core:ui")))
@@ -63,5 +64,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)
     testImplementation(libs.robolectric)
+    testImplementation(libs.sqlite.host)
     testImplementation(libs.test.core.ktx)
 }

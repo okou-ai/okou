@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.276.16](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.15...runner-rs-v0.276.16) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** remove obsolete telemetry webhook schemas and error handling ([#57874](https://github.com/okou-ai/okou/issues/57874)) ([a62e1de](https://github.com/okou-ai/okou/commit/a62e1def5ef5754f6c42a7f239b5974106057896))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.276.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.14...runner-rs-v0.276.15) (2026-12-19)
 
 ### Release Dependencies

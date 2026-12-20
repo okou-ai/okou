@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
@@ -511,17 +510,15 @@ private fun BucketDetailStrip(
                         color = colors.onSurfaceVariant,
                     )
                 }
-                WithButtonFocusOutline(colors.onSurface) {
-                    IconButton(
-                        onClick = { onClose(closeFocused) },
-                        modifier = Modifier.onFocusChanged { closeFocused = it.isFocused },
-                    ) {
-                        Icon(
-                            painterResource(UiR.drawable.okou_ic_close),
-                            contentDescription = stringResource(UiR.string.updates_close),
-                            tint = colors.onSurfaceVariant,
-                        )
-                    }
+                IconButton(
+                    onClick = { onClose(closeFocused) },
+                    modifier = Modifier.onFocusChanged { closeFocused = it.isFocused },
+                ) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_close),
+                        contentDescription = stringResource(UiR.string.updates_close),
+                        tint = colors.onSurfaceVariant,
+                    )
                 }
             }
 

@@ -1,10 +1,12 @@
 package ai.okou.android
 
+import ai.okou.android.chat.ChatDraftAttachmentSummary
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.ForYouEntry
 import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.connectors.CustomConnectorMark
@@ -14,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
@@ -378,16 +381,62 @@ class UiFocusAndTintConformanceTest {
         )
     }
 
+    @Test
+    fun chatDraftAttachmentSummaryDrawsRoundedCornerKeyboardFocusOutline() {
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Box(Modifier.width(240.dp).background(colors.surface).testTag("draft_summary")) {
+                    ChatDraftAttachmentSummary(
+                        attachments =
+                            listOf(
+                                DraftChatAttachment(
+                                    key = "k1",
+                                    filename = "report.pdf",
+                                    contentType = "application/pdf",
+                                    size = 128L,
+                                ),
+                            ),
+                        voiceCount = 0,
+                        open = {},
+                    )
+                }
+            }
+        }
+
+        val host = compose.onNodeWithTag("draft_summary").assertIsDisplayed()
+        val summary = compose.onNodeWithContentDescription("Attachment count 1").assertIsDisplayed()
+        // At mdpi (1dp = 1px), the 16dp-radius pill starts at x = 8px (8dp outer padding),
+        // so its top-left 2dp inset focus arc crosses (14, 6), strictly outside any 1..3px
+        // rectangular stroke and before the leading icon at x >= 20px.
+        val cornerArcX = 12..17
+        val cornerArcY = 4..9
+        val before = host.captureToImage().toPixelMap()
+        assertFalse(
+            "Unfocused summary corner arc should not already contain onSurface pixels",
+            hasColorNear(before, colors.onSurface, xRange = cornerArcX, yRange = cornerArcY),
+        )
+        summary.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val after = host.captureToImage().toPixelMap()
+        assertTrue(
+            "Focused ChatDraftAttachmentSummary should draw its onSurface focus outline along the 16dp rounded corner",
+            hasColorNear(after, colors.onSurface, xRange = cornerArcX, yRange = cornerArcY),
+        )
+    }
+
     private fun hasColorNear(
         pixels: PixelMap,
         expected: Color,
         tolerance: Float = 0.04f,
         xRange: IntRange = 0 until pixels.width,
+        yRange: IntRange = 0 until pixels.height,
     ): Boolean {
         val startX = xRange.first.coerceIn(0, pixels.width)
         val endExclusive = (xRange.last + 1).coerceIn(startX, pixels.width)
+        val startY = yRange.first.coerceIn(0, pixels.height)
+        val endYExclusive = (yRange.last + 1).coerceIn(startY, pixels.height)
         for (x in startX until endExclusive) {
-            for (y in 0 until pixels.height) {
+            for (y in startY until endYExclusive) {
                 val c = pixels[x, y]
                 if (
                     abs(c.red - expected.red) <= tolerance &&

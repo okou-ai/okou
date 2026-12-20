@@ -62,4 +62,5 @@
     <string name="artifact_view_source">मूल बातचीत देखें</string>
     <string name="inline_video_loading">वीडियो लोड हो रहा है…</string>
     <string name="inline_video_unavailable">वीडियो उपलब्ध नहीं है</string>
+    <string name="artifact_find">खोजें</string>
 </resources>

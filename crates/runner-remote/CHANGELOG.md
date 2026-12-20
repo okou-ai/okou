@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.27](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.26...runner-remote-v0.37.27) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** remove obsolete telemetry webhook schemas and error handling ([#57874](https://github.com/okou-ai/okou/issues/57874)) ([a62e1de](https://github.com/okou-ai/okou/commit/a62e1def5ef5754f6c42a7f239b5974106057896))
+
 ## [0.37.26](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.25...runner-remote-v0.37.26) (2026-12-19)
 
 

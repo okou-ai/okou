@@ -9,22 +9,17 @@ func computerText(_ key: String.LocalizationValue) -> String {
 struct ComputerDestination: View {
   let resources: RemoteDeviceResources
   let webURL: URL
-  let inChat: Bool
   @ResolvedValue private var enabled: Bool?
 
-  init(resources: RemoteDeviceResources, webURL: URL, inChat: Bool = false) {
+  init(resources: RemoteDeviceResources, webURL: URL) {
     self.resources = resources
     self.webURL = webURL
-    self.inChat = inChat
     _enabled = ResolvedValue(resources.computersEnabled)
   }
 
   var body: some View {
     if enabled == true {
-      // In chat the dedicated picker sits beside the composer.
-      if !inChat { ComputersView(resources: resources) }
-    } else if inChat {
-      RemoteDeviceRows(resources: resources, webURL: webURL)
+      ComputersView(resources: resources)
     } else {
       RemoteDevicesView(resources: resources, webURL: webURL)
     }

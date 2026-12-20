@@ -1,6 +1,9 @@
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { http, HttpResponse } from "msw";
-import { server } from "../../../mocks/server";
+import {
+  setupOkouRelayEnv,
+  standardRelayUrls,
+  standardRelayUrlsWithWnamHome,
+} from "./helpers/iroh-host";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -11,7 +14,7 @@ import {
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 
 import { nodeTunnelRoutes } from "../node-tunnel";
@@ -80,24 +83,7 @@ describe("Sandbox tunnel grants", () => {
       );
     });
 
-    const { privateKey: relaySigningPrivateKey } =
-      generateKeyPairSync("ed25519");
-    const relaySigningSeed = relaySigningPrivateKey
-      .export({ format: "der", type: "pkcs8" })
-      .subarray(-32)
-      .toString("base64url");
-    mockEnv("OKOU_RELAY_ENV", "preview");
-    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", relaySigningSeed);
-    server.use(
-      http.get("https://relay.okou.site/v1/relays", () => {
-        return HttpResponse.json({
-          relays: [
-            "https://wnam.relay.okou.site/",
-            "https://apac.relay.okou.site/",
-          ],
-        });
-      }),
-    );
+    setupOkouRelayEnv();
 
     const nodeId = randomUUID();
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -141,7 +127,7 @@ describe("Sandbox tunnel grants", () => {
     );
     expect(badProof.body.error.code).toBe("INVALID_IROH_TRANSPORT");
 
-    // Untrusted relay is rejected with 400.
+    // Sandbox hints must be HTTPS origins.
     await accept(
       tunnel.offerSandbox({
         headers: runHeaders,
@@ -149,15 +135,18 @@ describe("Sandbox tunnel grants", () => {
           nodeId,
           targets: ["svc:agent"],
           irohTransport: signSandboxTransport(`sandbox:${runId}:${nodeId}`, [
-            "https://evil.example.com",
+            "https://relay.example.com/?token=unexpected",
           ]),
         },
       }),
       [400],
     );
 
-    // Valid sandbox irohTransport registers cleanly.
-    const validTransport = signSandboxTransport(`sandbox:${runId}:${nodeId}`);
+    // A stale custom origin cannot add a destination to the returned routes.
+    const validTransport = signSandboxTransport(`sandbox:${runId}:${nodeId}`, [
+      "https://wnam.relay.okou.site",
+      "https://old.relay.example.com",
+    ]);
     const contextOffer = await accept(
       tunnel.offerSandbox({
         headers: runHeaders,
@@ -197,10 +186,7 @@ describe("Sandbox tunnel grants", () => {
       }),
       [409],
     );
-    expect(onContextOffer.body.irohRelays).toStrictEqual([
-      "https://wnam.relay.okou.site",
-      "https://apac.relay.okou.site",
-    ]);
+    expect(onContextOffer.body.irohRelays).toStrictEqual(standardRelayUrls);
     expect(onContextOffer.body.irohRelayToken).toMatch(/^okr1\./u);
 
     const onContext = await accept(
@@ -210,10 +196,7 @@ describe("Sandbox tunnel grants", () => {
     expect(onContext.body.v3.target).toMatchObject({
       nodeId: `context:${runId}:${nodeId}:${onContextOffer.body.leaseId}`,
       endpointId,
-      relayUrls: [
-        "https://wnam.relay.okou.site",
-        "https://apac.relay.okou.site",
-      ],
+      relayUrls: standardRelayUrlsWithWnamHome,
       directAddrs: ["127.0.0.1:41234"],
     });
     expect(onContext.body.v3.target.relayToken).toMatch(/^okr1\./u);
@@ -275,10 +258,7 @@ describe("Sandbox tunnel grants", () => {
     expect(onPort.body.v3.target).toMatchObject({
       nodeId: `sandbox:${runId}:${portNodeId}`,
       endpointId,
-      relayUrls: [
-        "https://wnam.relay.okou.site",
-        "https://apac.relay.okou.site",
-      ],
+      relayUrls: standardRelayUrlsWithWnamHome,
       directAddrs: ["127.0.0.1:41234"],
     });
     expect(onPort.body.v3.target.relayToken).toMatch(/^okr1\./u);

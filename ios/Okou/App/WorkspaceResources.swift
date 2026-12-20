@@ -211,7 +211,6 @@ final class RemoteDeviceResources {
     var error: String?
   }
 
-  static let unavailable = Computed { _ in false }
   let computersEnabled: Computed<Bool>
   let computers: Computed<Task<ChatComputerDirectory, Error>>
   let directory: Computed<Task<[ChatRemoteDevice], Error>>

@@ -3,17 +3,17 @@ package ai.okou.android.chat
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouMotion
 import ai.okou.android.OkouSkeletonBlock
-import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
-import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.markdown.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberMermaidSourceExpansion
@@ -32,9 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
@@ -46,13 +44,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -91,67 +86,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class ConversationCodeVisit(
-    val threadId: String,
+data class ConversationCodeReturn(
     val target: ConversationCodeTarget,
-    val anchor: ConversationAnchor?,
     val previewOffsetPx: Int,
-    val expanded: Boolean = false,
 )
 
-internal class ConversationCodeReading(
-    private val saved: MutableState<ConversationCodeVisit?>,
-    val mermaid: ConversationMermaidRenderer? = null,
-) {
-    val visit by saved
-    var returning by mutableStateOf<ConversationCodeVisit?>(null)
-        private set
-
-    fun open(
-        threadId: String,
-        target: ConversationCodeTarget,
-        anchor: ConversationAnchor?,
-        previewOffsetPx: Int,
-    ) {
-        saved.value = ConversationCodeVisit(threadId, target, anchor, previewOffsetPx)
-        returning = null
-    }
-
-    fun toggleExpanded() {
-        saved.value = visit?.let { it.copy(expanded = !it.expanded) }
-    }
-
-    fun close() {
-        returning = visit
-        saved.value = null
-    }
-
-    fun retainChat(threadId: String?) {
-        if (visit?.threadId != threadId) saved.value = null
-        if (returning?.threadId != threadId) returning = null
-    }
-
-    fun restored(visit: ConversationCodeVisit) {
-        if (returning == visit) returning = null
-    }
-}
-
-internal data class ConversationCodeActions(
+data class ConversationCodeActions(
     val open: ((ConversationCodeTarget, previewOffsetPx: Int) -> Unit)?,
-    val returning: ConversationCodeVisit?,
-    val restored: (ConversationCodeVisit) -> Unit,
+    val returning: ConversationCodeReturn?,
+    val restored: (ConversationCodeReturn) -> Unit,
     val feedback: (CopyFeedbackNotice) -> Unit,
     val mermaid: ConversationMermaidRenderer? = null,
     val beforeDiagramResize: () -> Unit = {},
 )
 
-internal data class ConversationCodeBody(
+data class ConversationCodeBody(
     val reader: ConversationCodeActions,
     val messageId: String,
     val index: Int,
@@ -159,12 +113,12 @@ internal data class ConversationCodeBody(
 )
 
 @Composable
-internal fun ConversationCodeCard(
+fun ConversationCodeCard(
     source: ConversationCodeSource,
     body: ConversationCodeBody?,
     path: String,
     modifier: Modifier = Modifier,
-    artifacts: ChatArtifactActions? = null,
+    mermaidPreview: MermaidPreviewActions? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
     val latestInteractive by rememberUpdatedState(interactive)
@@ -212,7 +166,7 @@ internal fun ConversationCodeCard(
     val diagram = result?.bitmap
     var animateSource by remember(request) { mutableStateOf(false) }
     val beforeResize by rememberUpdatedState(reader?.beforeDiagramResize)
-    val diagramRestore = artifacts?.takeIf {
+    val diagramRestore = mermaidPreview?.takeIf {
         interactive &&
             source.isMermaid &&
             target != null &&
@@ -253,7 +207,7 @@ internal fun ConversationCodeCard(
                     checkNotNull(renderer),
                     checkNotNull(request),
                     checkNotNull(target),
-                    artifacts,
+                    mermaidPreview,
                 )
                 val label =
                     if (sourceExpanded) R.string.conversation_mermaid_hide_source
@@ -265,23 +219,17 @@ internal fun ConversationCodeCard(
                         .padding(start = 12.dp, end = 4.dp),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
-                    TextButton(
+                    OkouActionButton(
+                        label = stringResource(label),
                         onClick = {
-                            if (!latestInteractive) return@TextButton
+                            if (!latestInteractive) return@OkouActionButton
                             beforeResize?.invoke()
                             animateSource = true
                             sourceExpansion?.value = !sourceExpanded
                         },
-                        modifier =
-                            Modifier.focusProperties { canFocus = interactive }
-                                .updateFocusOutline(
-                                    CircleShape,
-                                    colors.onSurface,
-                                    keyboardOnly = true,
-                                ),
-                    ) {
-                        Text(stringResource(label))
-                    }
+                        modifier = Modifier.focusProperties { canFocus = interactive },
+                        treatment = OkouActionTreatment.Text,
+                    )
                 }
             }
             val retainSource = { if (diagram == null) sourceExpansion?.value = true }
@@ -371,15 +319,15 @@ private fun CodePreviewFooter(
         }
         val interactive = LocalDestinationInteractive.current
         val button: @Composable () -> Unit = {
-            TextButton(
-                open,
-                Modifier.focusRequester(focus)
-                    .focusProperties { canFocus = interactive }
-                    .onFocusChanged { if (it.isFocused) onFocus() }
-                    .updateFocusOutline(CircleShape, colors.onSurface, keyboardOnly = true),
-            ) {
-                Text(action)
-            }
+            OkouActionButton(
+                label = action,
+                onClick = open,
+                modifier =
+                    Modifier.focusRequester(focus)
+                        .focusProperties { canFocus = interactive }
+                        .onFocusChanged { if (it.isFocused) onFocus() },
+                treatment = OkouActionTreatment.Text,
+            )
         }
         if (countWidth + maxOf(48.dp, actionWidth) + 4.dp <= maxWidth) {
             Row(
@@ -399,106 +347,7 @@ private fun CodePreviewFooter(
     }
 }
 
-private fun ConversationCodeVisit.stateKey(): String =
-    "$threadId\u0000${target.messageId}\u0000${target.bodyIndex}\u0000${target.path}"
-
-@Composable
-internal fun rememberConversationFullCode(
-    activeVisit: ConversationCodeVisit?,
-    back: () -> Unit,
-    expand: () -> Unit,
-): @Composable
-(ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit {
-    val onBack = rememberUpdatedState(back)
-    val onExpand = rememberUpdatedState(expand)
-    val activeKey = activeVisit?.stateKey()
-    val activeState =
-        if (activeKey != null) {
-            key(activeKey) { rememberFullCodePageState() }
-        } else {
-            null
-        }
-    val latestActiveKey = rememberUpdatedState(activeKey)
-    val latestActiveState = rememberUpdatedState(activeState)
-    return remember {
-        { history, presentation, visit, wide ->
-            key(visit.threadId, visit.target) {
-                val matchesActive = visit.stateKey() == latestActiveKey.value
-                val liveState = latestActiveState.value.takeIf { matchesActive }
-                val state =
-                    retainLivePageContent(
-                        active = LocalDestinationInteractive.current && liveState != null,
-                        content = liveState,
-                    )
-                ConversationFullCode(
-                    history,
-                    presentation,
-                    visit,
-                    wide,
-                    back = { onBack.value() },
-                    expand = { onExpand.value() },
-                    state = state,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ConversationFullCode(
-    history: ConversationHistoryModel,
-    presentation: ConversationContent?,
-    visit: ConversationCodeVisit,
-    wide: Boolean,
-    back: () -> Unit,
-    expand: () -> Unit,
-    state: FullCodePageState?,
-) {
-    val historyState by
-        remember(history, visit.threadId) { history.observe(visit.threadId) }
-            .collectAsStateWithLifecycle()
-    val availableHistory = historyState.takeIf {
-        it.thread?.id == visit.threadId || it.phase == HistoryPhase.Missing
-    }
-    val messages =
-        if (presentation != null) presentation.messages
-        else {
-            val output by history.output.state.collectAsStateWithLifecycle()
-            rememberConversationContent(availableHistory?.transcript, output, visit.threadId)
-                .messages
-        }
-    val target = visit.target
-    val missing = availableHistory?.phase == HistoryPhase.Missing
-    val body =
-        remember(messages, target, missing) {
-            messages
-                .firstNotNullOfOrNull { row ->
-                    when {
-                        row.message.id == target.messageId -> row.message
-                        else -> row.earlier.firstOrNull { it.id == target.messageId }
-                    }
-                }
-                ?.blocks
-                ?.getOrNull(target.bodyIndex)
-                ?.takeIf { !missing && it.kind == HistoryBlockKind.Text }
-                ?.text
-        }
-    val code =
-        rememberMarkdownLayout(body) { it?.let { conversationMarkdownCode(it, target.path) } }
-    val retire = code == null && availableHistory?.phase?.let { it != HistoryPhase.Loading } == true
-    LaunchedWhenInteractive(retire) { if (retire) back() }
-    val visibleCode = code.takeUnless { missing }
-    FullCodePage(
-        visibleCode,
-        wide,
-        visit.expanded,
-        back,
-        expand,
-        state = state ?: rememberFullCodePageState(visibleCode),
-    )
-}
-
-internal class FullCodePageState(
+class FullCodePageState(
     val vertical: ScrollState,
     val horizontal: ScrollState,
     initialField: TextFieldState? = null,
@@ -522,9 +371,7 @@ internal class FullCodePageState(
 }
 
 @Composable
-internal fun rememberFullCodePageState(
-    source: ConversationCodeSource? = null,
-): FullCodePageState {
+fun rememberFullCodePageState(source: ConversationCodeSource? = null): FullCodePageState {
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
     return remember(vertical, horizontal) {
@@ -534,7 +381,7 @@ internal fun rememberFullCodePageState(
 }
 
 @Composable
-internal fun FullCodePage(
+fun FullCodePage(
     source: ConversationCodeSource?,
     wide: Boolean,
     expanded: Boolean,
@@ -581,8 +428,8 @@ internal fun FullCodePage(
                 actions = {
                     if (wide) {
                         CodeIconButton(
-                            if (expanded) MediaR.drawable.ic_fullscreen_exit
-                            else MediaR.drawable.ic_fullscreen,
+                            if (expanded) UiR.drawable.okou_ic_fullscreen_exit
+                            else UiR.drawable.okou_ic_fullscreen,
                             if (expanded) R.string.conversation_code_collapse
                             else R.string.conversation_code_expand,
                             {
@@ -603,9 +450,7 @@ internal fun FullCodePage(
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (source != null) {
-                    Box(
-                        Modifier.fillMaxSize().verticalScroll(state.vertical),
-                    ) {
+                    Box(Modifier.fillMaxSize().verticalScroll(state.vertical)) {
                         val display = remember(source.text) { codeDisplayText(source.text) }
                         CodeText(
                             source.text,
@@ -655,7 +500,7 @@ private fun FullCodeLoadingSkeleton() {
 
 private val FullCodeSkeletonLineWidths = listOf(0.42f, 0.86f, 0.72f, 0.92f, 0.58f, 0.78f)
 
-internal data class HighlightedCode(
+data class HighlightedCode(
     val language: String?,
     val colors: ColorScheme,
     val background: Color,

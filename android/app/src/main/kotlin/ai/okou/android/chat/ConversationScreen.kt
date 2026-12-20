@@ -6,7 +6,6 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
@@ -27,7 +26,6 @@ import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
-import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -132,18 +130,6 @@ private val DefaultTimelineEndClearance = 16.dp
 private val ReadingEdgeFadeHeight = 24.dp
 internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
 
-// Provisional replies can copy from the transcript before Full Code navigation is available.
-internal class ConversationCopyActions(val feedback: (CopyFeedbackNotice) -> Unit) {
-    val job = LatestCopyJob()
-}
-
-internal val LocalConversationCopy = compositionLocalOf<ConversationCopyActions?> { null }
-
-// Transcript actions share a clipboard destination. Standalone readers own their own copy.
-@Composable
-internal fun rememberConversationCopyJob(): LatestCopyJob =
-    LocalConversationCopy.current?.job ?: remember { LatestCopyJob() }
-
 internal data class ConversationActivityRow(
     @StringRes val label: Int,
     val showHeader: Boolean,
@@ -189,6 +175,7 @@ internal fun ConversationRoute(
     searchMessageAnchor: SearchMessageAnchor? = null,
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
+    onPickAttachment: (() -> Unit)? = null,
     modelOptions: DefaultModelOptions? = null,
     actionOrgId: String? = null,
     actionUserId: String? = null,
@@ -213,6 +200,8 @@ internal fun ConversationRoute(
         CompositionLocalProvider(
             LocalDestinationInteractive provides interactive,
             LocalConversationFollowup provides onFollowup.takeIf { shareVisit == null },
+            LocalConversationAttachmentPicker provides
+                onPickAttachment.takeIf { shareVisit == null },
         ) {
             // Activity and rows must advance together when history claims a waiting input.
             val state =
@@ -1072,6 +1061,7 @@ internal fun ConversationRoute(
                     remember(threadId) {
                         ConversationCopyActions { currentCopyFeedback?.invoke(it) }
                     }
+                val activeCodeReturn = returningCode.takeIf { destinationResumed && readingReady }
                 val code = codeReading?.let { reading ->
                     ConversationCodeActions(
                         open = { target, previewOffsetPx ->
@@ -1080,8 +1070,11 @@ internal fun ConversationRoute(
                             codeKeyboard?.hide()
                             reading.open(threadId, target, anchor, previewOffsetPx)
                         },
-                        returning = returningCode.takeIf { destinationResumed && readingReady },
-                        restored = reading::restored,
+                        returning =
+                            activeCodeReturn?.let {
+                                ConversationCodeReturn(it.target, it.previewOffsetPx)
+                            },
+                        restored = { activeCodeReturn?.let(reading::restored) },
                         feedback = copyActions.feedback,
                         mermaid = reading.mermaid,
                     )
@@ -2094,7 +2087,6 @@ private fun ConversationJump(
         modifier =
             modifier
                 .heightIn(min = 48.dp)
-                .updateFocusOutline(CircleShape, colors.onSurface)
                 .then(
                     if (enabled) {
                         Modifier.semantics {

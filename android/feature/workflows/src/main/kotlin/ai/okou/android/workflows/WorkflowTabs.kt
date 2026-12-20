@@ -3,7 +3,6 @@ package ai.okou.android.workflows
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.state.WorkflowTab
-import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -88,7 +87,6 @@ internal fun WorkflowTabs(
                         modifier =
                             Modifier.widthIn(max = tabWidth)
                                 .focusRequester(tabFocus[index])
-                                .updateFocusOutline(RoundedCornerShape(8.dp), colors.onBackground)
                                 .onPreviewKeyEvent { event ->
                                     val next =
                                         when (event.key) {

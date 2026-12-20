@@ -5,15 +5,17 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LivePagerPage
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalPagerSettled
 import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
-import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.WorkspaceFeedbackHost
@@ -38,6 +40,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberShortDateTime
 import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.showFeedbackFailure
@@ -59,20 +62,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,10 +80,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -97,7 +95,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -115,7 +112,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -299,6 +295,7 @@ private fun ForYouCardPages(
     val ids = remember(cards) { cards.map { it.id } }
     val index = ids.indexOf(selected.id)
     val pager = rememberPagerState(initialPage = index) { ids.size }
+    val settlement = rememberPagerSettlement(pager)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val resumed = rememberDestinationResumed()
     val locked = state.pagingLocked
@@ -339,21 +336,13 @@ private fun ForYouCardPages(
         val card = cards[page]
         val selectedPage = card.id == selected.id
         val active = selectedPage && LocalDestinationInteractive.current
-        val maxLifecycle = if (selectedPage) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
-        val semantics =
-            if (active) Modifier
-            else
-                Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                    .focusProperties { canFocus = false }
-        ScopedEntryLifecycleOwner(maxLifecycle) {
-            CompositionLocalProvider(LocalDestinationInteractive provides active) {
-                Box(
-                    Modifier.fillMaxSize().then(semantics),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    content(card, selectedPage, active)
-                }
-            }
+        LivePagerPage(
+            active = selectedPage,
+            settled = settlement.isSettled,
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            content(card, selectedPage, active)
         }
     }
 }
@@ -420,14 +409,15 @@ private fun ForYouCardBody(
     val returningSource =
         focusReturn == ForYouFocusReturn.Source && !state.busy && state.openChat == null
     if (selected) {
-        LaunchedWhenInteractive(card.id) {
+        val settled = LocalPagerSettled.current
+        LaunchedWhenInteractive(card.id, enabled = settled) {
             if (focusReturn == null) {
                 withFrameNanos {}
                 if (keyboard && !direction && slide.value == 0) titleFocus.requestFocus()
             }
         }
         if (returningSource) {
-            LaunchedWhenInteractive(card.id) {
+            LaunchedWhenInteractive(card.id, enabled = settled) {
                 withFrameNanos {}
                 if (keyboard && !direction) {
                     if (sourceId != null) sourceFocus.requestFocus()
@@ -436,14 +426,14 @@ private fun ForYouCardBody(
                 focusReturn = null
             }
         }
-        LaunchedWhenInteractive(state.feedbackOpen, state.busy, focusReturn) {
+        LaunchedWhenInteractive(state.feedbackOpen, state.busy, focusReturn, enabled = settled) {
             if (!state.feedbackOpen && !state.busy && focusReturn == ForYouFocusReturn.Feedback) {
                 withFrameNanos {}
                 if (input.inputMode == InputMode.Keyboard) feedbackFocus.requestFocus()
                 focusReturn = null
             }
         }
-        LaunchedWhenInteractive(direction, state.busy, focusReturn) {
+        LaunchedWhenInteractive(direction, state.busy, focusReturn, enabled = settled) {
             if (!direction && !state.busy && focusReturn == ForYouFocusReturn.Direction) {
                 withFrameNanos {}
                 if (input.inputMode == InputMode.Keyboard) directionFocus.requestFocus()
@@ -482,20 +472,19 @@ private fun ForYouCardBody(
                 ForYouParagraph(card.content.rationale)
                 if (!direction) {
                     if (sourceId != null) {
-                        TextButton(
+                        val title = state.sourceTitles[sourceId]
+                        OkouActionButton(
+                            label =
+                                if (title == null) stringResource(R.string.for_you_source)
+                                else stringResource(R.string.for_you_source_named, title),
                             onClick = {
                                 focusReturn = ForYouFocusReturn.Source.takeIf { keyboard }
                                 model.act(card.id, ForYouAction.Source(sourceId))
                             },
-                            enabled = !state.busy,
                             modifier = Modifier.focusRequester(sourceFocus),
-                        ) {
-                            val title = state.sourceTitles[sourceId]
-                            Text(
-                                if (title == null) stringResource(R.string.for_you_source)
-                                else stringResource(R.string.for_you_source_named, title),
-                            )
-                        }
+                            enabled = !state.busy,
+                            treatment = OkouActionTreatment.Text,
+                        )
                     }
                     HorizontalDivider()
                     SuggestionActions(
@@ -524,20 +513,20 @@ private fun ForYouCardBody(
                 ForYouParagraph(
                     stringResource(R.string.for_you_credit_expiry_balance, balance, deadline),
                 )
-                OutlinedButton(
+                OkouActionButton(
+                    label = stringResource(R.string.for_you_credit_expiry_acknowledge),
                     onClick = { model.act(card.id, ForYouAction.DismissEvent) },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !state.busy,
-                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_check_circle),
-                        null,
-                        Modifier.size(ButtonDefaults.IconSize),
-                    )
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(stringResource(R.string.for_you_credit_expiry_acknowledge))
-                }
+                    treatment = OkouActionTreatment.Outline,
+                    leadingIcon = {
+                        Icon(
+                            painterResource(R.drawable.ic_check_circle),
+                            null,
+                            Modifier.size(ButtonDefaults.IconSize),
+                        )
+                    },
+                )
             }
             is ForYouCard.Automation -> AutomationActions(model, state, card)
         }
@@ -611,14 +600,15 @@ private fun SuggestionActions(
         }
     }
     ForYouActionRow {
-        TextButton(
+        OkouActionButton(
+            label = stringResource(R.string.for_you_write),
             onClick = openDirection,
-            enabled = !state.busy,
             modifier = Modifier.focusRequester(directionFocus),
-        ) {
-            Text(stringResource(R.string.for_you_write))
-        }
-        TextButton(
+            enabled = !state.busy,
+            treatment = OkouActionTreatment.Text,
+        )
+        OkouActionButton(
+            label = stringResource(R.string.for_you_later),
             onClick = {
                 model.act(
                     card.id,
@@ -626,16 +616,15 @@ private fun SuggestionActions(
                 )
             },
             enabled = !state.busy,
-        ) {
-            Text(stringResource(R.string.for_you_later))
-        }
-        TextButton(
+            treatment = OkouActionTreatment.Text,
+        )
+        OkouActionButton(
+            label = stringResource(R.string.for_you_feedback),
             onClick = feedback,
-            enabled = !state.busy,
             modifier = Modifier.focusRequester(feedbackFocus),
-        ) {
-            Text(stringResource(R.string.for_you_feedback))
-        }
+            enabled = !state.busy,
+            treatment = OkouActionTreatment.Text,
+        )
     }
 }
 
@@ -660,13 +649,14 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
             onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
             layoutLabels = listOf(enable, working),
+            pending = state.busy,
         )
-        TextButton(
+        OkouActionButton(
+            label = stringResource(R.string.for_you_dismiss_reminder),
             onClick = { model.act(card.id, ForYouAction.DismissEvent) },
             enabled = !state.busy,
-        ) {
-            Text(stringResource(R.string.for_you_dismiss_reminder))
-        }
+            treatment = OkouActionTreatment.Text,
+        )
     }
 }
 
@@ -826,7 +816,7 @@ private val feedbackChoices =
         FeedbackChoice(
             ForYouFeedbackRequestKind.NOT_PLANNED,
             R.string.for_you_feedback_not_planned,
-            R.drawable.ic_block,
+            UiR.drawable.okou_ic_block,
         ),
         FeedbackChoice(
             ForYouFeedbackRequestKind.LATER,
@@ -867,9 +857,12 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         },
         actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = dismiss, enabled = !state.busy) {
-                    Text(stringResource(UiR.string.settings_cancel))
-                }
+                OkouActionButton(
+                    label = stringResource(UiR.string.settings_cancel),
+                    onClick = dismiss,
+                    enabled = !state.busy,
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         },
     ) {

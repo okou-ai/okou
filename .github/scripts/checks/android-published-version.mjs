@@ -17,7 +17,6 @@ export async function publishedAndroidVersion({
   const response = await fetch(updatesUrl, {
     headers: { Accept: "application/json" },
     signal: AbortSignal.timeout(15_000),
-    redirect: "error",
     cache: "no-store",
   });
   if (response.status !== 200) {

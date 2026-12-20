@@ -97,4 +97,69 @@
     <string name="artifact_table_truncated_of_total">Mostrando as primeiras %1$s linhas de %2$s.</string>
     <string name="artifact_table_truncated_exportable">Mostrando as primeiras %1$s linhas. Salve ou abra o arquivo para ver a tabela completa.</string>
     <string name="artifact_table_truncated">Mostrando as primeiras %1$s linhas.</string>
+    <string name="artifact_find_hint">Buscar na visualização</string>
+    <string name="artifact_find_filter_files_hint">Filtrar arquivos</string>
+    <string name="artifact_find_filter_rows_hint">Filtrar linhas</string>
+    <string name="artifact_find_close">Fechar busca</string>
+    <string name="artifact_find_previous">Correspondência anterior</string>
+    <string name="artifact_find_next">Próxima correspondência</string>
+    <string name="artifact_find_searching">Buscando…</string>
+    <string name="artifact_find_no_matches">Nenhuma correspondência</string>
+    <string name="artifact_find_no_matching_files">Nenhum arquivo correspondente</string>
+    <string name="artifact_find_no_matching_rows">Nenhuma linha correspondente</string>
+    <string name="artifact_find_match_position">Correspondência %1$s de %2$s</string>
+    <string name="artifact_find_match_position_capped">Correspondência %1$s de mais de %2$s</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="one">%1$d de %2$d arquivo</item>
+        <item quantity="many">%1$d de %2$d arquivos</item>
+        <item quantity="other">%1$d de %2$d arquivos</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="one">%1$d de %2$d linha</item>
+        <item quantity="many">%1$d de %2$d linhas</item>
+        <item quantity="other">%1$d de %2$d linhas</item>
+    </plurals>
+    <string name="artifact_database">Banco de dados SQLite</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="one">%d tabela</item>
+        <item quantity="many">%d tabelas</item>
+        <item quantity="other">%d tabelas</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="one">%d visualização</item>
+        <item quantity="many">%d visualizações</item>
+        <item quantity="other">%d visualizações</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="one">%d coluna</item>
+        <item quantity="many">%d colunas</item>
+        <item quantity="other">%d colunas</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="one">%1$s linha</item>
+        <item quantity="many">%1$s linhas</item>
+        <item quantity="other">%1$s linhas</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ linhas</string>
+    <string name="artifact_sqlite_column_count_capped">%1$s+ colunas</string>
+    <string name="artifact_sqlite_empty">Este banco de dados não tem tabelas nem visualizações</string>
+    <string name="artifact_sqlite_too_large">Bancos de dados acima de 32 MB não podem ser visualizados</string>
+    <string name="artifact_sqlite_invalid">Não foi possível abrir este banco de dados</string>
+    <string name="artifact_sqlite_table_load_failed">Não foi possível carregar esta tabela</string>
+    <string name="artifact_sqlite_table_empty">Esta tabela não tem linhas</string>
+    <string name="artifact_sqlite_tables_section">Tabelas</string>
+    <string name="artifact_sqlite_views_section">Visualizações</string>
+    <string name="artifact_sqlite_unsupported_section">Não compatível</string>
+    <string name="artifact_sqlite_view_label">Visualização</string>
+    <string name="artifact_sqlite_virtual_label">Tabela virtual · Não compatível</string>
+    <string name="artifact_sqlite_schema_action">Esquema da tabela</string>
+    <string name="artifact_sqlite_schema_title">Esquema</string>
+    <string name="artifact_sqlite_schema_empty">Nenhum detalhe de coluna disponível</string>
+    <string name="artifact_sqlite_primary_key">Chave primária</string>
+    <string name="artifact_sqlite_back">Voltar ao banco de dados</string>
+    <string name="artifact_sqlite_truncated_objects">Mostrando os primeiros %1$s itens.</string>
+    <string name="artifact_sqlite_truncated_columns">Mostrando as primeiras %1$s colunas.</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">Mostrando as primeiras %1$s colunas. Salve ou abra o arquivo para ver a tabela completa.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">Mostrando as primeiras %1$s linhas e %2$s colunas.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Mostrando as primeiras %1$s linhas e %2$s colunas. Salve ou abra o arquivo para ver a tabela completa.</string>
 </resources>

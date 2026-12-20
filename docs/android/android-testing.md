@@ -207,10 +207,11 @@ Keep diagnostics to sizes and approved structural metadata, never saved content.
 ## Multi-Module Localized Resources
 
 Keep each translatable string present across all 12 supported `values*` locale directories in
-its owning module (`:core:ui` for shared UI chrome, `:core:media` for shared media viewer/export
-copy, `:core:push` for push notification copy, `:app` or the owning `:feature:*` module for
-feature copy) with zero duplicate keys across modules. Run `:core:media:lintDebug` /
-`:core:ui:lintDebug` / `:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:banking:lintDebug` / `:feature:browser:lintDebug` / `:feature:connectors:lintDebug` /
+its owning module (`:core:ui` for shared UI chrome, `:core:markdown` for shared code/Mermaid
+viewer copy, `:core:media` for shared media viewer/export copy, `:core:push` for push notification
+copy, `:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
+modules. Run `:core:markdown:lintDebug` / `:core:media:lintDebug` / `:core:ui:lintDebug` /
+`:core:push:lintDebug` / `:feature:artifacts:lintDebug` / `:feature:banking:lintDebug` / `:feature:browser:lintDebug` / `:feature:connectors:lintDebug` /
 `:feature:mail:lintDebug` / `:feature:remote-devices:lintDebug` / `:feature:settings:lintDebug` / `:feature:workflows:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
 `LocalizedResourcesTest` to verify merged 12-locale resolution.
 

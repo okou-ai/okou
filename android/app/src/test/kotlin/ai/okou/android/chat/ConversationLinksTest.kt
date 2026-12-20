@@ -170,4 +170,31 @@ class ConversationLinksTest {
                 .sourceLink(),
         )
     }
+
+    @Test
+    fun gmailAttachmentChatUrlDoesNotMisrouteAsPlainChatJump() {
+        for (value in
+            listOf(
+                "/chats/$CHAT_IN_PROJECT#gmail-attachment",
+                "https://app.okou.ai/chats/$CHAT_IN_PROJECT#gmail-attachment",
+                "https://pr-42-app.vm7.ai/chats/$CHAT_IN_PROJECT#gmail-attachment",
+                "/chats/$CHAT_IN_PROJECT/#gmail-attachment",
+                "/chats/$CHAT_IN_PROJECT?from=chat#gmail-attachment",
+            )) {
+            val expected = if (value.startsWith("/")) "${BuildConfig.WEB_ORIGIN}$value" else value
+            assertEquals(value, ConversationLink.Web(expected.toHttpUrl()), conversationLink(value))
+        }
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, null),
+            conversationLink("/chats/$CHAT_IN_PROJECT"),
+        )
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("evt-1", false)),
+            conversationLink("/chats/$CHAT_IN_PROJECT#event-evt-1"),
+        )
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("run-1", true)),
+            conversationLink("/chats/$CHAT_IN_PROJECT#run-run-1"),
+        )
+    }
 }

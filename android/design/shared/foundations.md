@@ -147,6 +147,7 @@ control not listed here uses its Material 3 default role mapping.
 | [Reply action bar controls](../features/conversation.md#reply-actions)                                              | Extra-small icon buttons (`monitoring`, `content_copy`, `share`, `fork_right`) and Credit usage text button use `OnSurfaceVariant` at rest instead of `Primary`.                                                                                                                     |
 | [Empty Inbox Project new-chat row](../features/inbox.md#chat-and-project-rows)                                      | Enabled `ListItem` uses `Primary` for `edit_square`, label, and state layers on the default container; disabled uses `38%` `OnSurface`; focus keeps `OnSurface`.                                                                                                                     |
 | [Model usage chart series](../features/models-and-usage.md#model-usage) & [Custom connector monogram](../features/connectors.md#service-detail-and-accounts) | Shared 12-color categorical palette (≥ 3:1 against light/dark neutral and selected surfaces across all 8 palettes): light `#2563EB`, `#C2410C`, `#047857`, `#7C3AED`, `#BE185D`, `#0E7490`, `#A16207`, `#4338CA`, `#BE123C`, `#0F766E`, `#7E22CE`, `#0369A1`; dark `#60A5FA`, `#FB923C`, `#34D399`, `#A78BFA`, `#F472B6`, `#22D3EE`, `#FBBF24`, `#818CF8`, `#FB7185`, `#2DD4BF`, `#C084FC`, `#38BDF8`. Custom connector monograms pair light swatches with `#FFFFFF` ink and dark swatches with the active theme `Surface` color (≥ 4.5:1 across all 16 schemes). |
+| [PDF search highlights](../features/artifacts-and-viewers.md#find-and-filter-in-previews) | Fixed white-paper-safe multiply tints in both light and dark themes (because PDF pages render on white paper): `#99FFEB3B` for non-active matches and `#CCFF9800` for the active match (≥ 11:1 contrast against black PDF text). |
 
 Sign-in fields inherit theme roles through the sign-in SDK integration; see
 [Workspace](../features/workspace.md#sign-in).
@@ -180,6 +181,7 @@ directional navigation). For vector bundling and license rules, see
 | Read and unread actions                                                        | `mark_chat_read`, `mark_chat_unread`                                                         |
 | Inbox, Unread, Archived, Muted filters                                         | `inbox`, `mail`, `archive`, `notifications_off`                                              |
 | Compact draft attachment count, Rename/Edit, Delete, Pager/Disclosure chevrons | `folder_open`, `edit`, `delete`, `chevron_left`, `chevron_right`, `expand_more`              |
+| In-preview Find previous and next match                                        | `keyboard_arrow_up`, `keyboard_arrow_down`                                                   |
 | Draft, New Project, closed/open Project                                        | `edit_note`, `create_new_folder`, `folder`, `folder_open`                                    |
 | Artifact actions, Copy, Share, Fork                                            | `more_vert`, `content_copy`, `share`, `fork_right`                                           |
 | Completed and incomplete Markdown tasks                                        | `check_box`, `check_box_outline_blank`                                                       |
@@ -188,7 +190,8 @@ directional navigation). For vector bundling and license rules, see
 | Queued, Replying, Completed, Rejected send or failed reply                     | `schedule`, `manufacturing`, `check_circle`, `error`                                         |
 | Enter or exit fullscreen in a viewer or full-code panel                        | `fullscreen`, `fullscreen_exit`                                                              |
 | Open externally, Play, Pause, Mute/Unmute, Chat link, Voice input              | `open_in_new`, `play_arrow`, `pause`, `volume_up`, `volume_off`, `chat`, `mic`               |
-| Document, Website, Presentation, Video, Audio, Archive artifacts               | `description`, `language`, `slideshow`, `videocam`, `audio_file`, `folder_zip`               |
+| Document, Website, Presentation, Video, Audio, Archive, SQLite database artifacts | `description`, `language`, `slideshow`, `videocam`, `audio_file`, `folder_zip`, `database`   |
+| SQLite table, view, unsupported virtual table, table schema                    | `table_chart`, `visibility`, `block`, `info`                                                 |
 | Workflow, Connector, Computer, Artifact                                        | `account_tree`, `extension`, `computer`, `description`                                       |
 | Shared computer, Cloud Computers                                               | `group`, `cloud`                                                                             |
 | Workflow catalog triggers (schedule/calendar, chat, Gmail, other events)       | `event`, `chat_bubble`, `mail`, `bolt`                                                       |

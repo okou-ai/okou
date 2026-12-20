@@ -15,7 +15,7 @@ function probeLoopback(port, pathname) {
   const url = new URL("http://127.0.0.1");
   url.port = String(port);
   url.pathname = pathname;
-  return fetch(url, { redirect: "error" });
+  return fetch(url);
 }
 
 test(

@@ -299,12 +299,12 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             assertNull(model.renameEditor)
 
             fixture.authorizeGmail()
-            model.resume()
+            model.pauseAndResume()
             model.await {
                 it.accounts.data?.any { saved -> saved.id == CONNECTOR_GMAIL_ACCOUNT } == true
             }
             fixture.unavailableCatalogSlugs = setOf("gmail")
-            model.resume()
+            model.pauseAndResume()
             model.await { it.detail.failure == ConnectorReadFailure.Unavailable }
 
             assertFalse(model.openPostConnectNaming(CONNECTOR_GMAIL_ACCOUNT))

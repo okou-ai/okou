@@ -55,21 +55,7 @@
     </plurals>
     <string name="conversation_link_unavailable">이 대화 링크를 사용할 수 없습니다</string>
     <string name="chat_model_save_failed">이 채팅의 모델 변경을 확인하지 못했습니다.</string>
-    <string name="conversation_code_generic">코드</string>
     <string name="conversation_table">표</string>
-    <string name="conversation_mermaid_show_source">소스 보기</string>
-    <string name="conversation_mermaid_hide_source">소스 숨기기</string>
-    <string name="conversation_mermaid_unavailable">이 다이어그램을 표시할 수 없습니다</string>
-    <string name="conversation_mermaid_diagram">Mermaid 다이어그램</string>
-    <string name="conversation_mermaid_open">Mermaid 다이어그램 열기</string>
-    <plurals name="conversation_code_lines">
-        <item quantity="other">%2$d줄 중 %1$d줄 표시</item>
-    </plurals>
-    <string name="conversation_code_view">전체 코드 보기</string>
-    <string name="conversation_code_full">전체 코드</string>
-    <string name="conversation_code_loading">코드 불러오는 중…</string>
-    <string name="conversation_code_expand">코드 뷰어 확장</string>
-    <string name="conversation_code_collapse">코드 뷰어 축소</string>
     <string name="conversation_feedback_suggestion">제안</string>
     <string name="conversation_feedback_email_draft">이메일 초안</string>
     <string name="conversation_feedback_sent_email">보낸 이메일</string>

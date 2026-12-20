@@ -389,13 +389,16 @@ class ArtifactZipPreviewUiTest {
 
     @Test
     fun hidesExportWhenPreviewOnlyOrEncryptedAndNeverExposesParentLinks() {
-        // previewOnly archive: neither open nor encrypted entry exposes Save/Share/Link.
+        // previewOnly archive: open entry still exposes Find while hiding Save/Share/Open/Link;
+        // encrypted entry hides the overflow menu entirely.
         mountZipArtifact(openAndLockedZip(), title = "restricted.zip", downloadAllowed = false) {
             _,
             _ ->
             openEntry("open.txt")
             waitText("Readable")
-            toolbarMore().assertDoesNotExist()
+            toolbarMore().assertIsDisplayed().performClick()
+            waitText(str(MediaR.string.artifact_find))
+            compose.onNodeWithText(str(MediaR.string.artifact_open_with)).assertDoesNotExist()
             compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
             compose.onNodeWithText(str(MediaR.string.artifact_save)).assertDoesNotExist()
             compose.onNodeWithText(str(ArtifactsR.string.artifact_copy_link)).assertDoesNotExist()

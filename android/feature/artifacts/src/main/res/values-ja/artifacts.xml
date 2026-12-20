@@ -93,4 +93,57 @@
     <string name="artifact_table_truncated_of_total">%2$s 中の先頭 %1$s 行を表示しています。</string>
     <string name="artifact_table_truncated_exportable">先頭 %1$s 行を表示しています。すべて見るにはファイルを保存するか開いてください。</string>
     <string name="artifact_table_truncated">先頭 %1$s 行を表示しています。</string>
+    <string name="artifact_find_hint">プレビュー内を検索</string>
+    <string name="artifact_find_filter_files_hint">ファイルを絞り込む</string>
+    <string name="artifact_find_filter_rows_hint">行を絞り込む</string>
+    <string name="artifact_find_close">検索を閉じる</string>
+    <string name="artifact_find_previous">前の一致項目</string>
+    <string name="artifact_find_next">次の一致項目</string>
+    <string name="artifact_find_searching">検索中…</string>
+    <string name="artifact_find_no_matches">一致なし</string>
+    <string name="artifact_find_no_matching_files">一致するファイルがありません</string>
+    <string name="artifact_find_no_matching_rows">一致する行がありません</string>
+    <string name="artifact_find_match_position">%2$s 件中 %1$s 件目</string>
+    <string name="artifact_find_match_position_capped">%2$s 件超のうち %1$s 件目</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="other">%2$d 件中 %1$d 件のファイル</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="other">%2$d 行中 %1$d 行</item>
+    </plurals>
+    <string name="artifact_database">SQLite データベース</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="other">%d 個のテーブル</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="other">%d 個のビュー</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="other">%d 列</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="other">%1$s 行</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ 行</string>
+    <string name="artifact_sqlite_column_count_capped">%1$s+ 列</string>
+    <string name="artifact_sqlite_empty">このデータベースにはテーブルやビューがありません</string>
+    <string name="artifact_sqlite_too_large">32 MB を超えるデータベースはプレビューできません</string>
+    <string name="artifact_sqlite_invalid">このデータベースを開けませんでした</string>
+    <string name="artifact_sqlite_table_load_failed">このテーブルを読み込めませんでした</string>
+    <string name="artifact_sqlite_table_empty">このテーブルには行がありません</string>
+    <string name="artifact_sqlite_tables_section">テーブル</string>
+    <string name="artifact_sqlite_views_section">ビュー</string>
+    <string name="artifact_sqlite_unsupported_section">非対応</string>
+    <string name="artifact_sqlite_view_label">ビュー</string>
+    <string name="artifact_sqlite_virtual_label">仮想テーブル · 非対応</string>
+    <string name="artifact_sqlite_schema_action">テーブルスキーマ</string>
+    <string name="artifact_sqlite_schema_title">スキーマ</string>
+    <string name="artifact_sqlite_schema_empty">列の詳細はありません</string>
+    <string name="artifact_sqlite_primary_key">主キー</string>
+    <string name="artifact_sqlite_back">データベースに戻る</string>
+    <string name="artifact_sqlite_truncated_objects">先頭 %1$s 件を表示しています。</string>
+    <string name="artifact_sqlite_truncated_columns">先頭 %1$s 列を表示しています。</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">先頭 %1$s 列を表示しています。すべて見るにはファイルを保存するか開いてください。</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">先頭 %1$s 行・%2$s 列を表示しています。</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">先頭 %1$s 行・%2$s 列を表示しています。すべて見るにはファイルを保存するか開いてください。</string>
 </resources>

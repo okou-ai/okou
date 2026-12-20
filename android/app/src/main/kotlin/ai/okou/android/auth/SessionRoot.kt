@@ -8,11 +8,15 @@ import ai.okou.android.EntryContentWidth
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouAppConfig
 import ai.okou.android.OkouAppHost
 import ai.okou.android.OkouAppModels
 import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.OkouColorPalette
+import ai.okou.android.OkouThemeMode
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
@@ -23,6 +27,7 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.LocalConversationActionCards
@@ -43,6 +48,8 @@ import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
+import ai.okou.android.preferences.toUiColorPalette
+import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.settings.BuiltInToolsPage
@@ -66,6 +73,9 @@ import ai.okou.android.state.rememberWorkspacePresentationState
 import ai.okou.android.state.rememberWorkspaceSwitchTarget
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.updates.UpdateToolbarAction
+import ai.okou.android.web.AuthenticatedWebSessionScope
+import ai.okou.android.web.LocalAuthenticatedWebOpener
+import ai.okou.android.web.rememberAuthenticatedWebOpener
 import ai.okou.android.workspaceSearchControlHeight
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -90,7 +100,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -108,6 +117,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -424,11 +434,32 @@ internal fun SessionRoot(
                     val applicationContext = LocalContext.current.applicationContext
                     val mathRenderer =
                         remember(applicationContext) { RaTeXMathRenderer(applicationContext) }
+                    val authenticatedWebOpener =
+                        rememberAuthenticatedWebOpener(
+                            sessionScope =
+                                AuthenticatedWebSessionScope(
+                                    apiOrigin = identity.apiOrigin,
+                                    userId = identity.userId,
+                                    sessionId = identity.sessionId,
+                                    workspaceId = identity.workspaceId,
+                                ),
+                            themeMode = {
+                                (ready?.preferences?.uiState?.value?.theme
+                                        ?: state.cachedPreferences?.theme)
+                                    ?.toUiThemeMode() ?: OkouThemeMode.SYSTEM
+                            },
+                            colorPalette = {
+                                (ready?.preferences?.uiState?.value?.colorTheme
+                                        ?: state.cachedPreferences?.colorTheme)
+                                    ?.toUiColorPalette() ?: OkouColorPalette.DEFAULT
+                            },
+                        )
                     CompositionLocalProvider(
                         LocalConversationMathRenderer provides mathRenderer,
                         LocalConversationCardModelsPending provides
                             (ready == null && cached != null),
                         LocalConversationActionCards provides actionCards,
+                        LocalAuthenticatedWebOpener provides authenticatedWebOpener,
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
                     }
@@ -917,9 +948,12 @@ private fun WorkspaceStartupRecovery(
         SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
             modifier,
             open ->
-            TextButton(onClick = open, modifier = modifier) {
-                Text(stringResource(R.string.auth_sign_out))
-            }
+            OkouActionButton(
+                label = stringResource(R.string.auth_sign_out),
+                onClick = open,
+                modifier = modifier,
+                treatment = OkouActionTreatment.Text,
+            )
         }
         if (signOutFailed) SignOutFailure(Modifier.padding(top = 8.dp))
     }
@@ -1093,23 +1127,25 @@ private fun WorkspaceAvatar(
             )
         },
     ) { modifier, open ->
-        IconButton(
-            onClick = open,
-            enabled = enabled,
-            modifier =
-                Modifier.focusRequester(destinationFocus)
-                    .then(modifier)
-                    .size(size)
-                    .updateFocusOutline(
-                        CircleShape,
-                        MaterialTheme.colorScheme.onSurface,
-                        outlineInset = (-2).dp,
-                    )
-                    .semantics {
-                        contentDescription = workspace?.name?.let { "$label, $it" } ?: label
-                    },
-        ) {
-            WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, size)
+        WithButtonFocusOutline(Color.Transparent) {
+            IconButton(
+                onClick = open,
+                enabled = enabled,
+                modifier =
+                    Modifier.focusRequester(destinationFocus)
+                        .then(modifier)
+                        .size(size)
+                        .updateFocusOutline(
+                            CircleShape,
+                            MaterialTheme.colorScheme.onSurface,
+                            outlineInset = (-2).dp,
+                        )
+                        .semantics {
+                            contentDescription = workspace?.name?.let { "$label, $it" } ?: label
+                        },
+            ) {
+                WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, size)
+            }
         }
     }
     LaunchedWhenInteractive(restoreFocus, enabled) {

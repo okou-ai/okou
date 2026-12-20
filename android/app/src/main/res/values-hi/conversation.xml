@@ -57,22 +57,7 @@
     </plurals>
     <string name="conversation_link_unavailable">यह बातचीत लिंक उपलब्ध नहीं है</string>
     <string name="chat_model_save_failed">इस चैट के मॉडल में बदलाव की पुष्टि नहीं हो पाई।</string>
-    <string name="conversation_code_generic">कोड</string>
     <string name="conversation_table">टेबल</string>
-    <string name="conversation_mermaid_show_source">सोर्स देखें</string>
-    <string name="conversation_mermaid_hide_source">सोर्स छिपाएं</string>
-    <string name="conversation_mermaid_unavailable">इस डायग्राम को दिखाया नहीं जा सका</string>
-    <string name="conversation_mermaid_diagram">Mermaid डायग्राम</string>
-    <string name="conversation_mermaid_open">Mermaid डायग्राम खोलें</string>
-    <plurals name="conversation_code_lines">
-        <item quantity="one">%2$d में से %1$d लाइन दिख रही है</item>
-        <item quantity="other">%2$d में से %1$d लाइनें दिख रही हैं</item>
-    </plurals>
-    <string name="conversation_code_view">पूरा कोड देखें</string>
-    <string name="conversation_code_full">पूरा कोड</string>
-    <string name="conversation_code_loading">कोड लोड हो रहा है…</string>
-    <string name="conversation_code_expand">कोड व्यूअर बड़ा करें</string>
-    <string name="conversation_code_collapse">कोड व्यूअर छोटा करें</string>
     <string name="conversation_feedback_suggestion">सुझाव</string>
     <string name="conversation_feedback_email_draft">एक ईमेल ड्राफ्ट</string>
     <string name="conversation_feedback_sent_email">एक भेजा गया ईमेल</string>

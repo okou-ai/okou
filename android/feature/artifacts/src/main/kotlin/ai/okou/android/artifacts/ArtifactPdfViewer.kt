@@ -4,6 +4,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.chat.TrustedPlatformUrls
@@ -39,7 +40,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -148,20 +149,28 @@ val LocalPdfDocumentOpener =
         SandboxedPdfDocumentOpener
     }
 
+private fun defaultSExtensionVersion(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S)
+    } else {
+        0
+    }
+
 fun supportsPdfPasswordUnlock(
     sdkInt: Int = Build.VERSION.SDK_INT,
-    sExtensionVersion: () -> Int = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S)
-        } else {
-            0
-        }
-    },
+    sExtensionVersion: () -> Int = ::defaultSExtensionVersion,
 ): Boolean = sdkInt >= 35 || (sdkInt >= Build.VERSION_CODES.R && sExtensionVersion() >= 13)
 
 val LocalPdfPasswordUnlockSupported = staticCompositionLocalOf {
     supportsPdfPasswordUnlock()
 }
+
+fun supportsPdfTextSearch(
+    sdkInt: Int = Build.VERSION.SDK_INT,
+    sExtensionVersion: () -> Int = ::defaultSExtensionVersion,
+): Boolean = supportsPdfPasswordUnlock(sdkInt, sExtensionVersion)
+
+val LocalPdfTextSearchSupported = staticCompositionLocalOf { supportsPdfTextSearch() }
 
 sealed interface PdfExternalLink {
     val displayDestination: String
@@ -226,6 +235,8 @@ private data class PdfOpenRequest(
     val passwordAttempt: Boolean,
 )
 
+private data class PdfFindState(val query: String, val matches: List<PdfSearchMatch>)
+
 @OptIn(ExperimentalPdfApi::class)
 @Composable
 fun PdfViewerPage(
@@ -237,6 +248,8 @@ fun PdfViewerPage(
     pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
     chrome: ViewerPageChrome = ViewerPageChrome(),
     onLockPagingChanged: (Boolean) -> Unit = {},
+    find: PreviewFindController? = null,
+    selectionQuote: PdfSelectionQuoteAction? = null,
 ) {
     val preview = source.preview
     val model = source.model
@@ -247,6 +260,7 @@ fun PdfViewerPage(
     val scope = rememberCoroutineScope()
     val opener = LocalPdfDocumentOpener.current
     val passwordUnlockSupported = LocalPdfPasswordUnlockSupported.current
+    val textSearchSupported = LocalPdfTextSearchSupported.current
     val linkLauncher = LocalPdfExternalLinkLauncher.current
     val snackbar = chrome.shareSnackbar ?: remember { SnackbarHostState() }
     val currentOnFeedback by rememberUpdatedState(chrome.onFeedback)
@@ -428,19 +442,97 @@ fun PdfViewerPage(
         )
 
     val readyDocument = (loadState as? PdfDocumentLoadState.Ready)?.document
+    val searchSupported =
+        textSearchSupported && readyDocument != null && readyDocument.pageCount > 0
+    BindPreviewFindMode(
+        find = find,
+        enabled = active && searchSupported,
+        mode = PreviewFindMode.NavigateMatches,
+    )
+    val activeFind = find?.takeIf { active && searchSupported && it.isOpen }
+    val findOpen = activeFind != null
+    val findQuery = activeFind?.debouncedQuery.orEmpty()
+    var pdfFindState by remember(readyDocument) { mutableStateOf(PdfFindState("", emptyList())) }
+    LaunchedEffect(readyDocument, activeFind, findQuery) {
+        if (activeFind == null || readyDocument == null || findQuery.isBlank()) {
+            pdfFindState = PdfFindState("", emptyList())
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
+        }
+        pdfFindState = PdfFindState("", emptyList())
+        activeFind.updateStatus(PreviewFindStatus.Searching)
+        val accumulated = ArrayList<PdfSearchMatch>()
+        try {
+            for (chunk in pdfSearchChunks(readyDocument.pageCount)) {
+                ensureActive()
+                val chunkResults =
+                    withContext(Dispatchers.Default) {
+                        readyDocument.searchDocument(findQuery, chunk)
+                    }
+                ensureActive()
+                val chunkMatches = collectPdfSearchChunkMatches(chunk, chunkResults)
+                if (chunkMatches.isNotEmpty()) {
+                    accumulated.addAll(chunkMatches)
+                    val snapshot = accumulated.toList()
+                    pdfFindState = PdfFindState(findQuery, snapshot)
+                    val activeIdx = activeFind.activeMatchIndex.coerceIn(0, snapshot.lastIndex)
+                    activeFind.updateStatus(
+                        PreviewFindStatus.Matches(
+                            activeIndex = activeIdx,
+                            count = snapshot.size,
+                            searching = true,
+                        ),
+                    )
+                }
+            }
+            val finalMatches = accumulated.toList()
+            pdfFindState = PdfFindState(findQuery, finalMatches)
+            val activeIdx =
+                if (finalMatches.isEmpty()) 0
+                else activeFind.activeMatchIndex.coerceIn(0, finalMatches.lastIndex)
+            activeFind.updateStatus(
+                PreviewFindStatus.Matches(
+                    activeIndex = activeIdx,
+                    count = finalMatches.size,
+                    searching = false,
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            val finalMatches = accumulated.toList()
+            pdfFindState = PdfFindState(findQuery, finalMatches)
+            val activeIdx =
+                if (finalMatches.isEmpty()) 0
+                else activeFind.activeMatchIndex.coerceIn(0, finalMatches.lastIndex)
+            activeFind.updateStatus(
+                PreviewFindStatus.Matches(
+                    activeIndex = activeIdx,
+                    count = finalMatches.size,
+                    searching = false,
+                ),
+            )
+        }
+    }
+    val pdfMatches =
+        if (findOpen && pdfFindState.query == findQuery) pdfFindState.matches else emptyList()
     val passwordDialogState =
         (loadState as? PdfDocumentLoadState.PasswordRequired)?.takeIf { it.promptOpen }
     val modalOpen = passwordDialogState != null || pendingExternalLink != null
+
+    val currentActive by rememberUpdatedState(active)
+    val currentModalOpen by rememberUpdatedState(modalOpen)
+    val currentFindOpen by rememberUpdatedState(findOpen)
 
     DisposableEffect(active) {
         if (!active) currentOnLockPagingChanged(false)
         onDispose { currentOnLockPagingChanged(false) }
     }
-    LaunchedEffect(active, modalOpen, readyDocument) {
+    LaunchedEffect(active, modalOpen, findOpen, readyDocument) {
         if (!active) {
             currentOnLockPagingChanged(false)
         } else if (readyDocument == null) {
-            currentOnLockPagingChanged(modalOpen)
+            currentOnLockPagingChanged(modalOpen || findOpen)
         }
     }
 
@@ -469,6 +561,7 @@ fun PdfViewerPage(
                 key(readyDocument, dark) {
                     val pdfState = rememberPdfViewerState()
                     val currentViewportWidthPx by rememberUpdatedState(viewportWidthPx)
+                    val currentSelectionQuote by rememberUpdatedState(selectionQuote)
                     var visiblePageWidthPt by remember(readyDocument) { mutableStateOf(0) }
                     LaunchedEffect(
                         readyDocument,
@@ -498,10 +591,11 @@ fun PdfViewerPage(
                             }
                         if (widest > 0) visiblePageWidthPt = widest
                     }
-                    LaunchedEffect(pdfState, active, modalOpen) {
+                    LaunchedEffect(pdfState) {
                         snapshotFlow {
-                            active &&
-                                (modalOpen ||
+                            currentActive &&
+                                (currentModalOpen ||
+                                    currentFindOpen ||
                                     pdfZoomLocksPaging(
                                         zoom = pdfState.zoom,
                                         viewportWidthPx = currentViewportWidthPx,
@@ -521,6 +615,29 @@ fun PdfViewerPage(
                             isImageSelectionEnabled = false,
                             minZoom = PdfMinZoom,
                             maxZoom = PdfMaxZoom,
+                            appendContextMenuComponents = {
+                                val action = currentSelectionQuote
+                                val rawText = pdfSelectedRawText(pdfState.currentSelection)
+                                if (action != null && rawText != null && action.canQuote(rawText)) {
+                                    item(
+                                        key = PdfQuoteMenuKey,
+                                        label = action.label,
+                                        contentDescription = action.label,
+                                    ) {
+                                        val liveAction = currentSelectionQuote
+                                        val liveText = pdfSelectedRawText(pdfState.currentSelection)
+                                        close()
+                                        if (
+                                            liveAction != null &&
+                                                liveText != null &&
+                                                liveAction.canQuote(liveText) &&
+                                                liveAction.onQuote(liveText)
+                                        ) {
+                                            pdfState.clearCurrentSelection()
+                                        }
+                                    }
+                                }
+                            },
                             onUrlLinkClicked = { uri ->
                                 val validated = validatePdfExternalLink(uri)
                                 if (validated != null) {
@@ -531,6 +648,69 @@ fun PdfViewerPage(
                                 true
                             },
                         )
+                    }
+                    val activeMatchIndex = activeFind?.activeMatchIndex ?: 0
+                    val navigationEpoch = activeFind?.navigationEpoch ?: 0
+                    val scopedHighlights =
+                        remember(
+                            findOpen,
+                            pdfMatches,
+                            activeMatchIndex,
+                            pdfState.firstVisiblePage,
+                            pdfState.visiblePagesCount,
+                            readyDocument.pageCount,
+                        ) {
+                            if (!findOpen || pdfMatches.isEmpty()) {
+                                emptyList()
+                            } else {
+                                buildScopedPdfHighlights(
+                                    matches = pdfMatches,
+                                    activeIndex = activeMatchIndex,
+                                    firstVisiblePage = pdfState.firstVisiblePage,
+                                    visiblePagesCount = pdfState.visiblePagesCount,
+                                    pageCount = readyDocument.pageCount,
+                                )
+                            }
+                        }
+                    if (readyDocument.pageCount > 0) {
+                        LaunchedEffect(pdfState, scopedHighlights) {
+                            pdfState.setHighlights(scopedHighlights)
+                        }
+                        DisposableEffect(pdfState) {
+                            onDispose { pdfState.setHighlights(emptyList()) }
+                        }
+                    }
+                    var lastScrolledQuery by remember(pdfState) { mutableStateOf<String?>(null) }
+                    var lastScrolledEpoch by remember(pdfState, findQuery) { mutableIntStateOf(-1) }
+                    val targetMatch =
+                        if (findOpen && pdfMatches.isNotEmpty()) {
+                            pdfMatches.getOrNull(activeMatchIndex.coerceIn(0, pdfMatches.lastIndex))
+                        } else null
+                    LaunchedEffect(pdfState, findOpen, findQuery, targetMatch, navigationEpoch) {
+                        if (!findOpen || findQuery.isBlank()) {
+                            lastScrolledQuery = null
+                            return@LaunchedEffect
+                        }
+                        if (targetMatch == null) {
+                            if (lastScrolledQuery != findQuery) lastScrolledQuery = null
+                            return@LaunchedEffect
+                        }
+                        val shouldScrollInitial = lastScrolledQuery != findQuery
+                        val shouldScrollNavigation =
+                            navigationEpoch > 0 && navigationEpoch != lastScrolledEpoch
+                        if (shouldScrollInitial || shouldScrollNavigation) {
+                            pdfMatchCenterPoint(targetMatch)?.let { point ->
+                                try {
+                                    pdfState.scrollToPosition(point)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    // PdfView can cancel scroll if detached mid-frame.
+                                }
+                            }
+                            lastScrolledQuery = findQuery
+                            lastScrolledEpoch = navigationEpoch
+                        }
                     }
                     // PdfView only mounts after async open completes, so its per-page Parcelable
                     // state can never restore across recreation and otherwise grows with page
@@ -560,14 +740,13 @@ fun PdfViewerPage(
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Spacer(Modifier.height(12.dp))
-                        Button(
+                        OkouActionButton(
+                            label = stringResource(R.string.artifact_pdf_password_unlock),
                             onClick = { loadState = required.copy(promptOpen = true) },
                             modifier =
                                 Modifier.heightIn(min = 48.dp)
                                     .testTag("artifact_pdf_unlock_button"),
-                        ) {
-                            Text(stringResource(R.string.artifact_pdf_password_unlock))
-                        }
+                        )
                     }
                 }
             }

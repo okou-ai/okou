@@ -63,4 +63,5 @@
     <string name="artifact_view_source">View source conversation</string>
     <string name="inline_video_loading">Loading video…</string>
     <string name="inline_video_unavailable">Video unavailable</string>
+    <string name="artifact_find">Find</string>
 </resources>

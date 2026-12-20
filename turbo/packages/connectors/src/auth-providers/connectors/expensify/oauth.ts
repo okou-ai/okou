@@ -45,8 +45,6 @@ async function requestTokens(
 ) {
   const response = await fetch("https://www.expensify.com/oauth/token", {
     method: "POST",
-    // Workers supports manual redirects; reject the response without forwarding credentials.
-    redirect: "manual",
     body: new URLSearchParams({
       ...grant,
       client_id: client.clientId,

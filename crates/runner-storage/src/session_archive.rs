@@ -1,0 +1,56 @@
+//! Offline versionless single-Session `.tar.zst` export from inactive ext4 Home images.
+
+mod archive;
+mod ext4;
+
+#[cfg(test)]
+mod tests;
+
+use std::io;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use thiserror::Error;
+
+pub use archive::pack_extracted_session_archive;
+pub use ext4::extract_ext4_session_files;
+
+/// Private `0o700` scratch directory removed automatically on drop.
+pub type ScratchDir = tempfile::TempDir;
+
+/// Create a private `0o700` temporary directory inside `parent`.
+pub fn create_scratch_dir(parent: &Path, prefix: &str) -> io::Result<ScratchDir> {
+    tempfile::Builder::new()
+        .prefix(prefix)
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)
+}
+
+/// Typed failure outcomes for offline Session archive export.
+#[derive(Debug, Error)]
+pub enum SessionArchiveError {
+    /// Corrupt or dirty ext4 image, invalid path, or Session validation failure.
+    #[error("invalid session archive or source: {0}")]
+    Invalid(String),
+    /// Export exceeded configured compressed or extracted Session byte limits.
+    #[error("session archive exceeded safety limit: {0}")]
+    LimitExceeded(String),
+    /// Host filesystem I/O error.
+    #[error("session archive I/O error: {0}")]
+    Io(#[from] io::Error),
+}
+
+/// Summary returned after exporting one versionless Session `.tar.zst` archive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionArchiveExport {
+    /// Compressed `.tar.zst` byte length (for R2 `Content-Length`).
+    pub compressed_bytes: u64,
+    /// Lowercase hex SHA-256 of the compressed `.tar.zst` bytes.
+    pub compressed_sha256: String,
+    /// Canonical `/home/user`-relative path stored inside the tar archive.
+    pub relative_path: String,
+    /// Stored Session byte length.
+    pub stored_bytes: u64,
+    /// Lowercase hex SHA-256 of the validated Session bytes as stored.
+    pub session_sha256: String,
+}
