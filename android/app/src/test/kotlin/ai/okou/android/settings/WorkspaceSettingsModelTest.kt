@@ -933,6 +933,38 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     ?.value
                     ?.memberCredits,
             )
+
+            // An admin with loaded orgMembers and a non-admin cached usagePack (memberCredits ==
+            // null) must keep showMemberCreditBalances false until memberCredits are confirmed.
+            val promotedAdmin =
+                settings(
+                    api,
+                    admin = true,
+                    readWorkspaceAdmin = { true },
+                    cache = cache,
+                    monotonicMillis = { nowMonotonic },
+                )
+            promotedAdmin.visible(Dest.CreditBalance)
+            val unconfirmedAdmin = promotedAdmin.await {
+                it.orgMembers.value?.size == 2 &&
+                    it.usagePack.value != null &&
+                    it.usagePack.unavailable
+            }
+            assertNull(unconfirmedAdmin.usagePack.value?.memberCredits)
+            assertFalse(unconfirmedAdmin.showMemberCreditBalances)
+            assertNotNull(unconfirmedAdmin.creditRefreshFailure)
+
+            // On MemberCreditBalances itself, a failed usagePack read with memberCredits == null
+            // falls through to SettingsReadError() and must not also raise a cached-refresh notice.
+            val readsBeforeMembersPage = fixture.usagePackReads.get()
+            promotedAdmin.visible(Dest.MemberCreditBalances)
+            val unconfirmedMembersPage = promotedAdmin.await {
+                fixture.usagePackReads.get() > readsBeforeMembersPage &&
+                    it.usagePack.unavailable &&
+                    !it.usagePack.refreshing
+            }
+            assertNull(unconfirmedMembersPage.usagePack.value?.memberCredits)
+            assertNull(unconfirmedMembersPage.creditRefreshFailure)
         }
 }
 

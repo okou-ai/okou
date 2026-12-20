@@ -108,6 +108,8 @@
     <string name="settings_credit_member_summary">Purchased %1$s · Bonus %2$s</string>
     <string name="settings_credit_member_empty">No active usage pack credits</string>
     <string name="settings_credit_member_additions_count">Credit additions (%1$d)</string>
+    <string name="settings_credit_additions_expanded">Expanded</string>
+    <string name="settings_credit_additions_collapsed">Collapsed</string>
     <string name="settings_credit_usage">Credit usage</string>
     <string name="settings_credit_usage_scope">Credit usage in “%1$s”</string>
     <string name="settings_refreshing_credit_usage">Refreshing credit usage</string>

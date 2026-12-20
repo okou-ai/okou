@@ -102,6 +102,8 @@
     <string name="settings_credit_member_summary">购买 %1$s · 奖励 %2$s</string>
     <string name="settings_credit_member_empty">暂无有效用量包积分</string>
     <string name="settings_credit_member_additions_count">积分增加 (%1$d)</string>
+    <string name="settings_credit_additions_expanded">已展开</string>
+    <string name="settings_credit_additions_collapsed">已折叠</string>
     <string name="settings_credit_usage">积分用量</string>
     <string name="settings_credit_usage_scope">「%1$s」的积分用量</string>
     <string name="settings_refreshing_credit_usage">正在刷新积分用量</string>

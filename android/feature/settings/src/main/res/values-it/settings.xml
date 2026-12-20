@@ -102,6 +102,8 @@
     <string name="settings_credit_member_summary">Acquistati %1$s · Bonus %2$s</string>
     <string name="settings_credit_member_empty">Nessun credito del pacchetto personale attivo</string>
     <string name="settings_credit_member_additions_count">Accrediti (%1$d)</string>
+    <string name="settings_credit_additions_expanded">Espanso</string>
+    <string name="settings_credit_additions_collapsed">Compresso</string>
     <string name="settings_credit_usage">Utilizzo dei crediti</string>
     <string name="settings_credit_usage_scope">Utilizzo dei crediti in «%1$s»</string>
     <string name="settings_refreshing_credit_usage">Aggiornamento dell’utilizzo dei crediti</string>

@@ -102,6 +102,8 @@
     <string name="settings_credit_member_summary">खरीदे गए %1$s · बोनस %2$s</string>
     <string name="settings_credit_member_empty">कोई सक्रिय उपयोग पैक क्रेडिट नहीं</string>
     <string name="settings_credit_member_additions_count">क्रेडिट जोड़ (%1$d)</string>
+    <string name="settings_credit_additions_expanded">विस्तृत</string>
+    <string name="settings_credit_additions_collapsed">संक्षिप्त</string>
     <string name="settings_credit_usage">क्रेडिट उपयोग</string>
     <string name="settings_credit_usage_scope">“%1$s” में क्रेडिट उपयोग</string>
     <string name="settings_refreshing_credit_usage">क्रेडिट उपयोग रीफ़्रेश हो रहा है</string>

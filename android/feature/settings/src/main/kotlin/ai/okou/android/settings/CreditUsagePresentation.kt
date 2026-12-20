@@ -170,9 +170,9 @@ fun memberMonogramInitial(displayName: String, email: String): String {
 
 fun mergeMemberCreditBalances(
     members: List<WorkspaceMemberProfile>,
-    memberCredits: List<UsagePackMemberCredits>?,
+    memberCredits: List<UsagePackMemberCredits>,
 ): List<MemberCreditBalanceEntry> {
-    val creditsByMember = memberCredits.orEmpty().associateBy { it.memberId }
+    val creditsByMember = memberCredits.associateBy { it.memberId }
     val seen = HashSet<String>(members.size)
     val rows = ArrayList<MemberCreditBalanceEntry>(members.size)
     for (member in members) {

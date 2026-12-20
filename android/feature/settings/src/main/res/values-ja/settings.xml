@@ -102,6 +102,8 @@
     <string name="settings_credit_member_summary">購入 %1$s · ボーナス %2$s</string>
     <string name="settings_credit_member_empty">有効な利用パッククレジットはありません</string>
     <string name="settings_credit_member_additions_count">クレジット追加 (%1$d)</string>
+    <string name="settings_credit_additions_expanded">展開済み</string>
+    <string name="settings_credit_additions_collapsed">折りたたみ済み</string>
     <string name="settings_credit_usage">クレジット使用量</string>
     <string name="settings_credit_usage_scope">「%1$s」のクレジット使用量</string>
     <string name="settings_refreshing_credit_usage">クレジット使用量を更新中</string>

@@ -102,6 +102,8 @@
     <string name="settings_credit_member_summary">Comprados %1$s · Bonificación %2$s</string>
     <string name="settings_credit_member_empty">Sin créditos activos del paquete de uso</string>
     <string name="settings_credit_member_additions_count">Créditos añadidos (%1$d)</string>
+    <string name="settings_credit_additions_expanded">Expandido</string>
+    <string name="settings_credit_additions_collapsed">Contraído</string>
     <string name="settings_credit_usage">Consumo de créditos</string>
     <string name="settings_credit_usage_scope">Consumo de créditos en «%1$s»</string>
     <string name="settings_refreshing_credit_usage">Actualizando consumo de créditos</string>

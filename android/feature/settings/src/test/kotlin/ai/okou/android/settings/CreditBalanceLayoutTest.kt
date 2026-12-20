@@ -14,6 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -104,10 +107,42 @@ class CreditBalanceLayoutTest {
         compose.onNodeWithText("Alex Chen", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Sam Patel", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("No active usage pack credits").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Credit additions (1)").performScrollTo().performClick()
+        compose
+            .onNodeWithText("Credit additions (1)")
+            .performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+            .performClick()
+        compose
+            .onNodeWithText("Credit additions (1)")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
         compose.onNodeWithText("+800", substring = true).performScrollTo().assertIsDisplayed()
         // Expanded disclosure must not repeat a standalone "Credit additions" heading inside.
         compose.onNodeWithText("Credit additions").assertDoesNotExist()
+    }
+
+    @Test
+    fun memberBalancesWaitsOrShowsErrorInsteadOfFabricatingZerosWhenMemberCreditsUnconfirmed() {
+        val sample = sampleState(pausedAutoRecharge = false)
+        val unconfirmedPack = sample.usagePack.value!!.copy(memberCredits = null)
+        val unavailable = mutableStateOf(false)
+        renderContent {
+            MemberCreditBalancesPage(
+                workspace = "Acme",
+                state =
+                    sample.copy(
+                        usagePack = SettingsRead(unconfirmedPack, unavailable = unavailable.value),
+                    ),
+                waitingForWorkspace = false,
+                nowMillis = { fixedNow },
+            )
+        }
+
+        compose.onNodeWithText("Alex Chen", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("No active usage pack credits").assertDoesNotExist()
+
+        compose.runOnIdle { unavailable.value = true }
+        compose.onNodeWithText("Couldn’t load", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("No active usage pack credits").assertDoesNotExist()
     }
 
     @Test

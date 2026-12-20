@@ -55,6 +55,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -145,25 +146,30 @@ internal fun MemberCreditBalancesPage(
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val members = state.orgMembers.value
-    val pack = state.usagePack.value
+    val memberCredits = state.usagePack.value?.memberCredits
     val dark = LocalOkouDarkMode.current
     val currentTime = nowMillis()
 
     SettingsDetailStatus(stringResource(R.string.settings_credit_member_balances_scope, workspace))
 
     when {
-        state.orgMembers.initialFailure || state.usagePack.initialFailure -> SettingsReadError()
-        members == null || pack == null -> {
+        state.orgMembers.initialFailure ||
+            state.usagePack.initialFailure ||
+            (memberCredits == null && state.usagePack.unavailable) -> SettingsReadError()
+        members == null || memberCredits == null -> {
             val startedAt =
                 state.orgMembers.initialReadStartedAt ?: state.usagePack.initialReadStartedAt
             val showSkeleton =
-                rememberContentPresentationSkeleton(startedAt, preparing = waitingForWorkspace)
+                rememberContentPresentationSkeleton(
+                    startedAt,
+                    preparing = waitingForWorkspace || startedAt == null,
+                )
             repeat(2) { SettingsPlaceholder(visible = showSkeleton) }
         }
         else -> {
             val entries =
-                remember(members, pack.memberCredits) {
-                    mergeMemberCreditBalances(members, pack.memberCredits)
+                remember(members, memberCredits) {
+                    mergeMemberCreditBalances(members, memberCredits)
                 }
             var expandedMembers by remember { mutableStateOf(emptySet<String>()) }
             entries.forEach { entry ->
@@ -459,6 +465,11 @@ private fun MemberCreditBalanceCard(
                     label = "MemberCreditAdditionsChevron",
                 )
             val shape = RoundedCornerShape(12.dp)
+            val expansionState =
+                stringResource(
+                    if (expanded) R.string.settings_credit_additions_expanded
+                    else R.string.settings_credit_additions_collapsed,
+                )
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -471,6 +482,7 @@ private fun MemberCreditBalanceCard(
                             role = Role.Button,
                             onClick = onToggleExpanded,
                         )
+                        .semantics { stateDescription = expansionState }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

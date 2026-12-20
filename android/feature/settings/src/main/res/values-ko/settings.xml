@@ -102,6 +102,8 @@
     <string name="settings_credit_member_summary">구매 %1$s · 보너스 %2$s</string>
     <string name="settings_credit_member_empty">활성 사용량 팩 크레딧이 없습니다</string>
     <string name="settings_credit_member_additions_count">크레딧 추가 (%1$d)</string>
+    <string name="settings_credit_additions_expanded">펼쳐짐</string>
+    <string name="settings_credit_additions_collapsed">접힘</string>
     <string name="settings_credit_usage">크레딧 사용량</string>
     <string name="settings_credit_usage_scope">‘%1$s’의 크레딧 사용량</string>
     <string name="settings_refreshing_credit_usage">크레딧 사용량 새로고침 중</string>

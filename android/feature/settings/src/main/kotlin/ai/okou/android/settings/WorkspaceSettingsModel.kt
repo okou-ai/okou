@@ -167,7 +167,10 @@ data class WorkspaceSettingsState(
     val actionFailures: List<FeedbackReceipt<SettingsNotice>> = emptyList(),
 ) {
     val showMemberCreditBalances: Boolean
-        get() = showWorkspaceCredits && (orgMembers.value?.size ?: 0) > 1
+        get() =
+            showWorkspaceCredits &&
+                usagePack.value?.memberCredits != null &&
+                (orgMembers.value?.size ?: 0) > 1
 }
 
 data class WorkspaceSettingsRealtimeInvalidation(
@@ -699,7 +702,14 @@ class WorkspaceSettingsModel(
                             } else pack
                         },
                         { mutable.value.usagePack },
-                        onCachedFailure = ::reportCreditRefreshFailure,
+                        onCachedFailure = {
+                            if (
+                                visible != SettingsDestination.MemberCreditBalances ||
+                                    mutable.value.usagePack.value?.memberCredits != null
+                            ) {
+                                reportCreditRefreshFailure()
+                            }
+                        },
                         onAccessDenied = { usagePackRefreshRequested = false },
                     ) { data ->
                         mutable.update { current ->

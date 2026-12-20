@@ -151,7 +151,9 @@ fun WorkspaceSettingsProgress(
         when (destination) {
             SettingsDestination.ModelAccounts -> state.accounts.refreshing
             SettingsDestination.MemberCreditBalances ->
-                state.usagePack.refreshing || state.orgMembers.refreshing
+                state.orgMembers.value != null &&
+                    state.usagePack.value?.memberCredits != null &&
+                    (state.usagePack.refreshing || state.orgMembers.refreshing)
             else -> state.usagePack.refreshing || state.workspaceCredits.refreshing
         }
     key(model, destination) {
