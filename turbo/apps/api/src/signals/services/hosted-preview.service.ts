@@ -20,7 +20,8 @@ import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import {
   allocatePrivateArtifact$,
-  privateArtifactRecord$,
+  privateArtifactRecords$,
+  type PrivateArtifactRecord,
   resolvePrivateArtifactUrl$,
   privateArtifactsBucket,
 } from "./private-artifact-storage.service";
@@ -62,36 +63,55 @@ export function hostedPreviewArtifactIds(
   ];
 }
 
-export const resolveHostedPreviewCover$ = command(
+interface HostedPreviewCoverRequest {
+  readonly deploymentId: string;
+  readonly preview: HostedSitePreview | undefined;
+  readonly userId: string;
+  readonly orgId: string;
+  readonly mismatchMessage: string;
+}
+
+export const resolveHostedPreviewCovers$ = command(
   async (
     { set },
-    args: {
-      readonly deploymentId: string;
-      readonly preview: HostedSitePreview | undefined;
-      readonly userId: string;
-      readonly orgId: string;
-      readonly mismatchMessage: string;
-    },
+    requests: readonly HostedPreviewCoverRequest[],
     signal: AbortSignal,
   ) => {
-    if (!args.preview) {
-      return null;
-    }
-    for (const id of hostedPreviewArtifactIds(
-      args.deploymentId,
-      args.preview,
-    )) {
-      const cover = await set(privateArtifactRecord$, id, signal);
-      signal.throwIfAborted();
-      if (!cover?.isReady) {
-        continue;
+    const candidates = requests.map((request) => {
+      const ids = request.preview
+        ? hostedPreviewArtifactIds(request.deploymentId, request.preview)
+        : [];
+      return { request, ids };
+    });
+    const records = await set(
+      privateArtifactRecords$,
+      candidates.flatMap(({ ids }) => {
+        return ids;
+      }),
+      signal,
+    );
+    const covers = new Map<string, PrivateArtifactRecord>();
+    for (const { request, ids } of candidates) {
+      for (const id of ids) {
+        const cover = records.get(id);
+        if (!cover?.isReady) {
+          continue;
+        }
+        if (cover.userId !== request.userId || cover.orgId !== request.orgId) {
+          throw new Error(request.mismatchMessage);
+        }
+        covers.set(request.deploymentId, cover);
+        break;
       }
-      if (cover.userId !== args.userId || cover.orgId !== args.orgId) {
-        throw new Error(args.mismatchMessage);
-      }
-      return cover;
     }
-    return null;
+    return covers;
+  },
+);
+
+export const resolveHostedPreviewCover$ = command(
+  async ({ set }, args: HostedPreviewCoverRequest, signal: AbortSignal) => {
+    const covers = await set(resolveHostedPreviewCovers$, [args], signal);
+    return covers.get(args.deploymentId) ?? null;
   },
 );
 

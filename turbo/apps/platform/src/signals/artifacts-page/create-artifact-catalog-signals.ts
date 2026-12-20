@@ -75,7 +75,10 @@ export const catalogKinds: readonly ArtifactCatalogKind[] = [
 // Every page uses the same query and page size for its cursor session.
 const ARTIFACT_CATALOG_PAGE_SIZE = 60;
 const ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS = 300;
-const ARTIFACT_CARD_THUMBNAIL_WIDTH_PX = 640;
+const CATALOG_COVER_OPTIONS = {
+  thumbnailSize: { width: 640 },
+  showErrorToast: false,
+} as const;
 const FAVORITES_PREFETCH_MAX_AGE_MS = 15_000;
 
 export type ArtifactLibraryCollection = "all" | "favorites";
@@ -210,9 +213,10 @@ function catalogArtifact(
   artifact: ArtifactSummary,
 ): CatalogArtifact {
   const thumbnailPreview = artifact.thumbnail
-    ? createAttachmentPreviewSignals(artifact.thumbnail.url, {
-        thumbnailSize: { width: ARTIFACT_CARD_THUMBNAIL_WIDTH_PX },
-      })
+    ? createAttachmentPreviewSignals(
+        artifact.thumbnail.url,
+        CATALOG_COVER_OPTIONS,
+      )
     : null;
   return {
     ...artifact,
@@ -225,9 +229,8 @@ function catalogArtifact(
         const cover = (await get(page.favoriteCovers$)).get(artifact.id);
         return cover
           ? await get(
-              createAttachmentPreviewSignals(cover, {
-                thumbnailSize: { width: ARTIFACT_CARD_THUMBNAIL_WIDTH_PX },
-              }).thumbnailUrl$,
+              createAttachmentPreviewSignals(cover, CATALOG_COVER_OPTIONS)
+                .thumbnailUrl$,
             )
           : null;
       }
@@ -249,7 +252,7 @@ function catalogArtifact(
         const resolved = createAttachmentPreviewSignals(
           artifact.thumbnail.url,
           {
-            thumbnailSize: { width: ARTIFACT_CARD_THUMBNAIL_WIDTH_PX },
+            ...CATALOG_COVER_OPTIONS,
             resolvedToken: {
               token: preview.url,
               expiresAt: preview.expiresAt,
@@ -443,6 +446,9 @@ function artifactLibraryPageRequest(
     };
     if (favoritesEnabled && collection === "favorites") {
       const readFavorites = createFavoritesRead(createClient, query);
+      const refreshCovers = (signal: AbortSignal) => {
+        return readFavorites(signal, false);
+      };
       const requestedAt = monotonicNow();
       const result = await readFavorites(requestSignal, !options.prefetch);
       requestSignal.throwIfAborted();
@@ -466,7 +472,7 @@ function artifactLibraryPageRequest(
           const page =
             active.startedAt <= requestedAt
               ? result
-              : await runForTab(active, readFavorites);
+              : await runForTab(active, refreshCovers);
           return new Map(
             page.favorites.map((favorite) => {
               return [
