@@ -52,13 +52,17 @@ import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -150,6 +154,19 @@ internal class ArtifactSelectionQuoteUiTest {
         }
         compose.waitForIdle()
         return provider
+    }
+
+    private fun textLayoutOf(node: SemanticsNodeInteraction): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
+        return layouts.single()
+    }
+
+    private fun awaitSyntaxHighlight(text: String) {
+        val node = compose.onNodeWithText(text, substring = true)
+        await { textLayoutOf(node).layoutInput.text.spanStyles.isNotEmpty() }
     }
 
     private fun longClickMenu(
@@ -407,6 +424,7 @@ internal class ArtifactSelectionQuoteUiTest {
         }
 
         // 1. Source code preview
+        awaitSyntaxHighlight("latencyMs")
         assertQuoteWorks("latencyMs", forbiddenHeader = "Copy code")
 
         // 2. Formatted JSON preview
@@ -428,6 +446,7 @@ internal class ArtifactSelectionQuoteUiTest {
                 )
         }
         compose.waitForIdle()
+        awaitSyntaxHighlight("region")
         assertQuoteWorks("region", forbiddenHeader = "Copy code")
 
         // 3. CSV table preview
@@ -473,6 +492,95 @@ internal class ArtifactSelectionQuoteUiTest {
         compose.waitForIdle()
         compose.onNodeWithTag("artifact_text_truncation_notice").assertIsDisplayed()
         assertQuoteWorks("timeout", forbiddenHeader = "Showing the first")
+    }
+
+    @Test
+    fun codePreviewPreservesActiveSelectionAcrossStyleOnlyRehighlightAndAppliesAfterClear() {
+        val quoted = mutableListOf<ComposerFeedbackSelection>()
+        val source =
+            ComposerFeedbackSource.Artifact(
+                fileId = "file-rehighlight-1",
+                filenameSnapshot = "Main.kt",
+                artifactId = "art-rehighlight-1",
+            )
+        val target =
+            ArtifactQuoteTarget(source = source) { selection, _ ->
+                quoted += selection
+                true
+            }
+        val previewState =
+            mutableStateOf(
+                artifactPreview(
+                    id = "art-rehighlight-1",
+                    filename = "Main.kt",
+                    fileId = "file-rehighlight-1",
+                    content =
+                        ArtifactContent.Text(
+                            text = "val latencyMs = 42",
+                            structured =
+                                ArtifactStructuredText.Code(
+                                    language = "kt",
+                                    label = "Code",
+                                    displayText = "val latencyMs = 42",
+                                    copyText = "val latencyMs = 42",
+                                ),
+                        ),
+                ),
+            )
+        val provider = renderWithContextMenu {
+            ArtifactPreview(
+                source = ViewerMediaSource.Artifact(previewState.value, model = null),
+                position = rememberScrollState(),
+                wide = false,
+                sourceChat = null,
+                restoreSourceFocus = false,
+                onSourceFocusRestored = {},
+                onSource = {},
+                chrome = ViewerPageChrome(),
+                onBrowserLaunchFailure = null,
+                textSelectionModifier = rememberArtifactTextSelectionModifier(target) {},
+            )
+        }
+
+        val codeNode = compose.onNodeWithText("latencyMs", substring = true)
+
+        fun highlightedTokens(): List<String> {
+            val annotated = textLayoutOf(codeNode).layoutInput.text
+            return annotated.spanStyles.map { annotated.text.substring(it.start, it.end) }
+        }
+
+        await { highlightedTokens() == listOf("val", "42") }
+        val items = longClickMenu(provider, "latencyMs")
+        val quoteItem = items.first { it.key == ConversationTextContextMenuKeys.Quote }
+
+        // Trigger a style-only re-highlight on the same displayText while selection is active.
+        compose.runOnIdle {
+            previewState.value =
+                artifactPreview(
+                    id = "art-rehighlight-1",
+                    filename = "Main.kt",
+                    fileId = "file-rehighlight-1",
+                    content =
+                        ArtifactContent.Text(
+                            text = "val latencyMs = 42",
+                            structured =
+                                ArtifactStructuredText.Code(
+                                    language = "py",
+                                    label = "Code",
+                                    displayText = "val latencyMs = 42",
+                                    copyText = "val latencyMs = 42",
+                                ),
+                        ),
+                )
+        }
+        compose.waitForIdle()
+        assertNotNull(provider.dataProvider)
+        assertEquals(listOf("val", "42"), highlightedTokens())
+
+        invokeMenuItem(provider, quoteItem)
+        assertEquals(1, quoted.size)
+        assertEquals("latencyMs", quoted.single().quote)
+        await { highlightedTokens() == listOf("42") }
     }
 
     @Test

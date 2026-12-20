@@ -709,6 +709,9 @@ fun ArtifactTextPreviewBody(
                                 onCopyFeedback = onCopyFeedback,
                                 active = active,
                                 find = find,
+                                selectionActive = {
+                                    selectionState.selectedTexts.any { it.isNotEmpty() }
+                                },
                             )
                         }
                     }
