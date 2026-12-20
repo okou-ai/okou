@@ -17,7 +17,9 @@ export const irohRelayNodes = pgTable(
       check("iroh_relay_nodes_scope", sql`${t.scope} ~ ${scopePattern}`),
       check(
         "iroh_relay_nodes_hostname",
-        sql`length(${t.hostname}) <= 253 AND ${t.hostname} ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+relay[.]okou[.](site|ai)$'`,
+        sql`length(${t.hostname}) <= 253
+          AND ${t.hostname} ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'
+          AND ${t.hostname} !~ '(^|[.])(iroh[.](link|network)|n0[.](computer|network))$'`,
       ),
     ];
   },

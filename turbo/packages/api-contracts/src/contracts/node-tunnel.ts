@@ -61,7 +61,7 @@ export const nodeTunnelV3TargetSchema = object({
   nodeId: string(),
   endpointId: irohEndpointIdSchema,
   relayUrls: array(irohRelayUrlSchema),
-  /** Short-lived signed Ed25519 token (`okr1.`) for authenticating to `*.relay.okou.site`. */
+  /** Short-lived signed Ed25519 token (`okr1.`) for the selected relays. */
   relayToken: string().min(1).optional(),
   directAddrs: array(string().min(1)),
 });

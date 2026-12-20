@@ -127,7 +127,7 @@ describe("Sandbox tunnel grants", () => {
     );
     expect(badProof.body.error.code).toBe("INVALID_IROH_TRANSPORT");
 
-    // Untrusted relay is rejected with 400.
+    // Sandbox hints must be HTTPS origins.
     await accept(
       tunnel.offerSandbox({
         headers: runHeaders,
@@ -135,15 +135,18 @@ describe("Sandbox tunnel grants", () => {
           nodeId,
           targets: ["svc:agent"],
           irohTransport: signSandboxTransport(`sandbox:${runId}:${nodeId}`, [
-            "https://evil.example.com",
+            "https://relay.example.com/?token=unexpected",
           ]),
         },
       }),
       [400],
     );
 
-    // Valid sandbox irohTransport registers cleanly.
-    const validTransport = signSandboxTransport(`sandbox:${runId}:${nodeId}`);
+    // A stale custom origin cannot add a destination to the returned routes.
+    const validTransport = signSandboxTransport(`sandbox:${runId}:${nodeId}`, [
+      "https://wnam.relay.okou.site",
+      "https://old.relay.example.com",
+    ]);
     const contextOffer = await accept(
       tunnel.offerSandbox({
         headers: runHeaders,
