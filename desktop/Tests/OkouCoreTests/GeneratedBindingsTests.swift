@@ -51,10 +51,10 @@ final class GeneratedBindingsTests: XCTestCase {
       ApiRoutes.enabledFeatureSwitches.path, "/api/feature-switches/enabled")
     XCTAssertEqual(ApiRoutes.remoteDevicesDirectory.method, "GET")
     XCTAssertEqual(ApiRoutes.remoteDevicesDirectory.path, "/api/remote-devices/directory")
-    XCTAssertEqual(ApiRoutes.remoteDeviceSetAccess(deviceId: "dev 1").method, "PUT")
+    XCTAssertEqual(ApiRoutes.remoteDeviceSetServiceAccess(deviceId: "dev 1").method, "PUT")
     XCTAssertEqual(
-      ApiRoutes.remoteDeviceSetAccess(deviceId: "dev 1").path,
-      "/api/remote-devices/dev%201/access")
+      ApiRoutes.remoteDeviceSetServiceAccess(deviceId: "dev 1").path,
+      "/api/remote-devices/dev%201/service-access")
     XCTAssertEqual(ApiRoutes.personalModelProviderUpsert.method, "POST")
     XCTAssertEqual(ApiRoutes.personalModelProviderUpsert.path, "/api/me/model-providers")
   }

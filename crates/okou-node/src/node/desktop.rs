@@ -172,7 +172,7 @@ async fn clipboard_link(
     if let Some((rx, tx)) = records {
         return bridge(stream, rx, tx, tokio::io::join(output, input)).await;
     }
-    let (mut send, mut recv) = stream.into_split();
+    let (mut recv, mut send) = stream.into_inner();
     tokio::select! {
         result = tokio::io::copy(&mut recv, &mut input) => result.map(|_| ()),
         result = tokio::io::copy(&mut output, &mut send) => result.map(|_| ()),

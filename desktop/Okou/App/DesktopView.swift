@@ -241,16 +241,16 @@ struct DesktopView: View {
       footerBar
     }
   }
-  private func accessMenu(_ target: ServicePolicy.Service, title: String, label: String) -> some View {
-    Menu(label) {
-      if target == .mac { Text("Includes network access on this older Mac") }
-      ForEach(model.accessState?.serviceOptions ?? [], id: \.self) { option in
-        Button(option.title(currentlyOpen: model.accessPhase.isOpen)) { model.setAccess(.service(target, option)) }
+  private func accessMenu(_ access: RemoteDeviceAccessState) -> some View {
+    let label = access.accessLabel(at: model.accessNow)
+    return Menu(label) {
+      ForEach(access.serviceOptions, id: \.self) { option in
+        Button(option.title(currentlyOpen: model.accessPhase.isOpen)) { model.setAccess(option) }
       }
     }
     .monospacedDigit()
     .fixedSize()
-    .accessibilityLabel(title)
+    .accessibilityLabel("Agent access")
     .accessibilityValue(label)
     .disabled(model.accessUpdating)
   }
@@ -262,69 +262,6 @@ struct DesktopView: View {
     }
   }
 
-  private func remoteAccessCard(_ access: RemoteDeviceAccessState) -> some View {
-    let phase = access.phase(at: model.accessNow)
-    return VStack(alignment: .leading, spacing: 10) {
-      HStack(spacing: 8) {
-        Circle()
-          .fill(phase.isOpen ? Color.orange : Color.secondary)
-          .frame(width: 7, height: 7)
-        Group {
-          switch phase {
-          case .timed(_, _, let label):
-            Text("Access allowed · \(label)")
-          case .always:
-            Text("Access allowed · Always")
-          case .off:
-            Text("Access off")
-              .foregroundStyle(.secondary)
-          }
-        }
-        .font(.system(size: 12.5, weight: .semibold))
-        .monospacedDigit()
-        Spacer()
-        if phase.isOpen {
-          Button(RemoteDeviceAccessOption.off.shortLabel) {
-            model.setAccess(.device(.off))
-          }
-          .buttonStyle(.borderless)
-          .disabled(model.accessUpdating)
-        }
-      }
-      Divider()
-      HStack(spacing: 6) {
-        Text(phase.isOpen ? "Extend to" : "Allow for")
-          .font(.system(size: 12))
-          .foregroundStyle(.secondary)
-        Spacer()
-        ForEach(
-          [
-            RemoteDeviceAccessOption.hours1,
-            .hours2,
-            .hours24,
-            .always,
-          ], id: \.self
-        ) { option in
-          Button(option.shortLabel) {
-            model.setAccess(.device(option))
-          }
-          .buttonStyle(.bordered)
-          .controlSize(.small)
-          .tint(option == .always && phase == .always ? Color.accentColor : nil)
-          .disabled(model.accessUpdating)
-        }
-      }
-      accessError
-    }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 12)
-    .frame(maxWidth: 380)
-    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
-    .overlay {
-      RoundedRectangle(cornerRadius: 14).stroke(
-        Color(nsColor: .separatorColor), lineWidth: 1 / displayScale)
-    }
-  }
   private var footerBar: some View {
     HStack {
       if !model.online {
@@ -1211,15 +1148,9 @@ struct DesktopView: View {
         }
       }
       Section {
-        if let access = model.accessState {
-          if let target = access.accessTarget {
-            LabeledContent("Agent access") {
-              accessMenu(target, title: "Agent access", label: access.accessLabel(at: model.accessNow))
-            }
-            accessError
-          } else if access.services == nil {
-            remoteAccessCard(access)
-          }
+        if let access = model.accessState, !access.services.isEmpty {
+          LabeledContent("Agent access") { accessMenu(access) }
+          accessError
         }
         settingsPermissionRow(
           "Accessibility", granted: model.permissions["accessibility"].bool == true, screen: false)

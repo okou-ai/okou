@@ -1,13 +1,11 @@
 use std::collections::HashMap;
 use std::io;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
-use futures_util::StreamExt;
+use futures_util::{FutureExt, StreamExt};
 use iroh::Watcher;
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
@@ -141,46 +139,6 @@ impl Interactive {
     }
 }
 
-pub(super) struct ForwardStream {
-    inner: TunnelStream,
-    write_finished: bool,
-}
-
-impl AsyncRead for ForwardStream {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buffer: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        let before = buffer.filled().len();
-        ready!(Pin::new(&mut self.inner).poll_read(cx, buffer))?;
-        if buffer.filled().len() == before && !self.write_finished && self.inner.is_closed() {
-            return Poll::Ready(Err(io::ErrorKind::ConnectionReset.into()));
-        }
-        Poll::Ready(Ok(()))
-    }
-}
-
-impl AsyncWrite for ForwardStream {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        bytes: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.inner).poll_write(cx, bytes)
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        ready!(Pin::new(&mut self.inner).poll_shutdown(cx))?;
-        self.write_finished = true;
-        Poll::Ready(Ok(()))
-    }
-}
-
 /// Runs a session over native iroh QUIC streams.
 pub async fn run_iroh(
     conn: iroh::endpoint::Connection,
@@ -247,7 +205,7 @@ fn error(code: &str, message: &str) -> Control {
 // frames need a delivery barrier. Other streams end independently of the link.
 async fn reject_session(stream: &mut TunnelStream, code: &str, message: &str) -> String {
     let reason = reject(stream, code, message).await;
-    let _ = timeout(HANDSHAKE_TIMEOUT, stream.send_finished()).await;
+    let _ = timeout(HANDSHAKE_TIMEOUT, stream.writer().stopped()).await;
     reason
 }
 
@@ -270,7 +228,7 @@ async fn serve_session(
     else {
         return "handshake timed out".into();
     };
-    let mut control = IrohBiStream::new(send, recv);
+    let mut control = tokio::io::join(recv, send);
     let hello = tokio::time::timeout_at(deadline, read_json(&mut control)).await;
     let Ok(Ok(Control::Hello {
         versions,
@@ -382,8 +340,8 @@ async fn serve_session(
         if write_json(&mut control, &welcome).await.is_err() {
             return "link closed".into();
         }
-        let delivered = control.send_finished();
-        let (mut reader, mut writer) = tokio::io::split(control);
+        let delivered = control.writer().stopped();
+        let (mut reader, mut writer) = control.into_inner();
         let forwards = Arc::new(Mutex::new(ForwardActivity::default()));
 
         let mut tasks = JoinSet::new();
@@ -435,7 +393,7 @@ async fn serve_session(
                     },
                     incoming = connection.accept_bi(), if tasks.len() < MAX_STREAMS => {
                         let Ok((send, recv)) = incoming else { return "link closed".into() };
-                        let stream = IrohBiStream::new(send, recv);
+                        let stream = tokio::io::join(recv, send);
                         if let LinkKind::Sandbox(publication) = policy.link() {
                             let ctx_stream = ctx.clone();
                             tasks.spawn(publication.clone().serve(
@@ -546,11 +504,7 @@ async fn serve_stream(
                     ),
                 );
             write_json(&mut stream, &Control::Opened).await?;
-            let mut forward = ForwardStream {
-                inner: stream,
-                write_finished: false,
-            };
-            tokio::io::copy_bidirectional(&mut forward, &mut socket).await?;
+            tokio::io::copy_bidirectional(&mut stream, &mut socket).await?;
         }
         Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
             let clipboard = match &open.authorization {
@@ -585,7 +539,7 @@ async fn serve_stream(
             write_json(&mut stream, &Control::Opened).await?;
             let connection = interactive.connection;
             // A peer can cancel while the capture helper is waiting for permission.
-            let stopped = stream.send_finished();
+            let stopped = stream.writer().stopped();
             let capture = super::desktop::serve(stream, auth, connection, |sender| {
                 let id = match auth {
                     InteractiveAuth::Quic(id) => Some(id),
@@ -614,7 +568,7 @@ async fn serve_stream(
         Target::Service(scope) => {
             write_json(&mut stream, &Control::Opened).await?;
             let kind = policy.link().clone();
-            let peer = Box::pin(stream.send_finished());
+            let peer = Box::pin(stream.writer().stopped().map(drop));
             services::serve_tunnel(stream, ctx, scope, kind, policy.ticket_exp(), peer).await?;
         }
     }

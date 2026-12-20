@@ -70,10 +70,6 @@ public struct ChatRemoteDevices: Sendable {
   }
 
   private struct Directory: Decodable, Sendable { let devices: [ChatRemoteDevice] }
-  private struct Create: Encodable {
-    let id: UUID
-    let displayName: String
-  }
   private struct Rename: Encodable { let displayName: String }
   let client: APIClient
 
@@ -84,12 +80,6 @@ public struct ChatRemoteDevices: Sendable {
       "/api/remote-devices/directory", headers: ["X-Okou-Service-Access": "1"],
       as: Directory.self
     ).devices
-  }
-
-  public func create(id: UUID, displayName: String) async throws {
-    try await client.data(
-      "/api/remote-devices", method: "POST",
-      body: JSONEncoder().encode(Create(id: id, displayName: displayName)))
   }
 
   public func rename(deviceID: UUID, displayName: String) async throws {

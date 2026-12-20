@@ -359,7 +359,7 @@ final class DesktopModel: ObservableObject {
     didChange?()
     await host.refreshAccessState()
   }
-  func setAccess(_ option: HostRuntime.AccessChange) {
+  func setAccess(_ option: ServiceAccessOption) {
     guard !accessUpdating else { return }
     accessUpdating = true
     accessError = nil

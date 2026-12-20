@@ -287,7 +287,7 @@ async fn direct_iroh_quic_multi_stream_meta_fs_exec_and_revocation() {
         let body = json!({"argv":["sh","-c","head -c 2097152 /dev/zero; wc -c"]}).to_string();
         let req = format!("POST /v1/exec HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {ticket}\r\nConnection: Upgrade\r\nUpgrade: okou-exec/1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
         stream.write_all(req.as_bytes()).await.unwrap();
-        let (send,recv) = stream.into_split();
+        let (recv,send) = stream.into_inner();
         let mut reader = tokio::io::BufReader::new(recv);
         let mut line = String::new();
         reader.read_line(&mut line).await.unwrap();
@@ -381,13 +381,13 @@ async fn rejects_missing_or_mismatched_eid_and_wrong_endpoint_id() {
         ([3, 2], None),
     ] {
         use okou_node::node::frame::{read_json, write_json};
-        use okou_node::node::iroh::{TUNNEL_V3_ALPN, stream::IrohBiStream};
+        use okou_node::node::iroh::TUNNEL_V3_ALPN;
         let conn = client_ep
             .connect(server_ep.addr(), TUNNEL_V3_ALPN)
             .await
             .unwrap();
         let (send, recv) = conn.open_bi().await.unwrap();
-        let mut stream = IrohBiStream::new(send, recv);
+        let mut stream = tokio::io::join(recv, send);
         let ticket = signer.sign_node_ticket(
             "node-sec",
             Some(&server_id.endpoint_id_hex()),
@@ -977,7 +977,7 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
 #[tokio::test]
 async fn control_subscriber_follows_the_computer_home_relay_on_a_live_connection() {
     use okou_node::node::frame::{read_json, write_json};
-    use okou_node::node::iroh::{TUNNEL_V3_ALPN, stream::IrohBiStream};
+    use okou_node::node::iroh::TUNNEL_V3_ALPN;
 
     ensure_crypto_provider();
     let signer = TestSigner::new([66; 32], "relay-watch");
@@ -1012,7 +1012,7 @@ async fn control_subscriber_follows_the_computer_home_relay_on_a_live_connection
         }),
     );
     let (send, recv) = conn.open_bi().await.unwrap();
-    let mut stream = IrohBiStream::new(send, recv);
+    let mut stream = tokio::io::join(recv, send);
     write_json(
         &mut stream,
         &json!({
@@ -2385,8 +2385,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let refused = pending_tcp
         .finish_open()
         .await
-        .err()
-        .expect("closed TCP port must return refused");
+        .expect_err("closed TCP port must return refused");
     assert!(refused.contains("refused"), "{refused}");
 
     // 3. draining: keep one active stream open so the session stays in draining mode
@@ -2428,8 +2427,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
             thread_title: None,
         })
         .await
-        .err()
-        .expect("draining session must reject new streams");
+        .expect_err("draining session must reject new streams");
     assert!(draining.contains("draining"), "{draining}");
     drop(active_tcp);
     network.close();
