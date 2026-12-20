@@ -50,6 +50,7 @@ class CreditBalanceLayoutTest {
     private val fixedNow = Instant.parse("2026-12-20T00:00:00Z").toEpochMilliseconds()
 
     @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-420dpi")
     fun creditBalanceRendersTierBreakdownNeverExpiresOverdraftAndPausedAutoRecharge() {
         var openedMemberBalances = false
         var openedCreditUsage = false
@@ -296,8 +297,10 @@ class CreditBalanceLayoutTest {
 
         val label = bounds("Team plan")
         val value = bounds("2,000")
+        val supporting = bounds(description)
+        assertEquals(label.left, supporting.left)
         if (stacked) {
-            assertTrue(value.top >= bounds(description).bottom)
+            assertTrue(value.top >= supporting.bottom)
             assertEquals(label.left, value.left)
         } else {
             assertTrue(value.left >= label.right)

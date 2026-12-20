@@ -597,38 +597,41 @@ private fun CreditBreakdownRow(
         stacked = stacked,
         modifier = Modifier.semantics(mergeDescendants = true) {},
     ) { labelModifier, valueModifier, align ->
-        val dotSpacing = if (stacked) 8.dp else 10.dp
-        val indent = 10.dp + dotSpacing
-        Column(labelModifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = if (stacked) Alignment.CenterVertically else Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(dotSpacing),
-            ) {
-                Box(
-                    Modifier.padding(top = if (stacked) 0.dp else 5.dp)
-                        .size(10.dp)
-                        .background(dotColor, CircleShape),
-                )
-                Text(
-                    label,
-                    modifier = Modifier.weight(1f),
-                    style = typography.bodyMedium,
-                    color = colors.onSurface,
-                )
-            }
+        val supportingLine: @Composable (Modifier) -> Unit = { modifier ->
             if (supporting != null) {
                 Text(
                     supporting,
-                    modifier = Modifier.fillMaxWidth().padding(start = indent),
+                    modifier = modifier,
                     style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = colors.onSurfaceVariant,
                 )
             }
         }
+        Row(
+            labelModifier,
+            verticalAlignment = if (stacked) Alignment.CenterVertically else Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(if (stacked) 8.dp else 10.dp),
+        ) {
+            Box(
+                Modifier.padding(top = if (stacked) 0.dp else 5.dp)
+                    .size(10.dp)
+                    .background(dotColor, CircleShape),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    label,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = typography.bodyMedium,
+                    color = colors.onSurface,
+                )
+                if (!stacked) supportingLine(Modifier.fillMaxWidth())
+            }
+        }
+        val amountModifier = if (stacked) valueModifier.padding(start = 18.dp) else valueModifier
+        if (stacked) supportingLine(amountModifier)
         Text(
             value,
-            modifier = if (stacked) valueModifier.padding(start = indent) else valueModifier,
+            modifier = amountModifier,
             style = valueStyle,
             color = colors.onSurface,
             textAlign = align,
