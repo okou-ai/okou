@@ -341,7 +341,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
     }
 
     private fun returnAndAssertDraft(selection: TextRange, expectUnfocused: Boolean = false) {
-        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
         awaitDestination("Personal chat")
         compose.waitForIdle()
         if (expectUnfocused) input.assertIsNotFocused()
@@ -373,7 +373,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         val message = label(R.string.composer_first_send_rejected)
         awaitText(message)
         compose.onAllNodes(hasText(message)).assertCountEquals(1)
-        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
         val notice = compose.onNodeWithText(message).getUnclippedBoundsInRoot()
         val editor = compose.onNodeWithTag("chat_input_card").getUnclippedBoundsInRoot()
         assertTrue(notice.bottom <= editor.top)
@@ -384,7 +384,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
 
     private fun assertChecking() {
         assertNoSnackbar()
-        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
         awaitDestination("Personal chat")
         input.assertIsNotEnabled().assertTextContains(SUGGESTION_NOTE)
         send.assertIsNotEnabled()
@@ -445,7 +445,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         val size = Formatter.formatShortFileSize(compose.activity, content.size.toLong())
         val ready =
             label(
-                R.string.chat_attachment_type_size,
+                UiR.string.artifact_metadata,
                 label(R.string.chat_attachment_type_text),
                 size,
             )

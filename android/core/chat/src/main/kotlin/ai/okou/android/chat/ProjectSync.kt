@@ -14,9 +14,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
+const val ProjectNameLimit = 120
+
 typealias ConfirmedProject = ProjectArchiveProjectsItem
 
-internal fun ProjectRecord.asConfirmedProject(expectedId: String): ConfirmedProject {
+fun ProjectRecord.asConfirmedProject(expectedId: String): ConfirmedProject {
     if (id != expectedId || name.isBlank() || name.length > ProjectNameLimit)
         throw ApiFailure.IncompatibleResponse()
     // Validate the timestamp used to rank a receipt without a sort order.
@@ -24,7 +26,7 @@ internal fun ProjectRecord.asConfirmedProject(expectedId: String): ConfirmedProj
     return ConfirmedProject(id, name, createdAt, updatedAt, sortOrder, archived, lastArchivedAt)
 }
 
-internal fun ProjectEventsEventsItem.cursor() = ChatCursor(id, seqId)
+private fun ProjectEventsEventsItem.cursor() = ChatCursor(id, seqId)
 
 @Serializable
 data class ProjectCheckpoint(
@@ -46,7 +48,7 @@ data class ProjectCheckpoint(
         archive.projects.forEach {
             requireChatId(it.id)
             requireChatWire(projectIds.add(it.id))
-            requireChatWire(it.name.isNotBlank() && it.name.length <= 120)
+            requireChatWire(it.name.isNotBlank() && it.name.length <= ProjectNameLimit)
         }
         var previous = snapshotCursor.seqId
         val identities =
@@ -131,7 +133,7 @@ fun replayProjects(checkpoint: ProjectCheckpoint): List<ConfirmedProject> {
     return projects.values.inProjectOrder()
 }
 
-internal fun Iterable<ConfirmedProject>.inProjectOrder(): List<ConfirmedProject> {
+fun Iterable<ConfirmedProject>.inProjectOrder(): List<ConfirmedProject> {
     val list = toList()
     if (list.size <= 1) return list
     return list
@@ -151,10 +153,13 @@ internal fun Iterable<ConfirmedProject>.inProjectOrder(): List<ConfirmedProject>
 
 /** Independent Project snapshot/tail, with Web's cursor recovery and no event compaction. */
 class ProjectSync(
-    private val service: ChatListService,
+    private val service: ProjectMetadataReader,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    suspend fun synchronize(cached: ProjectCheckpoint?): MetadataSyncResult<ProjectCheckpoint> =
+    /** An unchanged checkpoint needs no disk transaction. */
+    data class Result(val checkpoint: ProjectCheckpoint, val changed: Boolean)
+
+    suspend fun synchronize(cached: ProjectCheckpoint?): Result =
         withContext(dispatcher) {
             // Project's zero sequence is a valid cached cursor, unlike chat's absent cursor.
             var state = cached ?: snapshot()
@@ -202,7 +207,7 @@ class ProjectSync(
             val appended = events
             val checkpoint =
                 if (appended != null) state.extendValidated(appended.toList()) else state
-            MetadataSyncResult(checkpoint, changed = replacement || appended != null)
+            Result(checkpoint, changed = replacement || appended != null)
         }
 
     private suspend fun snapshot(): ProjectCheckpoint {

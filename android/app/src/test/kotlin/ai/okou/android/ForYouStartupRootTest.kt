@@ -128,9 +128,9 @@ class ForYouStartupRootTest {
             "Viewport layout places failure artwork with a 2:3 vertical split",
             artBounds.top - topBarBounds.bottom < rootBounds.bottom - headingBounds.bottom,
         )
-        compose.onNodeWithText(app.getString(UiR.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(UiR.string.okou_retry)).assertDoesNotExist()
 
-        compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
+        compose.onNodeWithContentDescription(app.getString(UiR.string.okou_back)).performClick()
         entry.assertIsDisplayed().assertIsEnabled()
         app.feed.cardsFailureStatus = null
         entry.performClick()
@@ -146,7 +146,7 @@ class ForYouStartupRootTest {
         compose.waitUntilExactlyOneExists(hasText(FIRST_SUGGESTION_TITLE), 10_000)
         compose.onNodeWithContentDescription(app.getString(R.string.for_you_next)).performClick()
         compose.waitUntilExactlyOneExists(hasText(NEXT_SUGGESTION_TITLE), 10_000)
-        compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
+        compose.onNodeWithContentDescription(app.getString(UiR.string.okou_back)).performClick()
         entry.assertIsDisplayed().assertIsEnabled()
         app.feed.cardsFailureStatus = 400
         entry.performClick()

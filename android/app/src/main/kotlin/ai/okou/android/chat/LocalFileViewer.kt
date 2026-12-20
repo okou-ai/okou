@@ -603,7 +603,7 @@ internal fun LocalFileViewer(
                     resetKey = findPageKey,
                 ) { onFind ->
                     ImageViewerToolbar(
-                        backLabel = UiR.string.back,
+                        backLabel = UiR.string.okou_back,
                         onBack = handleBack,
                         wide = wide,
                         expanded = fullWindow,

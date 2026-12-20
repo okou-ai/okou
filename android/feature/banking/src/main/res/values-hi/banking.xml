@@ -25,5 +25,4 @@
     <string name="banking_revoke">रद्द करें</string>
     <string name="banking_revoke_title">बैंकिंग ऐक्सेस रद्द करें?</string>
     <string name="banking_revoke_body">इस कार्यक्षेत्र में चुने गए खातों का ऐक्सेस Okou के पास नहीं रहेगा। बैंक कनेक्शन बना रहेगा।</string>
-    <string name="banking_month">30 दिन</string>
 </resources>

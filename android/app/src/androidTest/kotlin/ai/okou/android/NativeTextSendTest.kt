@@ -156,7 +156,7 @@ class NativeTextSendTest {
             checkNotNull(device.findObject(send)).click()
             text("Native first message\n你好")
             assertEquals(0, fixture.inputs.size)
-            val back = By.pkg(app.packageName).desc(app.getString(UiR.string.back))
+            val back = By.pkg(app.packageName).desc(app.getString(UiR.string.okou_back))
             checkNotNull(device.wait(Until.findObject(back), 10_000)).click()
             device.awaitChatList(app)
             // Only the New chat action should carry that label before creation completes.

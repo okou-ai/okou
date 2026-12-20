@@ -73,7 +73,7 @@ export async function connectNative(
       runtimeId,
       signal,
       transport: {
-        request: (method, params, sessionId, options) => {
+        request: (method, params, sessionId, options, requestSignal) => {
           const late = async (value: unknown) => {
             if (isRecord(value) && typeof value.sessionId === "string") {
               await client.requestRaw(
@@ -84,7 +84,12 @@ export async function connectNative(
             }
           };
           if (options?.readOnly) {
-            return client.readRaw(method, params, sessionId, signal);
+            return client.readRaw(
+              method,
+              params,
+              sessionId,
+              requestSignal ? AbortSignal.any([signal, requestSignal]) : signal,
+            );
           }
           return client.requestRaw(
             method,

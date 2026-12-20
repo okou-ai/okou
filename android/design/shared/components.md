@@ -11,6 +11,19 @@ or override is recorded here or in
   (touch targets may extend beyond the visible shape). Use one ripple for a
   row-owned control. Inline text links use native text-link interaction without
   a ripple.
+- **Input mode:** Follow [Android touch mode](https://developer.android.com/develop/ui/views/touch-and-input/input-events#TouchMode).
+  Tapping an action gives press feedback without giving it navigation focus.
+  Keyboard and D-pad navigation show a visible focus indicator. Switching to
+  touch removes navigation outlines and transient keyboard candidate highlights.
+  Preserve selection, search matches, pointer hover, editor focus and independent
+  accessibility focus.
+- **Returning to a control:** Restore the reading position in either mode.
+  References to restoring button or row focus throughout this specification
+  apply to keyboard and D-pad navigation. In touch mode leave the original and
+  fallback actions unfocused, including after refresh or window recreation.
+  If the user drags the list while results load or refresh, keep their new
+  reading position when the data arrives.
+  An overlay still handles Back and an editor can still receive input focus.
 - **Disabled row content:** In shared settings rows, switch rows, and adaptive
   single-choice rows, disabled titles, supporting text, values, icons, and
   selection marks use `38%` `OnSurface` while preserving the row surface and

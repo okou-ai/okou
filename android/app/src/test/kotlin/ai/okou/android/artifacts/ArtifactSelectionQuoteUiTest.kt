@@ -840,7 +840,7 @@ internal class ArtifactSelectionQuoteUiTest {
                     visit = rootVisit,
                     wide = false,
                     onBack = {},
-                    backLabel = ai.okou.android.core.ui.R.string.back,
+                    backLabel = ai.okou.android.core.ui.R.string.okou_back,
                     page = page,
                     saveLauncher = saveLauncher,
                     quoteHandler = stubHandler,

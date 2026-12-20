@@ -124,7 +124,7 @@ fun ConversationTextAction(
             .then(modifier)
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(shape)
-            .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true, outlineInset = 3.dp)
+            .updateFocusOutline(shape, colors.onSurface, outlineInset = 3.dp)
             .clickable(
                 enabled = enabled,
                 role = role,

@@ -25,5 +25,4 @@
     <string name="banking_revoke">Widerrufen</string>
     <string name="banking_revoke_title">Bankzugriff widerrufen?</string>
     <string name="banking_revoke_body">Okou verliert in diesem Workspace den Zugriff auf die ausgewählten Konten. Die Bankverbindung bleibt bestehen.</string>
-    <string name="banking_month">30 Tage</string>
 </resources>

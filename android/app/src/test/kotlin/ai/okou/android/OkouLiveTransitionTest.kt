@@ -264,7 +264,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         renderNav {
             Column(Modifier.fillMaxSize()) {
                 ImageViewerToolbar(
-                    backLabel = UiR.string.back,
+                    backLabel = UiR.string.okou_back,
                     onBack = {},
                     wide = false,
                     expanded = false,
@@ -886,7 +886,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             visit,
                             false,
                             {},
-                            UiR.string.back,
+                            UiR.string.okou_back,
                             page,
                             saveLauncher,
                             threads = emptyList(),

@@ -141,6 +141,7 @@ export interface CdpTransport {
     params: Readonly<Record<string, unknown>>,
     sessionId?: string,
     options?: { readonly readOnly: true },
+    signal?: AbortSignal,
   ) => Promise<unknown>;
   readonly onEvent: (listener: (event: CdpEvent) => void) => () => void;
 }
@@ -403,10 +404,18 @@ export class OkouBrowserClient {
     sessionId?: string,
     kind: BrowserBridgeError["kind"] = "unavailable",
     options?: { readonly readOnly: true },
+    signal?: AbortSignal,
   ): Promise<unknown> {
     try {
-      return await this.transport.request(method, params, sessionId, options);
+      return await this.transport.request(
+        method,
+        params,
+        sessionId,
+        options,
+        signal,
+      );
     } catch (error) {
+      signal?.throwIfAborted();
       this.current();
       const code =
         error instanceof Error && "code" in error ? error.code : undefined;
@@ -869,7 +878,9 @@ export class OkouBrowserClient {
   async call<M extends keyof Operations>(
     method: M,
     args: Operations[M]["args"],
+    signal?: AbortSignal,
   ): Promise<Observation<Operations[M]["result"]>> {
+    signal?.throwIfAborted();
     this.current();
     if (!this.workerSession)
       throw this.failure("unavailable", "worker-unobserved");
@@ -887,7 +898,9 @@ export class OkouBrowserClient {
       )
         ? { readOnly: true }
         : undefined,
+      signal,
     );
+    signal?.throwIfAborted();
     this.current();
     const result = record(response);
     if (result.exceptionDetails)

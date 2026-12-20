@@ -48,8 +48,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
@@ -365,7 +365,7 @@ class ConversationRouteTest {
         waitOnIdle {
             h.readSessionFor(CHAT_IN_PROJECT)?.readState?.value == HistoryReadState.Failed
         }
-        text(str(UiR.string.retry)).assertDoesNotExist()
+        text(str(UiR.string.okou_retry)).assertDoesNotExist()
         text("Native history", substring = true).assertExists()
         assertEquals(5, fixture.readRequests.get())
         fixture.historyMarkRead = successfulRead
@@ -376,7 +376,7 @@ class ConversationRouteTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun returningFromAnArtifactRestoresItsFocusAfterANewReply() {
+    fun touchReturnFromAnArtifactConsumesTheRequestAfterANewReply() {
         val artifact = "/artifacts/aaaaaaaaaa.md"
         val replies =
             listOf(
@@ -418,7 +418,8 @@ class ConversationRouteTest {
         waitOne(hasText("The rollout is now scheduled."), 5_000)
         waitOne(card, 5_000)
         onIdle { restoreKey.value = source.second }
-        compose.onNode(card).assertIsFocused()
+        compose.onNode(card).assertIsDisplayed().assertIsNotFocused()
+        onIdle { assertTrue(restoreKey.value == null) }
     }
 
     @Test
@@ -627,7 +628,7 @@ class ConversationRouteTest {
                 }
         }
         openThread(model, CHAT_IN_PROJECT)
-        val retryLabel = str(UiR.string.retry)
+        val retryLabel = str(UiR.string.okou_retry)
         val skeleton = desc(R.string.history_loading)
         waitHistoryPhase(model, HistoryPhase.Failed, 5_000)
         withManualClock {
@@ -710,7 +711,7 @@ class ConversationRouteTest {
         )
         jump.performClick()
         text("The first reply").assertIsDisplayed()
-        conversation.assertIsFocused()
+        conversation.assertIsNotFocused()
         tag("conversation_reading_fade").assertDoesNotExist()
         awaitReadAcknowledgment(model, readCount + 1)
         jump.assertDoesNotExist()

@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { test, before, after, afterEach } = require("node:test");
 const { createRequire } = require("node:module");
 const childProcess = require("node:child_process");
+const timers = require("node:timers/promises");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -394,6 +395,54 @@ test("a superseded merge group cannot republish a PR preview after building", as
   assert.deepEqual(mutations, []);
 });
 
+function failUploads(t, failures) {
+  t.mock.method(timers, "setTimeout", async () => {});
+  const calls = { builds: 0, uploads: 0 };
+  const warnings = [];
+  t.mock.method(console, "warn", (message) => warnings.push(message));
+  t.after(() => assert.doesNotMatch(warnings.join("\n"), /secret-value/));
+  t.mock.method(childProcess, "spawnSync", (_command, args) => {
+    if (args.includes("env:validate")) {
+      validateEnvironment(args);
+    } else if (args.includes("build:worker")) {
+      calls.builds++;
+    } else {
+      assert.ok(args.includes("deploy"));
+      if (++calls.uploads <= failures)
+        return { status: 1, stderr: "secret-value" };
+    }
+    return { status: 0 };
+  });
+  return calls;
+}
+
+test("preview fails after three retries without repeating setup or emitting outputs", async (t) => {
+  const { mutations, outputFile } = deploymentFixture(t);
+  const calls = failUploads(t, 4);
+  await assert.rejects(main("deploy"), /Deploy API Worker preview failed/);
+  assert.deepEqual(calls, { builds: 1, uploads: 4 });
+  assert.equal(mutations.length, 1);
+  assert.equal(fs.existsSync(outputFile), false);
+});
+
+test("a superseded PR cannot retry a failed Worker upload", async (t) => {
+  deploymentFixture(t);
+  const calls = failUploads(t, 1);
+  server.use(
+    http.get(prUrl, () =>
+      HttpResponse.json({
+        state: "open",
+        head: {
+          sha: (calls.uploads ? "2" : "1").repeat(40),
+          repo: { full_name: "example/repository" },
+        },
+      }),
+    ),
+  );
+  await assert.rejects(main("deploy"), /Superseded PR revision/);
+  assert.deepEqual(calls, { builds: 1, uploads: 1 });
+});
+
 test("a Worker cannot publish with a different PR's API callback origin", async (t) => {
   const { envFile, mutations } = deploymentFixture(t);
   fs.writeFileSync(
@@ -423,6 +472,9 @@ test("native deployment binds preconfigured exports without requiring an Axiom d
       assert.equal(fs.statSync(generatedPath).mode & 0o777, 0o600);
       const config = JSON.parse(fs.readFileSync(generatedPath, "utf8"));
       assert.equal(config.placement, undefined);
+      assert.ok(
+        config.compatibility_flags.includes("global_fetch_strictly_public"),
+      );
       for (const kind of ["logs", "traces"]) {
         assert.equal(config.observability[kind].head_sampling_rate, 1);
         assert.deepEqual(config.observability[kind].destinations, [
@@ -523,56 +575,117 @@ test("Worker deployment binds certificate federation while preserving the shared
   assert.equal(fs.readFileSync(envFile, "utf8"), sharedEnvironment);
 });
 
+function productionFixture(t, existing = false) {
+  const provider =
+    "projects/123456789/locations/global/workloadIdentityPools/api-production/providers/x509";
+  const certificateChain = JSON.stringify(["bGVhZg==", "cm9vdA=="]);
+  const { envFile, outputFile, hyperdrive, mutations } = deploymentFixture(
+    t,
+    {
+      JOB_REF: undefined,
+      GH_TOKEN: undefined,
+      GITHUB_REPOSITORY: undefined,
+      EXPECTED_PR_HEAD_SHA: undefined,
+      CF_API_LOGS_DESTINATION: "okou-api-prod-logs",
+      CF_API_TRACES_DESTINATION: "okou-api-prod-traces",
+      GCP_MTLS_CERTIFICATE_ID: "d".repeat(32),
+      GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
+      GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
+    },
+    true,
+    existing,
+  );
+  const releaseRuntime = {
+    ENV: "production",
+    GIT_COMMIT_SHA: "4".repeat(40),
+    CLERK_PUBLISHABLE_KEY: "pk_live_test",
+    CLERK_SECRET_KEY: "sk_live_test",
+    APP_URL: "https://app.okou.ai",
+    OKOU_API_BACKEND_URL: "https://api.okou.ai",
+    DATABASE_URL:
+      "postgresql://production:password@ep-production-pooler.example.neon.tech/neondb",
+    AXIOM_DATASET_SUFFIX: "prod",
+    GCP_LLM_PROJECT_ID: "test-project",
+    GCP_FCM_SERVICE_ACCOUNT_EMAIL:
+      "fcm-production@test-project.iam.gserviceaccount.com",
+    GCP_LLM_WORKLOAD_IDENTITY_PROVIDER:
+      "projects/123456789/locations/global/workloadIdentityPools/vercel-production/providers/oidc",
+  };
+  const sharedEnvironment = `${Object.entries(releaseRuntime)
+    .map(([key, value]) => `${key}=${value}\n`)
+    .join(
+      "",
+    )}API_VALIDATED_ENV={"DATABASE_URL":"${releaseRuntime.DATABASE_URL}"}\n`;
+  fs.writeFileSync(envFile, sharedEnvironment);
+  const workerRuntime = {
+    ...releaseRuntime,
+    DATABASE_URL:
+      "postgresql://production:password@ep-production.example.neon.tech/neondb?sslmode=verify-full",
+    GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: provider,
+    GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
+  };
+  return {
+    envFile,
+    outputFile,
+    hyperdrive,
+    mutations,
+    releaseRuntime,
+    sharedEnvironment,
+    workerRuntime,
+  };
+}
+
+const versionsUrl = `${cfBase}/workers/scripts/okou-api-production/versions`;
+
+test("production succeeds on the third retry with a single build and Hyperdrive mutation", async (t) => {
+  const { mutations, outputFile, releaseRuntime } = productionFixture(t);
+  server.use(
+    http.get(versionsUrl, () =>
+      HttpResponse.json({ success: true, result: { items: [] } }),
+    ),
+  );
+  const calls = failUploads(t, 3);
+  await main("deploy-production");
+  assert.deepEqual(calls, { builds: 1, uploads: 4 });
+  assert.equal(mutations.length, 1);
+  assert.ok(
+    fs
+      .readFileSync(outputFile, "utf8")
+      .includes(`source-sha=${releaseRuntime.GIT_COMMIT_SHA}`),
+  );
+});
+
+test("a failed upload that created the production tag cannot duplicate rollback history", async (t) => {
+  const { releaseRuntime, outputFile } = productionFixture(t);
+  server.use(
+    http.get(versionsUrl, () =>
+      HttpResponse.json({
+        success: true,
+        result: {
+          items: [
+            { annotations: { "workers/tag": releaseRuntime.GIT_COMMIT_SHA } },
+          ],
+        },
+      }),
+    ),
+  );
+  const calls = failUploads(t, 1);
+  await assert.rejects(main("deploy-production"), /release tag already exists/);
+  assert.deepEqual(calls, { builds: 1, uploads: 1 });
+  assert.equal(fs.existsSync(outputFile), false);
+});
+
 for (const existing of [false, true]) {
   test(`production deployment publishes the released API with ${existing ? "a paginated existing" : "a new"} database binding and its own Google identity`, async (t) => {
-    const provider =
-      "projects/123456789/locations/global/workloadIdentityPools/api-production/providers/x509";
-    const certificateChain = JSON.stringify(["bGVhZg==", "cm9vdA=="]);
-    const { envFile, outputFile, hyperdrive, mutations } = deploymentFixture(
-      t,
-      {
-        JOB_REF: undefined,
-        GH_TOKEN: undefined,
-        GITHUB_REPOSITORY: undefined,
-        EXPECTED_PR_HEAD_SHA: undefined,
-        CF_API_LOGS_DESTINATION: "okou-api-prod-logs",
-        CF_API_TRACES_DESTINATION: "okou-api-prod-traces",
-        GCP_MTLS_CERTIFICATE_ID: "d".repeat(32),
-        GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
-        GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: provider,
-      },
-      true,
-      existing,
-    );
-    const releaseRuntime = {
-      ENV: "production",
-      GIT_COMMIT_SHA: "4".repeat(40),
-      CLERK_PUBLISHABLE_KEY: "pk_live_test",
-      CLERK_SECRET_KEY: "sk_live_test",
-      APP_URL: "https://app.okou.ai",
-      OKOU_API_BACKEND_URL: "https://api.okou.ai",
-      DATABASE_URL:
-        "postgresql://production:password@ep-production-pooler.example.neon.tech/neondb",
-      AXIOM_DATASET_SUFFIX: "prod",
-      GCP_LLM_PROJECT_ID: "test-project",
-      GCP_FCM_SERVICE_ACCOUNT_EMAIL:
-        "fcm-production@test-project.iam.gserviceaccount.com",
-      GCP_LLM_WORKLOAD_IDENTITY_PROVIDER:
-        "projects/123456789/locations/global/workloadIdentityPools/vercel-production/providers/oidc",
-    };
-    const sharedEnvironment = `${Object.entries(releaseRuntime)
-      .map(([key, value]) => `${key}=${value}\n`)
-      .join(
-        "",
-      )}API_VALIDATED_ENV={"DATABASE_URL":"${releaseRuntime.DATABASE_URL}"}\n`;
-    fs.writeFileSync(envFile, sharedEnvironment);
-    const workerRuntime = {
-      ...releaseRuntime,
-      DATABASE_URL:
-        "postgresql://production:password@ep-production.example.neon.tech/neondb?sslmode=verify-full",
-      GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: provider,
-      GCP_MTLS_CERTIFICATE_CHAIN: certificateChain,
-    };
+    const {
+      envFile,
+      outputFile,
+      hyperdrive,
+      mutations,
+      releaseRuntime,
+      sharedEnvironment,
+      workerRuntime,
+    } = productionFixture(t, existing);
     const commands = [];
     let generatedPath;
     let secretsPath;
@@ -591,6 +704,9 @@ for (const existing of [false, true]) {
         );
         assert.equal(config.name, "okou-api-production");
         assert.deepEqual(config.placement, { region: "aws:us-west-2" });
+        assert.ok(
+          config.compatibility_flags.includes("global_fetch_strictly_public"),
+        );
         assert.equal(config.workers_dev, true);
         assert.deepEqual(config.routes, []);
         assert.deepEqual(config.triggers.crons, []);

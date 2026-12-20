@@ -30,6 +30,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
@@ -85,6 +86,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -136,11 +138,12 @@ internal fun ChatDraftAttachments(
     LaunchedEffect(dismissToken) {
         if (dismissToken > 0) openFileKey = null
     }
+    val inputMode = LocalInputModeManager.current
     val panelFocus = remember { FocusRequester() }
     val fallbackFocus =
         if (resumed && restoreImage != null && attachments.none { it.key == restoreImage })
             Modifier.focusRequester(panelFocus).focusable().onGloballyPositioned {
-                if (panelFocus.requestFocus()) onImageFocusRestored()
+                if (panelFocus.restoreFocusIfKeyboard(inputMode)) onImageFocusRestored()
             }
         else Modifier
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -387,7 +390,7 @@ private fun ChatDraftAttachmentCard(
             .border(1.dp, colors.outlineVariant, shape)
             .testTag("chat-draft-attachment")
     val failed = stringResource(R.string.chat_attachment_failed)
-    val retry = stringResource(UiR.string.retry)
+    val retry = stringResource(UiR.string.okou_retry)
     val retryStatus = attachmentRetryStatus(failed, retry)
     val reselect = stringResource(R.string.chat_attachment_reselect)
     val oversized = stringResource(R.string.chat_attachment_too_large)
@@ -412,6 +415,7 @@ private fun ChatDraftAttachmentCard(
         }
     val summaryColor = if (attachment.failure == null) colors.onSurfaceVariant else colors.error
     val removeLabel = stringResource(R.string.chat_attachment_remove, attachment.filename)
+    val inputMode = LocalInputModeManager.current
     val actionShape = RoundedCornerShape(8.dp)
     val primaryAction =
         Modifier.clickable(
@@ -435,7 +439,7 @@ private fun ChatDraftAttachmentCard(
         val imageFocus =
             if (restoreFocus)
                 Modifier.focusRequester(focus).onGloballyPositioned {
-                    if (focus.requestFocus()) onFocusRestored()
+                    if (focus.restoreFocusIfKeyboard(inputMode)) onFocusRestored()
                 }
             else Modifier
         Box(card) {
@@ -564,7 +568,7 @@ private fun ChatDraftAttachmentCard(
         val cardFocus =
             if (restoreFocus)
                 Modifier.focusRequester(focus).onGloballyPositioned {
-                    if (focus.requestFocus()) onFocusRestored()
+                    if (focus.restoreFocusIfKeyboard(inputMode)) onFocusRestored()
                 }
             else Modifier
         Box(card) {
@@ -604,7 +608,7 @@ private fun ChatDraftAttachmentCard(
                                 )
                             if (!frameReady)
                                 Icon(
-                                    painterResource(MediaR.drawable.ic_videocam),
+                                    painterResource(MediaR.drawable.okou_ic_videocam),
                                     null,
                                     Modifier.size(20.dp),
                                     tint = colors.onSurfaceVariant,
@@ -689,7 +693,7 @@ internal fun attachmentSummary(type: String, size: Long?, filename: String = "")
     return if (size == null) label
     else
         stringResource(
-            R.string.chat_attachment_type_size,
+            UiR.string.artifact_metadata,
             label,
             Formatter.formatShortFileSize(LocalContext.current, size),
         )
@@ -697,7 +701,7 @@ internal fun attachmentSummary(type: String, size: Long?, filename: String = "")
 
 internal fun attachmentIcon(type: String, filename: String = "") =
     when {
-        type.isAttachmentVideo -> MediaR.drawable.ic_videocam
+        type.isAttachmentVideo -> MediaR.drawable.okou_ic_videocam
         type.isAttachmentAudio -> UiR.drawable.okou_ic_audio_file
         type.isAttachmentImage -> UiR.drawable.okou_ic_image
         type.isAttachmentPdf -> UiR.drawable.okou_ic_description

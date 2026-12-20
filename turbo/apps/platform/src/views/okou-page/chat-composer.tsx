@@ -191,8 +191,10 @@ import {
   templatePageQuery,
 } from "./template-category-filter.tsx";
 import { matchesTemplateQuery } from "./template-search.ts";
-import { TemplateCoverImage } from "./website-motion-preview.tsx";
-import { bindAmbientClip$ } from "../../signals/okou-page/website-motion-preview.ts";
+import {
+  TemplateCoverImage,
+  useAmbientClipEvents,
+} from "./website-motion-preview.tsx";
 import { ComposerRail } from "./composer-rail.tsx";
 import {
   TEMPLATE_CARD,
@@ -1881,7 +1883,7 @@ function PresentationRail({
   const presentationSelection =
     usePresentationTemplatePreviewSelection(signals);
   const setMode = useSet(signals.create.setMode$);
-  const bindClip = useSet(bindAmbientClip$);
+  const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
         // Importing answers no search, so a search sets it aside.
@@ -1948,6 +1950,7 @@ function PresentationRail({
               key={item.slug}
               title={item.title}
               page={page}
+              previewEvents={showcase && !previewOpen ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
               }
@@ -1964,7 +1967,7 @@ function PresentationRail({
               <TemplateCoverImage
                 coverUrl={presentationTemplateCoverImage(item)}
                 previewVideoUrl={previewOpen ? undefined : showcase?.clip}
-                hoverVideoRef={bindClip}
+                ambient
               />
               {showcase && all && (
                 <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[rgb(0_0_0/0.55)] px-1.5 py-0.5 text-xs text-[#ffffff]">

@@ -5,7 +5,6 @@
     <string name="connector_connected">Connected</string>
     <string name="connector_filter">Filter connectors</string>
     <string name="connector_connected_only">Connected only</string>
-    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">Any category</string>
     <string name="connector_clear_category">Clear category filter</string>
     <string name="connector_recommended">Recommended</string>
@@ -76,7 +75,6 @@
     <string name="connector_account_unavailable">This account is no longer available.</string>
     <string name="connector_unavailable">Authorization is unavailable for this account.</string>
     <string name="connector_no_method">This service has no account setup action here.</string>
-    <string name="connector_authorization">%1$s · %2$s</string>
     <string name="connector_authorize_browser">Choose an account and review access on the provider’s page.</string>
     <string name="connector_authorize_no_auth">This service can be enabled without signing in to a provider.</string>
     <string name="connector_google_warning">Google may ask you to review an app security notice before you continue.</string>
@@ -88,12 +86,10 @@
     <string name="connector_verify_pending">The outcome is still unconfirmed.</string>
     <string name="connector_verify_network">The outcome is still unconfirmed. Check your connection.</string>
     <string name="connector_authorization_unconfirmed">Authorization is unconfirmed. Check the service’s accounts before trying again.</string>
-    <string name="connector_submitting">Submitting…</string>
     <string name="connector_waiting_authorization">Waiting for authorization…</string>
     <string name="connector_change_failed">Couldn’t complete this action. Check the account and try again.</string>
     <string name="connector_device_code">Enter this code on the provider’s page</string>
     <string name="connector_external_code">Authorization code</string>
-    <string name="connector_checking_code">Checking…</string>
     <string name="connector_external_code_too_long">Maximum code length is %1$d.</string>
     <string name="connector_external_code_failed">Code verification failed.</string>
     <string name="connector_external_instructions">Complete authorization on the provider’s page, then enter its code here.</string>
@@ -143,12 +139,9 @@
     <string name="connector_empty_custom">No custom connectors yet</string>
     <string name="connector_needs_setup">Setup incomplete</string>
     <string name="connector_setup_unavailable">Setup unavailable</string>
-    <string name="connector_reconnect">Reconnect</string>
     <string name="connector_custom_kind_http" translatable="false">HTTP</string>
     <string name="connector_custom_kind_mcp" translatable="false">MCP</string>
-    <string name="connector_custom_target_summary" translatable="false">%1$s · %2$s</string>
     <string name="connector_custom_target_more" translatable="false">%1$s (+%2$d)</string>
-    <string name="connector_custom_access_private">Only me</string>
     <string name="connector_custom_access_viewer">Workspace · Can view</string>
     <string name="connector_custom_access_editor">Workspace · Can edit</string>
     <string name="connector_basic_auth_toggle">Encode username and password</string>
@@ -156,19 +149,16 @@
     <string name="connector_basic_auth_username">Username</string>
     <string name="connector_basic_auth_username_colon_error">Username can’t contain a colon (:).</string>
     <string name="connector_custom_share">Share</string>
-    <string name="connector_custom_delete">Delete</string>
-    <string name="connector_custom_deleting">Deleting…</string>
     <string name="connector_custom_share_title">Share %1$s</string>
     <string name="connector_custom_share_help">Share the connector settings. Everyone connects their own account.</string>
-    <string name="connector_custom_share_who_can_access">Who can access</string>
-    <string name="connector_custom_share_private_description">Only you can view or connect accounts</string>
-    <string name="connector_custom_share_viewer_description">View settings and connect an account</string>
-    <string name="connector_custom_share_editor_description">Also edit the connector settings</string>
+    <string name="connector_custom_share_private_description">Only you can view or connect accounts.</string>
+    <string name="connector_custom_share_viewer_description">View settings and connect an account.</string>
+    <string name="connector_custom_share_editor_description">Also edit the connector settings.</string>
     <string name="connector_custom_share_revoke">Other members will lose access. Their workflows may stop working.</string>
     <string name="connector_custom_share_failed">Couldn’t save access. Try again.</string>
     <string name="connector_custom_unavailable">This custom connector is no longer available.</string>
     <string name="connector_custom_delete_title">Delete %1$s?</string>
-    <string name="connector_custom_delete_copy">Deleting this connector immediately removes access and the secrets saved by all workspace members. This cannot be undone.</string>
+    <string name="connector_custom_delete_copy">Deleting this connector immediately removes access and the secrets saved by all workspace members. This can’t be undone.</string>
     <string name="connector_custom_delete_failed">Couldn’t delete this custom connector. Try again.</string>
     <string name="connector_custom_type_http" translatable="false">HTTP API</string>
     <string name="connector_custom_type_mcp" translatable="false">MCP · Streamable HTTP</string>
@@ -180,11 +170,8 @@
     <string name="connector_custom_oauth_pkce" translatable="false">PKCE</string>
     <string name="connector_custom_oauth_pkce_s256" translatable="false">S256</string>
     <string name="connector_custom_new">New</string>
-    <string name="connector_custom_new_content_description">New custom connector</string>
     <string name="connector_custom_create_title">New custom connector</string>
     <string name="connector_custom_edit_title">Edit custom connector</string>
-    <string name="connector_custom_create">Create</string>
-    <string name="connector_custom_creating">Creating…</string>
     <string name="connector_custom_discard_create_detail">Your new custom connector draft on this device will be discarded.</string>
     <string name="connector_custom_type">Connector type</string>
     <string name="connector_custom_display_name">Display name</string>
@@ -254,7 +241,6 @@
     <string name="connector_custom_oauth_disconnect_confirm">Save and disconnect</string>
     <string name="connector_custom_create_failed">Couldn’t create this custom connector. Your draft is kept.</string>
     <string name="connector_custom_edit_forbidden">You don’t have permission to edit this custom connector.</string>
-    <string name="connector_custom_field_required">This field is required.</string>
     <string name="connector_custom_field_too_long" tools:ignore="PluralsCandidate">Must be %1$d characters or fewer.</string>
     <string name="connector_custom_oauth_scopes_too_many" tools:ignore="PluralsCandidate">Enter %1$d scopes or fewer.</string>
     <string name="connector_custom_injection_secret_missing">Include {{secret}} in at least one header or query parameter.</string>

@@ -15,6 +15,7 @@ import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberImageViewerExpanded
@@ -489,8 +490,8 @@ private fun SqliteTableDetailContent(
     val restoreFindFocus = find.pendingRestoreTriggerFocus && !find.isOpen
     LaunchedWhenInteractive(restoreFindFocus, find.canFind) {
         if (restoreFindFocus) {
-            val restored = if (find.canFind) findFocus.requestFocus() else backFocus.requestFocus()
-            if (restored) find.consumeRestoreTriggerFocus()
+            val target = if (find.canFind) findFocus else backFocus
+            if (target.restoreFocusIfKeyboard(input)) find.consumeRestoreTriggerFocus()
         }
     }
 

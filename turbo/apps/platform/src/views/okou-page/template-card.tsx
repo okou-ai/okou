@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { DOMAttributes, ReactNode } from "react";
 import { Button, Skeleton } from "@okouai/ui";
 import { cn } from "@okouai/ui/lib/utils";
 import {
@@ -75,6 +75,11 @@ export function TemplateCardFace({
   );
 }
 
+export type TemplatePreviewEvents = Pick<
+  DOMAttributes<HTMLButtonElement>,
+  "onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur"
+>;
+
 /** A template card whose whole surface starts the template. */
 export function TemplateCard({
   title,
@@ -85,6 +90,7 @@ export function TemplateCard({
   ratio,
   children,
   opensDialog = false,
+  previewEvents,
   onSelect,
 }: {
   readonly title: string;
@@ -97,6 +103,7 @@ export function TemplateCard({
   readonly children: ReactNode;
   /** The card opens a dialog, such as its template's preview, instead of acting at once. */
   readonly opensDialog?: boolean;
+  readonly previewEvents?: TemplatePreviewEvents | undefined;
   readonly onSelect: () => void;
 }) {
   return (
@@ -109,6 +116,7 @@ export function TemplateCard({
       aria-haspopup={opensDialog ? "dialog" : undefined}
       className={TEMPLATE_CARD}
       onClick={onSelect}
+      {...previewEvents}
     >
       <TemplateCardFace title={title} caption={caption} ratio={ratio}>
         {children}

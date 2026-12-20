@@ -810,13 +810,8 @@ function createIdleWait(context: SyncCommands) {
       signal.throwIfAborted();
       const execution = get(execution$);
       if (execution) {
-        const stopped = createDeferredPromise<void>(signal);
-        await Promise.race([
-          Promise.allSettled([execution.operation]),
-          stopped.promise,
-        ]);
+        await Promise.allSettled([execution.operation]);
         signal.throwIfAborted();
-        stopped.resolve();
       }
       if (get(policy$).execution.kind === "closed") {
         throw cancelled();

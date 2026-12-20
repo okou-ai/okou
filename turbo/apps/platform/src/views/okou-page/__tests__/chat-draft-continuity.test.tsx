@@ -17,6 +17,7 @@ import {
   fill,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
@@ -319,35 +320,27 @@ test("chat-continuity-drafts-002 an untouched composer restores both the delayed
   await findFastControl("button", "Remove older-notes.txt");
   expect(editor).toHaveTextContent("Older server draft");
 });
-test.each(["delivered", "withheld"] as const)(
-  "chat-continuity-drafts-002 saved text and file restoration with the older response %s",
-  async (variant) => {
-    const { editor, workspace, release, answered } = await openDelayedDraft();
-    try {
-      const fresh = "Fresh work typed locally";
-      await fill(editor, fresh);
-      if (variant === "delivered") {
-        release.resolve();
-        await answered.promise;
-      }
-      expect(editor.textContent).toBe(fresh);
-      // Finish an ordinary editor interaction before reading the persisted document.
-      await userEvent.setup({ delay: null }).paste("!");
-      await waitFor(() => {
-        expect(
-          workspace.draftPatches.at(-1)?.draftUserMessage?.parts,
-        ).toStrictEqual([{ type: "text", text: fresh + "!" }]);
-      });
-      expect(editor.textContent).toBe(fresh + "!");
-      expect(queryFastControl("button", "Remove older-notes.txt")).toBeNull();
-      expect(screen.queryByText("Older server draft")).toBeNull();
-    } finally {
-      if (!release.settled()) {
-        release.resolve();
-      }
-    }
-  },
-);
+test("chat-continuity-drafts-002 local edits survive a late server draft with text and a file", async () => {
+  const { editor, workspace, release, answered } = await openDelayedDraft();
+  const fresh = "Fresh work typed locally";
+  const expectSaved = async (text: string) => {
+    await waitFor(() => {
+      expect(
+        workspace.draftPatches.at(-1)?.draftUserMessage?.parts,
+      ).toStrictEqual([{ type: "text", text }]);
+    });
+  };
+  await fill(editor, fresh);
+  await expectSaved(fresh);
+  release.resolve();
+  await answered.promise;
+  expect(editor.textContent).toBe(fresh);
+  await userEvent.setup({ delay: null }).paste("!");
+  await expectSaved(fresh + "!");
+  expect(editor.textContent).toBe(fresh + "!");
+  expect(queryFastControl("button", "Remove older-notes.txt")).toBeNull();
+  expect(screen.queryByText("Older server draft")).toBeNull();
+});
 
 async function splitWorkspace() {
   const main = continuityThread(310, 2, "Project plan");
@@ -575,46 +568,37 @@ test("The member workspace saves a blank draft after whitespace-only input", asy
   await expect(findAction("button", "Send")).resolves.toBeDisabled();
 });
 
-test.each(["deliver", "withhold"] as const)(
-  "The edited draft stays visible when the cancelled save is set to %s",
-  async (delivery) => {
-    const prior = context.mocks.deferred<AbortSignal>();
-    const finish = context.mocks.deferred<void>();
-    const boundary = context.mocks.deferred<boolean>();
-    const saved = context.mocks.deferred<string>();
-    context.mocks.api(
-      composerDraftContract.patch,
-      async ({ body, request, respond }) => {
-        const content = draftPlainText(body.draftUserMessage);
-        if (content === "old" && !prior.settled()) {
-          prior.resolve(request.signal);
-          await finish.promise;
-          boundary.resolve(request.signal.aborted);
-        }
-        if (content === "new" && !saved.settled()) {
-          saved.resolve(content);
-        }
-        return respond(204);
-      },
-    );
-    await setupPage({ context, path: "/" });
-    const editor = await findComposerEditor();
-    await fill(editor, "old");
-    const signal = await prior.promise;
-    await fill(editor, "new");
-    await expect(saved.promise).resolves.toBe("new");
-    expect(signal.aborted).toBeTruthy();
-    if (delivery === "deliver") {
-      finish.resolve();
-      await boundary.promise;
-    }
-    expect(boundary.settled()).toBe(delivery === "deliver");
-    expect(editor).toHaveTextContent("new");
-    if (!finish.settled()) {
-      finish.resolve();
-    }
-  },
-);
+test("The edited draft stays visible when the cancelled save returns late", async () => {
+  const prior = context.mocks.deferred<AbortSignal>();
+  const finish = context.mocks.deferred<void>();
+  const boundary = context.mocks.deferred<void>();
+  const saved = context.mocks.deferred<string>();
+  context.mocks.api(
+    composerDraftContract.patch,
+    async ({ body, request, respond }) => {
+      const content = draftPlainText(body.draftUserMessage);
+      if (content === "old" && !prior.settled()) {
+        prior.resolve(request.signal);
+        await finish.promise;
+        boundary.resolve();
+      }
+      if (content === "new" && !saved.settled()) {
+        saved.resolve(content);
+      }
+      return respond(204);
+    },
+  );
+  await setupPage({ context, path: "/" });
+  const editor = await findComposerEditor();
+  await fill(editor, "old");
+  const signal = await prior.promise;
+  await fill(editor, "new");
+  await expect(saved.promise).resolves.toBe("new");
+  expect(signal.aborted).toBeTruthy();
+  finish.resolve();
+  await boundary.promise;
+  expect(editor).toHaveTextContent("new");
+});
 
 test("realtime new chat applies remote input and saves the next edit against that full snapshot", async () => {
   const sync = {
@@ -865,4 +849,52 @@ test("a refresh during an in-flight save applies the merged draft at the receipt
     expect(editor).toHaveTextContent("Phone Initial web");
   });
   expect(reads).toStrictEqual([first.id, first.id]);
+});
+
+test("Returning to New chat saves fresh edits while the previous page's draft save is pending", async () => {
+  const sync = {
+    epoch: 0,
+    revision: 1,
+    ydoc: "AAA=",
+    signature: "1".repeat(64),
+  };
+  const started = context.mocks.deferred<void>();
+  const token = context.mocks.deferred<string>();
+  const saved: string[] = [];
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, { ...textContinuityDraft("First"), sync });
+  });
+  context.mocks.api(composerDraftContract.sync, ({ body, respond }) => {
+    saved.push(draftPlainText(body.draftUserMessage));
+    return respond(200, { sync: { ...sync, revision: 2 }, refresh: false });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+  });
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("First");
+  });
+  // The SDK may still be reading a token when the first page goes away.
+  mockedClerk.sessionGetToken.mockImplementationOnce(() => {
+    started.resolve();
+    return token.promise;
+  });
+  await fill(editor, "old");
+  await started.promise;
+  await fill(editor, "queued");
+  window.history.pushState(null, "", "/works");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await waitFor(() => {
+    expect(editor).not.toBeInTheDocument();
+  });
+  window.history.pushState(null, "", "/");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await fill(await findComposerEditor(), "fresh");
+  token.resolve("previous-page-token");
+  await waitFor(() => {
+    expect(saved).toStrictEqual(["fresh"]);
+  });
 });

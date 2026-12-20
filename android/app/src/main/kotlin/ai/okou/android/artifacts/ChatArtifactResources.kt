@@ -104,7 +104,7 @@ internal fun ChatArtifactLinkPreview(
             wide = wide,
             saveLauncher = saveLauncher,
             onBack = onClose,
-            backLabel = UiR.string.back,
+            backLabel = UiR.string.okou_back,
             threads = threads,
             onSource = onSource,
             scopeTitle = resolvedScopeTitle,
@@ -335,7 +335,7 @@ private fun UnavailableResources(
         WorkspaceDetailTopBar(
             title = stringResource(R.string.chat_resources),
             onBack = back,
-            backLabel = stringResource(UiR.string.back),
+            backLabel = stringResource(UiR.string.okou_back),
             horizontalInset = resourcesToolbarInset(wide),
             backModifier = Modifier.focusRequester(backFocus),
         )
@@ -558,7 +558,7 @@ private fun ChatResourcesList(
         WorkspaceDetailTopBar(
             title = stringResource(R.string.chat_resources),
             onBack = back,
-            backLabel = stringResource(UiR.string.back),
+            backLabel = stringResource(UiR.string.okou_back),
             horizontalInset = resourcesToolbarInset(wide),
             backModifier = Modifier.focusRequester(backFocus),
         )

@@ -184,7 +184,7 @@ fun WorkspaceSearchInput(
 @Composable
 fun WorkspaceSearchBackButton(
     onBack: () -> Unit,
-    label: String = stringResource(R.string.back),
+    label: String = stringResource(R.string.okou_back),
 ) {
     IconButton(
         onClick = onBack,

@@ -511,7 +511,7 @@ fun MediaPlaybackControlBar(
                     enabled = active && !controller.preparing,
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_play_arrow),
+                        painterResource(R.drawable.okou_ic_play_arrow),
                         stringResource(R.string.artifact_play),
                     )
                 }
@@ -522,7 +522,8 @@ fun MediaPlaybackControlBar(
                     player = player,
                     painter = {
                         painterResource(
-                            if (showPlay) R.drawable.ic_play_arrow else R.drawable.ic_pause,
+                            if (showPlay) R.drawable.okou_ic_play_arrow
+                            else R.drawable.okou_ic_pause,
                         )
                     },
                     contentDescription = {
@@ -660,7 +661,7 @@ fun MediaPlaybackControlBar(
         ) {
             Icon(
                 painterResource(
-                    if (showMuted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
+                    if (showMuted) R.drawable.okou_ic_volume_off else R.drawable.okou_ic_volume_up,
                 ),
                 contentDescription = muteDescription,
             )
@@ -747,7 +748,7 @@ fun VideoPlayBadge(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painterResource(R.drawable.ic_play_arrow),
+            painterResource(R.drawable.okou_ic_play_arrow),
             contentDescription = null,
             modifier = Modifier.size(iconSize),
             tint = colors.onSecondaryContainer,

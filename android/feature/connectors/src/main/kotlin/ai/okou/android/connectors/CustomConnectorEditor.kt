@@ -247,13 +247,11 @@ internal fun CustomConnectorEditorScreen(
 
     val idleConfirmLabel =
         stringResource(
-            if (session.isCreate) R.string.connector_custom_create
-            else UiR.string.instructions_save,
+            if (session.isCreate) UiR.string.okou_action_create else UiR.string.instructions_save,
         )
     val pendingConfirmLabel =
         stringResource(
-            if (session.isCreate) R.string.connector_custom_creating
-            else UiR.string.settings_saving,
+            if (session.isCreate) UiR.string.okou_action_creating else UiR.string.settings_saving,
         )
 
     Column(
@@ -307,7 +305,7 @@ internal fun CustomConnectorEditorScreen(
                         onPick = launchIconPicker,
                         onRemove = model::removeCustomEditorIcon,
                     )
-                    val requiredError = stringResource(R.string.connector_custom_field_required)
+                    val requiredError = stringResource(UiR.string.okou_field_required)
                     val displayNameTooLong =
                         stringResource(
                             R.string.connector_custom_field_too_long,
@@ -818,7 +816,7 @@ private fun CustomConnectorManualAuthSection(
     }
     val headerLabel = stringResource(R.string.connector_custom_injection_header)
     val queryLabel = stringResource(R.string.connector_custom_injection_query)
-    val requiredError = stringResource(R.string.connector_custom_field_required)
+    val requiredError = stringResource(UiR.string.okou_field_required)
     val nameTooLong =
         stringResource(
             R.string.connector_custom_field_too_long,
@@ -1041,7 +1039,7 @@ private fun CustomConnectorOAuthSection(
     val pkceNoneLabel = stringResource(R.string.connector_custom_oauth_pkce_none)
     val expandedLabel = stringResource(R.string.connector_permissions_expanded)
     val collapsedLabel = stringResource(R.string.connector_permissions_collapsed)
-    val requiredError = stringResource(R.string.connector_custom_field_required)
+    val requiredError = stringResource(UiR.string.okou_field_required)
     val urlTooLong =
         stringResource(R.string.connector_custom_field_too_long, CUSTOM_CONNECTOR_OAUTH_URL_LIMIT)
     val clientIdTooLong =

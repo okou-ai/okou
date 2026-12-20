@@ -5,7 +5,6 @@
     <string name="connector_connected">कनेक्ट किए गए</string>
     <string name="connector_filter">कनेक्टर फ़िल्टर करें</string>
     <string name="connector_connected_only">केवल कनेक्ट किए गए</string>
-    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">सभी श्रेणियाँ</string>
     <string name="connector_clear_category">श्रेणी फ़िल्टर हटाएँ</string>
     <string name="connector_recommended">सुझाए गए</string>
@@ -76,7 +75,6 @@
     <string name="connector_account_unavailable">यह खाता अब उपलब्ध नहीं है।</string>
     <string name="connector_unavailable">इस खाते को अनुमति नहीं दी जा सकती।</string>
     <string name="connector_no_method">इस सेवा का खाता यहाँ सेट अप नहीं किया जा सकता।</string>
-    <string name="connector_authorization">%1$s · %2$s</string>
     <string name="connector_authorize_browser">सेवा प्रदाता के पेज पर खाता चुनें और ऐक्सेस की समीक्षा करें।</string>
     <string name="connector_authorize_no_auth">इस सेवा को चालू करने के लिए प्रदाता के साथ साइन इन करने की ज़रूरत नहीं है।</string>
     <string name="connector_google_warning">आगे बढ़ने से पहले Google आपको ऐप से जुड़ी सुरक्षा सूचना देखने के लिए कह सकता है।</string>
@@ -88,12 +86,10 @@
     <string name="connector_verify_pending">नतीजे की पुष्टि अभी नहीं हुई है।</string>
     <string name="connector_verify_network">नतीजे की पुष्टि अभी नहीं हुई है। अपना कनेक्शन जाँचें।</string>
     <string name="connector_authorization_unconfirmed">अनुमति की पुष्टि नहीं हुई है। दोबारा कोशिश करने से पहले सेवा के खाते जाँचें।</string>
-    <string name="connector_submitting">सबमिट किया जा रहा है…</string>
     <string name="connector_waiting_authorization">अनुमति का इंतज़ार है…</string>
     <string name="connector_change_failed">यह कार्रवाई पूरी नहीं हो सकी। खाता जाँचें और फिर कोशिश करें।</string>
     <string name="connector_device_code">यह कोड सेवा प्रदाता के पेज पर डालें</string>
     <string name="connector_external_code">अनुमति का कोड</string>
-    <string name="connector_checking_code">जाँच हो रही है…</string>
     <string name="connector_external_code_too_long">कोड की अधिकतम लंबाई %1$d है।</string>
     <string name="connector_external_code_failed">कोड की पुष्टि नहीं हो सकी।</string>
     <string name="connector_external_instructions">सेवा प्रदाता के पेज पर अनुमति दें, फिर उसका कोड यहाँ डालें।</string>
@@ -143,8 +139,6 @@
     <string name="connector_empty_custom">अभी कोई कस्टम कनेक्टर नहीं है</string>
     <string name="connector_needs_setup">सेटअप अधूरा है</string>
     <string name="connector_setup_unavailable">सेटअप उपलब्ध नहीं है</string>
-    <string name="connector_reconnect">फिर से कनेक्ट करें</string>
-    <string name="connector_custom_access_private">सिर्फ़ मैं</string>
     <string name="connector_custom_access_viewer">वर्कस्पेस · देख सकते हैं</string>
     <string name="connector_custom_access_editor">वर्कस्पेस · संपादित कर सकते हैं</string>
     <string name="connector_basic_auth_toggle">उपयोगकर्ता नाम और पासवर्ड एन्कोड करें</string>
@@ -152,14 +146,11 @@
     <string name="connector_basic_auth_username">उपयोगकर्ता नाम</string>
     <string name="connector_basic_auth_username_colon_error">उपयोगकर्ता नाम में कोलन (:) नहीं हो सकता।</string>
     <string name="connector_custom_share">साझा करें</string>
-    <string name="connector_custom_delete">हटाएं</string>
-    <string name="connector_custom_deleting">हटाया जा रहा है…</string>
     <string name="connector_custom_share_title">%1$s साझा करें</string>
     <string name="connector_custom_share_help">केवल सेटिंग साझा होती हैं। हर सदस्य अपना खाता जोड़ता है।</string>
-    <string name="connector_custom_share_who_can_access">किसे ऐक्सेस है</string>
-    <string name="connector_custom_share_private_description">केवल आप सेटिंग देख सकते हैं या खाता जोड़ सकते हैं</string>
-    <string name="connector_custom_share_viewer_description">सेटिंग देखें और खाता जोड़ें</string>
-    <string name="connector_custom_share_editor_description">कनेक्टर की सेटिंग भी बदलें</string>
+    <string name="connector_custom_share_private_description">केवल आप सेटिंग देख सकते हैं या खाता जोड़ सकते हैं।</string>
+    <string name="connector_custom_share_viewer_description">सेटिंग देखें और खाता जोड़ें।</string>
+    <string name="connector_custom_share_editor_description">कनेक्टर की सेटिंग भी बदलें।</string>
     <string name="connector_custom_share_revoke">अन्य सदस्य ऐक्सेस खो देंगे। उनके वर्कफ़्लो रुक सकते हैं।</string>
     <string name="connector_custom_share_failed">ऐक्सेस सेव नहीं हुआ। फिर कोशिश करें।</string>
     <string name="connector_custom_unavailable">यह कस्टम कनेक्टर अब उपलब्ध नहीं है।</string>
@@ -167,11 +158,8 @@
     <string name="connector_custom_delete_copy">इस कनेक्टर को हटाने पर एक्सेस तुरंत समाप्त हो जाएगा और वर्कस्पेस के सभी सदस्यों के सहेजे गए सीक्रेट मिट जाएँगे। इसे वापस नहीं लिया जा सकता।</string>
     <string name="connector_custom_delete_failed">यह कस्टम कनेक्टर हटाया नहीं जा सका। फिर कोशिश करें।</string>
     <string name="connector_custom_new">नया</string>
-    <string name="connector_custom_new_content_description">नया कस्टम कनेक्टर</string>
     <string name="connector_custom_create_title">नया कस्टम कनेक्टर</string>
     <string name="connector_custom_edit_title">कस्टम कनेक्टर संपादित करें</string>
-    <string name="connector_custom_create">बनाएं</string>
-    <string name="connector_custom_creating">बनाया जा रहा है…</string>
     <string name="connector_custom_discard_create_detail">इस डिवाइस पर आपके नए कस्टम कनेक्टर का ड्राफ़्ट हटा दिया जाएगा।</string>
     <string name="connector_custom_type">कनेक्टर प्रकार</string>
     <string name="connector_custom_display_name">प्रदर्शन नाम</string>
@@ -241,7 +229,6 @@
     <string name="connector_custom_oauth_disconnect_confirm">सहेजें और डिस्कनेक्ट करें</string>
     <string name="connector_custom_create_failed">यह कस्टम कनेक्टर नहीं बनाया जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
     <string name="connector_custom_edit_forbidden">आपको इस कस्टम कनेक्टर को संपादित करने की अनुमति नहीं है।</string>
-    <string name="connector_custom_field_required">यह फ़ील्ड आवश्यक है।</string>
     <string name="connector_custom_field_too_long">अधिकतम %1$d वर्ण होने चाहिए।</string>
     <string name="connector_custom_oauth_scopes_too_many">अधिकतम %1$d स्कोप दर्ज करें।</string>
     <string name="connector_custom_injection_secret_missing">कम से कम एक हेडर या क्वेरी पैरामीटर में {{secret}} शामिल करें।</string>

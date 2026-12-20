@@ -101,7 +101,7 @@ class ArtifactPresentationAndAvatarTest {
             assertEquals(ArtifactKind.Avatar, info.item.kind)
             assertTrue(info.item.kind.isVideoKind)
             assertEquals(MediaR.string.artifact_avatar, info.item.kind.label())
-            assertEquals(MediaR.drawable.ic_videocam, info.item.kind.icon())
+            assertEquals(MediaR.drawable.okou_ic_videocam, info.item.kind.icon())
             assertEquals(posterUrl, info.item.thumbnail)
             assertEquals(posterUrl, info.thumbnailUrl)
             assertEquals(updatedAt, info.item.updatedAt)
@@ -238,7 +238,7 @@ class ArtifactPresentationAndAvatarTest {
                             wide = false,
                             saveLauncher = saveLauncher,
                             onBack = {},
-                            backLabel = UiR.string.back,
+                            backLabel = UiR.string.okou_back,
                         )
                     }
                 }
@@ -271,7 +271,7 @@ class ArtifactPresentationAndAvatarTest {
     fun sequencePresentationBrowserReturnSuppressesPagingEntryFocusAfterRestore() =
         withSlidesFixture(nonTouchMode = true, includeImage = true) { env ->
             val restoration = StateRestorationTester(compose)
-            restoration.setContent { SlidesSequenceHost(env, backLabel = UiR.string.back) }
+            restoration.setContent { SlidesSequenceHost(env, backLabel = UiR.string.okou_back) }
 
             val moreActions = waitForMoreActions()
             compose.onNodeWithContentDescription(env.slides.title).assertIsFocused()
@@ -366,7 +366,7 @@ class ArtifactPresentationAndAvatarTest {
             val page = ArtifactPageState(selectedId = slidesId)
             try {
                 compose.setContent {
-                    SlidesSequenceHost(model, visit, page, backLabel = UiR.string.back)
+                    SlidesSequenceHost(model, visit, page, backLabel = UiR.string.okou_back)
                 }
 
                 waitForNode(hasText("Source unavailable"))

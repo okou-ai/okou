@@ -17,6 +17,7 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import android.graphics.BitmapFactory
@@ -43,7 +44,6 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -61,6 +61,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -406,6 +407,7 @@ fun ImageViewerToolbar(
     onOpenWith: (() -> Unit)? = null,
     onFind: (() -> Unit)? = null,
 ) {
+    val inputMode = LocalInputModeManager.current
     val actionsFocus = remember { FocusRequester() }
     val hasActions =
         onFind != null ||
@@ -418,7 +420,7 @@ fun ImageViewerToolbar(
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
     LaunchedWhenInteractive(restoreSourceFocus, hasActions) {
-        if (restoreSourceFocus && hasActions && actionsFocus.requestFocus()) {
+        if (restoreSourceFocus && hasActions && actionsFocus.restoreFocusIfKeyboard(inputMode)) {
             onSourceFocusRestored()
         }
     }
@@ -526,14 +528,13 @@ fun ImageViewerToolbar(
                     add(
                         WorkspaceMenuItem(
                             stringResource(R.string.artifact_view_source),
-                            R.drawable.ic_arrow_forward,
+                            R.drawable.okou_ic_arrow_forward,
                             onClick = onSource,
                         ),
                     )
             }
             ViewerOverflowMenu(
                 if (imageActions) R.string.artifact_image_actions else UiR.string.chat_more_actions,
-                modifier = Modifier.focusProperties { canFocus = true },
                 overflowActions = overflowActions,
                 focus = actionsFocus,
                 previewItems = previewItems,
@@ -575,7 +576,7 @@ fun ViewerOverflowMenu(
             modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         ) {
             Icon(
-                painterResource(R.drawable.ic_more_vert),
+                painterResource(R.drawable.okou_ic_more_vert),
                 stringResource(label),
                 Modifier.size(24.dp),
             )

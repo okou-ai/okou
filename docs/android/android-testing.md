@@ -145,7 +145,7 @@ and report clearly which checks ran locally and which were deferred to CI.
 When a local Android SDK is installed in a memory-constrained sandbox
 (~4 GiB RAM, no swap), scope iterative verification to the affected surface:
 formatting (`spotlessCheck` / `spotlessApply`), relevant script or policy
-tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:api-artifacts:test --tests ...`, `:core:api-banking:test --tests ...`, `:core:api-browser:test --tests ...`, `:core:api-common:test --tests ...`, `:core:api-connectors:test --tests ...`, `:core:api-mail:test --tests ...`, `:core:api-push:test --tests ...`, `:core:api-remote-devices:test --tests ...`, `:core:api-settings:test --tests ...`, `:core:api-workflows:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:realtime:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:banking:testDebugUnitTest --tests ...`, `:feature:browser:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:mail:testDebugUnitTest --tests ...`, `:feature:remote-devices:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:updates:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
+tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:api-artifacts:test --tests ...`, `:core:api-banking:test --tests ...`, `:core:api-browser:test --tests ...`, `:core:api-common:test --tests ...`, `:core:api-connectors:test --tests ...`, `:core:api-mail:test --tests ...`, `:core:api-push:test --tests ...`, `:core:api-remote-devices:test --tests ...`, `:core:api-settings:test --tests ...`, `:core:api-workflows:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:chat:test --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:media:testDebugUnitTest --tests ...`, `:core:network:test --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:realtime:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:artifacts:testDebugUnitTest --tests ...`, `:feature:banking:testDebugUnitTest --tests ...`, `:feature:browser:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:mail:testDebugUnitTest --tests ...`, `:feature:remote-devices:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, `:feature:updates:testDebugUnitTest --tests ...`, `:feature:workflows:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
 `:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
 daemon heap adapts to available host/cgroup memory and warm runs reuse the local
 Gradle daemon instead of paying a cold JVM/classpath startup on every command.
@@ -159,7 +159,8 @@ complete main and unit-test source sets (`:core:api` for `:core:api:test`,
 `:core:api-mail` for `:core:api-mail:test`,
 `:core:api-push` for `:core:api-push:test`, `:core:api-remote-devices` for `:core:api-remote-devices:test`,
 `:core:api-settings` for `:core:api-settings:test`, `:core:api-workflows` for `:core:api-workflows:test`,
-`:core:auth` for `:core:auth:testDebugUnitTest`, `:core:markdown` for
+`:core:auth` for `:core:auth:testDebugUnitTest`, `:core:chat` for `:core:chat:test`,
+`:core:markdown` for
 `:core:markdown:testDebugUnitTest`, `:core:media` for `:core:media:testDebugUnitTest`,
 `:core:network` for `:core:network:test`, `:core:push` for `:core:push:testDebugUnitTest`, `:core:realtime` for `:core:realtime:testDebugUnitTest`, `:core:ui`
 for `:core:ui:testDebugUnitTest`, `:feature:artifacts` for
@@ -190,7 +191,7 @@ check. Keep raw saveable APIs inside the explicit per-module boundary files list
 `android/scripts/check-saved-state.py` (`SavedUiState.kt` in `:app`, `MediaSavedState.kt` in
 `:core:media`, `CoreUiSavedState.kt` in `:core:ui`, `ArtifactsSavedState.kt` in
 `:feature:artifacts`, `ConnectorsSavedState.kt` in
-`:feature:connectors`, `SettingsSavedState.kt` in `:feature:settings`, `UpdatesSavedState.kt` in `:feature:updates`, `WorkflowsSavedState.kt` in `:feature:workflows`). Do not add independent per-feature byte thresholds or treat a supported Saver type
+`:feature:connectors`, `RemoteDevicesSavedState.kt` in `:feature:remote-devices`, `SettingsSavedState.kt` in `:feature:settings`, `UpdatesSavedState.kt` in `:feature:updates`, `WorkflowsSavedState.kt` in `:feature:workflows`). Do not add independent per-feature byte thresholds or treat a supported Saver type
 as proof of size.
 
 Use a real registered saved-state provider to establish that oversized nested

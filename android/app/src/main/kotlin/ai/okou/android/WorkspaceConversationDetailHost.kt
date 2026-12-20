@@ -568,7 +568,7 @@ internal fun WorkspaceDetailBarHost(
                 stringResource(
                     if (sharing) UiR.string.updates_close
                     else if (previewBackLabel) R.string.artifact_return_preview
-                    else UiR.string.back,
+                    else UiR.string.okou_back,
                 ),
             backIcon = if (sharing) UiR.drawable.okou_ic_close else UiR.drawable.okou_ic_arrow_back,
             backModifier =
@@ -856,9 +856,9 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                         !page.findMatch
                 )
                     R.string.artifact_return_preview
-                else UiR.string.back
+                else UiR.string.okou_back
             } else if (underlayBack?.usePreviewBackLabel == true) R.string.artifact_return_preview
-            else UiR.string.back,
+            else UiR.string.okou_back,
         )
     val liveBarActive = currentMain && session.shareVisit == null
     val liveChrome =

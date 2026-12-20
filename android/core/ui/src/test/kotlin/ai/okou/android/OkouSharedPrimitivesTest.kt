@@ -555,7 +555,8 @@ class OkouSharedPrimitivesTest {
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val back = compose.onNodeWithContentDescription(compose.activity.getString(UiR.string.back))
+        val back =
+            compose.onNodeWithContentDescription(compose.activity.getString(UiR.string.okou_back))
         back.assertIsDisplayed().assertIsNotFocused()
         val before = back.captureToImage().toPixelMap()
         back.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()

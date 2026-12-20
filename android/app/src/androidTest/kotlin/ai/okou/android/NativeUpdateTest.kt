@@ -348,7 +348,7 @@ class NativeUpdateTest {
             }
             fun captureState(name: String) = captureUpdate(device, name)
             val focusedAppWindow = By.Window.pkg(app.packageName).focused(true)
-            val back = app.pkgDesc(UiR.string.back)
+            val back = app.pkgDesc(UiR.string.okou_back)
             fun awaitFocusedWindowShowing(
                 label: BySelector,
                 without: BySelector? = null,
@@ -514,7 +514,7 @@ class NativeUpdateTest {
             device.openChatListSettings(app)
             val noUpdateNeeded = app.getString(UpdatesR.string.updates_not_needed)
             val updateNeeded = app.getString(UpdatesR.string.updates_needed)
-            val checking = app.getString(UpdatesR.string.updates_check_in_progress)
+            val checking = app.getString(UiR.string.chat_project_checking)
             val checkFailed = app.getString(UpdatesR.string.updates_status_check_failed)
             val initialSettingsUpdate =
                 revealSettingsUpdate(app.getString(UpdatesR.string.updates_title))
@@ -574,7 +574,7 @@ class NativeUpdateTest {
             }
             revealSettingsUpdate(checking)
             click(UpdatesR.string.updates_title)
-            exists(UpdatesR.string.updates_check_in_progress)
+            exists(UiR.string.chat_project_checking)
             captureState("details-checking")
             assertEquals(initialDetailsBounds, detailsBounds())
             closeDetails()
@@ -582,7 +582,7 @@ class NativeUpdateTest {
             assertSettingsRowSize()
             captureState("settings-checking")
             click(UpdatesR.string.updates_title)
-            exists(UpdatesR.string.updates_check_in_progress)
+            exists(UiR.string.chat_project_checking)
             gate.complete(Unit)
             exists(UpdatesR.string.updates_error_check)
             button(app.pkgText(UpdatesR.string.updates_retry_check))
@@ -611,7 +611,7 @@ class NativeUpdateTest {
             exists(UpdatesR.string.updates_current)
             assertEquals(initialDetailsBounds, detailsBounds())
             click(UpdatesR.string.updates_check)
-            exists(UpdatesR.string.updates_check_in_progress)
+            exists(UiR.string.chat_project_checking)
             assertEquals(initialDetailsBounds, detailsBounds())
             captureState("details-manual-checking")
             recheck.complete(Unit)

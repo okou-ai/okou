@@ -199,7 +199,7 @@ fun VideoViewerPage(
                     )
                 else ->
                     Icon(
-                        painterResource(R.drawable.ic_videocam),
+                        painterResource(R.drawable.okou_ic_videocam),
                         contentDescription = null,
                         modifier = Modifier.size(48.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,

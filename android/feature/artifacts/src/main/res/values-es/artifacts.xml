@@ -2,7 +2,6 @@
 <resources>
     <string name="artifact_scope_document_media">Multimedia del documento</string>
     <string name="artifact_type_filter">Filtrar por tipo de artefacto</string>
-    <string name="artifact_all">Todos</string>
     <string name="artifact_filter_files">Archivos</string>
     <string name="artifact_filter_sites">Sitios web</string>
     <string name="artifact_filter_images">Imágenes</string>
@@ -42,7 +41,6 @@
     <string name="artifact_link_load_failed">No se pudo comprobar el acceso al enlace</string>
     <string name="artifact_link_save_failed">No se pudo confirmar el acceso.</string>
     <string name="artifact_link_handoff_failed">No se pudo abrir el panel para compartir de Android</string>
-    <string name="artifact_link_who_can_access">Quién puede acceder</string>
     <string name="artifact_workspace_link_hint">Los miembros de %1$s y las personas invitadas pueden abrir este enlace.</string>
     <string name="artifact_workspace_unnamed_hint">Los miembros del espacio de trabajo original y las personas invitadas pueden abrir este enlace.</string>
     <string name="artifact_workspace_role_hint">Elige un rol para sustituir el rol anterior del espacio de trabajo.</string>

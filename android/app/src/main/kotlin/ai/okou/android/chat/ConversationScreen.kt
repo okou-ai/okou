@@ -21,6 +21,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
@@ -1612,7 +1613,7 @@ internal fun ConversationRoute(
                                         }
                                         if (replyIndex >= 0) position.scrollToItem(replyIndex + 1)
                                     }
-                                    timelineFocus.requestFocus()
+                                    timelineFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             }
                             if (feedback != null && queueFeedback == null) {

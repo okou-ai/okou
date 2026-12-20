@@ -2,7 +2,6 @@
 <resources>
     <string name="artifact_scope_document_media">ドキュメント内のメディア</string>
     <string name="artifact_type_filter">成果物の種類で絞り込む</string>
-    <string name="artifact_all">すべて</string>
     <string name="artifact_filter_files">ファイル</string>
     <string name="artifact_filter_sites">ウェブサイト</string>
     <string name="artifact_filter_images">画像</string>
@@ -42,7 +41,6 @@
     <string name="artifact_link_load_failed">リンクのアクセス権を確認できませんでした</string>
     <string name="artifact_link_save_failed">アクセス権の変更を確認できませんでした。</string>
     <string name="artifact_link_handoff_failed">Android の共有パネルを開けませんでした</string>
-    <string name="artifact_link_who_can_access">アクセスできる人</string>
     <string name="artifact_workspace_link_hint">%1$s のメンバーと招待された人がこのリンクを開けます。</string>
     <string name="artifact_workspace_unnamed_hint">元のワークスペースのメンバーと招待された人がこのリンクを開けます。</string>
     <string name="artifact_workspace_role_hint">以前のワークスペースの権限を置き換える権限を選択してください。</string>

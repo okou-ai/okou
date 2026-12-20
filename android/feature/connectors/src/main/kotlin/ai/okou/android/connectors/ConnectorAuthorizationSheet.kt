@@ -249,8 +249,9 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     R.string.connector_update_permissions
                 account?.status == ConnectorAccountStatus.SetupIncomplete ||
                     account?.status == ConnectorAccountStatus.SetupUnavailable ->
-                    R.string.connector_reconnect
-                account != null && !account.status.needsAttention -> R.string.connector_reconnect
+                    UiR.string.okou_action_reconnect
+                account != null && !account.status.needsAttention ->
+                    UiR.string.okou_action_reconnect
                 account != null || reauthorizing -> R.string.connector_reauthorize
                 addingAccount -> R.string.connector_add
                 else -> R.string.connector_connect
@@ -258,8 +259,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
         }
     val verb = stringResource(actionLabel)
     val title =
-        if (service != null) stringResource(R.string.connector_authorization, verb, service)
-        else verb
+        if (service != null) stringResource(UiR.string.artifact_metadata, verb, service) else verb
     val accountLabel = account?.label()
     val targetReady = !waitingForAccount && !accountUnavailable && !accountsFailed
     val step =
@@ -445,36 +445,36 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
             is ConnectorAuthorization.Browser,
             is ConnectorAuthorization.StravaNative ->
                 when {
-                    checkingAuthorization -> R.string.connector_checking_code
-                    startingAuthorization -> R.string.connector_submitting
+                    checkingAuthorization -> UiR.string.chat_project_checking
+                    startingAuthorization -> UiR.string.okou_action_submitting
                     browserOpened -> R.string.connector_verify_authorization
                     else -> R.string.connector_open_provider
                 }
             is ConnectorAuthorization.GoogleNative ->
-                if (checkingAuthorization) R.string.connector_checking_code
+                if (checkingAuthorization) UiR.string.chat_project_checking
                 else R.string.connector_waiting_authorization
             is ConnectorAuthorization.Device ->
                 when {
-                    checkingAuthorization -> R.string.connector_checking_code
-                    startingAuthorization -> R.string.connector_submitting
+                    checkingAuthorization -> UiR.string.chat_project_checking
+                    startingAuthorization -> UiR.string.okou_action_submitting
                     waitingForDevice -> R.string.connector_waiting_authorization
                     else -> R.string.connector_continue_provider
                 }
             is ConnectorAuthorization.External ->
                 when {
-                    checkingAuthorization -> R.string.connector_checking_code
+                    checkingAuthorization -> UiR.string.chat_project_checking
                     awaitingExternalReceipt -> R.string.connector_verify_authorization
                     else -> R.string.connector_submit_code
                 }
             is ConnectorAuthorization.Receipt,
             is ConnectorAuthorization.GoogleNativeVerification,
             is ConnectorAuthorization.DeviceVerification ->
-                if (checkingAuthorization) R.string.connector_checking_code
+                if (checkingAuthorization) UiR.string.chat_project_checking
                 else R.string.connector_verify_authorization
             null ->
                 when {
-                    checkingAuthorization -> R.string.connector_checking_code
-                    startingAuthorization -> R.string.connector_submitting
+                    checkingAuthorization -> UiR.string.chat_project_checking
+                    startingAuthorization -> UiR.string.okou_action_submitting
                     else -> methodSubmitLabel
                 }
         }
@@ -579,38 +579,38 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                             showMethodForm && (directSubmission || methodReceipt) ->
                                 listOfNotNull(
                                     methodSubmitLabel?.let { stringResource(it) },
-                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(UiR.string.chat_project_checking),
                                     stringResource(R.string.connector_verify_authorization),
                                 )
                             showMethodForm && method != null ->
                                 listOfNotNull(
                                     methodSubmitLabel?.let { stringResource(it) },
-                                    stringResource(R.string.connector_submitting),
+                                    stringResource(UiR.string.okou_action_submitting),
                                 )
                             externalCodeSessionId != null ->
                                 listOf(
                                     stringResource(R.string.connector_submit_code),
-                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(UiR.string.chat_project_checking),
                                     stringResource(R.string.connector_verify_authorization),
                                 )
                             deviceCode != null ->
                                 listOf(
                                     stringResource(R.string.connector_continue_provider),
-                                    stringResource(R.string.connector_submitting),
+                                    stringResource(UiR.string.okou_action_submitting),
                                     stringResource(R.string.connector_waiting_authorization),
-                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(UiR.string.chat_project_checking),
                                     stringResource(R.string.connector_verify_authorization),
                                 )
                             (step is ConnectorAuthorization.Browser ||
                                 step is ConnectorAuthorization.StravaNative) && !browserOpened ->
                                 listOf(
                                     stringResource(R.string.connector_open_provider),
-                                    stringResource(R.string.connector_submitting),
+                                    stringResource(UiR.string.okou_action_submitting),
                                 )
                             step is ConnectorAuthorization.GoogleNative ->
                                 listOf(
                                     stringResource(R.string.connector_waiting_authorization),
-                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(UiR.string.chat_project_checking),
                                     stringResource(R.string.connector_verify_authorization),
                                 )
                             browserVerification ||
@@ -618,7 +618,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                                 step is ConnectorAuthorization.GoogleNativeVerification ||
                                 step is ConnectorAuthorization.DeviceVerification ->
                                 listOf(
-                                    stringResource(R.string.connector_checking_code),
+                                    stringResource(UiR.string.chat_project_checking),
                                     stringResource(R.string.connector_verify_authorization),
                                 )
                             else -> emptyList()

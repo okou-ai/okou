@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="back">Kembali</string>
+    <string name="okou_back">Kembali</string>
     <string name="settings_cancel">Batal</string>
     <string name="on_this_device">Di perangkat ini</string>
     <string name="settings_models">Model</string>
@@ -56,7 +56,7 @@
     <string name="conversation_action_continue">Lanjutkan</string>
     <string name="composer_sending">Mengirim…</string>
     <string name="access_duration">Durasi akses</string>
-    <string name="retry">Coba lagi</string>
+    <string name="okou_retry">Coba lagi</string>
     <string name="composer_send">Kirim</string>
     <string name="conversation_action_check_status">Periksa status</string>
     <string name="chat_project_checking">Sedang memeriksa…</string>
@@ -65,6 +65,7 @@
     <string name="access_duration_hour">1 jam</string>
     <string name="access_duration_day">24 jam</string>
     <string name="access_duration_week">7 hari</string>
+    <string name="access_duration_month">30 hari</string>
     <string name="access_duration_always">Selalu</string>
     <string name="access_allow">Izinkan</string>
     <string name="access_deny">Tolak</string>
@@ -73,4 +74,13 @@
     <string name="okou_action_open">Buka</string>
     <string name="chat_connector_followup_failed">Pesan lanjutan tidak dapat dikirim.</string>
     <string name="settings_account">Akun</string>
+    <string name="okou_field_required">Kolom ini wajib diisi.</string>
+    <string name="okou_action_submitting">Mengirim…</string>
+    <string name="okou_action_delete">Hapus</string>
+    <string name="okou_action_deleting">Menghapus…</string>
+    <string name="okou_action_create">Buat</string>
+    <string name="okou_action_creating">Sedang membuat…</string>
+    <string name="okou_access_only_me">Hanya saya</string>
+    <string name="okou_access_who_can_access">Siapa yang dapat mengakses</string>
+    <string name="okou_action_reconnect">Hubungkan ulang</string>
 </resources>

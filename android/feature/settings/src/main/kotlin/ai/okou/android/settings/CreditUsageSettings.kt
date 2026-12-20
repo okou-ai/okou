@@ -2,22 +2,11 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.isAccessDeniedFailure
-import ai.okou.android.api.readWithBoundedRetry
-import ai.okou.android.markContentReadStart
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 internal data class CreditUsageQuery(val range: ModelUsageRange, val timezone: String)
 
@@ -60,10 +49,10 @@ data class CreditUsageState(
  * generation-fenced automatic scroll-tail paging on the personal tab.
  */
 class CreditUsageSettings(
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val service: CreditUsageService,
     private val authorized: () -> Boolean,
-    private val onSessionFailure: (Exception) -> Unit,
+    onSessionFailure: (Exception) -> Unit,
     private val onAdminAccessRevoked: () -> Unit,
     private val clock: TimeSource = MemorySnapshotClock,
     private val pageSize: Int = DEFAULT_PAGE_SIZE,
@@ -84,13 +73,28 @@ class CreditUsageSettings(
     private var visible = false
     private var foreground = true
     private var isAdmin = false
-    private var myReadJob: Job? = null
-    private var myPendingRefresh = false
-    private var loadMoreJob: Job? = null
-    private var teamReadJob: Job? = null
-    private var teamPendingRefresh = false
-    private var myRevision = 0L
-    private var teamRevision = 0L
+    private val myRead =
+        SettingsReadController(scope, ::canReadMine, onSessionFailure) {
+            mutable.update {
+                it.copy(myData = it.myData.withoutActiveRead(), mySyncPending = false)
+            }
+        }
+    private val pageRead =
+        SettingsReadController(scope, ::canReadMine, onSessionFailure) {
+            mutable.update { it.copy(loadingMore = false) }
+        }
+    private val teamRead =
+        SettingsReadController(
+            scope,
+            { canRead() && isAdmin && mutable.value.selectedTab == CreditUsageTab.Team },
+            onSessionFailure,
+        ) {
+            mutable.update { it.copy(teamData = it.teamData.withoutActiveRead()) }
+        }
+
+    private fun canRead() = authorized() && visible && foreground
+
+    private fun canReadMine() = canRead() && mutable.value.selectedTab == CreditUsageTab.Mine
 
     fun show(timezone: String, isAdmin: Boolean, foreground: Boolean = true) {
         if (visible) {
@@ -121,7 +125,7 @@ class CreditUsageSettings(
         if (this.isAdmin == admin) return
         this.isAdmin = admin
         if (admin) return
-        cancelTeamRead()
+        teamRead.cancel()
         teamSnapshots.clear()
         val current = mutable.value
         if (current.selectedTab == CreditUsageTab.Team) {
@@ -153,7 +157,7 @@ class CreditUsageSettings(
         }
         cancelReads()
         mutable.value =
-            current.copy(
+            mutable.value.copy(
                 timezone = timezone,
                 myData = hydratedMyData(current.myRange, timezone),
                 teamData = hydratedTeamData(current.teamRange, timezone),
@@ -165,9 +169,9 @@ class CreditUsageSettings(
 
     fun selectTab(tab: CreditUsageTab) {
         if (tab == CreditUsageTab.Team && !isAdmin) return
-        val current = mutable.value
-        if (current.selectedTab == tab) return
+        if (mutable.value.selectedTab == tab) return
         cancelReads()
+        val current = mutable.value
         val tz = current.timezone
         mutable.value =
             when (tab) {
@@ -198,7 +202,7 @@ class CreditUsageSettings(
                 if (current.myRange == range) return
                 cancelMyRead()
                 mutable.value =
-                    current.copy(
+                    mutable.value.copy(
                         myRange = range,
                         myData = hydratedMyData(range, current.timezone),
                         loadingMore = false,
@@ -207,7 +211,7 @@ class CreditUsageSettings(
             }
             CreditUsageTab.Team -> {
                 if (current.teamRange == range) return
-                cancelTeamRead()
+                teamRead.cancel()
                 mutable.value =
                     current.copy(
                         teamRange = range,
@@ -219,118 +223,47 @@ class CreditUsageSettings(
     }
 
     fun loadMore() {
-        if (!authorized() || !visible || !foreground) return
         val current = mutable.value
-        if (
-            current.selectedTab != CreditUsageTab.Mine ||
-                current.loadingMore ||
-                current.loadMoreFailed ||
-                myReadJob?.isActive == true ||
-                loadMoreJob?.isActive == true
-        ) {
-            return
-        }
-        val currentPage = current.myData.value ?: return
-        val timezone = current.timezone ?: return
-        if (!currentPage.hasMore) return
-        val query = CreditUsageQuery(current.myRange, timezone)
-        val nextPage = currentPage.pagination.page + 1
-        val token = myRevision
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                mutable.update { it.copy(loadingMore = true, loadMoreFailed = false) }
-                try {
-                    val next =
-                        readWithBoundedRetry({
-                            authorized() &&
-                                myRevision == token &&
-                                visible &&
-                                foreground &&
-                                mutable.value.selectedTab == CreditUsageTab.Mine
-                        }) {
-                            service.usageRecord(
-                                range = query.range,
-                                timezone = query.timezone,
-                                page = nextPage,
-                                pageSize = pageSize,
-                            )
-                        }
-                    currentCoroutineContext().ensureActive()
-                    if (
-                        !authorized() ||
-                            myRevision != token ||
-                            mutable.value.selectedTab != CreditUsageTab.Mine
-                    ) {
-                        return@launch
-                    }
-                    val latest = mutable.value.myData.value ?: return@launch
-                    var hasThreadlessRow = latest.rows.any { it.threadId == null }
-                    val seenThreadIds = latest.rows.mapNotNullTo(HashSet()) { it.threadId }
-                    val appended =
-                        next.rows.filter { row ->
-                            val id = row.threadId
-                            if (id == null) {
-                                if (hasThreadlessRow) false
-                                else {
-                                    hasThreadlessRow = true
-                                    true
-                                }
-                            } else {
-                                seenThreadIds.add(id)
-                            }
-                        }
-                    val mergedRows = latest.rows + appended
-                    val hasMore =
-                        next.rows.isNotEmpty() &&
-                            mergedRows.size < next.pagination.total &&
-                            next.pagination.hasMore
-                    val merged =
-                        CreditUsageRecordPage(
-                            period = next.period ?: latest.period,
-                            rows = mergedRows,
-                            totalCredits = next.totalCredits,
-                            pagination = next.pagination,
-                            hasMore = hasMore,
-                        )
-                    mySnapshots.put(query, merged)
+        if (current.loadMoreFailed || myRead.running || pageRead.running) return
+        val page = current.myData.value ?: return
+        if (!page.hasMore) return
+        val query = CreditUsageQuery(current.myRange, current.timezone ?: return)
+        pageRead.start(
+            onStart = { mutable.update { it.copy(loadingMore = true) } },
+            read = { readPage(query, page.pagination.page + 1) },
+            onSuccess = { next ->
+                val merged = page.append(next)
+                mySnapshots.put(query, merged)
+                mutable.update { it.copy(myData = SettingsRead(merged), loadingMore = false) }
+            },
+            onFailure = { denied ->
+                if (denied) {
+                    mySnapshots.clear()
                     mutable.update {
-                        it.copy(
-                            myData = SettingsRead(merged),
-                            loadingMore = false,
-                            loadMoreFailed = false,
-                        )
+                        it.copy(myData = SettingsRead(unavailable = true), loadingMore = false)
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || myRevision != token) return@launch
-                    onSessionFailure(error)
-                    if (!authorized()) return@launch
-                    if (error.isAccessDeniedFailure()) {
-                        myPendingRefresh = false
-                        mySnapshots.clear()
-                        mutable.update {
-                            it.copy(
-                                myData = SettingsRead(value = null, unavailable = true),
-                                loadingMore = false,
-                                loadMoreFailed = false,
-                            )
-                        }
-                        return@launch
-                    }
+                } else {
                     mutable.update { it.copy(loadingMore = false, loadMoreFailed = true) }
-                } finally {
-                    if (loadMoreJob === currentCoroutineContext()[Job]) {
-                        loadMoreJob = null
-                        mutable.update {
-                            if (it.loadingMore) it.copy(loadingMore = false) else it
-                        }
-                    }
                 }
-            }
-        loadMoreJob = job
-        job.start()
+            },
+        )
+    }
+
+    private suspend fun readPage(query: CreditUsageQuery, page: Int) =
+        service.usageRecord(query.range, query.timezone, page, pageSize)
+
+    private fun CreditUsageRecordPage.append(next: CreditUsageRecordPage): CreditUsageRecordPage {
+        // All unavailable threads share the same null ID.
+        val seen = rows.mapTo(mutableSetOf()) { it.threadId }
+        val merged = rows + next.rows.filter { seen.add(it.threadId) }
+        return next.copy(
+            period = next.period ?: period,
+            rows = merged,
+            hasMore =
+                next.rows.isNotEmpty() &&
+                    merged.size < next.pagination.total &&
+                    next.pagination.hasMore,
+        )
     }
 
     fun hide() {
@@ -368,25 +301,9 @@ class CreditUsageSettings(
     }
 
     fun refreshIfVisible() {
-        if (!authorized() || !visible || !foreground) return
-        val current = mutable.value
-        val tz = current.timezone ?: return
-        when (current.selectedTab) {
-            CreditUsageTab.Mine -> {
-                if (myReadJob?.isActive == true) {
-                    myPendingRefresh = true
-                    return
-                }
-                refreshMyUsage(CreditUsageQuery(current.myRange, tz))
-            }
-            CreditUsageTab.Team -> {
-                if (!isAdmin) return
-                if (teamReadJob?.isActive == true) {
-                    teamPendingRefresh = true
-                    return
-                }
-                refreshTeamUsage(CreditUsageQuery(current.teamRange, tz))
-            }
+        when (mutable.value.selectedTab) {
+            CreditUsageTab.Mine -> myRead.invalidate(::refreshActive)
+            CreditUsageTab.Team -> teamRead.invalidate(::refreshActive)
         }
     }
 
@@ -397,18 +314,8 @@ class CreditUsageSettings(
     fun clearUsage() {
         visible = false
         isAdmin = false
-        myPendingRefresh = false
-        teamPendingRefresh = false
-        myRevision++
-        teamRevision++
-        myReadJob?.cancel()
-        myReadJob = null
-        loadMoreJob?.cancel()
-        loadMoreJob = null
-        teamReadJob?.cancel()
-        teamReadJob = null
-        mySnapshots.clear()
-        teamSnapshots.clear()
+        cancelReads()
+        evictSnapshots()
         mutable.value = CreditUsageState()
     }
 
@@ -438,243 +345,72 @@ class CreditUsageSettings(
             loadMoreFailed = false,
         )
 
-    private fun <T> SettingsRead<T>.startingMemoryRead(freshOnStart: Boolean): SettingsRead<T> =
-        copy(
-            unavailable = false,
-            refreshFailure = null,
-            refreshing = value != null && !freshOnStart,
-            initialReadStartedAt = if (value == null) markContentReadStart(clock) else null,
-        )
-
     private fun cancelReads() {
         cancelMyRead()
-        cancelTeamRead()
+        teamRead.cancel()
     }
 
     private fun cancelMyRead() {
-        myPendingRefresh = false
-        myRevision++
-        myReadJob?.cancel()
-        myReadJob = null
-        loadMoreJob?.cancel()
-        loadMoreJob = null
-        mutable.update {
-            it.copy(
-                myData = it.myData.withoutActiveRead(),
-                mySyncPending = false,
-                loadingMore = false,
-            )
-        }
-    }
-
-    private fun cancelTeamRead() {
-        teamPendingRefresh = false
-        teamRevision++
-        teamReadJob?.cancel()
-        teamReadJob = null
-        mutable.update { it.copy(teamData = it.teamData.withoutActiveRead()) }
+        myRead.cancel()
+        pageRead.cancel()
     }
 
     private fun refreshActive() {
         val current = mutable.value
-        val tz = current.timezone ?: return
+        val query = CreditUsageQuery(current.selectedRange, current.timezone ?: return)
         when (current.selectedTab) {
-            CreditUsageTab.Mine -> refreshMyUsage(CreditUsageQuery(current.myRange, tz))
-            CreditUsageTab.Team -> {
-                if (isAdmin) refreshTeamUsage(CreditUsageQuery(current.teamRange, tz))
-            }
+            CreditUsageTab.Mine -> refreshMyUsage(query)
+            CreditUsageTab.Team -> refreshTeamUsage(query)
         }
     }
 
     private fun refreshMyUsage(query: CreditUsageQuery) {
-        if (!authorized() || !visible || !foreground || myReadJob?.isActive == true) return
-        myPendingRefresh = false
-        loadMoreJob?.cancel()
-        loadMoreJob = null
-        val token = ++myRevision
-        val freshOnStart = mySnapshots.getFresh(query) != null
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
+        pageRead.cancel()
+        myRead.start(
+            onStart = {
+                val stale = mySnapshots.getFresh(query) == null
                 mutable.update {
                     it.copy(
-                        myData = it.myData.startingMemoryRead(freshOnStart),
+                        myData = it.myData.startingRead(clock, stale),
                         mySyncPending = true,
-                        loadingMore = false,
                         loadMoreFailed = false,
                     )
                 }
-                try {
-                    val result =
-                        readWithBoundedRetry({
-                            authorized() &&
-                                myRevision == token &&
-                                visible &&
-                                foreground &&
-                                mutable.value.selectedTab == CreditUsageTab.Mine
-                        }) {
-                            service.usageRecord(
-                                range = query.range,
-                                timezone = query.timezone,
-                                page = 1,
-                                pageSize = pageSize,
-                            )
-                        }
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || myRevision != token) return@launch
-                    mySnapshots.put(query, result)
-                    mutable.update {
-                        it.copy(
-                            myData = SettingsRead(result),
-                            mySyncPending = false,
-                            loadingMore = false,
-                            loadMoreFailed = false,
-                        )
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || myRevision != token) return@launch
-                    onSessionFailure(error)
-                    if (!authorized()) return@launch
-                    val denied = error.isAccessDeniedFailure()
-                    if (denied) {
-                        myPendingRefresh = false
-                        mySnapshots.clear()
-                    }
-                    mutable.update { state ->
-                        val cached = state.myData.value.takeUnless { denied }
-                        state.copy(
-                            myData =
-                                SettingsRead(
-                                    value = cached,
-                                    unavailable = true,
-                                    refreshing = false,
-                                    refreshFailure =
-                                        if (cached != null) SettingsRefreshFailure() else null,
-                                ),
-                        )
-                    }
-                } finally {
-                    if (myReadJob === currentCoroutineContext()[Job]) {
-                        myReadJob = null
-                        mutable.update {
-                            val myData = it.myData.withoutActiveRead()
-                            if (it.mySyncPending || myData != it.myData) {
-                                it.copy(myData = myData, mySyncPending = false)
-                            } else it
-                        }
-                        val rerun =
-                            currentCoroutineContext().isActive &&
-                                myPendingRefresh &&
-                                authorized() &&
-                                visible &&
-                                foreground &&
-                                mutable.value.selectedTab == CreditUsageTab.Mine
-                        myPendingRefresh = false
-                        if (rerun) {
-                            val latest = mutable.value
-                            latest.timezone?.let { tz ->
-                                refreshMyUsage(CreditUsageQuery(latest.myRange, tz))
-                            }
-                        }
-                    }
-                }
-            }
-        myReadJob = job
-        job.start()
+            },
+            read = { readPage(query, 1) },
+            onSuccess = { result ->
+                mySnapshots.put(query, result)
+                mutable.update { it.copy(myData = SettingsRead(result), mySyncPending = false) }
+            },
+            onFailure = { denied ->
+                if (denied) mySnapshots.clear()
+                val failed = mutable.value.myData.failedRead(denied)
+                mutable.update { it.copy(myData = failed, mySyncPending = false) }
+            },
+        )
     }
 
     private fun refreshTeamUsage(query: CreditUsageQuery) {
-        if (!authorized() || !visible || !foreground || !isAdmin || teamReadJob?.isActive == true) {
-            return
-        }
-        teamPendingRefresh = false
-        val token = ++teamRevision
-        val freshOnStart = teamSnapshots.getFresh(query) != null
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                mutable.update { it.copy(teamData = it.teamData.startingMemoryRead(freshOnStart)) }
-                try {
-                    val result =
-                        readWithBoundedRetry({
-                            authorized() &&
-                                teamRevision == token &&
-                                visible &&
-                                foreground &&
-                                isAdmin &&
-                                mutable.value.selectedTab == CreditUsageTab.Team
-                        }) {
-                            service.usageMembers(
-                                range = query.range,
-                                timezone = query.timezone,
-                            )
-                        }
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || teamRevision != token || !isAdmin) return@launch
-                    teamSnapshots.put(query, result)
-                    mutable.update { it.copy(teamData = SettingsRead(result)) }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || teamRevision != token) return@launch
-                    if (error is ApiFailure.Http && error.status == 403) {
-                        isAdmin = false
-                        teamPendingRefresh = false
-                        teamSnapshots.clear()
-                        mutable.update(::revertTeamTabToMine)
-                        onAdminAccessRevoked()
-                        if (visible && foreground) refreshActive()
-                        return@launch
-                    }
-                    onSessionFailure(error)
-                    if (!authorized()) return@launch
-                    val denied = error.isAccessDeniedFailure()
-                    if (denied) {
-                        teamPendingRefresh = false
-                        teamSnapshots.clear()
-                    }
-                    mutable.update { state ->
-                        val cached = state.teamData.value.takeUnless { denied }
-                        state.copy(
-                            teamData =
-                                SettingsRead(
-                                    value = cached,
-                                    unavailable = true,
-                                    refreshing = false,
-                                    refreshFailure =
-                                        if (cached != null) SettingsRefreshFailure() else null,
-                                ),
-                        )
-                    }
-                } finally {
-                    if (teamReadJob === currentCoroutineContext()[Job]) {
-                        teamReadJob = null
-                        mutable.update {
-                            val teamData = it.teamData.withoutActiveRead()
-                            if (teamData != it.teamData) it.copy(teamData = teamData) else it
-                        }
-                        val rerun =
-                            currentCoroutineContext().isActive &&
-                                teamPendingRefresh &&
-                                authorized() &&
-                                visible &&
-                                foreground &&
-                                isAdmin &&
-                                mutable.value.selectedTab == CreditUsageTab.Team
-                        teamPendingRefresh = false
-                        if (rerun) {
-                            val latest = mutable.value
-                            latest.timezone?.let { tz ->
-                                refreshTeamUsage(CreditUsageQuery(latest.teamRange, tz))
-                            }
-                        }
-                    }
-                }
-            }
-        teamReadJob = job
-        job.start()
+        teamRead.start(
+            onStart = {
+                val stale = teamSnapshots.getFresh(query) == null
+                mutable.update { it.copy(teamData = it.teamData.startingRead(clock, stale)) }
+            },
+            read = { service.usageMembers(query.range, query.timezone) },
+            onSuccess = { result ->
+                teamSnapshots.put(query, result)
+                mutable.update { it.copy(teamData = SettingsRead(result)) }
+            },
+            onFailure = { denied ->
+                if (denied) teamSnapshots.clear()
+                val failed = mutable.value.teamData.failedRead(denied)
+                mutable.update { it.copy(teamData = failed) }
+            },
+            onForbidden = {
+                setAdmin(false)
+                onAdminAccessRevoked()
+            },
+        )
     }
 
     companion object {

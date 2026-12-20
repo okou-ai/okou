@@ -166,7 +166,7 @@ fun WorkspaceDetailTopBar(
     titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
     wrapTitle: Boolean = false,
     onBack: (() -> Unit)? = null,
-    backLabel: String = stringResource(R.string.back),
+    backLabel: String = stringResource(R.string.okou_back),
     backEnabled: Boolean = true,
     backModifier: Modifier = Modifier,
     backIcon: Int = R.drawable.okou_ic_arrow_back,

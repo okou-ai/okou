@@ -335,7 +335,7 @@ private fun ModelUsageModelRow(
         )
     val rowModifier =
         Modifier.fillMaxWidth()
-            .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
+            .updateFocusOutline(shape, colors.onSurface)
             .then(if (highlighted) Modifier.background(colors.surfaceContainer) else Modifier)
             .semantics(mergeDescendants = true) { selected = highlighted }
             .clickable(

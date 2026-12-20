@@ -613,6 +613,7 @@ assert core_count_step['run'] == (
     'android/core/api-settings/build/test-results/test '
     'android/core/api-workflows/build/test-results/test '
     'android/core/auth/build/test-results/testDebugUnitTest '
+    'android/core/chat/build/test-results/test '
     'android/core/markdown/build/test-results/testDebugUnitTest '
     'android/core/media/build/test-results/testDebugUnitTest '
     'android/core/network/build/test-results/test '
@@ -781,7 +782,7 @@ fi
         ':core:api-banking:test', ':core:api-browser:test', ':core:api-common:test',
         ':core:api-connectors:test', ':core:api-mail:test', ':core:api-push:test',
         ':core:api-remote-devices:test', ':core:api-settings:test', ':core:api-workflows:test',
-        ':core:auth:testDebugUnitTest', ':core:markdown:testDebugUnitTest',
+        ':core:auth:testDebugUnitTest', ':core:chat:test', ':core:markdown:testDebugUnitTest',
         ':core:media:testDebugUnitTest', ':core:network:test', ':core:push:testDebugUnitTest',
         ':core:realtime:testDebugUnitTest', ':core:ui:testDebugUnitTest',
         ':feature:artifacts:testDebugUnitTest', ':feature:banking:testDebugUnitTest',

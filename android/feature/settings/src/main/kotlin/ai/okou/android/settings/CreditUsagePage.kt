@@ -654,7 +654,7 @@ private fun CreditUsageThreadRow(
             Modifier.fillMaxWidth()
                 .heightIn(min = 72.dp)
                 .clip(shape)
-                .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
+                .updateFocusOutline(shape, colors.onSurface)
                 .clickable(
                     interactionSource = null,
                     indication = settingsRowRipple,
@@ -769,7 +769,7 @@ private fun CreditUsageMemberRow(
             Modifier.fillMaxWidth()
                 .heightIn(min = 72.dp)
                 .clip(shape)
-                .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
+                .updateFocusOutline(shape, colors.onSurface)
                 .clickable(
                     interactionSource = null,
                     indication = settingsRowRipple,

@@ -125,14 +125,14 @@ internal fun rememberCustomConnectorAuthorizationSheetSpec(
     val isReconnect = state.connectionId != null
     val actionLabel =
         when {
-            isReconnect && state.proactiveReconnect -> R.string.connector_reconnect
+            isReconnect && state.proactiveReconnect -> UiR.string.okou_action_reconnect
             isReconnect -> R.string.connector_reauthorize
             state.addingAccount -> R.string.connector_add
             else -> R.string.connector_connect
         }
     val title =
         stringResource(
-            R.string.connector_authorization,
+            UiR.string.artifact_metadata,
             stringResource(actionLabel),
             connector.displayName,
         )
@@ -251,18 +251,18 @@ internal fun rememberCustomConnectorAuthorizationSheetSpec(
         when (step) {
             is CustomConnectorAuthorizationStep.Browser ->
                 when {
-                    checkingAuthorization -> R.string.connector_checking_code
-                    startingAuthorization -> R.string.connector_submitting
+                    checkingAuthorization -> UiR.string.chat_project_checking
+                    startingAuthorization -> UiR.string.okou_action_submitting
                     browserOpened -> R.string.connector_verify_authorization
                     else -> R.string.connector_open_provider
                 }
             is CustomConnectorAuthorizationStep.Receipt ->
-                if (checkingAuthorization) R.string.connector_checking_code
+                if (checkingAuthorization) UiR.string.chat_project_checking
                 else R.string.connector_verify_authorization
             null ->
                 when {
-                    checkingAuthorization -> R.string.connector_checking_code
-                    startingAuthorization -> R.string.connector_submitting
+                    checkingAuthorization -> UiR.string.chat_project_checking
+                    startingAuthorization -> UiR.string.okou_action_submitting
                     else -> methodSubmitLabel
                 }
         }
@@ -337,8 +337,8 @@ internal fun rememberCustomConnectorAuthorizationSheetSpec(
                     confirmLayoutLabels =
                         buildList {
                             add(stringResource(methodSubmitLabel))
-                            if (isOAuth) add(stringResource(R.string.connector_submitting))
-                            add(stringResource(R.string.connector_checking_code))
+                            if (isOAuth) add(stringResource(UiR.string.okou_action_submitting))
+                            add(stringResource(UiR.string.chat_project_checking))
                             add(stringResource(R.string.connector_verify_authorization))
                             if (isOAuth) add(stringResource(R.string.connector_open_provider))
                         },

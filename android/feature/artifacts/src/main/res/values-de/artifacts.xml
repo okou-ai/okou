@@ -2,7 +2,6 @@
 <resources>
     <string name="artifact_scope_document_media">Medien im Dokument</string>
     <string name="artifact_type_filter">Nach Artefakttyp filtern</string>
-    <string name="artifact_all">Alle</string>
     <string name="artifact_filter_files">Dateien</string>
     <string name="artifact_filter_sites">Websites</string>
     <string name="artifact_filter_images">Bilder</string>
@@ -42,7 +41,6 @@
     <string name="artifact_link_load_failed">Linkzugriff konnte nicht geprüft werden</string>
     <string name="artifact_link_save_failed">Zugriff konnte nicht bestätigt werden.</string>
     <string name="artifact_link_handoff_failed">Android-Teilen konnte nicht geöffnet werden</string>
-    <string name="artifact_link_who_can_access">Wer hat Zugriff?</string>
     <string name="artifact_workspace_link_hint">Mitglieder von %1$s und eingeladene Personen können diesen Link öffnen.</string>
     <string name="artifact_workspace_unnamed_hint">Mitglieder des ursprünglichen Arbeitsbereichs und eingeladene Personen können diesen Link öffnen.</string>
     <string name="artifact_workspace_role_hint">Wähle eine Rolle, die eine frühere Rolle im Arbeitsbereich ersetzt.</string>

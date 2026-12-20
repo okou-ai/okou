@@ -97,7 +97,7 @@ class ArtifactCatalogSkeletonTest {
                             wide = false,
                             saveLauncher = saveLauncher,
                             onBack = {},
-                            backLabel = UiR.string.back,
+                            backLabel = UiR.string.okou_back,
                         )
                     }
                 }

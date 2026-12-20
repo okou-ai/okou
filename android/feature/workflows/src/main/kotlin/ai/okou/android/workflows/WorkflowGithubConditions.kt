@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant8
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant8EventConfigFiltersReviewStatesItem as ReviewState
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant9
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant9EventConfigFiltersConclusionsItem as JobConclusion
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
@@ -130,7 +131,7 @@ private fun GithubCondition(@StringRes label: Int, values: List<String>?) {
 @Composable
 private fun GithubCondition(@StringRes label: Int, value: String) {
     WorkflowSecondary(
-        stringResource(R.string.workflow_github_filter_summary, stringResource(label), value),
+        stringResource(UiR.string.artifact_metadata, stringResource(label), value),
         small = true,
     )
 }

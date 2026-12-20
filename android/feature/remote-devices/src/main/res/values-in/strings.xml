@@ -14,7 +14,6 @@
     <string name="chat_remote_service_resources">Sumber daya</string>
     <string name="chat_remote_review">Tinjau</string>
     <string name="chat_remote_fortnight">14 hari</string>
-    <string name="chat_remote_month">30 hari</string>
     <plurals name="chat_remote_devices">
         <item quantity="other">%1$d perangkat</item>
     </plurals>

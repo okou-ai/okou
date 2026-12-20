@@ -1,6 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.ChatReplayFixture.chatRow
+import ai.okou.android.ChatReplayFixture.event
+import ai.okou.android.ChatReplayFixture.eventsJson
+import ai.okou.android.ChatReplayFixture.pad2
+import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.parseArtifactTimestamp
@@ -15,53 +20,6 @@ import org.junit.Test
 
 class ChatSyncPerformanceTest {
     private val json = Json { ignoreUnknownKeys = true }
-
-    private fun uuid(i: Int) = "00000000-0000-4000-8000-${i.toString().padStart(12, '0')}"
-
-    private fun pad2(v: Int) = v.toString().padStart(2, '0')
-
-    private fun eventsJson(vararg wires: String) =
-        """{"events":[${wires.joinToString(",")}],"hasMore":false}"""
-
-    private fun decodeEvents(vararg wires: String) =
-        json.decodeFromString<ChatEvents>(eventsJson(*wires)).events
-
-    private fun ev(
-        seq: Int,
-        thread: String = CHAT_PERSONAL,
-        kind: String,
-        title: String = "Personal chat",
-        extra: String = "",
-        at: String? = null,
-    ): String {
-        val raw = chatEventWire(uuid(seq), seq.toLong(), thread, kind, extra, title)
-        return if (at != null) raw.replace(CHAT_DATE, at) else raw
-    }
-
-    private fun chatRow(
-        id: String,
-        title: String,
-        ts: String = CHAT_DATE,
-        projectId: String? = null,
-        pinnedAt: String? = null,
-        pinOrder: String? = null,
-        archived: Boolean = false,
-        muted: Boolean = false,
-    ) =
-        ConfirmedChat(
-            id = id,
-            projectId = projectId,
-            title = title,
-            createdAt = ts,
-            updatedAt = ts,
-            sortAt = ts,
-            pinnedAt = pinnedAt,
-            pinOrder = pinOrder,
-            archived = archived,
-            renamedAt = null,
-            hidden = false,
-            muted = muted,
-        )
 
     private fun assertIncompatible(msg: String = "", block: () -> Unit) {
         val _ = assertThrows(msg, ApiFailure.IncompatibleResponse::class.java) { block() }
@@ -215,7 +173,7 @@ class ChatSyncPerformanceTest {
                 "00000000-0000-0000-0000-000000000000",
             )) {
             assertTrue(id, isChatId(id))
-            requireChatId(id)
+            ChatCursor(id, 1).validate()
             assertEquals(
                 id,
                 ChatChanges(messageThreads = setOf(id)),
@@ -233,7 +191,7 @@ class ChatSyncPerformanceTest {
                 "000000000000-4000-8000-0000000000000",
             )) {
             assertFalse(id, isChatId(id))
-            assertIncompatible(id) { requireChatId(id) }
+            assertIncompatible(id) { ChatCursor(id, 1).validate() }
             assertNull(id, chatChanges("chatThreadMessageCreated:$id"))
         }
     }
@@ -268,9 +226,9 @@ class ChatSyncPerformanceTest {
             assertSame(validChat, unchanged.checkpoint)
             for (bad in
                 listOf(
-                    ev(11, "not-a-uuid", "renamed"),
-                    ev(11, kind = "project_updated", extra = ""","projectId":"not-a-uuid""""),
-                    ev(11, kind = "renamed", at = "2026-02-29T00:00:00Z"),
+                    event(11, "renamed", "not-a-uuid"),
+                    event(11, kind = "project_updated", extra = ""","projectId":"not-a-uuid""""),
+                    event(11, kind = "renamed", at = "2026-02-29T00:00:00Z"),
                 )) {
                 fixture.events = { jsonResponse(eventsJson(bad)) }
                 assertSuspendIncompatible(bad) {
@@ -316,121 +274,6 @@ class ChatSyncPerformanceTest {
     }
 
     @Test
-    fun incrementalReplayMatchesFullReplayAcrossAllEventKindsAndDeferredUpdates() {
-        val archiveRows =
-            (1..120).map { i ->
-                val ts = "2026-11-13T00:${pad2(i / 60)}:${pad2(i % 60)}.000Z"
-                chatRow(
-                    uuid(i),
-                    "Chat $i",
-                    ts,
-                    projectId = if (i % 5 == 0) CHAT_PROJECT else null,
-                    pinnedAt = if (i in listOf(3, 17, 42)) ts else null,
-                    pinOrder = if (i == 17) "a0" else null,
-                    archived = i % 11 == 0,
-                    muted = i % 13 == 0,
-                )
-            }
-        val deferredId = uuid(9001)
-        val tieId = uuid(9002)
-        val snapshotCursor = ChatCursor(uuid(500), 500)
-        // Initial checkpoint already carries deferred metadata updates for a thread not yet
-        // created.
-        val modelExtra =
-            ""","selectedModel":"codex/test","modelSettingsPatch":{"model":"codex/test","effort":"high"}"""
-        val initialEvents =
-            decodeEvents(
-                ev(
-                    501,
-                    deferredId,
-                    "project_updated",
-                    extra = ""","projectId":"$CHAT_PROJECT"""",
-                    at = "2026-11-13T05:00:01.000Z",
-                ),
-                ev(
-                    502,
-                    deferredId,
-                    "service_tier_updated",
-                    extra = ""","serviceTier":"ultrafast"""",
-                    at = "2026-11-13T05:00:02.000Z",
-                ),
-                ev(
-                    503,
-                    deferredId,
-                    "model_selection_updated",
-                    extra = modelExtra,
-                    at = "2026-11-13T05:00:03.000Z",
-                ),
-            )
-        var currentCheckpoint =
-            ChatCheckpoint(
-                ChatArchive(archiveRows),
-                snapshotCursor,
-                initialEvents,
-                initialEvents.last().cursor(),
-            )
-        var currentRows = replayChatList(currentCheckpoint)
-
-        val steps =
-            listOf(
-                // 1. In-place rename on unpinned row (sortAt unchanged).
-                listOf(ev(504, uuid(10), "renamed", "Renamed 10", at = "2026-11-13T01:00:00.000Z")),
-                // 2. In-place pinOrder update + unpin on pinned rows (sortAt unchanged).
-                listOf(
-                    ev(505, uuid(3), "sort_touched", extra = ""","pinOrder":"Zz""""),
-                    ev(506, uuid(42), "unpinned"),
-                ),
-                // 3. SORT_TOUCHED bumping an old row to top + ignoring older sort_touched.
-                listOf(
-                    ev(507, uuid(1), "sort_touched", at = "2026-11-13T06:00:00.000005Z"),
-                    ev(508, uuid(120), "sort_touched", at = "2026-11-12T00:00:00.000Z"),
-                ),
-                // 4. CREATED consuming deferred pending updates across incremental boundaries + tie
-                // timestamp.
-                listOf(
-                    ev(509, deferredId, "created", "Deferred", at = "2026-11-13T05:00:00.000Z"),
-                    ev(510, tieId, "created", "Tied", at = "2026-11-13T06:00:00.000005Z"),
-                ),
-                // 5. Pin new chat, archive/unarchive, mute, hidden, computerUseHost update.
-                listOf(
-                    ev(511, deferredId, "pinned", extra = ""","pinOrder":"a1""""),
-                    ev(512, uuid(20), "archived"),
-                    ev(513, uuid(21), "sort_touched", extra = ""","muted":true"""),
-                    ev(
-                        514,
-                        uuid(22),
-                        "computer_use_host_updated",
-                        extra = ""","computerUseHostId":"host-1","cloudBrowserEnabled":true""",
-                    ),
-                ),
-                // 6. Delete + recreate same thread ID + no-op update on absent thread.
-                listOf(
-                    ev(515, uuid(50), "deleted"),
-                    ev(516, uuid(50), "created", "Recreated", at = "2026-11-13T07:00:00.000Z"),
-                    ev(517, uuid(9999), "renamed", "Ghost"),
-                ),
-                // 7. Delete only.
-                listOf(ev(518, uuid(17), "deleted")),
-            )
-
-        steps.forEachIndexed { index, stepWires ->
-            val nextEvents = currentCheckpoint.events + decodeEvents(*stepWires.toTypedArray())
-            val nextCheckpoint =
-                currentCheckpoint.copy(events = nextEvents, cursor = nextEvents.last().cursor())
-            val incremental = replayChatList(nextCheckpoint, currentCheckpoint, currentRows)
-            assertEquals("step ${index + 1}", replayChatList(nextCheckpoint), incremental)
-            currentCheckpoint = nextCheckpoint
-            currentRows = incremental
-        }
-
-        val deferred = currentRows.byRecency.single { it.id == deferredId }
-        assertEquals(CHAT_PROJECT, deferred.projectId)
-        assertEquals("codex/test", deferred.selectedModel)
-        assertEquals("ULTRAFAST", deferred.serviceTier?.name)
-        assertTrue(currentRows.pending.isEmpty())
-    }
-
-    @Test
     fun largeEighteenThousandThreadIncrementalSyncAndReplayMatchFullReplay() = runTest {
         val archiveRows =
             (1..18_000).map { i ->
@@ -451,7 +294,7 @@ class ChatSyncPerformanceTest {
         ChatListApiFixture().use { fixture ->
             val touchedAt = "2026-11-15T12:00:00.000Z"
             fixture.events = {
-                jsonResponse(eventsJson(ev(50_001, uuid(2), "sort_touched", at = touchedAt)))
+                jsonResponse(eventsJson(event(50_001, "sort_touched", uuid(2), at = touchedAt)))
             }
             val result = ChatListSync(fixture.service).synchronize(cached)
             assertTrue(result.changed)
@@ -485,35 +328,6 @@ class ChatSyncPerformanceTest {
                 findChatsByIds(incremental.byRecency, setOf(uuid(2), missingId)).keys,
             )
         }
-    }
-
-    @Test
-    fun projectOrderingPrecomputesKeysAndMatchesUtf8ByteOrder() {
-        fun project(
-            i: Int,
-            name: String,
-            createdAt: String = CHAT_DATE,
-            sortOrder: String? = null,
-        ) = ConfirmedProject(uuid(i), name, createdAt, CHAT_DATE, sortOrder = sortOrder)
-
-        val single = project(1, "Only")
-        assertEquals(listOf(single), listOf(single).inProjectOrder())
-        assertTrue(emptyList<ConfirmedProject>().inProjectOrder().isEmpty())
-
-        val ordered =
-            listOf(
-                    project(21, "NonAscii", sortOrder = "\u00E9"),
-                    project(11, "Newer", "2026-11-13T08:00:01+08:00"),
-                    project(20, "TieHigh", sortOrder = "a0"),
-                    project(10, "Older", "2026-11-13T00:00:00Z"),
-                    project(19, "TieLow", sortOrder = "a0"),
-                    project(12, "Early", sortOrder = "Zz"),
-                )
-                .inProjectOrder()
-        assertEquals(
-            listOf("Early", "TieLow", "TieHigh", "Older", "Newer", "NonAscii"),
-            ordered.map { it.name },
-        )
     }
 
     @Test

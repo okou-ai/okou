@@ -114,7 +114,7 @@ fun ChatDiagramViewer(
         expandedState = rememberImageViewerExpanded(initiallyExpanded),
         toolbar = { expanded, toggle ->
             ImageViewerToolbar(
-                UiR.string.back,
+                UiR.string.okou_back,
                 onBack,
                 wide,
                 expanded,

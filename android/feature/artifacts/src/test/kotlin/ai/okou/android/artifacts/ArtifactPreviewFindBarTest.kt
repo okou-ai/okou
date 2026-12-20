@@ -90,7 +90,7 @@ class ArtifactPreviewFindBarTest {
                             wideDetailInset = true,
                         ) { onFind ->
                             ImageViewerToolbar(
-                                backLabel = UiR.string.back,
+                                backLabel = UiR.string.okou_back,
                                 onBack = { exitCount += 1 },
                                 wide = true,
                                 expanded = fullWindow,
@@ -156,7 +156,7 @@ class ArtifactPreviewFindBarTest {
                         wideDetailInset = true,
                     ) { onFind ->
                         ImageViewerToolbar(
-                            backLabel = UiR.string.back,
+                            backLabel = UiR.string.okou_back,
                             onBack = {},
                             wide = false,
                             expanded = false,

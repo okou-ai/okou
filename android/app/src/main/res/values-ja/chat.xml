@@ -39,7 +39,6 @@
     <string name="chat_swipe_unread">未読</string>
     <string name="chat_swipe_archive">アーカイブ</string>
     <string name="chat_swipe_restore">復元</string>
-    <string name="chat_swipe_new_chat">新規チャット</string>
     <string name="chat_row_action_pending">チャットを更新しています…</string>
     <string name="chat_row_action_rejected">チャットの変更を完了できませんでした。</string>
     <string name="chat_rename">チャットの名前を変更する</string>
@@ -56,9 +55,7 @@
     <string name="chat_rename_project">プロジェクト名を変更</string>
     <string name="chat_project_name">プロジェクト名</string>
     <string name="chat_project_create">新しいプロジェクト</string>
-    <string name="chat_project_create_confirm">作成</string>
     <string name="chat_project_create_and_move">作成して移動</string>
-    <string name="chat_project_creating">作成中…</string>
     <string name="chat_project_create_checking_status">プロジェクトの作成結果を確認中</string>
     <string name="chat_project_create_failed">プロジェクトを作成できませんでした。入力した名前は保持されています。</string>
     <string name="chat_project_name_too_long">プロジェクト名は%1$d文字以内で入力してください</string>
@@ -81,7 +78,6 @@
     <string name="inline_image_no_thumbnail">サムネイルを表示できません</string>
     <string name="inline_image_view_original">元の画像を表示</string>
     <string name="inline_image_open_link">リンクを開く</string>
-    <string name="chat_list_sync_failed">チャットを同期できませんでした。</string>
     <string name="chat_options_title">チャットオプション</string>
     <string name="chat_options_settings">チャットの設定</string>
     <string name="chat_options_model">モデル</string>

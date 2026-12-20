@@ -2,7 +2,6 @@
 <resources>
     <string name="artifact_scope_document_media">文档媒体</string>
     <string name="artifact_type_filter">按成果类型筛选</string>
-    <string name="artifact_all">全部</string>
     <string name="artifact_filter_files">文件</string>
     <string name="artifact_filter_sites">网站</string>
     <string name="artifact_filter_images">图片</string>
@@ -42,7 +41,6 @@
     <string name="artifact_link_load_failed">暂时无法检查链接权限</string>
     <string name="artifact_link_save_failed">未能确认访问权限是否保存。</string>
     <string name="artifact_link_handoff_failed">无法打开 Android 分享面板</string>
-    <string name="artifact_link_who_can_access">谁可以访问</string>
     <string name="artifact_workspace_link_hint">「%1$s」的成员和受邀人员可以打开此链接。</string>
     <string name="artifact_workspace_unnamed_hint">原工作区成员和受邀人员可以打开此链接。</string>
     <string name="artifact_workspace_role_hint">请选择角色，替换之前保留的工作区角色。</string>

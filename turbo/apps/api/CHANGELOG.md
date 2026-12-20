@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.92.0](https://github.com/okou-ai/okou/compare/api-v3.91.0...api-v3.92.0) (2026-12-20)
+
+
+### Features
+
+* **api:** prepare thread-addressed sandbox nodes and instance-bound tickets ([#57948](https://github.com/okou-ai/okou/issues/57948)) ([3be330e](https://github.com/okou-ai/okou/commit/3be330e69a3fb2c9d02af56ce511a9e72bfaa356))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.85.0
+    * @okouai/core bumped to 8.1010.0
+    * @okouai/db bumped to 3.47.0
+    * @okouai/pi-agent-runtime bumped to 1.59.13
+
 ## [3.91.0](https://github.com/okou-ai/okou/compare/api-v3.90.0...api-v3.91.0) (2026-12-20)
 
 

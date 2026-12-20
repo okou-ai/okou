@@ -370,8 +370,8 @@ class ForYouSourceRefreshTest : ForYouRootFixture() {
         val systemUpdates = compose.onNodeWithText(label(SettingsR.string.settings_system_updates))
         compose.waitUntil(10_000) { systemUpdates.fetchSemanticsNodeOrNull() != null }
         systemUpdates.performScrollTo().performClick()
-        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
-        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
         compose.onNodeWithTag("for_you_entry").awaitStateDescription("2 unread cards")
 
         openFeed()
@@ -539,7 +539,7 @@ class ForYouRootTest : ForYouRootFixture() {
         compose.onNodeWithContentDescription(label(R.string.for_you_next)).performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
-        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
         entryNode.awaitStateDescription("1 unread card")
         assertEquals(entryBounds, entryNode.getUnclippedBoundsInRoot())
         entryNode
@@ -589,7 +589,7 @@ class ForYouRootTest : ForYouRootFixture() {
         val dismissReminder = compose.onNodeWithText(label(R.string.for_you_dismiss_reminder))
         dismissReminder.performClick()
         awaitText(label(R.string.for_you_action_failed))
-        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
         feed.failDismiss = false
         dismissReminder.assertIsEnabled().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -640,7 +640,7 @@ class ForYouRootTest : ForYouRootFixture() {
             val startedAt = compose.runOnIdle {
                 checkNotNull(forYouModel().state.value.initialReadStartedAt)
             }
-            compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
+            compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
             entry.assertIsDisplayed()
             skeleton.assertDoesNotExist()
 
@@ -740,7 +740,7 @@ class ForYouRootTest : ForYouRootFixture() {
             feed.missingSource = true
             source.performScrollTo().performClick()
             awaitText(label(R.string.for_you_chat_failed))
-            compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
+            compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
             source.assertDoesNotExist()
             compose.onNodeWithText("Continue in the original chat").assertDoesNotExist()
         } finally {
@@ -807,7 +807,7 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.cardsFailureStatus = null
         fixture.failFeedback = false
         releaseLatches(releaseRefresh) {
-            compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
+            compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
             compose
                 .onNodeWithText(label(R.string.for_you_feedback_done))
                 .performScrollTo()
@@ -855,7 +855,7 @@ class ForYouRootTest : ForYouRootFixture() {
         openFeed()
         compose.onNodeWithText(label(R.string.for_you_write)).performScrollTo().performClick()
         awaitDestination("Personal chat")
-        val toolbar = compose.onNodeWithContentDescription(label(UiR.string.back))
+        val toolbar = compose.onNodeWithContentDescription(label(UiR.string.okou_back))
         val input = compose.onNodeWithTag("message_input")
         val close = compose.onNodeWithContentDescription(label(R.string.for_you_hide_editor))
         toolbar.assertIsDisplayed()
@@ -1021,10 +1021,10 @@ class ForYouRootTest : ForYouRootFixture() {
 
         fixture.missingSource = true
         fixture.failConsume = false
-        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
         openFeed()
         awaitUnavailableSource(CHAT_PERSONAL)
-        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
         compose.onNodeWithText("Continue in the original chat").performScrollTo().performClick()
 
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -1078,10 +1078,10 @@ class ForYouRootTest : ForYouRootFixture() {
         fixture.firstSuggestionTitle = "Updated interview follow-up"
         fixture.missingSource = true
         fixture.failConsume = false
-        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.okou_back)).performClick()
         openFeed("Updated interview follow-up")
         awaitUnavailableSource(CHAT_PERSONAL)
-        compose.onNodeWithText(label(UiR.string.retry)).assertDoesNotExist()
+        compose.onNodeWithText(label(UiR.string.okou_retry)).assertDoesNotExist()
         option.performScrollTo().performClick()
 
         awaitText(NEXT_SUGGESTION_TITLE)

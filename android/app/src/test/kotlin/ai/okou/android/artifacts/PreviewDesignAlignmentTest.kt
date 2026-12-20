@@ -437,7 +437,7 @@ class PreviewDesignAlignmentTest {
         var shared = false
         setInteractiveContent {
             ImageViewerToolbar(
-                backLabel = UiR.string.back,
+                backLabel = UiR.string.okou_back,
                 onBack = {},
                 wide = false,
                 expanded = false,

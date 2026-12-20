@@ -18,6 +18,7 @@ import ai.okou.android.artifacts.rememberLocalAnimatedImage
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -246,6 +248,7 @@ private fun Modifier.attachmentAction(
     open: ((String) -> Unit)? = null,
 ): Modifier {
     if (actions == null) return this
+    val inputMode = LocalInputModeManager.current
     val key = attachment.attachmentFocusKey(messageId, index)
     val focus = remember { FocusRequester() }
     val interactive = LocalDestinationInteractive.current
@@ -258,10 +261,10 @@ private fun Modifier.attachmentAction(
                 attachment.matchesAttachmentFocus(actions.restoreKey, messageId, index)
         )
             Modifier.focusRequester(focus).onGloballyPositioned {
-                if (latestInteractive && focus.requestFocus()) actions.restored()
+                if (latestInteractive && focus.restoreFocusIfKeyboard(inputMode)) actions.restored()
             }
         else Modifier
-    return focusProperties { canFocus = interactive }
+    return focusProperties { if (!interactive) canFocus = false }
         .then(restoration)
         .clickable(
             interactionSource = null,

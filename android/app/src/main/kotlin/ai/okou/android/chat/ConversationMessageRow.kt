@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -1106,6 +1108,40 @@ internal data class ConversationFindHighlight(
 )
 
 @Composable
+internal fun Modifier.revealFindHit(
+    highlight: ConversationFindHighlight?,
+    focus: FocusRequester,
+): Modifier {
+    if (highlight == null) return this
+    val input = LocalInputModeManager.current
+    val bringIntoView = remember { BringIntoViewRequester() }
+    val currentReveal by rememberUpdatedState(highlight.reveal)
+    var coordinates by remember(highlight.target) { mutableStateOf<LayoutCoordinates?>(null) }
+    LaunchedWhileInteractive(highlight.target) {
+        // An underlay can be composed before it is allowed to reveal its match.
+        if (highlight.target.positioned) return@LaunchedWhileInteractive
+        val (reveal, bounds) =
+            snapshotFlow {
+                val request = currentReveal ?: return@snapshotFlow null
+                coordinates?.takeIf { it.isAttached }?.let { request to it }
+            }
+                .filterNotNull()
+                .first()
+        reveal(bounds)
+        if (!bounds.isAttached) return@LaunchedWhileInteractive
+        // Finish positioning the timeline before a cancellable scroll inside a table.
+        // Keep this effect alive for the target even after reveal has been consumed.
+        if (input.inputMode == InputMode.Keyboard) focus.requestFocus()
+        else bringIntoView.bringIntoView()
+    }
+    return bringIntoViewRequester(bringIntoView)
+        .then(
+            if (highlight.reveal != null) Modifier.onGloballyPositioned { coordinates = it }
+            else Modifier,
+        )
+}
+
+@Composable
 internal fun Modifier.conversationFindHighlight(
     highlight: ConversationFindHighlight?,
     contentPadding: PaddingValues? = null,
@@ -1113,20 +1149,6 @@ internal fun Modifier.conversationFindHighlight(
     if (highlight == null) return this
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
-    val reveal = highlight.reveal
-    val currentReveal by rememberUpdatedState(reveal)
-    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    if (reveal != null) {
-        LaunchedWhileInteractive(highlight.target) {
-            val bounds = snapshotFlow {
-                coordinates?.takeIf { it.isAttached }
-            }
-                .filterNotNull()
-                .first()
-            currentReveal?.invoke(bounds)
-            if (bounds.isAttached) focus.requestFocus()
-        }
-    }
     return drawBehind {
             if (highlight.target.highlighted) {
                 val edge = 2.dp.toPx()
@@ -1146,7 +1168,7 @@ internal fun Modifier.conversationFindHighlight(
                 )
             }
         }
-        .then(if (reveal != null) Modifier.onGloballyPositioned { coordinates = it } else Modifier)
+        .revealFindHit(highlight, focus)
         .focusRequester(focus)
         .focusable()
         .semantics(mergeDescendants = true) {}

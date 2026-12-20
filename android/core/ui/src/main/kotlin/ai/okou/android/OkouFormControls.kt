@@ -612,7 +612,7 @@ fun OkouActionSurface(
                     .then(if (border != null) Modifier.border(border, shape) else Modifier)
                     .background(containerColor, shape)
                     .clip(shape)
-                    .updateFocusOutline(shape, focusOutlineColor, keyboardOnly = true)
+                    .updateFocusOutline(shape, focusOutlineColor)
                     .clickable(
                         interactionSource = interactionSource,
                         indication = if (pending) null else stateLayerIndication,
