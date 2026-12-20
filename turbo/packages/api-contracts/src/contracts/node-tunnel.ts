@@ -55,13 +55,7 @@ export const irohHostTransportSchema = object({
   directAddrs: array(string().min(1).max(128)).max(16).default([]),
 });
 
-export const irohSandboxTransportSchema = object({
-  endpointId: irohEndpointIdSchema,
-  endpointProof: string().regex(/^[A-Za-z0-9_-]{86}$/),
-  proofTimestamp: number().int().positive(),
-  relayUrls: registeredRelayUrls,
-  directAddrs: array(string().min(1).max(128)).max(16).default([]),
-});
+export const irohSandboxTransportSchema = object(irohHostTransportSchema.shape);
 
 export const nodeTunnelV3TargetSchema = object({
   nodeId: string(),
@@ -137,6 +131,34 @@ const sandboxTargetSchema = union([
     }),
 ]);
 
+// The API derives the Thread, Run and assignment from the authenticated
+// dispatch. Service publication stays local to the endpoint.
+export const threadNodeRegistrationSchema = object({
+  irohTransport: irohHostTransportSchema,
+}).strict();
+
+// A Thread dial names one exact target. It cannot carry device operations,
+// a caller-selected Run, a bridge challenge or a replacement endpoint.
+export const threadNodeConnectSchema = object({
+  threadId: uuid(),
+  target: sandboxTargetSchema,
+}).strict();
+
+// Select the narrower schema from the authenticated principal, never from
+// a client-provided role. A custom agent publisher cannot serve Context.
+export const threadNodeBrowserConnectSchema = threadNodeConnectSchema.extend({
+  target: literal("svc:agent:context"),
+});
+
+export const threadNodeConnectResponseSchema = nodeTunnelV3ConnectResponseSchema
+  .pick({ ticket: true, ticketExp: true })
+  .extend({
+    target: nodeTunnelV3TargetSchema.extend({
+      nodeId: uuid(), // Stable Thread identity
+      runId: uuid(),
+    }),
+  });
+
 const sandboxErrors = {
   400: apiErrorSchema,
   401: apiErrorSchema,
@@ -159,6 +181,17 @@ const sandboxOfferSchema = sandboxLease.extend({
   irohRelays: array(irohRelayUrlSchema).min(1),
   irohRelayToken: string().min(1),
 });
+export const threadNodeRegistrationResponseSchema = sandboxOfferSchema
+  .pick({
+    runId: true,
+    nodeId: true,
+    keys: true,
+    subject: true,
+    irohRelays: true,
+    irohRelayToken: true,
+  })
+  .extend({ v3Channel: string().min(1) });
+
 const sandboxClaimSchema = object({
   authorization: sandboxAuthorizationSchema,
   v3: sandboxV3ConnectSchema,

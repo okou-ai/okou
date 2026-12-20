@@ -11,11 +11,9 @@ import {
 import {
   MAX_IROH_RELAY_URLS,
   type IrohHostTransport,
-  type IrohSandboxTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 
 import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
-import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
 import { irohRelayNodes as nodes } from "@okouai/db/runtime/iroh-relay";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgIrohRelayScopes as grants } from "@okouai/db/schema/iroh-relay";
@@ -308,12 +306,12 @@ function validateRelayList(relayUrls: readonly string[]): string[] | null {
 }
 
 /**
- * Verifies Ed25519 proof-of-possession and relay origin syntax
- * reported by an `okou-node` host.
+ * The caller supplies the expected installation ID or Sandbox audience.
+ * The proof binds the endpoint to that identity. Routes are only hints.
  */
 export function verifyIrohTransportRegistration(
   transport: IrohHostTransport,
-  installationId: string,
+  binding: string,
   nowSec: number,
 ): ComputerUseIrohTransport | null {
   if (
@@ -321,7 +319,7 @@ export function verifyIrohTransportRegistration(
   ) {
     return null;
   }
-  const proofMsg = `${ENDPOINT_PROOF_DOMAIN}\n${installationId}\n${transport.endpointId}\n${transport.proofTimestamp}`;
+  const proofMsg = `${ENDPOINT_PROOF_DOMAIN}\n${binding}\n${transport.endpointId}\n${transport.proofTimestamp}`;
   if (
     !verifyEd25519Hex(transport.endpointId, proofMsg, transport.endpointProof)
   ) {
@@ -332,37 +330,6 @@ export function verifyIrohTransportRegistration(
     return null;
   }
 
-  return {
-    endpointId: transport.endpointId,
-    relayUrls,
-    directAddrs: [...new Set(transport.directAddrs)],
-  };
-}
-
-/**
- * Verifies Ed25519 proof-of-possession and relay origin syntax for a
- * Sandbox Guest ephemeral `iroh` endpoint (`sandbox:<runId>:<nodeId>`).
- */
-export function verifySandboxIrohTransport(
-  transport: IrohSandboxTransport,
-  sandboxBinding: string,
-  nowSec: number,
-): SandboxIrohTransport | null {
-  if (
-    Math.abs(nowSec - transport.proofTimestamp) > MAX_PROOF_CLOCK_SKEW_SECONDS
-  ) {
-    return null;
-  }
-  const proofMsg = `${ENDPOINT_PROOF_DOMAIN}\n${sandboxBinding}\n${transport.endpointId}\n${transport.proofTimestamp}`;
-  if (
-    !verifyEd25519Hex(transport.endpointId, proofMsg, transport.endpointProof)
-  ) {
-    return null;
-  }
-  const relayUrls = validateRelayList(transport.relayUrls);
-  if (!relayUrls) {
-    return null;
-  }
   return {
     endpointId: transport.endpointId,
     relayUrls,

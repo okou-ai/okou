@@ -243,6 +243,9 @@ const agentAuth$ = command(
       ...(agentAuth.chatThreadId
         ? { chatThreadId: agentAuth.chatThreadId }
         : {}),
+      ...(agentAuth.nodeAssignment
+        ? { nodeAssignment: agentAuth.nodeAssignment }
+        : {}),
       capabilities: [...agentAuth.capabilities],
       ...(agentAuth.customConnectorSourceIds
         ? { customConnectorSourceIds: agentAuth.customConnectorSourceIds }
