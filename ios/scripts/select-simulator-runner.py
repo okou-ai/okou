@@ -307,8 +307,15 @@ def allowed_path(path, *, native, preceding=False):
         )
     ):
         return False
+    # The full worker compiles SwiftLint rules, executes their Python fixtures
+    # and loads directory-specific configs on the persistent Mac.
     return not native or not (
-        path.startswith("ios/config/")
+        path.startswith(("ios/config/", "ios/tools/swiftlint/", "ios/.tools/"))
+        or path in {"ios/.tools", "ios/.swiftlint-version", "ios/tools/swiftlint"}
+        or (
+            path.startswith("ios/")
+            and Path(path).name in {".swift-format", ".swiftlint.yml"}
+        )
         or path.endswith((".xcconfig", ".gitattributes", ".gitmodules"))
         or re.fullmatch(r"package(?:@swift-.*)?\.swift", Path(path).name)
     )

@@ -206,10 +206,12 @@ jobs:
         run: python3 ios/scripts/archive-promotion.py resolve-release "$IOS_ARCHIVE_DIR"
 
   swiftlint:
-    needs: [detect, resolve-release]
-    # A skipped resolver is the ordinary path; only verified reuse omits native jobs.
+    needs: [detect, resolve-release, select-native]
+    # The full worker includes lint. Hosted and simulator-only builds use Linux.
     if: >-
       !cancelled() && needs.detect.outputs.needed == 'true' &&
+      (needs.select-native.result == 'skipped' ||
+       (needs.select-native.result == 'success' && needs.select-native.outputs.route == 'hosted')) &&
       (needs.resolve-release.result == 'skipped' ||
        (needs.resolve-release.result == 'success' && needs.resolve-release.outputs.reuse == 'false'))
     runs-on: ubuntu-latest
@@ -819,11 +821,12 @@ jobs:
       !cancelled() && github.event_name == 'merge_group' && needs.detect.outputs.needed == 'true' &&
       ((needs.detect.outputs.scripts-needed == 'true' && needs.script-checks.result == 'success') ||
       (needs.detect.outputs.scripts-needed == 'false' && needs.script-checks.result == 'skipped')) &&
-      needs.swiftlint.result == 'success' &&
-      ((needs.build-native-mini.result == 'success' && needs.test-packages.result == 'skipped' &&
+      ((needs.build-native-mini.result == 'success' && needs.swiftlint.result == 'skipped' &&
+        needs.test-packages.result == 'skipped' &&
         needs.build-test.result == 'skipped' && needs.build-test-mini.result == 'skipped' &&
         needs.build-archive.result == 'skipped') ||
-       (needs.build-native-mini.result == 'skipped' && needs.test-packages.result == 'success' &&
+       (needs.build-native-mini.result == 'skipped' && needs.swiftlint.result == 'success' &&
+        needs.test-packages.result == 'success' &&
         needs.build-archive.result == 'success' &&
         ((needs.build-test.result == 'success' && needs.build-test-mini.result == 'skipped') ||
          (needs.build-test.result == 'skipped' && needs.build-test-mini.result == 'success'))))
