@@ -148,6 +148,7 @@ class DefaultModelSettings(
     private var lastCatalogDestination: SettingsDestination? = null
     private var pendingCatalogRefresh = false
     private var realtimePreferenceRefresh = false
+    private var accountRefreshPending = false
     private var preferenceRead: Job? = null
     private var catalogRead: Job? = null
     private var saving: Job? = null
@@ -264,6 +265,14 @@ class DefaultModelSettings(
         synchronizeSaves()
     }
 
+    /** Account changes can also reset the server preference while the model picker is hidden. */
+    internal fun accountsChanged() {
+        accountRefreshPending = true
+        catalogRead?.cancel()
+        catalogRead = null
+        synchronizeReads()
+    }
+
     fun invalidateRealtime() {
         val active = foreground && authorized()
         if (!active) return
@@ -318,8 +327,9 @@ class DefaultModelSettings(
         val catalogVisible =
             controlsVisible ||
                 active &&
-                    conversationVisible &&
-                    (current.options == null || catalogRead?.isActive == true)
+                    (accountRefreshPending ||
+                        conversationVisible &&
+                            (current.options == null || catalogRead?.isActive == true))
         if (!catalogVisible || destination != SettingsDestination.Overview)
             clearSettingsCatalogRefreshFailure()
         if (!catalogVisible) {
@@ -427,7 +437,7 @@ class DefaultModelSettings(
     private suspend fun refreshCatalog() {
         do {
             pendingCatalogRefresh = false
-            val syncPreference = realtimePreferenceRefresh
+            val syncPreference = realtimePreferenceRefresh || accountRefreshPending
             realtimePreferenceRefresh = false
             val failure =
                 retryBoundedRead(canRead = authorized) {
@@ -500,6 +510,8 @@ class DefaultModelSettings(
                         error
                     }
                 }
+            currentCoroutineContext().ensureActive()
+            accountRefreshPending = false
             if (failure != null) {
                 val denied = failure.isAccessDeniedFailure()
                 if (denied) {

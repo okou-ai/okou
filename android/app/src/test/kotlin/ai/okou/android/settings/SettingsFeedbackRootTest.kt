@@ -104,8 +104,13 @@ class SettingsFeedbackRootTest {
 
     private fun settingsModel() = compose.runOnIdle { checkNotNull(sessionReady()).settings }
 
-    private fun modelCatalog(id: String, name: String, provider: String) =
-        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"$id","name":"$name","shortName":"$name","provider":"$provider"}]}"""
+    private fun modelCatalog(
+        id: String,
+        name: String,
+        provider: String,
+        selected: Boolean = false,
+    ) =
+        """{"preference":{"selectedModel":${if (selected) "\"$id\"" else "null"},"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"$id","name":"$name","shortName":"$name","provider":"$provider"}]}"""
 
     private fun withKeyboard(exercise: () -> Unit) {
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -201,10 +206,13 @@ class SettingsFeedbackRootTest {
         val route = "/api/model-providers/claude-code/device-auth/sessions"
         val authUrl = "https://claude.example/approve?state=original"
         val id = SettingsApiFixture.claudeAccount
+        val claude = modelCatalog("claude-test", "Claude Test", "claude", selected = true)
+        val auto = modelCatalog("auto", "Okou", "built-in")
         val item =
             """{"id":"$id","type":"claude-code-oauth-token","framework":"claude-code","isActive":true,"accountEmail":"claude@example.com","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null}"""
         app.transport.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
+                "/api/v2/models" -> jsonResponse(if (linked.get()) claude else auto)
                 "/api/me/3rd-party-subscriptions" ->
                     jsonResponse("""{"subscriptions":[${if (linked.get()) item else ""}]}""")
                 route ->
@@ -237,6 +245,10 @@ class SettingsFeedbackRootTest {
         compose.onNode(hasSetTextAction()).performTextInput("pasted-code")
         text("Connect").assertIsEnabled().performClick()
         await("claude@example.com")
+        val models = settingsModel().defaultModel
+        awaitIdle("Connected subscription updates the workspace model") {
+            models.state.value.selectedModel == "claude-test"
+        }
         val more = hasContentDescription("More actions for Claude, claude@example.com")
         compose.onNode(more).performScrollTo().performClick()
         awaitClick("Disconnect")
@@ -245,6 +257,11 @@ class SettingsFeedbackRootTest {
         compose.onNode(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()
         await("No model accounts connected")
         assertFalse(linked.get())
+        clickBack()
+        awaitIdle("Disconnect refreshes the default even when the previous choice was cached") {
+            val current = models.state.value
+            isAutoDefaultModel(current.selectedModel) && current.options?.choices?.isEmpty() == true
+        }
     }
 
     @Test

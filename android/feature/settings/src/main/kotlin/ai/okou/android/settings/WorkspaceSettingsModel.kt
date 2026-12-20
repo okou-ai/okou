@@ -596,7 +596,7 @@ class WorkspaceSettingsModel(
             saveCachedAccounts()
         }
         refreshAccounts()
-        defaultModel.invalidateRealtime()
+        defaultModel.accountsChanged()
     }
 
     private fun refreshAccounts(forceRefresh: Boolean = false) {
