@@ -49,8 +49,5 @@ struct ComposerConnectorTools: View {
         .disabled(!connectorStatus.canSend || snapshot.remotes?.cloudBrowserAvailable != true)
       }
     }
-    if let devices = store.remoteDevices {
-      ComputerDestination(resources: devices, webURL: store.webURL, inChat: true)
-    }
   }
 }

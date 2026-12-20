@@ -347,23 +347,6 @@
         }
       }
     },
-    "Back to chat": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回到聊天"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回到聊天"
-          }
-        }
-      }
-    },
     "Block access": {
       "extractionState": "manual",
       "localizations": {
@@ -394,77 +377,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已禁止"
-          }
-        }
-      }
-    },
-    "Chat": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Discussion"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "चैट"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "チャット"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "채팅"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conversa"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "聊天"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "聊天"
           }
         }
       }
@@ -727,23 +639,6 @@
         }
       }
     },
-    "Connect a computer in Settings to use it here.": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "先在设置里连接电脑，就可以在这里使用。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "先在設定裡連線電腦，就可以在這裡使用。"
-          }
-        }
-      }
-    },
     "Connect your first computer": {
       "extractionState": "manual",
       "localizations": {
@@ -933,23 +828,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "操作"
-          }
-        }
-      }
-    },
-    "Control desktop": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "操作桌面"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "操作桌面"
           }
         }
       }
@@ -1514,23 +1392,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "僅自己"
-          }
-        }
-      }
-    },
-    "Open terminal": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开终端"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "開啟終端"
           }
         }
       }

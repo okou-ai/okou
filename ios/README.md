@@ -56,8 +56,8 @@ draft until it is used or discarded) through the web's voice-io APIs, and camera
 document-scan attachments where the device supports them. The native composer Connector
 sheet supports service access, conversation account choices, permission grants, a
 Manus-style catalog (category chips, cards that connect with "+", connector detail
-pages) and
-connection, Cloud Browser, and Computer Use. Separate
+pages), connection, and Cloud Browser. Open Computers (or Remote devices when
+the `computers` switch is off) from Settings → Connections. Separate
 setup/settings destinations open in Safari and refresh on return. An answer can be
 copied, shared as text, or shared as a workspace or public link to that exchange;
 artifact publishing remains on the web. Mail drafts and Desktop Shell authorizations
