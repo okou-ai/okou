@@ -18,12 +18,22 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertTrue
 import org.robolectric.RuntimeEnvironment
@@ -145,6 +155,26 @@ internal fun testPngBytes(): ByteArray {
         }
     } finally {
         bitmap.recycle()
+    }
+}
+
+internal fun ViewModelStore.viewModelScopeJobs(): List<Job> =
+    keys().mapNotNull { key -> get(key)?.viewModelScope?.coroutineContext?.get(Job) }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal suspend fun TestScope.drainScopeJobs(jobs: Iterable<Job>) {
+    val active = jobs.filterNot(Job::isCompleted)
+    if (active.isEmpty()) {
+        runCurrent()
+        return
+    }
+    withContext(NonCancellable) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (active.any { !it.isCompleted } && System.nanoTime() < deadline) {
+            runCurrent()
+            if (active.any { !it.isCompleted }) withContext(Dispatchers.Default) { delay(10) }
+        }
+        runCurrent()
     }
 }
 

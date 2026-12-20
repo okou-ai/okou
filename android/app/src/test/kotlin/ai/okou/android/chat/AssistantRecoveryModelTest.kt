@@ -9,6 +9,7 @@ import ai.okou.android.RecoveryApiFixture.Companion.input as recoveryInput
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.settings.SubscriptionResetOutcome as ResetOutcome
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.UUID
@@ -82,6 +83,7 @@ internal abstract class AssistantRecoveryTestFixture {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val controlOwners = RunControlOwners()
         val owners = ViewModelStore()
+        val scopeJobs = mutableListOf<Job>()
         val auth = AtomicBoolean(true)
         val retired = CompletableDeferred<Unit>()
         var cacheRef: ChatCacheStore? = null
@@ -91,10 +93,14 @@ internal abstract class AssistantRecoveryTestFixture {
         var history: ConversationHistoryModel? = null
         Dispatchers.setMain(dispatcher)
         withCleanups(
-            { owners.clear() },
+            {
+                scopeJobs += owners.viewModelScopeJobs()
+                owners.clear()
+            },
             { if (lease != null) history?.close() },
             { lease?.close() },
             { ownedApi?.close() },
+            { drainScopeJobs(scopeJobs) },
             { journalRef?.close() },
             { cacheRef?.close() },
             { Dispatchers.resetMain() },
@@ -116,7 +122,10 @@ internal abstract class AssistantRecoveryTestFixture {
             val list =
                 if (withList)
                     ChatListModel(api.service, cache, api.identity, auth::get, failure, dispatcher)
-                        .also { owners.put("list", it) }
+                        .also {
+                            owners.put("list", it)
+                            it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                        }
                 else null
             lease = if (list == null) cache.open(api.identity, auth::get) else null
             val activeHistory =
@@ -141,7 +150,10 @@ internal abstract class AssistantRecoveryTestFixture {
                         failure,
                         dispatcher,
                     )
-                    .also { owners.put("controls", it) }
+                    .also {
+                        owners.put("controls", it)
+                        it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                    }
             val recovery =
                 AssistantRecoveryModel(
                         api.service,
@@ -153,7 +165,10 @@ internal abstract class AssistantRecoveryTestFixture {
                         modelSaving = modelSaving,
                         retryWhenActive = retryWhenActive,
                     )
-                    .also { owners.put("recovery", it) }
+                    .also {
+                        owners.put("recovery", it)
+                        it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                    }
             val composer =
                 ChatComposerModel(
                         api.service,
@@ -165,7 +180,10 @@ internal abstract class AssistantRecoveryTestFixture {
                         recovery,
                         chatList = list,
                     )
-                    .also { owners.put("composer", it) }
+                    .also {
+                        owners.put("composer", it)
+                        it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                    }
             val thread =
                 Json.decodeFromString<ChatArchive>(
                         """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"selectedModel":"gpt-recovery","serviceTier":"priority"}]}""",

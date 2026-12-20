@@ -23,6 +23,7 @@ import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2 as P
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3 as NewProjectDest
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.TextDisposition as Disposition
+import ai.okou.android.drainScopeJobs
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.DefaultModelPreference
@@ -33,6 +34,7 @@ import ai.okou.android.settings.ModelSetting
 import android.net.Uri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
@@ -48,6 +50,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -358,6 +361,7 @@ internal abstract class ChatComposerModelTestFixture {
             ) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
+        val scopeJobs = mutableListOf<Job>()
         Dispatchers.setMain(dispatcher)
         try {
             val service = Service()
@@ -374,13 +378,16 @@ internal abstract class ChatComposerModelTestFixture {
                 if (replace) owners.lastOrNull()?.clear()
                 val owner = ViewModelStore().also { owners += it }
                 return ViewModelProvider(
-                    owner,
-                    viewModelFactory {
-                        initializer {
-                            ChatComposerModel(service, store, scope, authorized, onFailure, {})
-                        }
-                    },
-                )[ChatComposerModel::class.java]
+                        owner,
+                        viewModelFactory {
+                            initializer {
+                                ChatComposerModel(service, store, scope, authorized, onFailure, {})
+                            }
+                        },
+                    )[ChatComposerModel::class.java]
+                    .also {
+                        it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                    }
             }
             try {
                 action(service, store, ::model)
@@ -397,7 +404,11 @@ internal abstract class ChatComposerModelTestFixture {
                 }
             }
         } finally {
-            Dispatchers.resetMain()
+            try {
+                drainScopeJobs(scopeJobs)
+            } finally {
+                Dispatchers.resetMain()
+            }
         }
     }
 

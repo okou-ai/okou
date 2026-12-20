@@ -13,6 +13,7 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationLink
+import ai.okou.android.drainScopeJobs
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.own
 import ai.okou.android.releaseLatches
@@ -57,7 +58,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -486,16 +486,7 @@ class ArtifactDocumentOverlayStoreTest {
             }
         } finally {
             try {
-                scopeJob?.let { job ->
-                    withContext(NonCancellable) {
-                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-                        while (!job.isCompleted && System.nanoTime() < deadline) {
-                            runCurrent()
-                            if (!job.isCompleted) withContext(Dispatchers.Default) { delay(10) }
-                        }
-                        runCurrent()
-                    }
-                }
+                drainScopeJobs(listOfNotNull(scopeJob))
             } finally {
                 Dispatchers.resetMain()
             }

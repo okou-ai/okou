@@ -12,9 +12,11 @@ import ai.okou.android.TestRealtimeService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.HistoryCatchUpRequest
 import ai.okou.android.api.generated.HistorySnapshot
+import ai.okou.android.drainScopeJobs
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -23,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -962,6 +965,7 @@ internal fun withReadyChatListModel(
 ) = runTest {
     val dispatcher = StandardTestDispatcher(testScheduler)
     Dispatchers.setMain(dispatcher)
+    var scopeJob: Job? = null
     try {
         ChatListApiFixture().use { api ->
             prepare(api)
@@ -988,7 +992,10 @@ internal fun withReadyChatListModel(
                                 realtime,
                                 { testScheduler.currentTime },
                             )
-                            .also { owners.put("chats", it) }
+                            .also {
+                                owners.put("chats", it)
+                                scopeJob = it.viewModelScope.coroutineContext[Job]
+                            }
                     suspend fun awaitListReady(projects: Boolean = false) =
                         model.uiState.first {
                             it.listPhase == ChatReadPhase.Ready &&
@@ -1049,6 +1056,10 @@ internal fun withReadyChatListModel(
             }
         }
     } finally {
-        Dispatchers.resetMain()
+        try {
+            drainScopeJobs(listOfNotNull(scopeJob))
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }

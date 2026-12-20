@@ -145,6 +145,7 @@ internal abstract class RunControlsModelTestFixture {
         val retired: CompletableDeferred<Unit>,
         val dispatcher: CoroutineDispatcher,
         val cache: ChatCacheStore,
+        val scopeJobs: MutableList<Job>,
     )
 
     protected class Peer(
@@ -160,6 +161,7 @@ internal abstract class RunControlsModelTestFixture {
         dispatcher: CoroutineDispatcher,
         authorized: () -> Boolean,
         onAuthFailure: (ViewModelStore, Exception) -> Unit,
+        scopeJobs: MutableList<Job>,
         beforeWait: (RunControlsModel) -> Unit = {},
         block:
             suspend TestScope.(ConversationHistoryModel, RunControlsModel, ViewModelStore) -> Unit,
@@ -189,7 +191,10 @@ internal abstract class RunControlsModelTestFixture {
                         { onAuthFailure(owners, it) },
                         dispatcher,
                     )
-                    .also { owners.put("controls", it) }
+                    .also {
+                        owners.put("controls", it)
+                        it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                    }
             activeHistory.open(thread())
             beforeWait(controls)
             activeHistory.uiState.first {
@@ -222,6 +227,7 @@ internal abstract class RunControlsModelTestFixture {
         block: suspend TestScope.(Fixture) -> Unit,
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
+        val scopeJobs = mutableListOf<Job>()
         Dispatchers.setMain(dispatcher)
         try {
             val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
@@ -244,6 +250,7 @@ internal abstract class RunControlsModelTestFixture {
                             owners.clear()
                             retired.complete(Unit)
                         },
+                        scopeJobs,
                         beforeWait = { it.showActionFeedbackFor(CHAT_PERSONAL) },
                     ) { history, controls, owners ->
                         block(
@@ -258,6 +265,7 @@ internal abstract class RunControlsModelTestFixture {
                                 retired,
                                 dispatcher,
                                 cache,
+                                scopeJobs,
                             ),
                         )
                     }
@@ -266,7 +274,11 @@ internal abstract class RunControlsModelTestFixture {
                 withContext(NonCancellable) { cache.close() }
             }
         } finally {
-            Dispatchers.resetMain()
+            try {
+                drainScopeJobs(scopeJobs)
+            } finally {
+                Dispatchers.resetMain()
+            }
         }
     }
 
@@ -281,6 +293,7 @@ internal abstract class RunControlsModelTestFixture {
             fixture.dispatcher,
             { true },
             { _, e -> throw e },
+            fixture.scopeJobs,
         ) { history, controls, owners ->
             block(Peer(controls, history, owners))
         }
