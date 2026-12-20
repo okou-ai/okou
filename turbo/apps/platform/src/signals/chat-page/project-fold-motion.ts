@@ -7,11 +7,11 @@ import {
 } from "../projects/project-expansion.ts";
 import { draggingProjectThread$ } from "../projects/project-thread-drag.ts";
 import {
+  awaitWithCallerAbort,
   createDeferredPromise,
   isAbortError,
   onRef,
   resetSignal,
-  waitForToken,
 } from "../utils.ts";
 import type { SidebarChatThreadRow } from "./sidebar-chat-thread-scroll.ts";
 import {
@@ -352,13 +352,17 @@ function createRunFoldCommand(dom: FoldDomSignals) {
               );
             })
           : undefined;
-      const [receipt] = await waitForToken(
-        Promise.allSettled(animation ? [animation.finished] : []),
+      if (!animation) {
+        finish();
+        return;
+      }
+      const [receipt] = await awaitWithCallerAbort(
+        Promise.allSettled([animation.finished]),
         signal,
       );
       signal.throwIfAborted();
       finish();
-      if (receipt?.status === "rejected" && !isAbortError(receipt.reason)) {
+      if (receipt.status === "rejected" && !isAbortError(receipt.reason)) {
         throw receipt.reason;
       }
     },

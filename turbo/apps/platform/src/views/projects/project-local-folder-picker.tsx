@@ -135,15 +135,6 @@ function BrowseErrorText({
       </>
     );
   }
-  if (code === "timeout") {
-    return (
-      <>
-        {t(($) => {
-          return $.chat.workspace.browseTimeout;
-        })}
-      </>
-    );
-  }
   return (
     <>
       {t(($) => {

@@ -14,11 +14,11 @@ import type {
   IndexedDbSnapshotMeasurement,
 } from "../external/idb-diagnostics-store.ts";
 import {
+  awaitWithCallerAbort,
   createDeferredPromise,
   NEVER_RESOLVED_PROMISE,
   resetSignal,
   throttleCommand,
-  waitForToken,
 } from "../utils.ts";
 import { ChatDatabaseRuntime } from "./runtime.ts";
 import type {
@@ -142,7 +142,7 @@ const initializeChatDatabase$ = command(
       };
       const activeSession = await requireMemberSession();
       // Clerk scopes this token explicitly, even while its active organization is changing.
-      const token = await waitForToken(
+      const token = await awaitWithCallerAbort(
         activeSession.getToken({ organizationId: identity.orgId }),
         effectiveSignal,
       );

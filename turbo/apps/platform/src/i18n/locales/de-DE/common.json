@@ -2957,7 +2957,6 @@
     "workspace": {
       "back": "Zurück",
       "browseFailed": "Ordner konnten nicht geladen werden.",
-      "browseTimeout": "Zeitüberschreitung beim Lesen der Ordner.",
       "chooseComputer": "Computer wählen",
       "computerOffline": "Computer ist offline.",
       "enterPath": "Pfad eingeben",

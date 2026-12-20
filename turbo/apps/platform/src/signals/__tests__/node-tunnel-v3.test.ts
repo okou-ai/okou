@@ -14,7 +14,7 @@ import {
 } from "../node-tunnel-transport.ts";
 import { openBrowserStream$ } from "../open-browser-stream.ts";
 import { createDeferredPromise } from "../utils.ts";
-import { testContext } from "./test-helpers.ts";
+import { createTestRuntime, testContext } from "./test-helpers.ts";
 
 const context = testContext();
 
@@ -27,7 +27,9 @@ function createFakeNativeLink(
     readonly nodeId: string;
     readonly endpointId: string;
     readonly streamGrants?: boolean;
-    readonly partialResponse?: string;
+    readonly onResponse?: (
+      controller: ReadableStreamDefaultController<Uint8Array>,
+    ) => void;
     readonly onOpenStream?: (header: Record<string, unknown>) => void;
   },
   signal: AbortSignal,
@@ -102,11 +104,7 @@ function createFakeNativeLink(
             readable: new ReadableStream<Uint8Array>({
               start(controller) {
                 response = controller;
-                if (options.partialResponse) {
-                  controller.enqueue(
-                    new TextEncoder().encode(options.partialResponse),
-                  );
-                }
+                options.onResponse?.(controller);
               },
             }),
             writable: new WritableStream<Uint8Array>(),
@@ -209,38 +207,68 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     },
   );
 
-  it("cancels a stalled file response without closing the shared control session", async () => {
+  it("cancels a partial file response while another request completes on the same connection", async () => {
     allowControl();
     await setupPage({ context, path: "/" });
+    const caller = createTestRuntime(context);
+    const partial = context.mocks.deferred<void>();
+    const sibling =
+      context.mocks.deferred<ReadableStreamDefaultController<Uint8Array>>();
+    const encoder = new TextEncoder();
     const link = createFakeNativeLink(
       {
         nodeId: HOST_ID,
         endpointId: ENDPOINT_ID,
-        partialResponse: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{",
+        onResponse(controller) {
+          if (partial.settled()) {
+            sibling.resolve(controller);
+            return;
+          }
+          controller.enqueue(
+            encoder.encode("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{"),
+          );
+          partial.resolve();
+        },
       },
       context.signal,
     );
     context.store.set(setPureBrowserIrohDialer$, () => {
       return Promise.resolve({ link });
     });
-    const lease = await context.store.set(
-      acquireControl$,
-      HOST_ID,
-      context.signal,
-    );
-    const result = await context.store.set(
+    const first = context.store.set(
       browseNodeDirectories$,
       HOST_ID,
       null,
+      caller.signal,
+    );
+    await partial.promise;
+    const second = context.store.set(
+      browseNodeDirectories$,
+      HOST_ID,
+      "/dev",
       context.signal,
     );
-    expect(result).toStrictEqual({ kind: "timeout" });
-    expect(link.streamCount).toBe(1);
-    const next = await lease.session.openStream("svc:meta", {
-      signal: context.signal,
-    });
-    next.reset("cancelled", "Done");
-    lease.release();
+    const response = await sibling.promise;
+    const reason = new DOMException("Folder picker closed", "AbortError");
+    caller.dispose(reason);
+    await expect(first).rejects.toBe(reason);
+    expect(link.streamCount).toBe(2);
+
+    const listing = {
+      path: "/dev",
+      parentPath: "/",
+      homePath: "/",
+      directories: [],
+      truncated: false,
+    };
+    const body = JSON.stringify(listing);
+    response.enqueue(
+      encoder.encode(
+        `HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+      ),
+    );
+    response.close();
+    await expect(second).resolves.toStrictEqual({ kind: "ok", value: listing });
   });
 
   it("dials pure-browser iroh-wasm and pairs desktop/terminal over V3", async () => {

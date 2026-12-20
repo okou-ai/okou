@@ -2934,7 +2934,6 @@
     "workspace": {
       "back": "뒤로",
       "browseFailed": "폴더를 불러오지 못했습니다.",
-      "browseTimeout": "폴더를 읽는 시간이 초과되었습니다.",
       "chooseComputer": "컴퓨터 선택",
       "computerOffline": "컴퓨터가 오프라인입니다.",
       "enterPath": "경로 입력",

@@ -3001,7 +3001,6 @@
     "workspace": {
       "back": "Voltar",
       "browseFailed": "Não foi possível carregar as pastas.",
-      "browseTimeout": "Tempo esgotado ao ler as pastas.",
       "chooseComputer": "Escolher computador",
       "computerOffline": "O computador está offline.",
       "enterPath": "Informar caminho",

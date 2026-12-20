@@ -2957,7 +2957,6 @@
     "workspace": {
       "back": "वापस",
       "browseFailed": "फ़ोल्डर लोड नहीं हो सके।",
-      "browseTimeout": "फ़ोल्डर पढ़ने में समय समाप्त हो गया।",
       "chooseComputer": "कंप्यूटर चुनें",
       "computerOffline": "कंप्यूटर ऑफ़लाइन है।",
       "enterPath": "पाथ दर्ज करें",

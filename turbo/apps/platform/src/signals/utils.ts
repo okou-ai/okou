@@ -1,5 +1,5 @@
 import { command, computed, state, type Command } from "ccstate";
-import { delay, timeout } from "signal-timers";
+import { delay } from "signal-timers";
 import { IN_VITEST } from "../env.ts";
 import { now } from "../lib/time.ts";
 import { ApiError } from "../lib/api-error.ts";
@@ -316,27 +316,6 @@ async function internalSetLoop(
   }
 }
 
-/** Disposing the deadline stops the timer without aborting a successful request. */
-export function requestDeadline(ms: number, owner: AbortSignal) {
-  const deadline = new AbortController();
-  const timer = new AbortController();
-  timeout(
-    () => {
-      deadline.abort(
-        new DOMException("The operation timed out.", "TimeoutError"),
-      );
-    },
-    ms,
-    { signal: AbortSignal.any([owner, timer.signal]) },
-  );
-  return {
-    signal: AbortSignal.any([owner, deadline.signal]),
-    [Symbol.dispose]() {
-      timer.abort();
-    },
-  };
-}
-
 export function resetSignal(): Command<AbortSignal, AbortSignal[]> {
   const controller$ = state<AbortController | undefined>(undefined);
 
@@ -466,20 +445,6 @@ export function createDeferredPromise<T>(
 // Shared asynchronous operation and command helpers
 // ---------------------------------------------------------------------------
 
-export function waitForToken<T>(
-  token: Promise<T>,
-  signal: AbortSignal,
-): Promise<T> {
-  signal.throwIfAborted();
-  const aborted = createDeferredPromise<never>(signal);
-  // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-  return withCleanup(Promise.race([token, aborted.promise]), () => {
-    if (!aborted.settled()) {
-      aborted.reject(new DOMException("Token read settled", "AbortError"));
-    }
-  });
-}
-
 export function waitForAnimationFrame(signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
   if (
@@ -591,6 +556,7 @@ function withCommandSignal<Args extends unknown[]>(
   return next;
 }
 
+/** Stop waiting when the caller leaves without cancelling independently owned work. */
 export async function awaitWithCallerAbort<T>(
   promise: Promise<T>,
   signal: AbortSignal,

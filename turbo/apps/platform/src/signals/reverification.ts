@@ -4,7 +4,7 @@ import { apiClient$ } from "./api-client.ts";
 import { readClerkToken } from "./clerk-token.ts";
 import { command, computed, state } from "ccstate";
 import { clerk$, ensureClerkUiLoaded$ } from "./auth.ts";
-import { waitForToken } from "./utils.ts";
+import { awaitWithCallerAbort } from "./utils.ts";
 
 /** Resolves `false` when the user dismisses verification. */
 type Prompt = () => Promise<boolean>;
@@ -103,7 +103,7 @@ export const reverifyWithPrompt$ = command(
       pending = { sessionId: session.id, result };
       set(pending$, pending);
     }
-    const verified = await waitForToken(pending.result, signal);
+    const verified = await awaitWithCallerAbort(pending.result, signal);
     assertActive();
     if (!verified) {
       return false;

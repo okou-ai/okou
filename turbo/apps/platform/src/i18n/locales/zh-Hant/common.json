@@ -2934,7 +2934,6 @@
     "workspace": {
       "back": "返回",
       "browseFailed": "無法載入資料夾。",
-      "browseTimeout": "讀取資料夾逾時。",
       "chooseComputer": "選擇電腦",
       "computerOffline": "電腦目前離線。",
       "enterPath": "輸入路徑",

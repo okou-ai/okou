@@ -2934,7 +2934,6 @@
     "workspace": {
       "back": "戻る",
       "browseFailed": "フォルダを読み込めませんでした。",
-      "browseTimeout": "フォルダの読み込みがタイムアウトしました。",
       "chooseComputer": "コンピュータを選択",
       "computerOffline": "コンピューターはオフラインです。",
       "enterPath": "パスを入力",

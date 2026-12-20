@@ -1,8 +1,8 @@
 import { command, state } from "ccstate";
 import {
+  awaitWithCallerAbort,
   createDeferredPromise,
   type DeferredPromise,
-  waitForToken,
 } from "../utils.ts";
 import { rootSignal$ } from "../root-signal.ts";
 
@@ -36,7 +36,7 @@ export const waitForThreadCreation$ = command(
   async ({ get }, id: string, signal: AbortSignal) => {
     const receipt = get(pending$).get(id);
     if (receipt) {
-      await waitForToken(receipt.promise, signal);
+      await awaitWithCallerAbort(receipt.promise, signal);
     }
   },
 );

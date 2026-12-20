@@ -25,12 +25,12 @@ import {
   currentRightThread$,
 } from "./chat-page/chat-thread-pane-state.ts";
 import {
+  awaitWithCallerAbort,
   createDeferredPromise,
   isNonArrayRecord,
   onRef,
   resetSignal,
   onDomEventFn,
-  waitForToken,
 } from "./utils.ts";
 
 export interface MarkdownHtmlPreviewSignals {
@@ -205,7 +205,10 @@ const restorePreviewScroll$ = command(
       );
     });
     if (transition) {
-      await waitForToken(Promise.allSettled([transition.finished]), signal);
+      await awaitWithCallerAbort(
+        Promise.allSettled([transition.finished]),
+        signal,
+      );
       signal.throwIfAborted();
     }
     for (const thread$ of [currentLeftThread$, currentRightThread$]) {

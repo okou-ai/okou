@@ -27,12 +27,10 @@ import type {
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootVersion$ } from "./root-signal.ts";
-import { IN_VITEST } from "../env.ts";
-import { awaitWithCallerAbort, requestDeadline } from "./utils.ts";
+import { awaitWithCallerAbort } from "./utils.ts";
 
 import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
 
-const NODE_REQUEST_TIMEOUT_MS = IN_VITEST ? 0 : 16_000;
 const TUNNEL_CLIENT = {
   kind: "web",
   version: __OKOU_APP_VERSION__,
@@ -52,7 +50,6 @@ export type NodeTunnelOutcome<T> =
       readonly status: number;
       readonly code: string | undefined;
     }
-  | { readonly kind: "timeout" }
   | { readonly kind: "transport-error" };
 
 /** Closes every cached session when the app lifetime that owns them ends. */
@@ -216,16 +213,11 @@ const requestNodeFs$ = command(
       return { kind: "transport-error" };
     }
     const { session, release } = control.value;
-    using deadline = requestDeadline(NODE_REQUEST_TIMEOUT_MS, signal);
-    const request = deadline.signal;
-    // Abort the stream and bound the wait even if QUIC is still allocating it.
+    // QUIC stream allocation can still be pending when the caller leaves.
     const [fetched] = await Promise.allSettled([
-      awaitWithCallerAbort(fetchNodeJson(session, path, request), request),
+      awaitWithCallerAbort(fetchNodeJson(session, path, signal), signal),
     ]).finally(release);
     signal.throwIfAborted();
-    if (request.aborted) {
-      return { kind: "timeout" };
-    }
     if (fetched.status === "rejected") {
       return { kind: "transport-error" };
     }
