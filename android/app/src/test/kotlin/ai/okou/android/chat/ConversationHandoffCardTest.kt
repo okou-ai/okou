@@ -324,6 +324,117 @@ class ConversationHandoffCardTest {
     }
 
     @Test
+    fun presentationPaywallCardHidesRawUrlAndOpensPreservedDestinationAcrossPlans() {
+        ChatListApiFixture().use { fixture ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            val tier = AtomicReference<String?>("limited-free-1")
+            val paywallUrl =
+                "https://app.okou.ai/?settings=billing&billingView=plans&presentationPaywallRun=$authorizationId"
+            fixture.commandResponse = { request ->
+                if (request.path != "/api/billing/status") null
+                else {
+                    tier.get()?.let { value ->
+                        jsonResponse(
+                            RecoveryApiFixture.billing.replace(
+                                "\"tier\":\"free\"",
+                                "\"tier\":\"$value\"",
+                            ),
+                        )
+                    } ?: httpStatusResponse(403)
+                }
+            }
+            render(
+                fixture,
+                "Free workspaces can create up to 12 slides.\n\n($paywallUrl)",
+                invalidations = changes,
+            )
+            compose.waitForCardText("Current plan: Free")
+            compose
+                .onNodeWithText("Free workspaces can create up to 12 slides.")
+                .assertIsDisplayed()
+            compose.onNodeWithText("presentationPaywallRun", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("(", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("Action unavailable").assertDoesNotExist()
+            compose.onNodeWithText("Compare plans").assertIsEnabled()
+            compose.tapCardAction("Compare plans")
+            assertCustomTabLaunched(paywallUrl)
+
+            compose.runOnIdle {
+                tier.set("free")
+                check(changes.tryEmit(ChatChanges(billing = true)))
+            }
+            compose.waitForCardText("Current plan: Free")
+            compose.onNodeWithText("Compare plans").assertIsEnabled()
+
+            compose.runOnIdle {
+                tier.set("pro")
+                check(changes.tryEmit(ChatChanges(billing = true)))
+            }
+            compose.waitForCardText("Current plan: Pro")
+            compose.onNodeWithText("Compare plans").assertIsEnabled()
+
+            compose.runOnIdle {
+                tier.set(null)
+                check(changes.tryEmit(ChatChanges(billing = true)))
+            }
+            compose.waitForCardText("Action unavailable")
+            compose.onNodeWithText("Compare plans").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun malformedPresentationPaywallFollowsStandardPlanAvailabilityAcrossPlans() {
+        ChatListApiFixture().use { fixture ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+            val tier = AtomicReference("limited-free-1")
+            val malformedUrl =
+                "https://app.okou.ai/?settings=billing&billingView=plans&presentationPaywallRun=not-a-uuid"
+            fixture.commandResponse = { request ->
+                if (request.path != "/api/billing/status") null
+                else {
+                    jsonResponse(
+                        RecoveryApiFixture.billing.replace(
+                            "\"tier\":\"free\"",
+                            "\"tier\":\"${tier.get()}\"",
+                        ),
+                    )
+                }
+            }
+            render(
+                fixture,
+                "Free workspaces can create up to 12 slides.\n\n$malformedUrl",
+                invalidations = changes,
+            )
+            compose.waitForCardText("Current plan: Free")
+            compose.onNodeWithText("presentationPaywallRun", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+            compose.onNodeWithText("Compare plans").assertDoesNotExist()
+
+            compose.runOnIdle {
+                tier.set("free")
+                check(changes.tryEmit(ChatChanges(billing = true)))
+            }
+            compose.waitUntil(timeoutMillis = 10_000) {
+                runCatching {
+                        compose.onNodeWithText("Compare plans").assertIsEnabled()
+                        true
+                    }
+                    .getOrDefault(false)
+            }
+            compose.onNodeWithText("Current plan: Free").assertIsDisplayed()
+            compose.onNodeWithText("Action unavailable").assertDoesNotExist()
+
+            compose.runOnIdle {
+                tier.set("pro")
+                check(changes.tryEmit(ChatChanges(billing = true)))
+            }
+            compose.waitForCardText("Current plan: Pro")
+            compose.tapCardAction("Compare plans")
+            assertCustomTabLaunched(malformedUrl)
+        }
+    }
+
+    @Test
     fun historyReceiptReconcilesWalletConsentCardWithoutCompositionLocalReceipts() {
         ChatListApiFixture().use { fixture ->
             val history = MutableStateFlow(ConversationUiState())

@@ -24,7 +24,8 @@ import kotlinx.coroutines.isActive
 internal sealed interface ConversationHandoff {
     val url: String
 
-    data class Plan(override val url: String) : ConversationHandoff
+    data class Plan(override val url: String, val presentationPaywall: Boolean = false) :
+        ConversationHandoff
 
     data class Consent(override val url: String, val threadId: String, val oauthState: String) :
         ConversationHandoff
@@ -62,7 +63,8 @@ internal suspend fun ApiClient.readHandoff(
         is ConversationHandoff.Plan -> {
             val billing = readBilling()
             HandoffResult(
-                if (billing.tier == "limited-free-1") HandoffStatus.Unavailable
+                if (!request.presentationPaywall && billing.tier == "limited-free-1")
+                    HandoffStatus.Unavailable
                 else HandoffStatus.Open,
                 tier = billing.tier,
                 planKey = billing.planKey,
