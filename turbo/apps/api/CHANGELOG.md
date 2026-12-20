@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.90.0](https://github.com/okou-ai/okou/compare/api-v3.89.0...api-v3.90.0) (2026-12-20)
+
+
+### Features
+
+* localize relay regions from the authorized tunnel directory ([#57951](https://github.com/okou-ai/okou/issues/57951)) ([0c2a90b](https://github.com/okou-ai/okou/commit/0c2a90b8257b5396ae1910f17e6f571aa70613b7))
+
+
+### Performance Improvements
+
+* **api:** defer mcp wire schemas and reuse static tool descriptions ([#57933](https://github.com/okou-ai/okou/issues/57933)) ([3f2927b](https://github.com/okou-ai/okou/commit/3f2927b8f04346932ed9408cf969d31377ee9460))
+* **api:** load worker sdk modules on first use ([#57953](https://github.com/okou-ai/okou/issues/57953)) ([8562bbe](https://github.com/okou-ai/okou/commit/8562bbeaa3d739721c01af06abb3a3ead4ccc623))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.83.0
+    * @okouai/core bumped to 8.1008.0
+    * @okouai/db bumped to 3.46.0
+    * @okouai/pi-agent-runtime bumped to 1.59.11
+
 ## [3.89.0](https://github.com/okou-ai/okou/compare/api-v3.88.1...api-v3.89.0) (2026-12-20)
 
 
