@@ -257,10 +257,14 @@ internal fun classifyConversationActionUrl(
     if (
         path == "/" &&
             searchUrl.queryParameterValues("settings") == listOf("billing") &&
-            searchUrl.queryParameterValues("billingView") == listOf("plans") &&
-            "presentationPaywallRun" !in searchUrl.queryParameterNames
+            searchUrl.queryParameterValues("billingView") == listOf("plans")
     ) {
-        return ConversationActionBlock.Handoff(value, ConversationHandoff.Plan(url.toString()))
+        val paywallRuns = searchUrl.queryParameterValues("presentationPaywallRun")
+        val presentationPaywall = paywallRuns.size == 1 && isStrictUuid(paywallRuns[0])
+        return ConversationActionBlock.Handoff(
+            value,
+            ConversationHandoff.Plan(url.toString(), presentationPaywall = presentationPaywall),
+        )
     }
     val invalid = ConversationActionBlock.Unavailable(value)
     if (path.startsWith(ElicitationPath)) {
