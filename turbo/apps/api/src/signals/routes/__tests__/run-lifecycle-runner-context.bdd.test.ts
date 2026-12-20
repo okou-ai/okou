@@ -1209,19 +1209,10 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   );
 
   it(
-    "grants the Runner publish access to only the admitted Run when session output RPC is enabled",
+    "grants the Runner publish access only to the admitted Run by default and respects opt-out",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
-      const ordinary = await setup.launchChatRun(setup.actor, {
-        prompt: "Describe the current release",
-        model: CLAUDE_MODEL,
-      });
-      expect(ordinary.execution.sessionOutputPublisher).toBeUndefined();
-      expect(ordinary.execution.featureFlags?.sessionOutputRpc).toBeUndefined();
-      await setFeatureSwitches(setup.actor, {
-        [FeatureSwitchKey.SessionOutputRpc]: true,
-      });
       const { execution, threadId, runId } = await setup.launchChatRun(
         setup.actor,
         {
@@ -1251,6 +1242,16 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         JSON.stringify({ [channel]: ["publish"] }),
       );
       expect(payload.exp).toBe(Number(payload.iat) + 3 * 60 * 60);
+
+      await setFeatureSwitches(setup.actor, {
+        [FeatureSwitchKey.SessionOutputRpc]: false,
+      });
+      const optedOut = await setup.launchChatRun(setup.actor, {
+        prompt: "Describe the current release",
+        model: CLAUDE_MODEL,
+      });
+      expect(optedOut.execution.sessionOutputPublisher).toBeUndefined();
+      expect(optedOut.execution.featureFlags?.sessionOutputRpc).toBeUndefined();
     },
   );
 

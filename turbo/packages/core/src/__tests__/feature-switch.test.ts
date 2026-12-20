@@ -30,7 +30,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ForYouInnerVoice,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
-    FeatureSwitchKey.SessionOutputRpc,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.WebsiteMotionPreviews,
@@ -54,6 +53,7 @@ describe("isFeatureEnabled", () => {
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.OnDemandConnectorSkills, "released"],
+    [FeatureSwitchKey.SessionOutputRpc, "released"],
     [FeatureSwitchKey.RemoteBatchApproval, "released"],
     [FeatureSwitchKey.MailBatchSend, "released"],
     [FeatureSwitchKey.MailBounceStatus, "released"],
@@ -283,9 +283,6 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.SessionOutputRpc].rolloutStage).toBe(
-      "beta",
-    );
   });
 });
 
