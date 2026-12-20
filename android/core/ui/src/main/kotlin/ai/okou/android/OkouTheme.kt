@@ -153,9 +153,12 @@ fun OkouTheme(
         motionScheme = MotionScheme.standard(),
         typography = OkouTypography,
         content = {
+            val timeFormatRevision =
+                LocalSystemTimeFormatRevision.current ?: rememberSystemTimeFormatRevisionState()
             CompositionLocalProvider(
                 LocalOkouDarkMode provides dark,
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
+                LocalSystemTimeFormatRevision provides timeFormatRevision,
             ) {
                 WithButtonFocusOutline(colors.onSurface, content = content)
             }

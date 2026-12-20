@@ -95,9 +95,38 @@ class LocalActivityDates(
         }
     }
 
+    fun compactTimestamp(time: Long): String {
+        val day = dayOf(time)
+        return if (day == today) clockTime(time) else dateLabel(Date(time), day)
+    }
+
     private fun dateLabel(value: Date, day: LocalCalendarDay): String =
         if (day.julianDay in currentYearDays) formatMonthDay.format(value)
         else formatDate.format(value)
+
+    companion object {
+        fun forContext(
+            context: Context,
+            nowMillis: Long = System.currentTimeMillis(),
+            zone: TimeZone = TimeZone.getDefault(),
+            locale: Locale =
+                context.resources.configuration.locales.takeIf { !it.isEmpty }?.get(0)
+                    ?: Locale.getDefault(),
+            todayLabel: String = "",
+            yesterdayLabel: String = "",
+        ): LocalActivityDates =
+            LocalActivityDates(
+                nowMillis = nowMillis,
+                zone = zone,
+                formatTime = DateFormat.getTimeFormat(context),
+                formatDate =
+                    SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "yMMMd"), locale),
+                formatMonthDay =
+                    SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale),
+                todayLabel = todayLabel,
+                yesterdayLabel = yesterdayLabel,
+            )
+    }
 }
 
 val LocalSystemTimeFormatRevision = compositionLocalOf<IntState?> { null }
@@ -194,14 +223,9 @@ fun rememberLocalActivityDates(): LocalActivityDates {
     val todayLabel = stringResource(R.string.artifact_today)
     val yesterdayLabel = stringResource(R.string.artifact_yesterday)
     return remember(context, locale, calendarRevision, todayLabel, yesterdayLabel) {
-        LocalActivityDates(
-            nowMillis = System.currentTimeMillis(),
-            zone = TimeZone.getDefault(),
-            formatTime = DateFormat.getTimeFormat(context),
-            formatDate =
-                SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "yMMMd"), locale),
-            formatMonthDay =
-                SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale),
+        LocalActivityDates.forContext(
+            context = context,
+            locale = locale,
             todayLabel = todayLabel,
             yesterdayLabel = yesterdayLabel,
         )

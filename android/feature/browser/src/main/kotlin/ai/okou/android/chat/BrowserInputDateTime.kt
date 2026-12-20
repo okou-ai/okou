@@ -10,6 +10,7 @@ import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberSystemTimeFormatRevision
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -162,8 +163,11 @@ fun ConversationDateTimeActions(
             }
         }
         BrowserPicker.Time -> {
+            val context = LocalContext.current
             val initialTime = browserLocalTime(time.orEmpty())
-            val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+            val timeFormatRevision = rememberSystemTimeFormatRevision()
+            val is24Hour =
+                remember(context, timeFormatRevision) { DateFormat.is24HourFormat(context) }
             val window = currentWindowSizeDp()
             val fontScale = LocalDensity.current.fontScale
             val timeState =

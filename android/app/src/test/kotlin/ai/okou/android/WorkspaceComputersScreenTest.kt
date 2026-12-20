@@ -27,8 +27,6 @@ import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
 import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.remotedevices.computerRowKey
-import ai.okou.android.remotedevices.formatRemoteDeviceDuration
-import ai.okou.android.remotedevices.rememberRemoteDeviceExpiryClock
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
@@ -554,13 +552,13 @@ class WorkspaceComputersScreenTest {
 
     @Test
     fun formatRemoteDeviceDurationFormatsDaysHoursAndMinutes() {
-        assertEquals("1 minute", formatRemoteDeviceDuration(Locale.US, 10.seconds))
-        assertEquals("45 minutes", formatRemoteDeviceDuration(Locale.US, 45.minutes))
+        assertEquals("1 minute", formatRemainingDuration(Locale.US, 10.seconds))
+        assertEquals("45 minutes", formatRemainingDuration(Locale.US, 45.minutes))
         assertEquals(
             "2 hours, 30 minutes",
-            formatRemoteDeviceDuration(Locale.US, 2.hours + 30.minutes),
+            formatRemainingDuration(Locale.US, 2.hours + 30.minutes),
         )
-        assertEquals("1 day, 2 hours", formatRemoteDeviceDuration(Locale.US, 26.hours))
+        assertEquals("1 day, 2 hours", formatRemainingDuration(Locale.US, 26.hours))
     }
 
     @Test
@@ -814,7 +812,7 @@ class WorkspaceComputersScreenTest {
         var observed: Instant? = null
         compose.setContent {
             observed =
-                rememberRemoteDeviceExpiryClock(expiries.value) {
+                rememberExpiryClock(expiries.value) {
                     reads += 1
                     fakeNow
                 }

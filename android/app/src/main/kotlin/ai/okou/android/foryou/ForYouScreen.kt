@@ -8,7 +8,6 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LivePagerPage
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
-import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouSkeletonBlock
@@ -42,7 +41,6 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberShortDateTime
-import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.ForYouFocusReturn
@@ -83,7 +81,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -223,22 +220,17 @@ internal fun ForYouScreen(
                 if (card == null) {
                     ForYouReadState(state, cardWidth)
                 } else {
-                    val timeFormatRevision = rememberSystemTimeFormatRevisionState()
-                    CompositionLocalProvider(
-                        LocalSystemTimeFormatRevision provides timeFormatRevision,
-                    ) {
-                        ForYouCardPages(model, state, card) { page, selected, active ->
-                            cardPositions.Content(page.id) {
-                                ForYouCardBody(
-                                    model,
-                                    state,
-                                    page,
-                                    composer,
-                                    cardWidth,
-                                    selected,
-                                    active,
-                                )
-                            }
+                    ForYouCardPages(model, state, card) { page, selected, active ->
+                        cardPositions.Content(page.id) {
+                            ForYouCardBody(
+                                model,
+                                state,
+                                page,
+                                composer,
+                                cardWidth,
+                                selected,
+                                active,
+                            )
                         }
                     }
                 }
