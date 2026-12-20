@@ -721,7 +721,7 @@ for (const existing of [false, true]) {
         });
         assert.deepEqual(config.observability.traces, {
           enabled: true,
-          head_sampling_rate: 1,
+          head_sampling_rate: 0.1,
           destinations: ["okou-api-prod-axiom-traces"],
         });
         assert.deepEqual(config.hyperdrive, [
@@ -868,6 +868,8 @@ test("staging binds both native dev exports and retains the private product cred
       );
       assert.equal(config.name, "okou-api-preview-staging");
       assert.equal(config.placement, undefined);
+      assert.equal(config.observability.logs.head_sampling_rate, 1);
+      assert.equal(config.observability.traces.head_sampling_rate, 1);
       assert.deepEqual(config.observability.logs.destinations, [
         "okou-api-dev-logs",
       ]);

@@ -624,6 +624,7 @@ async function main(mode) {
       },
       traces: {
         ...rawConfig.observability.traces,
+        ...(production ? { head_sampling_rate: 0.1 } : {}),
         destinations: [destinations.traces],
       },
     },

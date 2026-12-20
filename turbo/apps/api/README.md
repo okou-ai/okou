@@ -169,18 +169,32 @@ credential and `X-Axiom-Dataset` for each destination.
 CI checks the slugs and environment suffix before build or Hyperdrive changes.
 Verify the destination URLs, signal types and datasets separately. Keep each
 destination stable while any deployed or rollback version references it.
-Correlate a known request across both datasets by trace ID and release SHA.
-Check the platform spans for sensitive URL paths as well as query strings.
-Workers redact query strings and disable invocation logs. Application records
-use registered route templates or `unmatched`. Worker database spans retain
-operation names and timings without SQL text.
 
-Read structured records from `parse_json(tostring(body))`. Filter on the
-Worker's `resource.cloudflare.script_name`, `okou_runtime` and `axiom_dataset`.
-Count only `request-log` events for request volume and `api.request` spans for
-application latency. Lifecycle events and platform spans describe the same
-requests. Combine operation samples from the native and existing datasets
-before computing percentiles. Include both sources in billing monitors.
+Application logs have a 100% sampling rate in all environments. Workers use
+[head sampling](https://developers.cloudflare.com/workers/observability/traces/#sampling)
+to trace 10% of production requests and 100% of PR and staging requests.
+Logs can carry a trace ID even when the trace was not sampled. To verify
+delivery, match a sampled `api.request` span to its logs by trace ID and
+release SHA.
+
+Workers redact query strings and disable automatic invocation logs. Request
+records use route templates or `unmatched`. Database spans carry operation
+names and timings without SQL text. Automatic handler and outbound fetch
+spans can still contain URL paths. Keep credentials out of URLs.
+
+- For **request RED**, parse `body` with `parse_json(tostring(body))`. Filter
+  by `resource.cloudflare.script_name`, `okou_runtime` and the logical
+  `request-log` dataset in `axiom_dataset`. Exclude lifecycle events. Group
+  by method and route template to measure request rate, HTTP 5xx rate and
+  `request_time_ms` percentiles.
+- For **SQL RED**, group sampled PostgreSQL spans by operation. Calculate
+  error rates from known `okou.outcome` values. Report the sample size and
+  missing outcomes. Multiply observed counts by ten only for production
+  Worker traces collected at 10%. Keep Vercel and historical data separate.
+  Calculate latency percentiles directly from the sampled durations.
+- For **Run latency**, combine operation records across the native and
+  existing datasets before computing percentiles. Include both log sources
+  in **billing monitors**.
 
 Private run snapshots may contain prompts. These continue to use the dedicated
 run-context store with request-owned background delivery. The Runner upload
