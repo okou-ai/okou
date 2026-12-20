@@ -85,9 +85,8 @@ internal fun readWorkflowRecap(content: String): HistoryWorkflowRecap? {
     val saved =
         try {
             val card =
-                Json.parseToJsonElement(
-                    text.substring(Opening.length, text.length - Closing.length),
-                ) as? JsonObject ?: return null
+                parseStrictJsonObject(text.substring(Opening.length, text.length - Closing.length))
+                    ?: return null
             // Optional fields may be omitted. Only displayName is nullable.
             val recap = card["recap"] as? JsonObject ?: return null
             val steps = recap["steps"] as? JsonArray ?: return null
@@ -105,7 +104,7 @@ internal fun readWorkflowRecap(content: String): HistoryWorkflowRecap? {
             return null
         }
     if (
-        saved.version != JsonPrimitive(1) ||
+        saved.version.strictJsonNumberOrNull() != 1.0 ||
             saved.name.length !in 1..64 ||
             (saved.displayName?.length ?: 0) > 256 ||
             saved.workflowId != null && !isStrictUuid(saved.workflowId)

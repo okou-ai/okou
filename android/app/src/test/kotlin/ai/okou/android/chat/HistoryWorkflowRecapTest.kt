@@ -52,6 +52,9 @@ class HistoryWorkflowRecapTest {
                 "$message\nmore",
                 message.padEnd(24001),
                 message.replace("\"version\":1", "\"version\":\"1\""),
+                message.replace("\"version\":1", "\"version\":01"),
+                message.replace("Notify", "Notify\nreader"),
+                message.replace("Notify", "Notify\treader"),
                 message.replace("\"displayName\":\"Morning digest\",", ""),
                 message.replace(WORKFLOW_RELEASE, "not-a-uuid"),
                 message.replace(IdField, "\"workflowId\":null,"),
@@ -74,6 +77,9 @@ class HistoryWorkflowRecapTest {
             assertEquals(text, block.text)
         }
         assertNotNull(readWorkflowRecap(message.padEnd(24000)))
+        val escaped =
+            message.replace("\"version\":1", "\"version\":1.0").replace("Notify", "Notify\\nreader")
+        assertEquals("Notify\nreader", readWorkflowRecap(escaped)?.steps?.last()?.title)
         val anonymous =
             readWorkflowRecap(
                 fence(Snapshot.replace(IdField, "").replace("\"Morning digest\"", "null")),
