@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.remotedevices.R as RemoteR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import androidx.annotation.DrawableRes
@@ -182,7 +181,7 @@ private fun workflowIcon(icon: String?): Int =
         "search" -> UiR.drawable.okou_ic_search
         "sparkles" -> R.drawable.ic_auto_awesome
         "trending-up" -> UiR.drawable.okou_ic_monitoring
-        "users" -> RemoteR.drawable.ic_group
+        "users" -> UiR.drawable.okou_ic_group
         "zap" -> WorkflowsR.drawable.ic_bolt
         else -> UiR.drawable.okou_ic_account_tree
     }
