@@ -1,5 +1,9 @@
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { setupOkouRelayEnv, standardRelayUrls } from "./helpers/iroh-host";
+import {
+  setupOkouRelayEnv,
+  standardRelayUrls,
+  standardRelayUrlsWithWnamHome,
+} from "./helpers/iroh-host";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -189,7 +193,7 @@ describe("Sandbox tunnel grants", () => {
     expect(onContext.body.v3.target).toMatchObject({
       nodeId: `context:${runId}:${nodeId}:${onContextOffer.body.leaseId}`,
       endpointId,
-      relayUrls: standardRelayUrls,
+      relayUrls: standardRelayUrlsWithWnamHome,
       directAddrs: ["127.0.0.1:41234"],
     });
     expect(onContext.body.v3.target.relayToken).toMatch(/^okr1\./u);
@@ -251,7 +255,7 @@ describe("Sandbox tunnel grants", () => {
     expect(onPort.body.v3.target).toMatchObject({
       nodeId: `sandbox:${runId}:${portNodeId}`,
       endpointId,
-      relayUrls: standardRelayUrls,
+      relayUrls: standardRelayUrlsWithWnamHome,
       directAddrs: ["127.0.0.1:41234"],
     });
     expect(onPort.body.v3.target.relayToken).toMatch(/^okr1\./u);

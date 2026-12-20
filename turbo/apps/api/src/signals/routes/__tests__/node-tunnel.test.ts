@@ -2,6 +2,7 @@ import {
   makeIrohTransport,
   setupOkouRelayEnv,
   standardRelayUrls,
+  standardRelayUrlsWithWnamHome,
 } from "./helpers/iroh-host";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createPublicKey, randomUUID, verify } from "node:crypto";
@@ -884,7 +885,9 @@ describe("node tunnel routes", () => {
         [200],
       );
       expect(connected.body.target.endpointId).toBe(healthyIdentity.endpointId);
-      expect(connected.body.target.relayUrls).toStrictEqual(standardRelayUrls);
+      expect(connected.body.target.relayUrls).toStrictEqual(
+        standardRelayUrlsWithWnamHome,
+      );
       expect(
         verifyRelayToken(
           connected.body.target.relayToken ?? "",
@@ -974,6 +977,11 @@ describe("node tunnel routes", () => {
     const US_CN2_URL = "https://us-cn2.relay.okou.site";
     const AP_CN2_URL = "https://ap-cn2.relay.okou.site";
     const { publicKeyBase64Url } = setupOkouRelayEnv();
+    const entitledRelayUrls = [
+      AP_CN2_URL,
+      US_CN2_URL,
+      ...standardRelayUrls,
+    ].sort();
     const entitledScopes = ["cn2-ap", "cn2-us", "standard"];
     const computerUse = createComputerUseBddApi(context);
 
@@ -1065,11 +1073,7 @@ describe("node tunnel routes", () => {
       },
       headers: { "cf-ipcountry": "US" },
     });
-    expect(overseasHost.irohRelays).toStrictEqual([
-      AP_CN2_URL,
-      US_CN2_URL,
-      ...standardRelayUrls,
-    ]);
+    expect(overseasHost.irohRelays).toStrictEqual(entitledRelayUrls);
     expect(
       verifyRelayToken(overseasHost.irohRelayToken ?? "", entitledPubKey)
         .scopes,
@@ -1087,11 +1091,7 @@ describe("node tunnel routes", () => {
       },
       headers: { "cf-ipcountry": "CN" },
     });
-    expect(cnHost.irohRelays).toStrictEqual([
-      AP_CN2_URL,
-      US_CN2_URL,
-      ...standardRelayUrls,
-    ]);
+    expect(cnHost.irohRelays).toStrictEqual(entitledRelayUrls);
     expect(
       verifyRelayToken(cnHost.irohRelayToken ?? "", entitledPubKey),
     ).toMatchObject({
@@ -1123,11 +1123,7 @@ describe("node tunnel routes", () => {
         }),
         [200],
       );
-      expect(connected.body.target.relayUrls).toStrictEqual([
-        AP_CN2_URL,
-        US_CN2_URL,
-        ...standardRelayUrls,
-      ]);
+      expect(connected.body.target.relayUrls).toStrictEqual(entitledRelayUrls);
       expect(
         verifyRelayToken(connected.body.target.relayToken ?? "", entitledPubKey)
           .scopes,
@@ -1148,9 +1144,7 @@ describe("node tunnel routes", () => {
     );
     expect(standardHome.body.target.relayUrls).toStrictEqual([
       "https://wnam.relay.okou.site",
-      AP_CN2_URL,
-      US_CN2_URL,
-      ...standardRelayUrls.slice(1),
+      ...entitledRelayUrls.slice(0, -1),
     ]);
     expect(
       verifyRelayToken(
@@ -1189,8 +1183,9 @@ describe("node tunnel routes", () => {
     );
     expect(duringSwitch.body.target.relayUrls).toStrictEqual([
       US_CN2_URL,
-      AP_CN2_URL,
-      ...standardRelayUrls,
+      ...entitledRelayUrls.filter((url) => {
+        return url !== US_CN2_URL;
+      }),
     ]);
     expect(
       verifyRelayToken(
