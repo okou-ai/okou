@@ -524,11 +524,13 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: bankingWorkspaceContract.revokeGrant,
   },
   {
+    domain: "connectors",
     name: "mcpToolForm",
     response: "McpToolConfirmation",
     route: mcpConnectorsContract.toolForm,
   },
   {
+    domain: "connectors",
     name: "answerMcpToolForm",
     request: "McpToolAnswerRequest",
     response: "McpToolCallback",
@@ -1760,23 +1762,27 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    domain: "connectors",
     name: "McpToolConfirmationPayload",
     schema: toolConfirmationPayloadSchema,
     representation: "raw-object",
     direction: "output",
   },
   {
+    domain: "connectors",
     name: "McpToolCallback",
     schema: mcpConnectorsContract.answerToolForm.responses[200],
     direction: "output",
     reusableOutput: true,
   },
   {
+    domain: "connectors",
     name: "McpToolConfirmation",
     schema: mcpConnectorsContract.toolForm.responses[200],
     direction: "output",
   },
   {
+    domain: "connectors",
     name: "McpToolAnswerContent",
     schema:
       mcpConnectorsContract.answerToolForm.body.shape.answer.options[0].shape
@@ -1785,6 +1791,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    domain: "connectors",
     name: "McpToolAnswerRequest",
     schema: mcpConnectorsContract.answerToolForm.body,
     direction: "input",

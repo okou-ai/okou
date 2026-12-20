@@ -248,7 +248,8 @@ class CanonicalWorkspaceSession(
         )
     override val bankingActions: ai.okou.android.chat.BankingActionService =
         ai.okou.android.chat.CanonicalBankingActionService(transport, api::reverify)
-    override val memberConfirmations = ai.okou.android.chat.MemberConfirmationService(api)
+    override val memberConfirmations =
+        ai.okou.android.chat.MemberConfirmationService(connectors.memberConfirmations)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(transport)
     override val remoteDevices: RemoteDeviceActionService =

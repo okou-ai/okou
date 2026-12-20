@@ -4,6 +4,9 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.connectors.MemberConfirmationCallback
+import ai.okou.android.connectors.MemberConfirmationForm
+import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.resolvePalette
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity

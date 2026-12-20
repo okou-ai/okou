@@ -433,6 +433,10 @@ describe("selected Kotlin wire generation", () => {
     expect(connectorsApi).toContain('@GET("/api/connector-catalog/discovery")');
     expect(connectorsApi).toContain('@PUT("/api/connector-permissions")');
     expect(connectorsApi).toContain('@GET("/api/custom-connectors")');
+    expect(connectorsApi).toContain('@GET("/api/mcp-connectors/tools/form")');
+    expect(connectorsApi).toContain(
+      '@POST("/api/mcp-connectors/tools/answer")',
+    );
     expect(connectorsApi).toContain(
       '@POST("/api/custom-connectors/{id}/oauth2/start")',
     );
@@ -449,6 +453,15 @@ describe("selected Kotlin wire generation", () => {
       "sealed interface CustomConnectorOauthStart",
     );
     expect(connectorsModels).toContain("data class ConnectorDiscovery(");
+    expect(connectorsModels).toContain("sealed interface McpToolConfirmation");
+    expect(connectorsModels).toContain("data class McpToolCallback(");
+    expect(connectorsModels).toContain("data class McpToolAnswerRequest(");
+    expect(connectorsModels).toContain(
+      "typealias McpToolConfirmationPayload = Map<String, JsonElement>",
+    );
+    expect(connectorsModels).toContain(
+      "typealias McpToolAnswerContent = Map<String, JsonElement>",
+    );
     expect(connectorsModels).not.toContain("data object CanonicalTrue");
 
     expect(mailApi).toContain("package ai.okou.android.api.generated.mail");
@@ -643,6 +656,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/connector-account-access");
     expect(coreApi).not.toContain("/api/connector-permissions");
     expect(coreApi).not.toContain("/api/custom-connectors");
+    expect(coreApi).not.toContain("/api/mcp-connectors/tools/");
     expect(coreApi).not.toContain("/api/mail/");
     expect(coreApi).not.toContain("/api/android-push-registrations");
     expect(coreApi).not.toContain("/api/android-notifications/reconcile");
@@ -673,6 +687,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreModels).not.toContain("data class BrowserAuthorizationResult(");
     expect(coreModels).not.toContain("data class BrowserSessionQuery(");
     expect(coreModels).not.toContain("data class ConnectorDiscovery(");
+    expect(coreModels).not.toContain("McpTool");
     expect(coreModels).not.toContain(
       "sealed interface CustomConnectorOauthStart",
     );
