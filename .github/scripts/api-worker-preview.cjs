@@ -27,6 +27,7 @@ const path = require("node:path");
 const { createRequire } = require("node:module");
 const { stripVTControlCharacters } = require("node:util");
 const childProcess = require("node:child_process");
+const timers = require("node:timers/promises");
 
 // Locally created errors carry only reviewed diagnostics; native failures do not.
 class Error extends globalThis.Error {}
@@ -245,6 +246,23 @@ function command(label, args, env, cwd) {
     return /^[ \t]*Worker Startup Time:[ \t]+(\d{1,6}(?:\.\d{1,6})?)[ \t]+ms[ \t]*$/m.exec(
       stdout,
     )?.[1];
+  }
+}
+
+// Retry only the Wrangler upload, using the same build and private files.
+async function deployWorker(upload, beforeRetry) {
+  const maxRetries = 3;
+  for (let retry = 0; ; retry++) {
+    try {
+      return upload();
+    } catch (error) {
+      if (!(error instanceof Error) || retry === maxRetries) throw error;
+      console.warn(
+        `::warning::${error.message}. Retry ${retry + 1}/${maxRetries}`,
+      );
+      await timers.setTimeout(2000);
+      await beforeRetry();
+    }
   }
 }
 
@@ -567,27 +585,48 @@ async function main(mode) {
     fs.writeFileSync(secretPath, JSON.stringify(packSecrets(validated)), {
       mode: 0o600,
     });
-    const startupMs = command(
-      `Deploy API Worker ${production ? "production" : "preview"}`,
-      [
-        "--dir",
-        "turbo/apps/app-worker",
-        "exec",
-        "wrangler",
-        "deploy",
-        // Rollbacks select immutable history by the full release source SHA.
-        ...(production ? ["--tag", runtime.GIT_COMMIT_SHA] : []),
-        "--config",
-        generatedPath,
-        "--secrets-file",
-        secretPath,
-      ],
-      {
-        WRANGLER_SEND_METRICS: "false",
-        CI: "true",
-      },
-      root,
-    );
+    const upload = () =>
+      command(
+        `Deploy API Worker ${production ? "production" : "preview"}`,
+        [
+          "--dir",
+          "turbo/apps/app-worker",
+          "exec",
+          "wrangler",
+          "deploy",
+          // Rollbacks select immutable history by the full release source SHA.
+          ...(production ? ["--tag", runtime.GIT_COMMIT_SHA] : []),
+          "--config",
+          generatedPath,
+          "--secrets-file",
+          secretPath,
+        ],
+        {
+          WRANGLER_SEND_METRICS: "false",
+          CI: "true",
+        },
+        root,
+      );
+    const startupMs = await deployWorker(upload, async () => {
+      if (!production) return assertCurrentPreview();
+      // A failed Wrangler invocation can still create a version. Duplicate
+      // SHA tags would make the release ambiguous for paired rollback.
+      const versions = await cf(
+        "GET",
+        `/workers/scripts/${names.worker}/versions?deployable=true`,
+      );
+      if (!Array.isArray(versions?.items))
+        throw new Error("Cannot verify production Worker version history");
+      if (
+        versions.items.some(
+          (version) =>
+            version.annotations?.["workers/tag"] === runtime.GIT_COMMIT_SHA,
+        )
+      )
+        throw new Error(
+          "Production Worker release tag already exists after failed upload; inspect before retrying",
+        );
+    });
     console.log(
       `Deployed ${names.worker}; no Worker HTTP/health/E2E requests were made`,
     );

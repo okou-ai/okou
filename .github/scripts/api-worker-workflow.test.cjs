@@ -210,7 +210,7 @@ test("preview health requires the correct origin and live revision before advert
   assert.doesNotMatch(mismatched.stderr, /probe/);
 });
 
-test("production release keeps Worker deployment non-blocking and verifies its deployed revision", () => {
+test("production release requires a verified API Worker before reporting success", () => {
   const production = jobs(read("release-please.yml"))["promote-api-production"];
   const productionSteps = steps(production);
   const byId = (id) => {
@@ -255,16 +255,8 @@ test("production release keeps Worker deployment non-blocking and verifies its d
   );
   assert.doesNotMatch(production, /^    continue-on-error: (?!false\s*$)/m);
   assert.doesNotMatch(byId("deploy"), /^        continue-on-error: true/m);
-  for (const id of [
-    "api-worker-checks",
-    "api-worker-deploy",
-    "api-worker-verify",
-  ]) {
-    const step = byId(id);
-    assert.equal(field(step, "continue-on-error", 8), "true");
-    assert.ok(
-      productionSteps.indexOf(step) > productionSteps.indexOf(byId("deploy")),
-    );
+  for (const step of [byId("api-worker-checks"), worker, verify]) {
+    assert.doesNotMatch(step, /^        (continue-on-error|if):/m);
   }
   assert.equal(
     field(worker, "API_ENV_FILE", 10),
@@ -317,27 +309,30 @@ esac
     };
     const requests = path.join(directory, "requests");
     const summary = path.join(directory, "summary");
-    const result = spawnSync("bash", ["-eu", "-c", field(verify, "run", 8)], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        PATH: `${directory}${path.delimiter}${process.env.PATH}`,
-        WORKER_URL: render(field(verify, "WORKER_URL", 10), data),
-        EXPECTED_SOURCE_SHA: render(
-          field(verify, "EXPECTED_SOURCE_SHA", 10),
-          data,
-        ),
-        FIXTURE_SHA: sha,
-        REQUESTS_FILE: requests,
-        GITHUB_STEP_SUMMARY: summary,
-      },
-    });
+    const probe = (servedSha) =>
+      spawnSync("bash", ["-eu", "-c", field(verify, "run", 8)], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${directory}${path.delimiter}${process.env.PATH}`,
+          WORKER_URL: render(field(verify, "WORKER_URL", 10), data),
+          EXPECTED_SOURCE_SHA: render(
+            field(verify, "EXPECTED_SOURCE_SHA", 10),
+            data,
+          ),
+          FIXTURE_SHA: servedSha,
+          REQUESTS_FILE: requests,
+          GITHUB_STEP_SUMMARY: summary,
+        },
+      });
+    const result = probe(sha);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(fs.readFileSync(requests, "utf8").trim().split("\n"), [
       `${url}/health`,
       `${url}/api/build-info`,
     ]);
     assert.ok(fs.readFileSync(summary, "utf8").includes(sha));
+    assert.equal(probe("5".repeat(40)).status, 1);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -531,7 +526,11 @@ test("API deployments validate their final environment before migrating or deplo
     "Validate API production environment",
     "Run Production Migrations",
     "Deploy API Production",
+    "Check API Worker production deployment contracts",
     "Build and deploy API Worker production",
+    "Verify API Worker production release",
+    "Finish GitHub Deployment",
+    "Notify Slack - Success",
   ]);
 });
 
