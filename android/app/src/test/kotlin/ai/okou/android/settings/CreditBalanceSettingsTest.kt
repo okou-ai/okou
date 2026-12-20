@@ -815,6 +815,13 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
             m.awaitCredit { it.usagePack.unavailable && it.workspaceCredits.unavailable }
 
+            // A distinct billing refresh can fail again after the first notice was dismissed.
+            m.creditBalance.dismissRefreshFailure(firstFailure)
+            assertNull(m.credit.refreshFailure)
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val repeated = checkNotNull(m.awaitCredit { it.refreshFailure != null }.refreshFailure)
+            assertNotSame(firstFailure, repeated)
+
             // Subsequent realtime billing recovery clears the stale failure notice.
             fixture.usagePackStatus = 200
             fixture.billingStatus = 200

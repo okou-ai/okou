@@ -90,6 +90,21 @@ data class CreditBalanceState(
     // same refresh will share their receipt, so it cannot display the message again.
     internal fun dismiss(failure: SettingsRefreshFailure): CreditBalanceState =
         if (refreshFailure === failure) copy(dismissedOrder = failure.order) else this
+
+    internal fun clearNotices(destination: SettingsDestination? = this.destination) =
+        copy(
+            destination = destination,
+            dismissedOrder = null,
+            usagePack = usagePack.clearNotice(),
+            workspaceCredits = workspaceCredits.clearNotice(),
+            memberCredits = memberCredits.clearNotice(),
+            orgMembers = orgMembers.clearNotice(),
+        )
+
+    // A new billing read can report a new failure. Keep an undismissed notice until recovery.
+    internal fun startingRefresh() =
+        if (dismissedOrder != null && dismissedOrder == visibleFailure?.order) clearNotices()
+        else this
 }
 
 private fun <T> SettingsRead<T>.clearNotice(): SettingsRead<T> =
@@ -161,15 +176,7 @@ class CreditBalanceSettings(
 
     fun visible(destination: SettingsDestination?) {
         if (visible == destination) return
-        mutable.update {
-            it.copy(
-                destination = destination,
-                usagePack = it.usagePack.clearNotice(),
-                workspaceCredits = it.workspaceCredits.clearNotice(),
-                memberCredits = it.memberCredits.clearNotice(),
-                orgMembers = it.orgMembers.clearNotice(),
-            )
-        }
+        mutable.update { it.clearNotices(destination) }
         if (destination !in creditBalanceDestinations) usagePackRead.cancel()
         if (destination != SettingsDestination.CreditBalance) workspaceCreditsRead.cancel()
         if (destination !in adminMemberDestinations) {
@@ -304,17 +311,18 @@ class CreditBalanceSettings(
         usagePackRead.start(
             onStart = {
                 val membersStale = memberCreditsSnapshots.getFresh(Unit) == null
-                mutable.update {
-                    it.copy(
+                mutable.update { state ->
+                    val current = state.startingRefresh()
+                    current.copy(
                         usagePack =
-                            it.usagePack.startingRead(
+                            current.usagePack.startingRead(
                                 clock,
-                                it.usagePack.isStale(nowMillis()),
+                                current.usagePack.isStale(nowMillis()),
                                 keepFailure = true,
                             ),
                         memberCredits =
-                            if (it.showWorkspaceCredits)
-                                it.memberCredits.startingRead(
+                            if (current.showWorkspaceCredits)
+                                current.memberCredits.startingRead(
                                     clock,
                                     membersStale,
                                     keepFailure = true,
@@ -393,8 +401,9 @@ class CreditBalanceSettings(
         workspaceCreditsRead.start(
             onStart = {
                 mutable.update {
-                    val credits = it.workspaceCredits
-                    it.copy(
+                    val current = it.startingRefresh()
+                    val credits = current.workspaceCredits
+                    current.copy(
                         workspaceCredits =
                             credits.startingRead(
                                 clock,
