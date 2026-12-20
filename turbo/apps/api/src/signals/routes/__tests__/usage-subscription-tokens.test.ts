@@ -11,6 +11,7 @@ import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { usageSubscriptionTokensRoutes } from "../usage-subscription-tokens";
+import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -18,6 +19,9 @@ const AXIOM_APL_URL = "https://us-east-1.aws.edge.axiom.co/v1/query/_apl";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
+const credentials = createRunExecutionCredentials(context, {
+  preferences: false,
+});
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 function client() {
@@ -370,4 +374,45 @@ test("usage-subscription-tokens-007 rejects an invalid timezone with 400", async
   );
 
   expect(response.body.error.code).toBe("BAD_REQUEST");
+});
+
+test("usage-subscription-tokens-008 scopes CLI usage to the Run member and workspace", async () => {
+  const actor = { ...createActor(), orgRole: "org:member" } as const;
+  const { token, sandboxToken } = await credentials.forActor(actor);
+  const query = { range: "7d", tz: "UTC" } as const;
+  const agentHeaders = { authorization: `Bearer ${token}` };
+  const disabled = await accept(
+    client().get({ headers: agentHeaders, query }),
+    [404],
+  );
+  expect(disabled.body.error.code).toBe("NOT_FOUND");
+
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.UsageSubscriptionTokens]: true,
+  });
+
+  let queryText = "";
+  server.use(
+    http.post(AXIOM_APL_URL, async ({ request }) => {
+      queryText = await request.text();
+      return HttpResponse.json(axiomTabularResponse([]));
+    }),
+  );
+  const denied = await accept(
+    client().get({
+      headers: { authorization: `Bearer ${sandboxToken}` },
+      query,
+    }),
+    [403],
+  );
+  expect(denied.body.error.message).toContain("subscription:read");
+
+  const response = await accept(
+    client().get({ headers: agentHeaders, query }),
+    [200],
+  );
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(queryText).toContain(actor.userId);
+  expect(queryText).toContain(actor.orgId);
+  expect(response.body.granularity).toBe("day");
 });

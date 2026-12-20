@@ -131,6 +131,21 @@ describe("Okou CLI lazy command loading", () => {
     vi.unstubAllEnvs();
   });
 
+  it.each([
+    ["subscription:read", true],
+    ["subscription:switch", false],
+    ["run-usage:read", false],
+  ] as const)(
+    "advertises personal usage according to %s",
+    (capability, visible) => {
+      vi.stubEnv("OKOU_TOKEN", buildOkouToken([capability]));
+      const cli = new Command("okou");
+      registerCommands(cli);
+      expect(/^\s+usage\s/m.test(cli.helpInformation())).toBe(visible);
+      expect(buildHelpText().includes("okou usage --range 7d")).toBe(visible);
+    },
+  );
+
   it.each([[], ["suggestion:read"], ["suggestion:write"]])(
     "advertises Feed and Proactive only with an authorized suggestion capability: %j",
     (...capabilities) => {
