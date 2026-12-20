@@ -2054,7 +2054,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 if (!readable) failedLocalPdfs.add(id)
                 readable && canUseLocalPdf(id)
             } else false
-        val localZip = if (archiveFormat != null) localPreviewZip(id) else null
+        val localZip = if (archiveFormat != null && !prepareZip) localPreviewZip(id) else null
         val localZipContent: ArtifactContent? =
             if (localZip != null && archiveFormat != null) {
                 val inspectedLocal =
@@ -2182,7 +2182,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         } else if (archiveFormat != null) {
             val knownSize = access.sizeBytes ?: resource.sizeBytes
             if (knownSize != null && knownSize > MAX_ZIP_BYTES) {
-                return ArtifactContent.ZipOversized
+                return if (prepareZip) ArtifactContent.PreparedZip else ArtifactContent.ZipOversized
             }
             var terminalZipContent: ArtifactContent? = null
             try {
@@ -2252,11 +2252,10 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     }
                 }
             } catch (_: ResponseLimitExceeded) {
-                return ArtifactContent.ZipOversized
+                return if (prepareZip) ArtifactContent.PreparedZip else ArtifactContent.ZipOversized
             }
-            if (terminalZipContent != null) return terminalZipContent
             if (prepareZip) return ArtifactContent.PreparedZip
-            return ArtifactContent.ZipInvalid
+            return terminalZipContent ?: ArtifactContent.ZipInvalid
         } else if (sqlite) {
             val knownSize = access.sizeBytes ?: resource.sizeBytes
             if (knownSize != null && knownSize > MAX_SQLITE_BYTES) {
