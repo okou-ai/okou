@@ -79,7 +79,6 @@ const AUTH_PATHS = ["/sign-in", "/sign-up"] as const;
 const PREVIEW_AUTOMATION_BYPASS_ERROR = "Preview automation bypass required";
 const BYPASS_FINGERPRINT_LENGTH = 12;
 const UNHANDLED_REQUEST_ERROR_TYPE = "unhandled_request_error" as const;
-const REQUEST_LOG_DATASET = "request-log";
 const ERROR_CHAIN_MAX_DEPTH = 32;
 const ERROR_SUMMARY_MAX_LENGTH = 240;
 const ERROR_SUMMARY_SOURCE_MAX_LENGTH = 4096;
@@ -565,24 +564,6 @@ function axiomRequestLogEvent(
   };
 }
 
-function scheduleAxiomRequestLog(context: Context, startedAt: number): void {
-  const ingested = safeSync(() => {
-    return ingestToAxiom(getDatasetName(REQUEST_LOG_DATASET), [
-      axiomRequestLogEvent(context, startedAt),
-    ]);
-  });
-  if (currentRequestRuntime() || !("ok" in ingested) || !ingested.ok) {
-    return;
-  }
-
-  const flushed = safeSync(() => {
-    return flushAxiom();
-  });
-  if ("ok" in flushed) {
-    waitUntil(Promise.resolve(flushed.ok));
-  }
-}
-
 interface RequestLifecycleTiming {
   readonly startedAt: number;
   readonly startedMonotonicAt: number;
@@ -591,18 +572,23 @@ interface RequestLifecycleTiming {
   handlerFailed: boolean;
 }
 
-async function recordAxiomRequestLifecycle(
+function recordAxiomRequest(
   context: Context,
   timing: RequestLifecycleTiming,
-  { taskCount, failureCount }: WaitUntilLifecycleResult,
-): Promise<void> {
-  const lifecycleTimeMs = Math.max(
-    0,
-    monotonicNow() - timing.startedMonotonicAt,
-  );
+  lifecycle?: WaitUntilLifecycleResult,
+): Promise<void> | undefined {
   const ingested = safeSync(() => {
-    // Keep lifecycle events out of request-log so existing request RED queries
-    // continue to count exactly one event per request.
+    if (!lifecycle) {
+      return ingestToAxiom(getDatasetName("request-log"), [
+        axiomRequestLogEvent(context, timing.startedAt),
+      ]);
+    }
+    // Only the foreground event counts toward request RED.
+    const { taskCount, failureCount } = lifecycle;
+    const lifecycleTimeMs = Math.max(
+      0,
+      monotonicNow() - timing.startedMonotonicAt,
+    );
     return ingestToAxiom(getDatasetName("web-logs"), [
       {
         ...axiomRequestLogEvent(context, timing.startedAt),
@@ -620,15 +606,10 @@ async function recordAxiomRequestLifecycle(
       },
     ]);
   });
-  if (currentRequestRuntime() || !("ok" in ingested) || !ingested.ok) {
-    return;
-  }
-  const flushed = safeSync(() => {
+  if ("ok" in ingested && ingested.ok && !currentRequestRuntime()) {
     return flushAxiom();
-  });
-  if ("ok" in flushed) {
-    await flushed.ok;
   }
+  return undefined;
 }
 
 function unhandledRequestErrorLogFields(
@@ -752,10 +733,13 @@ export function createAppWithRoutes({
         if (!result.ok) {
           throw result.error;
         }
-        scheduleAxiomRequestLog(c, timing.startedAt);
+        const flush = recordAxiomRequest(c, timing);
+        if (flush) {
+          waitUntil(flush);
+        }
       },
       (result) => {
-        return recordAxiomRequestLifecycle(c, timing, result);
+        return recordAxiomRequest(c, timing, result);
       },
     );
   });
