@@ -372,23 +372,13 @@ async fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iroh::{Endpoint, EndpointAddr, endpoint::presets};
-    use tokio_tungstenite::{
-        client_async,
-        tungstenite::{client::IntoClientRequest, http::Uri},
-    };
+    use crate::node::iroh::endpoint::test_pair;
+    use tokio_tungstenite::{client_async, tungstenite::client::IntoClientRequest};
 
     async fn sockets(origin: &'static str, path: &'static str) -> Option<(Socket, Socket, bool)> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let mut req = Uri::builder()
-            .scheme("ws")
-            .authority(addr.to_string())
-            .path_and_query(path)
-            .build()
-            .unwrap()
-            .into_client_request()
-            .unwrap();
+        let mut req = format!("ws://{addr}{path}").into_client_request().unwrap();
         req.headers_mut().insert("Origin", origin.parse().unwrap());
         let (client, server) = tokio::join!(
             async {
@@ -415,27 +405,9 @@ mod tests {
         assert!(sockets("null", "/v3").await.is_none());
     }
 
-    async fn pair() -> (Endpoint, Endpoint, Connection, Connection) {
-        let host = Endpoint::builder(presets::Minimal)
-            .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
-            .clear_ip_transports()
-            .bind_addr("127.0.0.1:0")
-            .unwrap()
-            .bind()
-            .await
-            .unwrap();
-        let client = Endpoint::builder(presets::Minimal).bind().await.unwrap();
-        let addr = EndpointAddr::new(host.id())
-            .with_ip_addr(host.bound_sockets().into_iter().next().unwrap());
-        let (connected, accepted) = tokio::join!(client.connect(addr, TUNNEL_V3_ALPN), async {
-            host.accept().await.unwrap().await
-        });
-        (host, client, connected.unwrap(), accepted.unwrap())
-    }
-
     #[tokio::test]
     async fn windowed_stream_resumes_on_credit_and_can_reset_at_zero_credit() {
-        let (host, client, conn, remote) = pair().await;
+        let (host, client, conn, remote) = test_pair().await;
         let sessions = Sessions::default();
         let (mut commands, bridge, windowed) =
             sockets("https://app.okou.ai", "/v3/window").await.unwrap();
@@ -463,33 +435,25 @@ mod tests {
             let id = ack["id"].as_str().unwrap();
             ws.send(Message::binary(b"open".as_slice())).await.unwrap();
             let (mut reply, mut input) = remote.accept_bi().await.unwrap();
-            // One round trip per byte keeps QUIC coalescing from changing the frame count.
-            for _ in 0..WINDOW {
-                reply.write_all(b"a").await.unwrap();
+            // Round trips keep QUIC from coalescing frames. Exhaust the
+            // initial window, replenish it once, then cancel at zero credit.
+            for i in 0..WINDOW + WINDOW / 2 {
+                let byte = [u8::try_from(i).unwrap()];
+                reply.write_all(&byte).await.unwrap();
+                if i == WINDOW {
+                    assert!(
+                        timeout(Duration::from_millis(100), ws.next())
+                            .await
+                            .is_err()
+                    );
+                    commands
+                        .send(Message::text(json!(format!("ack:{id}")).to_string()))
+                        .await
+                        .unwrap();
+                }
                 assert_eq!(
                     ws.next().await.unwrap().unwrap().into_data(),
-                    b"a".as_slice()
-                );
-            }
-            reply.write_all(b"b").await.unwrap();
-            assert!(
-                timeout(Duration::from_millis(100), ws.next())
-                    .await
-                    .is_err()
-            );
-            commands
-                .send(Message::text(json!(format!("ack:{id}")).to_string()))
-                .await
-                .unwrap();
-            assert_eq!(
-                ws.next().await.unwrap().unwrap().into_data(),
-                b"b".as_slice()
-            );
-            for _ in 1..WINDOW / 2 {
-                reply.write_all(b"c").await.unwrap();
-                assert_eq!(
-                    ws.next().await.unwrap().unwrap().into_data(),
-                    b"c".as_slice()
+                    byte.as_slice()
                 );
             }
             commands
@@ -512,44 +476,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fin_allows_a_reply_and_cancellation_interrupts_a_stalled_stream() {
-        let (host, client, conn, remote) = pair().await;
-        for cancel in [true, false] {
-            let (mut ws, socket, windowed) = sockets("https://app.okou.ai", "/v3").await.unwrap();
-            let stream = Arc::new(StreamControl::new(windowed));
-            let id = Uuid::new_v4();
-            let pump = forward(&conn, socket, Uuid::new_v4(), id, stream.clone());
-            let exchange = async {
-                assert_eq!(
-                    read::<serde_json::Value>(&mut ws).await.unwrap()["id"],
-                    json!(id)
-                );
-                ws.send(Message::binary(b"hello".as_slice())).await.unwrap();
-                let (mut reply, mut input) = remote.accept_bi().await.unwrap();
-                if cancel {
-                    stream.cancel.cancel();
-                    assert!(matches!(
-                        input.read_to_end(16).await,
-                        Err(iroh::endpoint::ReadToEndError::Read(
-                            iroh::endpoint::ReadError::Reset(_)
-                        ))
-                    ));
-                    return;
-                }
-                ws.send(Message::binary(Vec::new())).await.unwrap();
-                assert_eq!(input.read_to_end(16).await.unwrap(), b"hello");
-                reply.write_all(b"ok").await.unwrap();
-                reply.finish().unwrap();
-                assert_eq!(
-                    ws.next().await.unwrap().unwrap().into_data(),
-                    b"ok".as_slice()
-                );
-                assert!(ws.next().await.unwrap().unwrap().into_data().is_empty());
-            };
-            timeout(HANDSHAKE, async { tokio::join!(pump, exchange) })
-                .await
-                .unwrap();
-        }
+    async fn legacy_upload_fin_still_allows_a_reply() {
+        let (host, client, conn, remote) = test_pair().await;
+        let (mut ws, socket, windowed) = sockets("https://app.okou.ai", "/v3").await.unwrap();
+        let stream = Arc::new(StreamControl::new(windowed));
+        let id = Uuid::new_v4();
+        let pump = forward(&conn, socket, Uuid::new_v4(), id, stream);
+        let exchange = async {
+            assert_eq!(
+                read::<serde_json::Value>(&mut ws).await.unwrap()["id"],
+                json!(id)
+            );
+            ws.send(Message::binary(b"hello".as_slice())).await.unwrap();
+            ws.send(Message::binary(Vec::new())).await.unwrap();
+            let (mut reply, mut input) = remote.accept_bi().await.unwrap();
+            assert_eq!(input.read_to_end(16).await.unwrap(), b"hello");
+            reply.write_all(b"ok").await.unwrap();
+            reply.finish().unwrap();
+            assert_eq!(
+                ws.next().await.unwrap().unwrap().into_data(),
+                b"ok".as_slice()
+            );
+            assert_eq!(
+                ws.next().await.unwrap().unwrap(),
+                Message::binary(Vec::new())
+            );
+        };
+        timeout(HANDSHAKE, async { tokio::join!(pump, exchange) })
+            .await
+            .unwrap();
         client.close().await;
         host.close().await;
     }

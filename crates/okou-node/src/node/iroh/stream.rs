@@ -197,30 +197,15 @@ async fn bridge_local(
 #[cfg(all(test, unix))]
 mod tests {
     use super::bridge_local;
-    use crate::node::iroh::TUNNEL_V3_ALPN;
-    use iroh::endpoint::{VarInt, presets};
-    use iroh::{Endpoint, EndpointAddr};
+    use crate::node::iroh::endpoint::test_pair;
+    use iroh::endpoint::VarInt;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UnixStream;
     use tokio_util::sync::CancellationToken;
 
     #[tokio::test]
     async fn peer_stopping_input_still_delivers_response_and_fin() {
-        let host = Endpoint::builder(presets::Minimal)
-            .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
-            .clear_ip_transports()
-            .bind_addr("127.0.0.1:0")
-            .unwrap()
-            .bind()
-            .await
-            .unwrap();
-        let client = Endpoint::builder(presets::Minimal).bind().await.unwrap();
-        let addr = EndpointAddr::new(host.id())
-            .with_ip_addr(host.bound_sockets().into_iter().next().unwrap());
-        let (connected, accepted) = tokio::join!(client.connect(addr, TUNNEL_V3_ALPN), async {
-            host.accept().await.unwrap().await
-        });
-        let (client_conn, host_conn) = (connected.unwrap(), accepted.unwrap());
+        let (_host, _client, client_conn, host_conn) = test_pair().await;
         let (mut send, recv) = client_conn.open_bi().await.unwrap();
         send.write_all(b"request").await.unwrap();
         let (mut reply, mut input) = host_conn.accept_bi().await.unwrap();
