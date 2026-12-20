@@ -396,19 +396,18 @@ internal abstract class ChatComposerModelTestFixture {
                     try {
                         owners.forEach { it.clear() }
                     } finally {
-                        service.gates.forEach { it.complete(Unit) }
-                        runCurrent()
+                        try {
+                            service.gates.forEach { it.complete(Unit) }
+                        } finally {
+                            drainScopeJobs(scopeJobs)
+                        }
                     }
                 } finally {
                     withContext(NonCancellable) { store.close() }
                 }
             }
         } finally {
-            try {
-                drainScopeJobs(scopeJobs)
-            } finally {
-                Dispatchers.resetMain()
-            }
+            Dispatchers.resetMain()
         }
     }
 

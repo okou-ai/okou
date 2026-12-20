@@ -967,99 +967,99 @@ internal fun withReadyChatListModel(
     Dispatchers.setMain(dispatcher)
     var scopeJob: Job? = null
     try {
-        ChatListApiFixture().use { api ->
-            prepare(api)
-            val cache =
-                ChatCacheStore(
-                    ApplicationProvider.getApplicationContext(),
-                    directory,
-                    dispatcher,
-                )
+        val cache =
+            ChatCacheStore(
+                ApplicationProvider.getApplicationContext(),
+                directory,
+                dispatcher,
+            )
+        try {
             try {
-                val owners = ViewModelStore()
-                try {
-                    val errors = mutableListOf<Exception>()
-                    val allowed = AtomicBoolean(true)
-                    val realtime = TestRealtimeService()
-                    val model =
-                        ChatListModel(
-                                service(api.service),
-                                cache,
-                                api.identity,
-                                allowed::get,
-                                onError ?: { errors += it },
-                                dispatcher,
-                                realtime,
-                                { testScheduler.currentTime },
-                            )
-                            .also {
-                                owners.put("chats", it)
-                                scopeJob = it.viewModelScope.coroutineContext[Job]
+                ChatListApiFixture().use { api ->
+                    prepare(api)
+                    val owners = ViewModelStore()
+                    try {
+                        val errors = mutableListOf<Exception>()
+                        val allowed = AtomicBoolean(true)
+                        val realtime = TestRealtimeService()
+                        val model =
+                            ChatListModel(
+                                    service(api.service),
+                                    cache,
+                                    api.identity,
+                                    allowed::get,
+                                    onError ?: { errors += it },
+                                    dispatcher,
+                                    realtime,
+                                    { testScheduler.currentTime },
+                                )
+                                .also {
+                                    owners.put("chats", it)
+                                    scopeJob = it.viewModelScope.coroutineContext[Job]
+                                }
+                        suspend fun awaitListReady(projects: Boolean = false) =
+                            model.uiState.first {
+                                it.listPhase == ChatReadPhase.Ready &&
+                                    it.indicatorsPhase == ChatReadPhase.Ready &&
+                                    (!projects || it.projectsPhase == ChatReadPhase.Ready)
                             }
-                    suspend fun awaitListReady(projects: Boolean = false) =
-                        model.uiState.first {
-                            it.listPhase == ChatReadPhase.Ready &&
-                                it.indicatorsPhase == ChatReadPhase.Ready &&
-                                (!projects || it.projectsPhase == ChatReadPhase.Ready)
+                        suspend fun awaitHistoryReady(detail: Boolean = false) =
+                            model.history.uiState.first {
+                                it.phase == HistoryPhase.Ready &&
+                                    (!detail || it.detailPhase == ChatReadPhase.Ready)
+                            }
+                        fun openPersonal() =
+                            model.history.open(
+                                model.uiState.value.threads.single { it.id == CHAT_PERSONAL },
+                            )
+                        if (refreshMetadata) {
+                            model.updates.foreground(true)
+                            runCurrent()
+                            awaitListReady()
+                            model.refreshMetadata()
+                            awaitListReady(projects = true)
+                            openPersonal()
+                            awaitHistoryReady(detail = true)
+                            model.warming.state.first { it.phase == ChatReadPhase.Ready }
+                            runCurrent()
+                        } else {
+                            model.refresh()
+                            awaitListReady()
+                            openPersonal()
+                            awaitHistoryReady()
+                            model.updates.foreground(true)
+                            runCurrent()
+                            model.warming.state.first { it.phase == ChatReadPhase.Ready }
+                            awaitListReady()
+                            awaitHistoryReady()
+                            runCurrent()
                         }
-                    suspend fun awaitHistoryReady(detail: Boolean = false) =
-                        model.history.uiState.first {
-                            it.phase == HistoryPhase.Ready &&
-                                (!detail || it.detailPhase == ChatReadPhase.Ready)
+                        ReadyChatListModel(
+                                this,
+                                api,
+                                model,
+                                realtime,
+                                owners,
+                                cache,
+                                directory,
+                                errors,
+                                allowed,
+                            )
+                            .block()
+                        if (!expectFailure && onError == null) {
+                            assertTrue(errors.toString(), errors.isEmpty())
                         }
-                    fun openPersonal() =
-                        model.history.open(
-                            model.uiState.value.threads.single { it.id == CHAT_PERSONAL },
-                        )
-                    if (refreshMetadata) {
-                        model.updates.foreground(true)
-                        runCurrent()
-                        awaitListReady()
-                        model.refreshMetadata()
-                        awaitListReady(projects = true)
-                        openPersonal()
-                        awaitHistoryReady(detail = true)
-                        model.warming.state.first { it.phase == ChatReadPhase.Ready }
-                        runCurrent()
-                    } else {
-                        model.refresh()
-                        awaitListReady()
-                        openPersonal()
-                        awaitHistoryReady()
-                        model.updates.foreground(true)
-                        runCurrent()
-                        model.warming.state.first { it.phase == ChatReadPhase.Ready }
-                        awaitListReady()
-                        awaitHistoryReady()
-                        runCurrent()
+                    } finally {
+                        owners.clear()
                     }
-                    ReadyChatListModel(
-                            this,
-                            api,
-                            model,
-                            realtime,
-                            owners,
-                            cache,
-                            directory,
-                            errors,
-                            allowed,
-                        )
-                        .block()
-                    if (!expectFailure && onError == null) {
-                        assertTrue(errors.toString(), errors.isEmpty())
-                    }
-                } finally {
-                    owners.clear()
                 }
             } finally {
-                withContext(NonCancellable) { cache.close() }
+                drainScopeJobs(listOfNotNull(scopeJob))
             }
+        } finally {
+            withContext(NonCancellable) { cache.close() }
         }
     } finally {
-        try {
-            drainScopeJobs(listOfNotNull(scopeJob))
-        } finally {
-            Dispatchers.resetMain()
-        }
+        Dispatchers.resetMain()
     }
 }
