@@ -626,7 +626,7 @@ fun FilePreviewBody(
             ArtifactContent.Unsupported -> MediaR.string.artifact_preview_unsupported
         }
     val allowOpen =
-        content.allowsExternalOpen &&
+        content.allowsExternalOpen() &&
             content != ArtifactContent.ZipEmpty &&
             content != ArtifactContent.SqliteEmpty
     Box(modifier) {

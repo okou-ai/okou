@@ -46,8 +46,9 @@ sealed class PreviewFileFormat(val byteLimit: Long, val oversized: ArtifactConte
         }
 }
 
-val ArtifactContent?.allowsExternalOpen: Boolean
-    get() = this != ArtifactContent.ZipUnsafe
+/** Export access can arrive before inspection rules out an unsafe archive. */
+fun ArtifactContent?.allowsExternalOpen(archive: Boolean = false): Boolean =
+    this != ArtifactContent.ZipUnsafe && (!archive || this is ArtifactContent.FilePreview)
 
 /** Only apply to inspected files. A non-database header overrides even a database extension. */
 val ArtifactContent.FilePreview?.genericFileType: String?

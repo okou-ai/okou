@@ -16,14 +16,15 @@ internal fun rememberPreviewFileExport(
     contentType: String,
     filename: String,
     inspection: ArtifactContent.FilePreview?,
+    archive: Boolean,
     blocked: Boolean = false,
 ): PreviewFileExport =
-    remember(contentType, filename, inspection, blocked) {
+    remember(contentType, filename, inspection, archive, blocked) {
         val safeName = sanitizeAttachmentFilename(filename)
         val type = inspection.genericFileType ?: normalizeExportMediaType(contentType, filename)
         val openType =
             when {
-                blocked || !inspection.allowsExternalOpen -> null
+                blocked || !inspection.allowsExternalOpen(archive) -> null
                 requiresPackageInstallConfirmation(contentType, safeName) -> contentType
                 else -> type
             }

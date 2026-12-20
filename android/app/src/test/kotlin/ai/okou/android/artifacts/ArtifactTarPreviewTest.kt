@@ -37,6 +37,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -166,6 +168,7 @@ class ArtifactTarPreviewTest {
         refName: String,
         bytesPath: String,
         bytes: ByteArray,
+        beforeBytes: () -> Unit = {},
         block: (ArtifactCatalogModel) -> Unit,
     ) {
         ChatListApiFixture().use { api ->
@@ -181,7 +184,10 @@ class ArtifactTarPreviewTest {
                         jsonResponse(
                             """{"artifactId":"$id","url":"${api.server.url(bytesPath)}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url(bytesPath)}","downloadAllowed":true,"filename":"$filename","contentType":"application/gzip","target":{"kind":"file","id":"$fileId"}}""",
                         )
-                    bytesPath -> MockResponse().setBody(Buffer().write(bytes))
+                    bytesPath -> {
+                        beforeBytes()
+                        MockResponse().setBody(Buffer().write(bytes))
+                    }
                     else -> previous(request)
                 }
             }
@@ -220,12 +226,16 @@ class ArtifactTarPreviewTest {
 
     private fun assertUnsafeArchiveChrome() {
         val invalidText = compose.activity.getString(ArtifactsR.string.artifact_zip_invalid)
+        compose.waitUntilExactlyOneExists(hasText(invalidText), 5_000)
+        assertArchiveExportWithoutOpen()
+    }
+
+    private fun assertArchiveExportWithoutOpen() {
         val moreDesc = compose.activity.getString(UiR.string.chat_more_actions)
         val openWithLabel = compose.activity.getString(MediaR.string.artifact_open_with)
         val saveLabel = compose.activity.getString(MediaR.string.artifact_save)
         val shareLabel = compose.activity.getString(MediaR.string.artifact_share_file)
 
-        compose.waitUntilExactlyOneExists(hasText(invalidText), 5_000)
         compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
         compose
             .onNode(
@@ -300,6 +310,31 @@ class ArtifactTarPreviewTest {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_zip_dir_src"), 5_000)
         compose.onNodeWithText("leaf.txt").performClick()
         compose.waitUntilExactlyOneExists(hasText("Inside TarGz inside ZIP"), 5_000)
+    }
+
+    @Test
+    fun archiveAllowsSaveAndShareButNotOpenWhileWaitingForBytes() {
+        val id = "20000000-2000-4000-8000-000000000003"
+        val release = CountDownLatch(1)
+        withRemoteTarPreview(
+            id = id,
+            fileId = "file-pending-ui",
+            filename = "pending.tar.gz",
+            refName = "pending001.gz",
+            bytesPath = "/bytes/pending-ui.tar.gz",
+            bytes = buildDeclaredBombTarGzBytes(),
+            beforeBytes = { check(release.await(10, TimeUnit.SECONDS)) },
+        ) { model ->
+            try {
+                val preview = model.observePreview(id)
+                compose.waitUntil(5_000) { preview.value?.access?.save != null }
+                assertArchiveExportWithoutOpen()
+            } finally {
+                release.countDown()
+            }
+            val invalidText = compose.activity.getString(ArtifactsR.string.artifact_zip_invalid)
+            compose.waitUntilExactlyOneExists(hasText(invalidText), 5_000)
+        }
     }
 
     @Test

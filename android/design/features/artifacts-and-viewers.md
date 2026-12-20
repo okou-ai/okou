@@ -298,8 +298,8 @@ entries stream on demand without caching an intermediate decoded file on disk.
   by alphabetically sorted subdirectories (`folder` icon + relative path
   heading + segmented file group; omit headings for root-only archives). Clear
   status states for oversized, empty, corrupt, unsafe, or all-encrypted
-  archives while preserving permitted original export (omitting `Open with` on
-  unsafe payloads).
+  archives while preserving permitted original export. Keep `Open with` hidden
+  while inspecting an archive and when its contents are unsafe.
 - **Recursive entry browsing:** Every listed entry opens a nested continuous
   viewer sequence (scope title set to the archive filename, reusing standard
   viewers and wide-pane expand/collapse). Entry overflow offers only

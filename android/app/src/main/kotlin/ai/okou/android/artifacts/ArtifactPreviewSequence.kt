@@ -225,7 +225,8 @@ private fun ArtifactPreviewSequenceContent(
     var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
     val currentUnavailable = current?.problem.isImageUnavailable
     val original = current?.access?.save.takeUnless { currentUnavailable }
-    val allowOpenWith = !presentation && current?.content.allowsExternalOpen
+    val allowOpenWith =
+        !presentation && current?.content.allowsExternalOpen(archive = current?.isZip == true)
     val export =
         rememberArtifactExportControls(
             model,

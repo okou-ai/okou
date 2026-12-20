@@ -322,7 +322,12 @@ internal fun LocalFileViewer(
     val inspection = rememberFileInspection(selectedItem, activeReadyFile)
     val rootViewer: @Composable () -> Unit = {
         val fileExport =
-            rememberPreviewFileExport(selectedItem.contentType, selectedItem.filename, inspection)
+            rememberPreviewFileExport(
+                selectedItem.contentType,
+                selectedItem.filename,
+                inspection,
+                archive = selectedItem.kind == LocalFilePreviewKind.Zip,
+            )
         val selectedSafeFilename = fileExport.filename
         val effectiveSelectedMediaType = fileExport.mediaType
         val openContentType = fileExport.openType

@@ -7,7 +7,6 @@ import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.markdownTimeFormat
 import ai.okou.android.chat.rememberReadOnlyMarkdownActions
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
@@ -184,6 +183,15 @@ internal fun ZipEntrySequenceScreen(
                     }
                 }
                 else -> {
+                    val format =
+                        when (entry.kind) {
+                            ZipEntryKind.Zip ->
+                                PreviewFileFormat.Archive(
+                                    checkNotNull(archiveFormatForFilename(entry.filename)),
+                                )
+                            ZipEntryKind.Database -> PreviewFileFormat.Database
+                            else -> null
+                        }
                     val extracted =
                         withContext(Dispatchers.IO) {
                             val coroutineContext = currentCoroutineContext()
@@ -200,19 +208,8 @@ internal fun ZipEntrySequenceScreen(
                         is ZipExtractResult.Ready -> {
                             val file = extracted.file
                             extractedFileRef.value = file
-                            if (
-                                entry.kind == ZipEntryKind.Zip ||
-                                    entry.kind == ZipEntryKind.Database
-                            ) {
-                                val format =
-                                    if (entry.kind == ZipEntryKind.Zip) {
-                                        archiveFormatForFilename(entry.filename)?.let {
-                                            PreviewFileFormat.Archive(it)
-                                        }
-                                    } else PreviewFileFormat.Database
-                                val preview =
-                                    format?.inspect(file, entry.filename)
-                                        ?: ArtifactContent.ZipInvalid
+                            if (format != null) {
+                                val preview = format.inspect(file, entry.filename)
                                 if (preview !is ArtifactContent.ReadyFile) {
                                     extractedFileRef.value = null
                                     withContext(Dispatchers.IO) { file.delete() }
@@ -220,10 +217,15 @@ internal fun ZipEntrySequenceScreen(
                                 ZipEntryPrepared.Inspected(preview)
                             } else ZipEntryPrepared.FileReady(file)
                         }
-                        ZipExtractResult.TooLarge -> ZipEntryPrepared.TooLarge
+                        ZipExtractResult.TooLarge ->
+                            if (format != null) ZipEntryPrepared.Inspected(format.oversized)
+                            else ZipEntryPrepared.TooLarge
                         ZipExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
                         ZipExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
-                        ZipExtractResult.Failed -> ZipEntryPrepared.Failed
+                        ZipExtractResult.Failed ->
+                            if (format is PreviewFileFormat.Archive)
+                                ZipEntryPrepared.Inspected(ArtifactContent.ZipInvalid)
+                            else ZipEntryPrepared.Failed
                     }
                 }
             }
@@ -261,6 +263,7 @@ internal fun ZipEntrySequenceScreen(
             settledEntry.mimeType,
             settledEntry.filename,
             (settledPrepared as? ZipEntryPrepared.Inspected)?.preview,
+            archive = settledEntry.kind == ZipEntryKind.Zip,
             blocked =
                 settledPrepared == ZipEntryPrepared.Unsafe ||
                     settledPrepared == ZipEntryPrepared.Encrypted,
@@ -641,11 +644,7 @@ private fun ZipEntryReadingPage(
             ZipEntryPrepared.TooLarge ->
                 Box(surface) {
                     PreviewStatus(
-                        when (entry.kind) {
-                            ZipEntryKind.Zip -> ArtifactsR.string.artifact_zip_too_large
-                            ZipEntryKind.Database -> ArtifactsR.string.artifact_sqlite_too_large
-                            else -> R.string.artifact_zip_entry_too_large
-                        },
+                        R.string.artifact_zip_entry_too_large,
                         onOpenWith = onOpenWith,
                         openWithEnabled = openWithEnabled,
                         openWithFocusable = interactiveActive,
@@ -655,10 +654,7 @@ private fun ZipEntryReadingPage(
                 Box(surface) { PreviewStatus(R.string.artifact_zip_entry_unsafe) }
             ZipEntryPrepared.Failed ->
                 Box(surface) {
-                    PreviewStatus(
-                        if (entry.kind == ZipEntryKind.Zip) ArtifactsR.string.artifact_zip_invalid
-                        else R.string.artifact_zip_entry_load_failed,
-                    )
+                    PreviewStatus(R.string.artifact_zip_entry_load_failed)
                 }
             ZipEntryPrepared.Loading ->
                 if (showLoading) {
