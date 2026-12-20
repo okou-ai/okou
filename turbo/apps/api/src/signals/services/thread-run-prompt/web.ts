@@ -174,7 +174,7 @@ export function createWebThreadPrompt(
         ...(isFeatureEnabled(FeatureSwitchKey.ChatForms, featureSwitchContext)
           ? {
               chatForms:
-                "For structured input, use `okou chat form --help` and return the form URL verbatim on its own line. For previewing and confirming alternative plans, strategies, or draft structures, use `okou chat options --help` and return the options URL verbatim on its own line. Use one card per question set or decision. Never collect secrets or replace required approvals with a form or options card.",
+                "For structured input, use `okou chat form --help` and return the form URL verbatim on its own line. Use one form per question set. Never collect secrets or replace required approvals with a form.",
             }
           : {}),
         ...((framework === "codex" || framework === "pi") &&
