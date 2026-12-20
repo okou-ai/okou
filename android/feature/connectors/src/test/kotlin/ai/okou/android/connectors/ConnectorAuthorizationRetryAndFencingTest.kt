@@ -333,18 +333,26 @@ internal class ConnectorAuthorizationRetryAndFencingTest {
                 }
 
                 model.checkAuthorization()
+                // AuthorizationUnconfirmed clears reconciling and triggers one non-retrying
+                // detail account refresh while open and foregrounded.
                 val settled =
                     model.uiState.first {
-                        accountReads.get() == 1 &&
-                            it.action?.busy == false &&
-                            it.action.problem != null
+                        it.action?.busy == false &&
+                            it.action.problem != null &&
+                            it.accounts.failure != null &&
+                            it.accounts.startedAt == null
                     }
+                runCurrent()
                 assertNull(settled.action?.authorization)
                 assertEquals(ConnectorProblem.AuthorizationUnconfirmed, settled.action?.problem)
+                assertEquals(ConnectorReadFailure.Sustained, settled.accounts.failure)
+                assertEquals(1, fixture.oauthCompletionRequests.get())
+                assertEquals(2, accountReads.get())
 
                 advanceTimeBy(60_000)
                 runCurrent()
-                assertEquals(1, accountReads.get())
+                assertEquals(1, fixture.oauthCompletionRequests.get())
+                assertEquals(2, accountReads.get())
             }
         }
 
