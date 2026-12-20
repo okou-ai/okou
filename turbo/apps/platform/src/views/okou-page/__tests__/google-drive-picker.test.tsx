@@ -117,9 +117,13 @@ test("pasted Drive and Docs URLs use standard link styling", async () => {
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
 });
 
-test("a missing Picker configuration reports a failure on click without opening authorization", async () => {
+test("reopening Add recovers from missing Picker configuration and reuses a successful response", async () => {
   const sdk = installGoogleSdk(context);
+  let available = false;
   context.mocks.api(googleDrivePickerContract.getConfig, ({ respond }) => {
+    if (available) {
+      return respond(200, config);
+    }
     return respond(503, {
       error: {
         code: "NOT_CONFIGURED",
@@ -134,23 +138,45 @@ test("a missing Picker configuration reports a failure on click without opening 
     screen.findByText(/^Couldn't open Google Drive/),
   ).resolves.toBeInTheDocument();
   expect(sdk.initTokenClient).not.toHaveBeenCalled();
+
+  available = true;
+  await launchPicker();
+  await cancelGooglePicker();
+  available = false;
+  await clickUploadFromDrive();
+  await cancelGooglePicker();
 });
 
-test("a blocked Google SDK reports a toast when Drive is selected", async () => {
-  const sdk = installGoogleSdk(context, { loaded: false });
-  configurePicker();
-  await setupPage({ context, path: "/" });
-  await clickUploadFromDrive();
-  await chooseGoogleAccount();
-  const script = await sdk.script();
-  await act(() => {
-    sdk.failApi(script);
-  });
-  await expect(
-    screen.findByText(/^Couldn't open Google Drive/),
-  ).resolves.toBeInTheDocument();
-  expect(sdk.initTokenClient).not.toHaveBeenCalled();
-});
+test.each(["Picker script", "Identity script", "module timeout"] as const)(
+  "reopening Add recovers from a Google %s failure without downloading successful scripts again",
+  async (failure) => {
+    const sdk = installGoogleSdk(context, { loaded: false });
+    configurePicker();
+    await setupPage({ context, path: "/" });
+    await clickUploadFromDrive();
+    await act(() => {
+      sdk.finishScripts(failure);
+    });
+    await chooseGoogleAccount();
+    await expect(
+      screen.findByText(/^Couldn't open Google Drive/),
+    ).resolves.toBeInTheDocument();
+    expect(sdk.initTokenClient).not.toHaveBeenCalled();
+    expect(sdk.scriptRequests).toHaveLength(2);
+
+    await clickUploadFromDrive();
+    await act(() => {
+      sdk.finishScripts();
+    });
+    await chooseGoogleAccount();
+    await cancelGooglePicker();
+    await clickUploadFromDrive();
+    await cancelGooglePicker();
+    expect(sdk.scriptRequests).toHaveLength(
+      failure === "module timeout" ? 2 : 3,
+    );
+  },
+);
 
 test("after preparation, keyboard selection opens Drive and cancel returns focus to Add", async () => {
   installGoogleSdk(context);
@@ -396,6 +422,12 @@ test("a composer loads Drive accounts and Google SDKs only once Add opens", asyn
   await expect(
     findFastControl("menuitem", "Switch account", menu),
   ).resolves.toBeInTheDocument();
+  // Both scripts are still loading when the menu reopens.
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(menu).not.toBeInTheDocument();
+  });
+  await openAddMenu();
   expect([...sdk.scriptRequests].sort()).toStrictEqual([
     "https://accounts.google.com/gsi/client",
     "https://apis.google.com/js/api.js",

@@ -683,6 +683,13 @@
           });
         }
 
+        // Share pending and successful loads. Only a later read retries a failure.
+        function releaseOnFailure(promise, release) {
+          promise.then(function (loaded) {
+            if (!loaded) release();
+          }, release);
+        }
+
         var picker;
         var identity;
         window.__okouGoogleSdk = {
@@ -697,6 +704,9 @@
                 if (window.google && window.google.picker) return true;
                 return loadPickerModule();
               });
+              releaseOnFailure(picker, function () {
+                picker = undefined;
+              });
             }
             return picker;
           },
@@ -707,6 +717,9 @@
                 google && google.accounts && google.accounts.oauth2
                   ? Promise.resolve(true)
                   : loadScript("https://accounts.google.com/gsi/client");
+              releaseOnFailure(identity, function () {
+                identity = undefined;
+              });
             }
             return identity;
           },
