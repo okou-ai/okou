@@ -663,7 +663,10 @@ assert download['with']['artifact-ids'] == '${{ needs.release-smoke.outputs.retr
 
 # Run the real workflow command and APK builder. Neither tool can finish until
 # both have started. A surviving child would also keep the output pipe open.
-for failure, expected in [('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143)]:
+for failure, expected in [
+    ('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143),
+    ('image-once', 143), ('image-always', 1), ('license', 1),
+]:
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         sdk = work / 'sdk'
@@ -691,15 +694,31 @@ if [[ $name == sdkmanager ]]; then
   test "$ANDROID_HOME" != "$FIXTURE/sdk"
   test "$ANDROID_SDK_ROOT" = "$ANDROID_HOME"
   test "$1" = "--sdk_root=$ANDROID_HOME"
+  test "$2" = emulator
+  test "$3" = 'system-images;android-35;google_apis;x86_64'
   echo "$ANDROID_HOME" > "$FIXTURE/device-sdk"
   code=42
 else
   test "$ANDROID_HOME" = "$FIXTURE/sdk"
   code=41
 fi
+if [[ -e $FIXTURE/$name.ready ]]; then
+  [[ $name == sdkmanager && $FAILURE == image-* && ! -e $ANDROID_HOME/x86_64-35_r09.zip ]] || exit 43
+  if [[ $FAILURE == image-once ]]; then exit 0; fi
+  mkdir "$FIXTURE/exhausted" || exit 43
+fi
 touch "$FIXTURE/$name.ready"
 until [[ -e $FIXTURE/gradlew.ready && -e $FIXTURE/sdkmanager.ready ]]; do sleep 0.01; done
 if [[ $FAILURE == "$name" ]]; then exit "$code"; fi
+if [[ $name == sdkmanager && $FAILURE == license ]]; then
+  echo 'Warning: License for package Android Emulator not accepted.' >&2
+  exit 1
+fi
+if [[ $name == sdkmanager && $FAILURE == image-* ]]; then
+  echo partial > "$ANDROID_HOME/x86_64-35_r09.zip"
+  echo 'Warning: An error occurred while preparing SDK package Google APIs Intel x86_64 Atom System Image: Error on ZipFile unknown archive.' >&2
+  exit 1
+fi
 if [[ $FAILURE == cancel-restore && $name == sdkmanager ]]; then exit 0; fi
 exec sleep 30
 ''')
@@ -710,15 +729,18 @@ exec sleep 30
         with subprocess.Popen(['bash', '-ec', smoke['run']], cwd=work, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
             try:
-                if failure.startswith('cancel'):
+                if failure.startswith('cancel') or failure == 'image-once':
                     deadline = time.monotonic() + 5
-                    ready = 'restore' if failure == 'cancel-restore' else 'sdkmanager'
+                    # Recovery must reach snapshot restore while the original build is still running.
+                    ready = 'sdkmanager' if failure == 'cancel' else 'restore'
                     while not all((work / f'{name}.ready').exists() for name in ('gradlew', ready)):
-                        assert process.poll() is None and time.monotonic() < deadline
+                        assert process.poll() is None and time.monotonic() < deadline, failure
                         time.sleep(0.01)
                     process.terminate()
                 output, _ = process.communicate(timeout=5)
                 assert process.returncode == expected, output
+                if failure == 'image-always':
+                    assert (work / 'exhausted').exists(), output
             finally:
                 if process.poll() is None:
                     process.terminate()
