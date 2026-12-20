@@ -25,10 +25,12 @@ import androidx.test.core.app.ApplicationProvider
 import java.time.Instant
 import java.util.TimeZone
 import kotlin.math.roundToInt
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -474,6 +476,57 @@ class StatusChatsWidgetProviderTest {
 
         StatusChatsWidgetProvider.refreshAll(app, null)
         assertNotNull(shadowManager.getViewFor(widgetId))
+    }
+
+    @Test
+    fun launchUncachedUpdateReadsOnApplicationScopeUpdatesWidgetAndFinishes() = runBlocking {
+        val snapshot = sampleSnapshot()
+        var reads = 0
+        val store =
+            object : WidgetSnapshotStore {
+                override val hasCachedValue: Boolean = false
+
+                override fun peekCached(): StatusChatsWidgetSnapshot? = null
+
+                override suspend fun read(): StatusChatsWidgetSnapshot {
+                    reads++
+                    return snapshot
+                }
+
+                override suspend fun write(snapshot: StatusChatsWidgetSnapshot) = Unit
+
+                override suspend fun clear() = Unit
+            }
+        val manager = AppWidgetManager.getInstance(app)
+        val shadowManager = shadowOf(manager)
+        val widgetId =
+            shadowManager.createWidget(
+                StatusChatsWidgetProvider::class.java,
+                R.layout.widget_status_chats_signed_out,
+            )
+        val initialView = shadowManager.getViewFor(widgetId)
+        assertNotNull(initialView.findViewById<View>(R.id.widget_sc_signed_out_title))
+        var finished = false
+        StatusChatsWidgetProvider.launchUncachedUpdate(
+                app = app,
+                context = app,
+                appWidgetManager = manager,
+                appWidgetIds = intArrayOf(widgetId),
+                store = store,
+                onFinish = { finished = true },
+            )
+            .join()
+        assertEquals(1, reads)
+        assertTrue(finished)
+        val updatedView = shadowManager.getViewFor(widgetId)
+        assertTrue(updatedView !== initialView)
+        assertNull(updatedView.findViewById<View>(R.id.widget_sc_signed_out_title))
+        val statusText =
+            (updatedView.findViewById<TextView>(R.id.widget_sc_small_status)
+                    ?: updatedView.findViewById<TextView>(R.id.widget_sc_header_title))
+                ?.text
+                ?.toString()
+        assertEquals("1 unread · 1 working", statusText)
     }
 
     @Test

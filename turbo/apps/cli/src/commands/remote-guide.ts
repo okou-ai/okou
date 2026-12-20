@@ -19,7 +19,8 @@ Connect
    okou remote exec --connection-id "$CONN_ID" --reason "Start isolated GUI session" 'agent-desktop session start --name okou-run --no-trace'
    Set SID to data.session_id. Pass it on each subsequent call:
    okou remote exec --connection-id "$CONN_ID" --reason "Check desktop permissions" "AGENT_DESKTOP_SESSION='$SID' agent-desktop status"
-   Check Accessibility and Screen Recording. Ask for unlock if screen_locked
+   Check Accessibility and Screen Recording. If missing, ask the user to grant
+   the required permission to Okou Desktop and recheck. Ask for unlock if screen_locked
    or no_console_session. Use the same wrapper with a specific reason below.
 
 Observe, act, verify
@@ -33,6 +34,9 @@ Observe, act, verify
 - Use qualified refs verbatim in the same session, for example
   agent-desktop click '@s8f3k2p9:e5'. Refresh stale refs. Prefer check/uncheck
   to toggle. Never use Copy to read a value: it overwrites the user's clipboard.
+- For sensitive input use agent-desktop type --stdin with a secure source on
+  the Mac. Keep secrets out of command arguments, scripts, logs and screenshots.
+  If secure input is unavailable, ask the user to enter it directly.
 - Stay headless by default. --headed takes focus and moves the pointer. Use
   only for a necessary step that warrants interruption, such as opening a menu
   unavailable headlessly. Return to headless immediately. Never use --force

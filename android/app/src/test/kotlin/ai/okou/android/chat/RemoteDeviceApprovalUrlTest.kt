@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.CustomNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -147,5 +149,43 @@ class RemoteDeviceApprovalUrlTest {
         val url =
             "https://evil.example.org/chats/$threadId?remoteConnectionApproval=$deviceId&remoteService=exec&actionId=$actionId&reason=Build"
         assertNull(classifyConversationActionUrl(url, context))
+    }
+
+    @Test
+    fun bareRelativeRemoteBatchUrlsAreHintedScannedAndPromoted() {
+        val control =
+            """{"deviceId":"$deviceId","service":"control","reason":"Build","operations":["exec"]}"""
+        val absolute =
+            "https://app.okou.ai/remote/permissions/batch"
+                .toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("threadId", threadId)
+                .addQueryParameter("actionId", actionId)
+                .addQueryParameter("callbackPrompt", "Resume")
+                .addQueryParameter("items", "[$control]")
+                .build()
+        val relative = "${absolute.encodedPath}?${absolute.encodedQuery}"
+        assertTrue(TrustedPlatformUrls.isTrustedPlatformRelativePath(relative))
+        assertTrue(mayContainUrlCandidate("Approve $relative"))
+
+        val bareLinks = buildList {
+            parseConversationMarkdownWithLinks("Approve $relative ")
+                .accept(
+                    object : AbstractVisitor() {
+                        override fun visit(customNode: CustomNode) {
+                            if (customNode is BareConversationLink) add(customNode)
+                            visitChildren(customNode)
+                        }
+                    },
+                )
+        }
+        assertEquals(listOf(relative), bareLinks.map { it.destination })
+        val card =
+            classifyConversationActionUrl(relative, context) as ConversationActionBlock.RemoteDevice
+        assertEquals(listOf("Build"), card.request.batch?.items?.map { it.reason })
+        assertEquals(
+            ConversationActionBlock.Unavailable("/remote/permissions/batch"),
+            classifyConversationActionUrl("/remote/permissions/batch", context),
+        )
     }
 }

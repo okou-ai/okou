@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
@@ -10,6 +11,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
 import { artifactAccessRoutes } from "../artifact-access";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactOgRoutes } from "../artifact-og";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { hostRoutes } from "../host";
@@ -385,6 +387,59 @@ describe("sandbox hosted previews", () => {
     expect(ownerPrivate.body.url).toMatch(/^https:\/\/pv-/u);
     expect(ownerPrivate.body.previewImageUrl).toBe(cover);
     expect(outsiderPrivate.status).toBe(404);
+  });
+
+  it("serves a shared site's cover in Favorites only while the viewer can read the site", async () => {
+    const storage = installStorage();
+    const owner = bdd.user();
+    const viewer = bdd.user();
+    const site = await prepareWithCover(owner, storage, "public");
+    storage.upload(site.preview.uploadUrl, COVER, "image/png");
+    await accept(complete(owner, site.deploymentId), [200]);
+    const favorites = setupApp({ context, routes: artifactFavoritesRoutes })(
+      artifactFavoritesContract,
+    );
+    const added = await accept(
+      favorites.create({
+        headers: signIn(viewer),
+        body: { url: `https://${site.publicSlug}.okou.app/` },
+      }),
+      [200],
+    );
+    const list = async () => {
+      const result = await accept(
+        favorites.list({ headers: signIn(viewer), query: {} }),
+        [200],
+      );
+      return result.body.favorites;
+    };
+    const { artifactId } = added.body;
+    const detail = () => {
+      return favorites.get({ headers: signIn(viewer), params: { artifactId } });
+    };
+    const [item] = await list();
+    const opened = await accept(detail(), [200]);
+    expect(
+      storage.readSigned(item?.artifact?.thumbnail?.url ?? ""),
+    ).toStrictEqual(COVER);
+    expect(storage.readSigned(opened.body.thumbnail?.url ?? "")).toStrictEqual(
+      COVER,
+    );
+
+    await accept(
+      setupApp({ context, routes: artifactAccessRoutes })(
+        artifactAccessContract,
+      ).updateVisibility({
+        headers: signIn(owner),
+        params: { artifactId: site.siteId },
+        body: { visibility: "private" },
+      }),
+      [200],
+    );
+    await expect(list()).resolves.toMatchObject([
+      { artifactId, artifact: null },
+    ]);
+    await accept(detail(), [404]);
   });
 
   it("host-preview-005 (1/2) advertises the published cover and redirects to its original bytes", async () => {

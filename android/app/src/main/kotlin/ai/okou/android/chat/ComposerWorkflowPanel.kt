@@ -22,6 +22,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -62,8 +64,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -123,6 +128,22 @@ internal class ComposerWorkflowOverlay {
         if (!current.composerBounds.contains(coordinates.localToRoot(position))) current.dismiss()
     }
 }
+
+internal fun Modifier.observeComposerWorkflowOutsidePress(
+    workflowOverlay: ComposerWorkflowOverlay,
+): Modifier = onGloballyPositioned {
+    workflowOverlay.contentCoordinates = it
+}
+    .pointerInput(workflowOverlay) {
+        awaitEachGesture {
+            val down =
+                awaitFirstDown(
+                    requireUnconsumed = false,
+                    pass = PointerEventPass.Initial,
+                )
+            workflowOverlay.onContentPress(down.position)
+        }
+    }
 
 @Composable
 internal fun composerSuggestionPanelHeight(

@@ -1,3 +1,4 @@
+import { BRAND_GUIDES } from "./brand-guide-templates";
 import {
   SOCIAL_DESIGNS,
   SOCIAL_FORMATS,
@@ -72,6 +73,9 @@ const officialPreviewUrls = Object.freeze([
       });
     }),
   ),
+  ...BRAND_GUIDES.flatMap(({ cover, pages }) => {
+    return [cover, ...pages];
+  }),
   ...ILLUSTRATION_TEMPLATE_PREVIEW_URLS,
   ...PRESENTATION_TEMPLATE_EMBED_URLS,
   ...HISTORICAL_VIDEO_TEMPLATE_PREVIEW_URLS,

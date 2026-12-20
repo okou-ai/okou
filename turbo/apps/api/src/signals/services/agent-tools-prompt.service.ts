@@ -94,13 +94,13 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
         : "Private: skill, okou connector search.",
       "Diagnose blocks, then request needed approval directly. Explicit requests only: okou connector custom share --help.",
     ].join(" "),
-    "Workflows, schedules, monitoring, reminders: workflow-setup first. Triggers denote existing executions.",
+    "Workflows, schedules, monitoring, reminders: okou workflow guide first (also for legacy workflow-setup). Triggers denote existing executions.",
     "Payments: okou wallet guide. Require separate approval per purchase.",
     args.bankingEnabled &&
       "Personal finances: okou banking --help. Require account grant. Never request pasted data.",
     args.artifactThreePointTimingEnabled &&
       "Artifacts: `okou run mark --help` before research. Mark research-start immediately before research and generation-start immediately before creation. Never block or retry marks.",
-    "Honor explicit format and templates. Default to Markdown for text, HTML for interaction. Read okou generate <type> --help before authoring (slides: okou generate presentation --help).",
+    "Honor explicit format and templates. Default to Markdown for text, HTML for interaction. Read okou generate <type> --help before authoring (slides: okou generate presentation --help). Unknown type: okou generate --help.",
     isManagedToolEnabled("image-generation", args.disabledPaidTools) &&
       "Built-in images: okou generate image --help.",
     "Sites: verify okou host screenshot before --preview, check previewImageUrl. Domains: okou host domain --help. Share/edit: okou artifact --help. Preserve access and URL. Reject conflicts.",

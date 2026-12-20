@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -195,6 +196,77 @@ class RemoteDeviceApprovalApiTest {
                 assertEquals(wireValue, body.getValue("service").jsonPrimitive.content)
                 assertEquals("approve", body.getValue("action").jsonPrimitive.content)
                 assertEquals(threadId, body.getValue("threadId").jsonPrimitive.content)
+            }
+        }
+    }
+
+    @Test
+    fun approveRemoteDeviceServiceMapsEveryRemoteDeviceDurationForServiceAndBatch() {
+        val batchRequest =
+            RemoteDeviceRequest(
+                threadId = threadId,
+                deviceId = deviceId,
+                actionId = "33333333-3333-4333-8333-333333333333",
+                reason = "Build",
+                callbackPrompt = "Resume",
+                service = RemoteDeviceService.CONTROL,
+                batch =
+                    RemoteBatch(
+                        encoded = "[]",
+                        items =
+                            listOf(
+                                RemoteBatchItem(
+                                    deviceId = deviceId,
+                                    service = RemoteDeviceService.CONTROL,
+                                    reason = "Build",
+                                    operations = listOf(RemoteDeviceService.EXEC),
+                                ),
+                            ),
+                    ),
+            )
+        val durations = RemoteDeviceDuration.entries
+        withApprovalService(
+            *Array(durations.size * 2) { MockResponse().setResponseCode(204) },
+        ) { server, api ->
+            for (duration in durations) {
+                api.approveRemoteDeviceService(
+                    deviceId = deviceId,
+                    target = RemoteDeviceAccessTarget.EXEC,
+                    threadId = threadId,
+                    duration = duration,
+                )
+                val singleRecorded =
+                    server.assertAuthorizedRequest(
+                        "PUT",
+                        "/api/remote-devices/$deviceId/service-access",
+                    )
+                val singleBody = Json.parseToJsonElement(singleRecorded.body.readUtf8()).jsonObject
+                if (duration == RemoteDeviceDuration.HOUR_1) {
+                    assertNull(singleBody["expiresIn"])
+                } else {
+                    assertEquals(
+                        duration.wireValue,
+                        singleBody.getValue("expiresIn").jsonPrimitive.content,
+                    )
+                }
+
+                api.approveRemoteDeviceService(
+                    deviceId = deviceId,
+                    target = RemoteDeviceAccessTarget.CONTROL,
+                    threadId = threadId,
+                    duration = duration,
+                    batch = batchRequest,
+                )
+                val batchRecorded =
+                    server.assertAuthorizedRequest(
+                        "POST",
+                        "/api/remote-devices/batch-approval",
+                    )
+                val batchBody = Json.parseToJsonElement(batchRecorded.body.readUtf8()).jsonObject
+                assertEquals(
+                    duration.wireValue,
+                    batchBody.getValue("expiresIn").jsonPrimitive.content,
+                )
             }
         }
     }

@@ -204,12 +204,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledUserHashes: ["4b458f22"],
   },
-  [FeatureSwitchKey.EnterprisePlanCard]: {
-    maintainer: "ming@okou.ai",
-    description: "Show the Enterprise plan and sales link in the plan chooser.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.AccountSettingsDialog]: {
     maintainer: "ethan@okou.ai",
     description:

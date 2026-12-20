@@ -1,3 +1,4 @@
+import { findBrandGuide } from "@okouai/core/brand-guide-templates";
 import { findSocialImage } from "@okouai/core/social-image-templates";
 import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
@@ -512,6 +513,32 @@ function buildIllustrationGenerationTemplatePrompt(
   generationTemplate: IllustrationGenerationTemplateInput,
   imageGenerationEnabled: boolean,
 ): GenerationTemplateGuidanceResult {
+  const guide = findBrandGuide(
+    generationTemplate.selection.illustrationStyleId,
+  );
+  if (guide) {
+    return {
+      status: "resolved",
+      render: () => {
+        return [
+          ...templateFraming("a six-page brand guide"),
+          `- Art direction: ${guide.direction}. Suggested palette: ${guide.palette}.`,
+          "- Start from the user's logo. If none is available in the brief or attachments, ask for one before producing the guide unless the user requests a new mark or a sample.",
+          "- Preserve the supplied logo's proportions, lettering and colors. Composite the original artwork for precise reproduction. Use the same identity on all pages. Adapt the palette and application to the user's industry.",
+          "- Produce six separate 1600x900 images in order: visual overview, logo and clear space, color palette with hex values, typography hierarchy, supporting graphics or interface elements, and a real-world or software application.",
+          "- Use these ordered references for layout and finish only. Replace all example names, logos and claims with the user's content. Keep copy in the user's language.",
+          ...guide.pages.map((url, index) => {
+            return `  ${index + 1}. ${url}`;
+          }),
+          ...(imageGenerationEnabled
+            ? [
+                "- For generated imagery use okou generate image with the corresponding page reference via --image-url. Check the final logo, text and colors across all six exports before delivering them.",
+              ]
+            : []),
+        ].join("\n");
+      },
+    };
+  }
   const social = findSocialImage(
     generationTemplate.selection.illustrationStyleId,
   );

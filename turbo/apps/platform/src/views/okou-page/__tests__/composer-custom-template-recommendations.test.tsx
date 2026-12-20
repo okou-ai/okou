@@ -73,6 +73,8 @@ test("Image keeps shared templates in All and limits Custom to the member's own 
   expect(queryAction("button", "Team illustration", custom)).toBeNull();
   expect(within(custom).queryByLabelText("Import your own")).toBeNull();
   click(await findAction("button", "My illustration", custom));
+  const dialog = await screen.findByRole("dialog");
+  click(await findAction("button", "Use this template", dialog));
   await waitFor(() => {
     expect(screen.getByLabelText("Message")).toHaveTextContent(
       "My illustration",

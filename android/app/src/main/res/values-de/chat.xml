@@ -85,7 +85,7 @@
     <string name="chat_options_title">Chatoptionen</string>
     <string name="chat_options_settings">Chateinstellungen</string>
     <string name="chat_options_model">Modell</string>
-    <string name="workflow_creation_prompt">Hilf mir, einen privaten Workflow zu erstellen. Verwende den Skill workflow-setup. Frage mich nach der Aufgabe, die ich wiederholen möchte, und zeige mir vor dem Speichern die Anweisungen zur Bestätigung. Erstelle nur auf meine ausdrückliche Bitte eine Automatisierung.</string>
+    <string name="workflow_creation_prompt">Hilf mir, einen privaten Workflow zu erstellen. Lies zuerst die Anleitung mit okou workflow guide. Frage mich nach der Aufgabe, die ich wiederholen möchte, und zeige mir vor dem Speichern die Anweisungen zur Bestätigung. Erstelle nur auf meine ausdrückliche Bitte eine Automatisierung.</string>
     <string name="workflow_draft_unavailable">Der neue Chatentwurf konnte nicht geöffnet werden. Dein vorhandener Entwurf bleibt erhalten.</string>
     <string name="workflow_search">Workflows suchen</string>
     <string name="workflow_history_scheduled">Zeitgesteuerter Auslöser</string>

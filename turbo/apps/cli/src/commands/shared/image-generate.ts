@@ -396,6 +396,8 @@ Options:
     --compile to prepare a styled prompt-compilation packet, --compiled-prompt
     to generate from an agent-compiled prompt, or --raw-prompt to generate
     without a style. stdin is supported for --prompt in compile mode.
+    Match a requested style to the registry below. Prefer raw mode for a
+    complete prompt, photorealism or when no registered style fits.
   - Size: defaults to ${DEFAULT_SIZE_DESCRIPTION}; the server
     applies the default for the selected model when --size is omitted.
     GPT Image 2 and 2.5 accept auto or WIDTHxHEIGHT. Popular sizes include

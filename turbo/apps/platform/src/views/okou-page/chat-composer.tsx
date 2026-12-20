@@ -221,6 +221,7 @@ import {
   TEMPLATE_DETAIL_FOOTER,
   TEMPLATE_DETAIL_GRID,
   TEMPLATE_DETAIL_GRID_SINGLE_COLUMN,
+  TemplatePictureGallery,
   TEMPLATE_DETAIL_STAGE,
   TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN,
   TemplateDetailFilmstrip,
@@ -1960,6 +1961,46 @@ function PresentationRail({
   );
 }
 
+function BrandGuideGallery({
+  signals,
+  title,
+  pages,
+}: {
+  readonly signals: ComposerSignals;
+  readonly title: string;
+  readonly pages: readonly string[];
+}) {
+  const index = useGet(signals.template.imagePage$);
+  const select = useSet(signals.template.imagePage$);
+  const startSwipe = useSet(signals.template.swipeStart$);
+  const endSwipe = useSet(signals.template.swipeImagePage$);
+  const focus = useSet(signals.template.focusTemplatePreviewRef$);
+  return (
+    <div className={TEMPLATE_DETAIL_BODY}>
+      <div className={TEMPLATE_DETAIL_GRID_SINGLE_COLUMN}>
+        <TemplatePictureGallery
+          title={title}
+          pictures={pages}
+          singleColumn
+          requestedIndex={index}
+          selectPage={select}
+          focusRef={focus}
+          onTouchStart={(event) => {
+            startSwipe(
+              event.touches.length === 1 ? event.touches.item(0) : null,
+            );
+          }}
+          onTouchEnd={(event) => {
+            endSwipe(
+              event.touches.length === 0 ? event.changedTouches.item(0) : null,
+            );
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function BuiltInTemplatePreviewDialog({
   signals,
   onChange,
@@ -2011,18 +2052,32 @@ function BuiltInTemplatePreviewDialog({
                 {image.attachment.title}
               </DialogTitle>
             </DialogHeader>
-            <div className="flex min-h-0 flex-1 items-center justify-center bg-muted">
-              {image.url ? (
-                <img
-                  src={image.url}
-                  alt={image.attachment.title}
-                  className="size-full object-contain"
-                />
-              ) : (
-                <ImageIcon aria-hidden />
-              )}
-            </div>
-            <div className="flex shrink-0 justify-end p-4">
+            {image.pages ? (
+              <BrandGuideGallery
+                signals={signals}
+                title={image.attachment.title}
+                pages={image.pages}
+              />
+            ) : (
+              <div className="flex min-h-0 flex-1 items-center justify-center bg-muted">
+                {image.url ? (
+                  <img
+                    src={image.url}
+                    alt={image.attachment.title}
+                    className="size-full object-contain"
+                  />
+                ) : (
+                  <ImageIcon aria-hidden />
+                )}
+              </div>
+            )}
+            <div
+              className={
+                image.pages
+                  ? TEMPLATE_DETAIL_FOOTER
+                  : "flex shrink-0 justify-end p-4"
+              }
+            >
               <Button
                 onClick={() => {
                   detach(

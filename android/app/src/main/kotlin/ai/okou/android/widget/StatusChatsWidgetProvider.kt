@@ -21,9 +21,7 @@ import android.view.View
 import android.widget.RemoteViews
 import java.util.Date
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal enum class StatusChatsWidgetSize {
@@ -324,7 +322,8 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
         explicitOptions: Bundle? = null,
     ) {
-        val store = (context.applicationContext as? OkouApplication)?.widgetSnapshotStore
+        val app = context.applicationContext as? OkouApplication
+        val store = app?.widgetSnapshotStore
         if (store == null || store.hasCachedValue) {
             updateWidgets(
                 context,
@@ -346,22 +345,45 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
             )
             return
         }
-        providerScope.launch {
-            try {
-                val snapshot = store.read()
-                updateWidgets(context, appWidgetManager, appWidgetIds, snapshot, explicitOptions)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: RuntimeException) {
-                // Best-effort launcher IPC must never crash the broadcast process.
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        launchUncachedUpdate(
+            app = app,
+            context = context,
+            appWidgetManager = appWidgetManager,
+            appWidgetIds = appWidgetIds,
+            store = store,
+            explicitOptions = explicitOptions,
+            onFinish = pendingResult::finish,
+        )
     }
 
     companion object {
-        private val providerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        internal fun launchUncachedUpdate(
+            app: OkouApplication,
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray,
+            store: WidgetSnapshotStore,
+            explicitOptions: Bundle? = null,
+            onFinish: () -> Unit,
+        ): Job =
+            app.applicationScope.launch {
+                try {
+                    val snapshot = store.read()
+                    updateWidgets(
+                        context,
+                        appWidgetManager,
+                        appWidgetIds,
+                        snapshot,
+                        explicitOptions,
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: RuntimeException) {
+                    // Best-effort launcher IPC must never crash the broadcast process.
+                } finally {
+                    onFinish()
+                }
+            }
 
         internal fun updateWidgets(
             context: Context,

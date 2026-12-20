@@ -1,6 +1,6 @@
 import { Loader2 } from "lucide-react";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { LoadErrorRow } from "@okouai/ui";
 import { cn } from "@okouai/ui/lib/utils";
@@ -25,10 +25,8 @@ import {
   TEMPLATE_DETAIL_BODY,
   TEMPLATE_DETAIL_FOOTER,
   TEMPLATE_DETAIL_GRID,
-  TEMPLATE_DETAIL_STAGE,
-  TemplateDetailFilmstrip,
+  TemplatePictureGallery,
   TemplateDetailSideColumn,
-  TemplateDetailStageControls,
 } from "./template-detail-layout.tsx";
 import { OfficeDocumentPreview } from "./office-document-preview.tsx";
 import { isOfficeFilePreview } from "./office-file-preview.ts";
@@ -61,75 +59,19 @@ export function CustomTemplatesLoadError() {
 function CustomTemplateGallery({
   title,
   pictures,
-  pictureLabel,
 }: {
   readonly title: string;
   readonly pictures: readonly string[];
-  readonly pictureLabel: (index: number) => string;
 }) {
-  const { t } = useTranslation();
   const requestedIndex = useGet(openCustomTemplatePageIndex$);
   const selectPage = useSet(selectCustomTemplatePage$);
-  const pageCount = pictures.length;
-  const activeIndex = Math.max(0, Math.min(requestedIndex, pageCount - 1));
-  const changePage = (index: number) => {
-    selectPage(Math.max(0, Math.min(pageCount - 1, index)));
-  };
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented) {
-      return;
-    }
-    if (event.key === "ArrowLeft" && activeIndex > 0) {
-      event.preventDefault();
-      changePage(activeIndex - 1);
-    }
-    if (event.key === "ArrowRight" && activeIndex < pageCount - 1) {
-      event.preventDefault();
-      changePage(activeIndex + 1);
-    }
-  };
   return (
-    <>
-      <div
-        role="group"
-        aria-label={t(
-          ($) => {
-            return $.artifacts.templates.slidePreview;
-          },
-          { title },
-        )}
-        tabIndex={0}
-        onKeyDown={handleKeyDown}
-        className={TEMPLATE_DETAIL_STAGE}
-      >
-        <img
-          src={pictures[activeIndex]}
-          alt={pictureLabel(activeIndex)}
-          className="pointer-events-none absolute inset-0 h-full w-full object-contain"
-        />
-        <TemplateDetailStageControls
-          activeSlideIndex={activeIndex}
-          slideCount={pageCount}
-          onChange={changePage}
-        />
-      </div>
-      <TemplateDetailFilmstrip
-        slideCount={pageCount}
-        activeSlideIndex={activeIndex}
-        onChange={changePage}
-        onKeyDown={handleKeyDown}
-        renderThumbnail={(index) => {
-          return (
-            <img
-              src={pictures[index]}
-              alt=""
-              loading="lazy"
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-            />
-          );
-        }}
-      />
-    </>
+    <TemplatePictureGallery
+      title={title}
+      pictures={pictures}
+      requestedIndex={requestedIndex}
+      selectPage={selectPage}
+    />
   );
 }
 
@@ -195,21 +137,12 @@ function CustomTemplatePreviewBody({
 }: {
   readonly detail: UserTemplateDetail;
 }) {
-  const { t } = useTranslation();
   switch (detail.kind) {
     case "presentation": {
       return (
         <CustomTemplateGallery
           title={detail.title}
           pictures={detail.pageUrls}
-          pictureLabel={(index) => {
-            return t(
-              ($) => {
-                return $.templates.detail.page;
-              },
-              { number: index + 1 },
-            );
-          }}
         />
       );
     }

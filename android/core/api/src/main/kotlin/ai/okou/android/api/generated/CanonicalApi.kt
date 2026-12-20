@@ -21,19 +21,6 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface CanonicalApi {
-    @GET("/api/mcp-connectors/tools/form")
-    suspend fun `mcpToolForm`(
-        @Header("Authorization") token: String,
-        @Query("requestId") `queryRequestId`: String,
-        @Query("threadId") `queryThreadId`: String,
-    ): Response<McpToolConfirmation>
-
-    @POST("/api/mcp-connectors/tools/answer")
-    suspend fun `answerMcpToolForm`(
-        @Header("Authorization") token: String,
-        @Body body: McpToolAnswerRequest,
-    ): Response<McpToolCallback>
-
     @POST("/api/chat-threads/{threadId}/shared-threads/visibility")
     suspend fun `createConversationShare`(
         @Header("Authorization") token: String,

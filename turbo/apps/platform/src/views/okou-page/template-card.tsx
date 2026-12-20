@@ -29,12 +29,14 @@ export const TEMPLATE_CARD = cn(
 /** A template card's cover in the picker's frame, then its name under it. */
 export function TemplateCardFace({
   title,
+  caption,
   ratio,
   selected,
   className,
   children,
 }: {
   readonly title: string;
+  readonly caption?: ReactNode;
   /** The frame's aspect ratio utility, such as `aspect-video`. */
   readonly ratio: string;
   /**
@@ -67,7 +69,7 @@ export function TemplateCardFace({
         </span>
       )}
       <span className={TEMPLATE_TILE_CAPTION}>
-        <span className={TEMPLATE_TILE_NAME}>{title}</span>
+        {caption ?? <span className={TEMPLATE_TILE_NAME}>{title}</span>}
       </span>
     </>
   );
@@ -76,6 +78,7 @@ export function TemplateCardFace({
 /** A template card whose whole surface starts the template. */
 export function TemplateCard({
   title,
+  caption,
   label,
   description,
   slot,
@@ -85,6 +88,7 @@ export function TemplateCard({
   onSelect,
 }: {
   readonly title: string;
+  readonly caption?: ReactNode;
   /** The accessible name, where it says more than the title. */
   readonly label?: string;
   readonly description?: string;
@@ -106,7 +110,7 @@ export function TemplateCard({
       className={TEMPLATE_CARD}
       onClick={onSelect}
     >
-      <TemplateCardFace title={title} ratio={ratio}>
+      <TemplateCardFace title={title} caption={caption} ratio={ratio}>
         {children}
       </TemplateCardFace>
     </Button>

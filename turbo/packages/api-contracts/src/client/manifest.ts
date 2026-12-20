@@ -287,7 +287,6 @@ export const clientDescriptorManifest = [
       "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
-      "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
     ],
   },

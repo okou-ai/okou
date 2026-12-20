@@ -810,9 +810,10 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou remote --help",
         "okou data tools",
         "okou connector search",
-        "workflow-setup first",
+        "okou workflow guide",
         "okou wallet guide",
         "okou generate <type> --help",
+        "okou generate --help",
         "okou host screenshot",
         "okou artifact --help",
         "Change Memory or Instructions only on explicit request",
@@ -995,6 +996,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const firstPrompt = firstExecution.appendSystemPrompt ?? "";
       expect(firstPrompt).not.toContain("okou data tools --family web-search");
       expect(firstPrompt).not.toContain("# Built-in image model");
+      expect(firstPrompt).not.toContain("okou generate image --help");
       expect(
         parseDisabledPaidTools(
           firstExecution.platformEnvironment[DISABLED_PAID_TOOLS_ENV_VAR],
@@ -1025,6 +1027,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const secondPrompt = secondRun.execution.appendSystemPrompt ?? "";
       expect(secondPrompt).toContain("okou data tools --family web-search");
       expect(secondPrompt).toContain("# Built-in image model");
+      expect(secondPrompt).toContain("okou generate image --help");
       expect(
         parseDisabledPaidTools(
           secondRun.execution.platformEnvironment[DISABLED_PAID_TOOLS_ENV_VAR],
