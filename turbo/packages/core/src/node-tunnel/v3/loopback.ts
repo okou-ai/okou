@@ -18,7 +18,7 @@ const sessionSchema = object({
 const streamSchema = object({ id: uuid(), key: uuid() });
 
 // The windowed endpoint lets older listeners decline before authentication.
-// A separate control socket carries credits and resets even during a stalled upload.
+// Reuse the dial socket for credits and resets, even during a stalled upload.
 const ADDRESS = "ws://127.0.0.1:18443/v3/window";
 const WINDOW = 16;
 const CHUNK = 64 * 1024;
@@ -35,17 +35,17 @@ async function socket(signal: AbortSignal) {
   ws.binaryType = "arraybuffer";
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
   const opening = AbortSignal.timeout(3000);
-  const ready = () => {
-    return deadline.removeEventListener("abort", close);
-  };
+  function ready() {
+    deadline.removeEventListener("abort", close);
+  }
   const done = new AbortController();
-  let disconnected = false;
+  const { signal: closed } = done;
   function onClose(callback: () => void) {
-    if (done.signal.aborted) callback();
-    else done.signal.addEventListener("abort", callback, { once: true });
+    if (closed.aborted) callback();
+    else closed.addEventListener("abort", callback, { once: true });
   }
   function close() {
-    if (done.signal.aborted) return;
+    if (closed.aborted) return;
     ready();
     opening.removeEventListener("abort", close);
     done.abort();
@@ -53,7 +53,9 @@ async function socket(signal: AbortSignal) {
   }
   opening.addEventListener("abort", close, { once: true });
   deadline.addEventListener("abort", close, { once: true });
+  let disconnected = false;
   function disconnect() {
+    if (closed.aborted) return;
     disconnected = true;
     close();
   }
@@ -62,11 +64,6 @@ async function socket(signal: AbortSignal) {
     else disconnect();
   };
   ws.onerror = disconnect;
-  const closed = new Promise<string>((resolve) => {
-    onClose(() => {
-      resolve(disconnected ? "Bridge disconnected" : "Bridge closed");
-    });
-  });
   const reader = new ReadableStream<string | ArrayBuffer>(
     {
       start(controller) {
@@ -74,7 +71,7 @@ async function socket(signal: AbortSignal) {
           controller.close();
         });
         ws.onmessage = ({ data }: MessageEvent<unknown>) => {
-          if (done.signal.aborted) return;
+          if (closed.aborted) return;
           if (!controller.desiredSize || !validFrame(data)) {
             disconnect();
             return;
@@ -87,17 +84,17 @@ async function socket(signal: AbortSignal) {
   ).getReader();
   await new Promise<void>((resolve, reject) => {
     const failed = () => {
-      return reject(new Error("Local bridge unavailable"));
+      reject(new Error("Local bridge unavailable"));
     };
-    done.signal.addEventListener("abort", failed, { once: true });
+    closed.addEventListener("abort", failed, { once: true });
     ws.onopen = () => {
-      done.signal.removeEventListener("abort", failed);
+      closed.removeEventListener("abort", failed);
       opening.removeEventListener("abort", close);
       resolve();
     };
   });
   function command(value: unknown) {
-    if (done.signal.aborted) return;
+    if (closed.aborted) return;
     const text = JSON.stringify(value);
     if (
       text.length > CHUNK ||
@@ -112,6 +109,7 @@ async function socket(signal: AbortSignal) {
   return {
     reader,
     close,
+    disconnect,
     closed,
     ready,
     onClose,
@@ -129,12 +127,12 @@ async function socket(signal: AbortSignal) {
     async write(bytes: Uint8Array) {
       // Standard WebSocket has no drain event. Poll only under backpressure.
       while (ws.bufferedAmount + bytes.byteLength > MAX_BUFFERED) {
-        done.signal.throwIfAborted();
+        closed.throwIfAborted();
         await new Promise((resolve) => {
           return setTimeout(resolve, 4);
         });
       }
-      done.signal.throwIfAborted();
+      closed.throwIfAborted();
       if (ws.readyState !== WebSocket.OPEN) throw new Error("Bridge closed");
       ws.send(
         bytes.buffer instanceof ArrayBuffer
@@ -211,16 +209,17 @@ function localLink(
   const { session, key } = ready;
   let sample = ready.network;
   let sampling = false;
-  const lifetime = new AbortController();
-  control.onClose(() => {
-    return lifetime.abort();
-  });
+  const { closed: lifetime } = control;
   let streams = 0;
   return {
-    closed: control.closed,
+    closed: new Promise((resolve) => {
+      control.onClose(() => {
+        resolve(control.disconnected ? "Bridge disconnected" : "Bridge closed");
+      });
+    }),
     // Return the latest complete sample and refresh only while the UI asks.
     networkStats() {
-      if (!sampling && !lifetime.signal.aborted) {
+      if (!sampling && !lifetime.aborted) {
         sampling = true;
         void control
           .exchange("stats")
@@ -237,33 +236,26 @@ function localLink(
         pathRelay: sample.pathRelay ?? undefined,
       };
     },
-    close() {
-      lifetime.abort();
-      control.close();
-    },
+    close: control.close,
     get streamCount() {
       return streams;
     },
     async open() {
-      lifetime.signal.throwIfAborted();
       streams++;
-      const ws = await socket(lifetime.signal).catch((error: unknown) => {
+      const ws = await socket(lifetime).catch((error: unknown) => {
         streams--;
         throw error;
       });
       ws.onClose(() => {
         streams--;
-        lifetime.signal.removeEventListener("abort", ws.close);
       });
       try {
         const ack = streamSchema.parse(await ws.exchange({ session }));
         if (ack.key !== key)
           throw new NodeTunnelError("unauthorized", "Local listener changed");
-        lifetime.signal.throwIfAborted();
+        ws.closed.throwIfAborted();
         ws.ready();
-        lifetime.signal.addEventListener("abort", ws.close, {
-          once: true,
-        });
+        lifetime.addEventListener("abort", ws.close, { signal: ws.closed });
         return channel(ws, control, ack.id);
       } catch (error) {
         ws.close();
@@ -274,37 +266,26 @@ function localLink(
 }
 
 function channel(ws: LocalSocket, control: LocalSocket, id: string) {
-  let consumed = 0;
-  let cancelled = false;
-  function abort() {
-    if (cancelled) return;
-    cancelled = true;
-    control.command(id);
-    ws.close();
-  }
   ws.onClose(() => {
-    if (ws.disconnected) abort();
+    if (ws.disconnected) control.command(id);
   });
+  async function* download() {
+    let consumed = 0;
+    for (;;) {
+      const { value } = await ws.reader.read();
+      if (!(value instanceof ArrayBuffer)) {
+        ws.disconnect();
+        throw new Error("Missing local stream FIN");
+      }
+      if (!value.byteLength) return;
+      if (++consumed % (WINDOW / 2) === 0) control.command(`ack:${id}`);
+      yield new Uint8Array(value);
+    }
+  }
   return new ByteStreamChannel({
-    abort,
+    abort: ws.disconnect,
     onClose: ws.onClose,
-    readable: new ReadableStream({
-      async pull(controller) {
-        const { value } = await ws.reader.read();
-        if (value === undefined || typeof value === "string")
-          throw new Error("Missing local stream FIN");
-        if (!value.byteLength) {
-          controller.close();
-          return;
-        }
-        controller.enqueue(new Uint8Array(value));
-        if (++consumed === WINDOW / 2) {
-          consumed = 0;
-          control.command(`ack:${id}`);
-        }
-      },
-      cancel: abort,
-    }),
+    readable: download(),
     writable: new WritableStream({
       async write(bytes) {
         for (let i = 0; i < bytes.length; i += CHUNK)
@@ -313,7 +294,7 @@ function channel(ws: LocalSocket, control: LocalSocket, id: string) {
       close() {
         return ws.write(new Uint8Array());
       },
-      abort,
+      abort: ws.disconnect,
     }),
   });
 }

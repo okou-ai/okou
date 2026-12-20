@@ -107,6 +107,7 @@ async function openStream() {
   const stream = (await link.open()).body();
   return {
     stream,
+    link,
     data: await data,
     id,
     frames,
@@ -160,4 +161,33 @@ it("rejects an interrupted download without a FIN", async () => {
   data.onerror?.();
   await expect(reading).rejects.toThrow("Missing local stream FIN");
   expect(commands).toEqual([id]);
+});
+
+it("keeps the response readable after the upload FIN", async () => {
+  const { stream, frames, data, commands } = await openStream();
+  const writer = stream.writable.getWriter();
+  await writer.write(Uint8Array.of(1));
+  await writer.close();
+  expect(frames).toEqual([Uint8Array.of(1), new Uint8Array()]);
+  data.receive(Uint8Array.of(2).buffer);
+  data.receive(new ArrayBuffer(0));
+  const reader = stream.readable.getReader();
+  expect((await reader.read()).value).toEqual(Uint8Array.of(2));
+  expect((await reader.read()).done).toBe(true);
+  expect(commands).toEqual([]);
+});
+
+it("releases a blocked stream when the session closes", async () => {
+  const { stream, data, link, stall, commands } = await openStream();
+  const blocked = stall();
+  const writing = stream.writable
+    .getWriter()
+    .write(new Uint8Array(2 * 1024 * 1024));
+  await blocked;
+  link.close("done");
+  await expect(writing).rejects.toMatchObject({ name: "AbortError" });
+  expect(await link.closed).toBe("Bridge closed");
+  expect(data.readyState).toBe(3);
+  expect(link.streamCount).toBe(0);
+  expect(commands).toEqual([]);
 });
