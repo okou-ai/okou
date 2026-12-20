@@ -147,9 +147,14 @@ test("reopening Add recovers from missing Picker configuration and reuses a succ
   await cancelGooglePicker();
 });
 
-test.each(["Picker script", "Identity script", "module timeout"] as const)(
-  "reopening Add recovers from a Google %s failure without downloading successful scripts again",
-  async (failure) => {
+test.each([
+  ["Picker script", 2, 3],
+  ["Identity script", 2, 3],
+  ["module download", 3, 4],
+  ["incomplete module", 2, 2],
+] as const)(
+  "reopening Add recovers from a failed Google SDK load (%s) without downloading successful scripts again",
+  async (failure, firstRequests, totalRequests) => {
     const sdk = installGoogleSdk(context, { loaded: false });
     configurePicker();
     await setupPage({ context, path: "/" });
@@ -162,7 +167,7 @@ test.each(["Picker script", "Identity script", "module timeout"] as const)(
       screen.findByText(/^Couldn't open Google Drive/),
     ).resolves.toBeInTheDocument();
     expect(sdk.initTokenClient).not.toHaveBeenCalled();
-    expect(sdk.scriptRequests).toHaveLength(2);
+    expect(sdk.scriptRequests).toHaveLength(firstRequests);
 
     await clickUploadFromDrive();
     await act(() => {
@@ -172,9 +177,7 @@ test.each(["Picker script", "Identity script", "module timeout"] as const)(
     await cancelGooglePicker();
     await clickUploadFromDrive();
     await cancelGooglePicker();
-    expect(sdk.scriptRequests).toHaveLength(
-      failure === "module timeout" ? 2 : 3,
-    );
+    expect(sdk.scriptRequests).toHaveLength(totalRequests);
   },
 );
 
