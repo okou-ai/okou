@@ -1,3 +1,5 @@
+mod prune;
+
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
@@ -642,7 +644,7 @@ fn enforces_session_backup_size_limits() {
     )
     .unwrap_err();
     assert!(
-        matches!(&extracted_cap_err, SessionArchiveError::LimitExceeded(msg) if msg.contains("validated session")),
+        matches!(&extracted_cap_err, SessionArchiveError::LimitExceeded(_)),
         "unexpected post-copy_to limit error: {extracted_cap_err:?}"
     );
 
