@@ -4,6 +4,8 @@
  * fixtures/node-tunnel/exec-messages.json.
  */
 
+import { Uint8ArrayList } from "uint8arraylist";
+
 export const EXEC_MESSAGE = {
   STDIN: 0x01,
   STDIN_EOF: 0x02,
@@ -38,36 +40,25 @@ export function encodeExecMessage(
 
 /** Incremental decoder for a byte stream of exec messages. */
 export class ExecMessageDecoder {
-  private buffer = new Uint8Array(0);
+  private readonly buffer = new Uint8ArrayList();
 
   /** Appends bytes and returns every complete message; throws on oversize. */
   push(chunk: Uint8Array): ExecMessage[] {
-    const merged = new Uint8Array(this.buffer.byteLength + chunk.byteLength);
-    merged.set(this.buffer, 0);
-    merged.set(chunk, this.buffer.byteLength);
+    if (chunk.byteLength) this.buffer.append(chunk);
     const messages: ExecMessage[] = [];
-    let offset = 0;
-    while (merged.byteLength - offset >= EXEC_HEADER_BYTES) {
-      const view = new DataView(
-        merged.buffer,
-        merged.byteOffset + offset,
-        EXEC_HEADER_BYTES,
-      );
-      const length = view.getUint32(1);
+    while (this.buffer.byteLength >= EXEC_HEADER_BYTES) {
+      const length = this.buffer.getUint32(1);
       if (length > MAX_EXEC_PAYLOAD_BYTES) {
         throw new Error("Exec message exceeds the payload limit");
       }
-      if (merged.byteLength - offset < EXEC_HEADER_BYTES + length) break;
+      const end = EXEC_HEADER_BYTES + length;
+      if (this.buffer.byteLength < end) break;
       messages.push({
-        type: view.getUint8(0),
-        payload: merged.slice(
-          offset + EXEC_HEADER_BYTES,
-          offset + EXEC_HEADER_BYTES + length,
-        ),
+        type: this.buffer.get(0),
+        payload: this.buffer.slice(EXEC_HEADER_BYTES, end),
       });
-      offset += EXEC_HEADER_BYTES + length;
+      this.buffer.consume(end);
     }
-    this.buffer = merged.slice(offset);
     return messages;
   }
 

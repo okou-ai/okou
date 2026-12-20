@@ -161,7 +161,7 @@ impl Client {
             _client: client,
             _guard: token.drop_guard(),
             conn,
-            control: Channel::new(send, recv),
+            control: tokio::io::join(recv, send),
             active: None,
         }
     }
@@ -198,7 +198,7 @@ impl Client {
     }
     async fn open_with(&mut self, request: Value) -> Control {
         let (send, recv) = self.conn.open_bi().await.unwrap();
-        let mut stream = Channel::new(send, recv);
+        let mut stream = tokio::io::join(recv, send);
         write_json(&mut stream, &request).await.unwrap();
         let reply = read_json(&mut stream).await.unwrap();
         if reply == Control::Opened {

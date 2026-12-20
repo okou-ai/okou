@@ -802,53 +802,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
   }
 }
 
-/// `PUT /api/remote-devices/:deviceId/access` success body.
-public struct RemoteDevice: Codable, Equatable, Sendable {
-  public let id: String
-  public let displayName: String
-  public let accessAllowed: Bool
-  public let accessExpiresAt: String?
-
-  public init(
-    id: String, displayName: String, accessAllowed: Bool, accessExpiresAt: String?
-  ) {
-    self.id = id
-    self.displayName = displayName
-    self.accessAllowed = accessAllowed
-    self.accessExpiresAt = accessExpiresAt
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case id = "id"
-    case displayName = "displayName"
-    case accessAllowed = "accessAllowed"
-    case accessExpiresAt = "accessExpiresAt"
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    id = try container.decode(String.self, forKey: .id)
-    displayName = try container.decode(String.self, forKey: .displayName)
-    accessAllowed = try container.decode(Bool.self, forKey: .accessAllowed)
-    guard container.contains(.accessExpiresAt) else {
-      throw DecodingError.keyNotFound(
-        CodingKeys.accessExpiresAt,
-        DecodingError.Context(
-          codingPath: container.codingPath,
-          debugDescription: "accessExpiresAt is required"))
-    }
-    accessExpiresAt = try container.decodeIfPresent(String.self, forKey: .accessExpiresAt)
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(displayName, forKey: .displayName)
-    try container.encode(accessAllowed, forKey: .accessAllowed)
-    try container.encode(accessExpiresAt, forKey: .accessExpiresAt)
-  }
-}
-
 /// `POST /api/me/model-providers` success body.
 public struct PersonalModelProviderUpsertResult: Codable, Equatable, Sendable {
   public struct Provider: Codable, Equatable, Sendable {

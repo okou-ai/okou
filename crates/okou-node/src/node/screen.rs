@@ -407,13 +407,12 @@ mod tests {
 
     #[tokio::test]
     async fn v3_waits_for_the_first_decode_without_blocking_input_or_cursor() {
-        use crate::node::iroh::stream::IrohBiStream;
         let (client, server, _client_endpoint, _server_endpoint) = screen_connections().await;
         let (send, recv) = client.open_bi().await.unwrap();
-        let mut viewer = IrohBiStream::new(send, recv);
+        let mut viewer = tokio::io::join(recv, send);
         viewer.write_u8(AVC).await.unwrap();
         let (send, recv) = server.accept_bi().await.unwrap();
-        let mut host = IrohBiStream::new(send, recv);
+        let mut host = tokio::io::join(recv, send);
         let flags = host.read_u8().await.unwrap();
         let (input, mut commands) = duplex(64);
         let (mut helper, output) = duplex(64);

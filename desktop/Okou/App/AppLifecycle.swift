@@ -543,11 +543,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     image.isTemplate = false
     return image
   }
-  private static func formatClockTime(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "HH:mm"
-    return formatter.string(from: date)
-  }
   private func updateStatusButton() {
     guard let button = statusItem?.button else { return }
     let phase = model?.accessPhase ?? .off
@@ -578,59 +573,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       item(
         "Okou · \(model.compatibility.required ? "Update required" : model.online ? model.statusLabel : model.ready ? "Offline" : "Needs setup")",
         enabled: false))
-    if let access = model.accessState, access.services != nil {
-      if let target = access.accessTarget {
-        let entry = item(access.menuItemTitle(at: model.accessNow))
-        let choices = NSMenu()
-        choices.autoenablesItems = false
-        if target == .mac {
-          choices.addItem(item("Includes network access on this older Mac", enabled: false))
-          choices.addItem(.separator())
-        }
-        for option in access.serviceOptions {
-          let title = option.title(currentlyOpen: model.accessPhase.isOpen)
-          let choice = item(title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
-          choice.representedObject = HostRuntime.AccessChange.service(target, option)
-          choices.addItem(choice)
-        }
-        entry.submenu = choices
-        menu.addItem(entry)
+    if let access = model.accessState, !access.services.isEmpty {
+      let entry = item(access.menuItemTitle(at: model.accessNow))
+      let choices = NSMenu()
+      choices.autoenablesItems = false
+      for option in access.serviceOptions {
+        let title = option.title(currentlyOpen: model.accessPhase.isOpen)
+        let choice = item(title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
+        choice.representedObject = option
+        choices.addItem(choice)
       }
-    } else if let access = model.accessState {
-      let phase = access.phase(at: model.accessNow)
-      let accessItem = item(access.menuItemTitle(at: model.accessNow))
-      let submenu = NSMenu()
-      submenu.autoenablesItems = false
-      if case .timed(let expiresAt, _, _) = phase {
-        submenu.addItem(item("Until \(Self.formatClockTime(expiresAt))", enabled: false))
-        submenu.addItem(.separator())
-      }
-      submenu.addItem(
-        item(
-          RemoteDeviceAccessOption.hours1.menuActionTitle(currentlyOpen: phase.isOpen),
-          action: #selector(extendAccess1h), enabled: !model.accessUpdating))
-      submenu.addItem(
-        item(
-          RemoteDeviceAccessOption.hours2.menuActionTitle(currentlyOpen: phase.isOpen),
-          action: #selector(extendAccess2h), enabled: !model.accessUpdating))
-      submenu.addItem(
-        item(
-          RemoteDeviceAccessOption.hours24.menuActionTitle(currentlyOpen: phase.isOpen),
-          action: #selector(extendAccess24h), enabled: !model.accessUpdating))
-      let alwaysItem = item(
-        RemoteDeviceAccessOption.always.menuActionTitle(currentlyOpen: phase.isOpen),
-        action: #selector(allowAccessAlways), enabled: !model.accessUpdating)
-      alwaysItem.state = phase == .always ? .on : .off
-      submenu.addItem(alwaysItem)
-      if phase.isOpen {
-        submenu.addItem(.separator())
-        submenu.addItem(
-          item(
-            RemoteDeviceAccessOption.off.menuActionTitle(currentlyOpen: true),
-            action: #selector(turnOffAccess), enabled: !model.accessUpdating))
-      }
-      accessItem.submenu = submenu
-      menu.addItem(accessItem)
+      entry.submenu = choices
+      menu.addItem(entry)
     }
     menu.addItem(.separator())
     menu.addItem(item("Open Okou", action: #selector(showWindow)))
@@ -726,15 +680,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   @objc private func toggleOnline() { model.online ? model.goOffline() : model.goOnline() }
   @objc private func changePermission(_ sender: NSMenuItem) {
-    guard let change = sender.representedObject as? HostRuntime.AccessChange else { return }
+    guard let change = sender.representedObject as? ServiceAccessOption else { return }
     model.setAccess(change)
   }
 
-  @objc private func extendAccess1h() { model.setAccess(.device(.hours1)) }
-  @objc private func extendAccess2h() { model.setAccess(.device(.hours2)) }
-  @objc private func extendAccess24h() { model.setAccess(.device(.hours24)) }
-  @objc private func allowAccessAlways() { model.setAccess(.device(.always)) }
-  @objc private func turnOffAccess() { model.setAccess(.device(.off)) }
   @objc private func modeSwitchChanged(_ sender: NSSegmentedControl) {
     guard let mode = WindowMode(rawValue: sender.selectedSegment) else { return }
     model.setWindowMode(mode)

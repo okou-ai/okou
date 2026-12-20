@@ -878,14 +878,14 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       session: session,
       enableRemoteAccessSync: true,
       onChange: { state in
-        if state.accessState?.services?.last?.action == .ask { loaded.fulfill() }
+        if state.accessState?.services.last?.action == .ask { loaded.fulfill() }
       })
     await runtime.start()
     await fulfillment(of: [loaded], timeout: 3)
-    let updated = try await runtime.updateAccess(.service(.control, .deny)) {
+    let updated = try await runtime.updateAccess(.deny) {
       XCTFail("Blocking access must not require verification")
     }
-    XCTAssertEqual(updated.services?.map(\.action), [.allow, .deny])
+    XCTAssertEqual(updated.services.map(\.action), [.allow, .deny])
     await runtime.stop()
   }
 
@@ -903,7 +903,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
             .init(id: "00000000-0000-0000-0000-000000000001", kind: .desktop,
                   displayName: "Mac", lastSeenAt: nil, sshDependencyIds: [])
           ],
-          services: [.init(service: .mac, action: writes.value == 0 ? .ask : .allow, expiresAt: nil)])
+          services: [.init(service: .exec, action: writes.value == 0 ? .ask : .allow, expiresAt: nil)])
         connection.replyData(try! JSONEncoder().encode(RemoteDeviceDirectory(devices: [device])), status: 200)
       } else if path == "/api/org/reverification" {
         XCTAssertEqual(connection.request.httpMethod, "GET")
@@ -912,7 +912,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(writes.next(), 1)
         XCTAssertEqual(connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer fresh")
         XCTAssertEqual(connection.body, .object([
-          "service": .string("mac"), "action": .string("allow"), "expiresIn": .string("1h"),
+          "service": .string("control"), "action": .string("allow"), "expiresIn": .string("1h"),
         ]))
         connection.replyData(Data(), status: 204)
       } else if path.hasSuffix("/stop") {
@@ -925,7 +925,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       session: session,
       enableRemoteAccessSync: true, tokenProvider: { $0 ? "fresh" : "cached" },
       onChange: { state in
-        if state.accessState?.services?.first?.action == .ask && !initialSeen.value {
+        if state.accessState?.services.first?.action == .ask && !initialSeen.value {
           initialSeen.finish()
           loaded.fulfill()
         }
@@ -941,13 +941,13 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let writes = RequestCount()
     let runtime = await startMacRequiringVerification(session: session, writes: writes)
     let challenges = RequestCount()
-    let updated = try await runtime.updateAccess(.service(.mac, .hour)) {
+    let updated = try await runtime.updateAccess(.hour) {
       XCTAssertEqual(writes.value, 0)
       XCTAssertEqual(challenges.next(), 1)
     }
     XCTAssertEqual(challenges.value, 1)
     XCTAssertEqual(writes.value, 1)
-    XCTAssertEqual(updated.services?.first?.action, .allow)
+    XCTAssertEqual(updated.services.first?.action, .allow)
     await runtime.stop()
   }
 
@@ -957,11 +957,11 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let writes = RequestCount()
     let runtime = await startMacRequiringVerification(session: session, writes: writes)
     do {
-      _ = try await runtime.updateAccess(.service(.mac, .hour)) { throw CancellationError() }
+      _ = try await runtime.updateAccess(.hour) { throw CancellationError() }
       XCTFail("Cancelled verification must stop the grant")
     } catch is CancellationError {}
     do {
-      _ = try await runtime.updateAccess(.service(.mac, .hour)) {
+      _ = try await runtime.updateAccess(.hour) {
         throw DesktopFailure("invalid_code", "Invalid code")
       }
       XCTFail("Rejected verification must stop the grant")
@@ -978,7 +978,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let writes = RequestCount()
     let runtime = await startMacRequiringVerification(session: session, writes: writes)
     do {
-      _ = try await runtime.updateAccess(.service(.mac, .hour)) { await runtime.stop() }
+      _ = try await runtime.updateAccess(.hour) { await runtime.stop() }
       XCTFail("A stopped host must not submit a grant")
     } catch is CancellationError {}
     XCTAssertEqual(writes.value, 0)
@@ -998,16 +998,16 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
 
     let deviceId = "00000000-0000-0000-0000-0000000000aa"
     let hostId = "00000000-0000-0000-0000-000000000001"
-    let timedExpiry = RemoteDeviceAccessState.formatISO8601(Date().addingTimeInterval(3600))
-    let extendedExpiry = RemoteDeviceAccessState.formatISO8601(Date().addingTimeInterval(2 * 3600))
+    let timedExpiry = Date().addingTimeInterval(3600).ISO8601Format()
+    let saved = CompletionFlag()
     URLProtocolFixture.boundary.set { connection in
       let path = connection.request.url!.path
       if path.hasSuffix("/register") {
         connection.reply(registeredHostResponse())
       } else if path == "/api/remote-devices/directory" {
         let call = directoryCalls.next()
-        let allowed = call >= 2
-        let expiresAt: JSONValue = call >= 2 ? .string(timedExpiry) : .null
+        let allowed = saved.value || call >= 2
+        let expiresAt: JSONValue = allowed && !saved.value ? .string(timedExpiry) : .null
         connection.reply(.object([
           "devices": .array([
             .object([
@@ -1015,6 +1015,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
               "displayName": .string("lisa"),
               "accessAllowed": .bool(allowed),
               "accessExpiresAt": expiresAt,
+              "services": .array([.object([
+                "service": .string("exec"), "action": .string(allowed ? "allow" : "ask"),
+                "expiresAt": expiresAt,
+              ])]),
               "connections": .array([
                 .object([
                   "id": .string(hostId),
@@ -1029,15 +1033,13 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         ]))
       } else if path == "/api/org/reverification" {
         connection.reply(.object(["enabled": .bool(true), "required": .bool(false)]))
-      } else if path == "/api/remote-devices/\(deviceId)/access" {
+      } else if path == "/api/remote-devices/\(deviceId)/service-access" {
         XCTAssertEqual(connection.request.httpMethod, "PUT")
-        XCTAssertEqual(connection.body["mode"], .string("until"))
-        connection.reply(.object([
-          "id": .string(deviceId),
-          "displayName": .string("lisa"),
-          "accessAllowed": .bool(true),
-          "accessExpiresAt": .string(extendedExpiry),
+        XCTAssertEqual(connection.body, .object([
+          "service": .string("control"), "action": .string("allow"), "expiresIn": .string("always"),
         ]))
+        saved.finish()
+        connection.replyData(Data(), status: 204)
       } else if path.hasSuffix("/stop") {
         connection.reply(.object([:]))
       } else {
@@ -1048,18 +1050,13 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       session: session, recorder: recorder, enableRemoteAccessSync: true,
       onChange: { state in
         guard let access = state.accessState else { return }
-        if !access.accessAllowed && !initialSeen.value {
+        if access.phase() == .off && !initialSeen.value {
           initialSeen.finish()
           initialLoaded.fulfill()
-        } else if access.accessAllowed && access.accessExpiresAt != nil && !realtimeSeen.value {
+        } else if case .timed = access.phase(), !realtimeSeen.value {
           realtimeSeen.finish()
           realtimeLoaded.fulfill()
-        } else if access.accessAllowed,
-          let expiresAt = access.accessExpiresAt,
-          let target = RemoteDeviceAccessState.parseISO8601(extendedExpiry),
-          abs(expiresAt.timeIntervalSince(target)) < 1,
-          !updatedSeen.value
-        {
+        } else if access.phase() == .always && !updatedSeen.value {
           updatedSeen.finish()
           updatedLoaded.fulfill()
         }
@@ -1069,10 +1066,10 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await waitForNode("v3Presence") { recorder.processes.first?.messageTypes.contains("v3Presence") == true }
     recorder.processes.first?.output(#"{"type":"v3Request","id":"request","route":"accessChanged"}"#)
     await fulfillment(of: [realtimeLoaded], timeout: 3)
-    let updated = try await runtime.updateAccess(.device(.hours2)) {
+    let updated = try await runtime.updateAccess(.always) {
       XCTFail("A recently verified session must not prompt again")
     }
-    XCTAssertTrue(updated.accessAllowed)
+    XCTAssertEqual(updated.phase(), .always)
     await fulfillment(of: [updatedLoaded], timeout: 3)
     await runtime.stop()
   }

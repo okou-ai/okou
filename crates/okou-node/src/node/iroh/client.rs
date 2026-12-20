@@ -124,7 +124,7 @@ impl IrohSession {
             .open_bi()
             .await
             .map_err(|err| format!("Failed to open control stream: {err}"))?;
-        let mut control = IrohBiStream::new(send, recv);
+        let mut control = tokio::io::join(recv, send);
 
         let hello = Control::Hello {
             watch_relay: false,
@@ -222,7 +222,7 @@ impl IrohSession {
             .open_bi()
             .await
             .map_err(|err| format!("Failed to open target QUIC stream: {err}"))?;
-        let mut stream = IrohBiStream::new(send, recv);
+        let mut stream = tokio::io::join(recv, send);
         timeout(HANDSHAKE_TIMEOUT, write_json(&mut stream, payload))
             .await
             .map_err(|_| "Timed out writing OpenPayload".to_string())?
@@ -269,7 +269,7 @@ impl IrohSession {
                 thread_title: None,
             })
             .await?;
-        let (send, mut recv) = pending.stream.into_split();
+        let (mut recv, send) = pending.stream.into_inner();
 
         // Hyper can send immediately. Only hand it the receive half after
         // consuming Opened, so a rejection keeps its original tunnel code.

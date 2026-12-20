@@ -104,11 +104,6 @@ export const swiftTypeBindings = [
     doc: ["`GET /api/remote-devices/directory` success body."],
   },
   {
-    schema: remoteDevicesContract.setAccess.responses[200],
-    swiftTypeName: "RemoteDevice",
-    doc: ["`PUT /api/remote-devices/:deviceId/access` success body."],
-  },
-  {
     schema: object({
       provider: modelProviderResponseSchema.pick({
         id: true,

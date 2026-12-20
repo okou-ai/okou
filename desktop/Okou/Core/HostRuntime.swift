@@ -649,11 +649,6 @@ public actor HostRuntime {
     requestAccessSync(generation: generation, connection: connection)
   }
 
-  public enum AccessChange: Sendable {
-    case device(RemoteDeviceAccessOption)
-    case service(ServicePolicy.Service, ServiceAccessOption)
-  }
-
   private func accessRequest(
     _ route: ApiRoute, body: JSONValue? = nil, generation current: Int, refreshToken: Bool = false
   ) async throws -> APIResponse {
@@ -676,7 +671,7 @@ public actor HostRuntime {
   }
 
   public func updateAccess(
-    _ change: AccessChange, reverify: @MainActor @Sendable () async throws -> Void
+    _ option: ServiceAccessOption, reverify: @MainActor @Sendable () async throws -> Void
   ) async throws -> RemoteDeviceAccessState {
     guard let connection, running, acceptingCommands else {
       throw DesktopFailure("offline", "Go online before changing remote access")
@@ -685,21 +680,12 @@ public actor HostRuntime {
     guard let access = state.accessState else {
       throw DesktopFailure("missing_device", "Unable to locate this Mac in remote devices")
     }
-    let route: ApiRoute
-    let granting: Bool
-    switch change {
-    case .device(let option) where access.services == nil:
-      route = ApiRoutes.remoteDeviceSetAccess(deviceId: access.deviceId)
-      granting = option != .off
-    case .service(let service, let option) where service == access.accessTarget:
-      route = ApiRoutes.remoteDeviceSetServiceAccess(deviceId: access.deviceId)
-      granting = option != .ask && option != .deny
-    default:
+    guard !access.services.isEmpty, access.serviceOptions.contains(option) else {
       throw DesktopFailure("access_changed", "Permissions changed. Check the current options.")
     }
 
     var verified = false
-    if granting {
+    if option != .ask && option != .deny {
       let policy = try await accessRequest(ApiRoutes.orgReverification, generation: current)
       if try policy.decode(OrganizationReverification.self).required {
         try await reverify()
@@ -712,26 +698,15 @@ public actor HostRuntime {
     guard acceptingCommands, state.accessState == access else {
       throw DesktopFailure("access_changed", "Permissions changed. Check the current options.")
     }
-    let body = switch change {
-    case .device(let option): option.requestBody()
-    case .service(let service, let option): option.requestBody(for: service)
-    }
-    let response = try await accessRequest(
-      route, body: body, generation: current, refreshToken: verified)
-    if case .service = change {
-      // A 204 has no policy. Queue a directory read behind any in-flight pre-write snapshot.
-      requestAccessSync(generation: current, connection: connection)
-      let refreshed = await accessSyncTask?.value
-      try checkGeneration(current)
-      guard refreshed == true, let updated = state.accessState, updated.services != nil else {
-        throw DesktopFailure("refresh_failed", "Permission saved. Couldn’t refresh permissions.")
-      }
-      return updated
-    }
-    let updated = RemoteDeviceAccessState(device: try response.decode(RemoteDevice.self))
-    if state.accessState != updated {
-      state.accessState = updated
-      await publish()
+    _ = try await accessRequest(
+      ApiRoutes.remoteDeviceSetServiceAccess(deviceId: access.deviceId),
+      body: option.requestBody(), generation: current, refreshToken: verified)
+    // A 204 has no policy. Queue a directory read behind any in-flight pre-write snapshot.
+    requestAccessSync(generation: current, connection: connection)
+    let refreshed = await accessSyncTask?.value
+    try checkGeneration(current)
+    guard refreshed == true, let updated = state.accessState, !updated.services.isEmpty else {
+      throw DesktopFailure("refresh_failed", "Permission saved. Couldn’t refresh permissions.")
     }
     return updated
   }
