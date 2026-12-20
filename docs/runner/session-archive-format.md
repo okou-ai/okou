@@ -44,16 +44,18 @@ ustar limits) containing **exactly one regular file**:
   - Antigravity: `.gemini/antigravity-cli/conversations/<uuid>.db` (SQLite WAL
     consolidated into a standalone rollback-free database)
 
-Export safety ceilings (shared via `@okouai/api-contracts` `runners` constants,
-skip/reject over limit without Session content pruning):
+Export safety ceilings:
 
-- Compressed `.tar.zst` archive limit: `64 MiB`
-  (`SESSION_BACKUP_MAX_COMPRESSED_BYTES`, enforced by `POST /api/runners/session-backups`
-  and `pack_extracted_session_archive`)
-- Extracted / consolidated single Session file limit: `256 MiB`
-  (`SESSION_BACKUP_MAX_EXTRACTED_BYTES`; `min(image_len, 256 MiB)` during ext4
-  extraction to guard against hostile sparse files, plus a post-`SessionSource::copy_to`
-  `256 MiB` check covering Antigravity SQLite WAL consolidation and direct callers)
+- Uncompressed single Session file limit: `256 MiB`
+  (`guest_contracts::session_source::SESSION_BACKUP_MAX_EXTRACTED_BYTES`,
+  shared between Host offline export and Guest cold restore; enforced in
+  `pack_extracted_session_archive` after `SessionSource::copy_to`, with offline
+  pruning for oversized Sessions tracked separately)
+- Compressed `.tar.zst` archive limit: `5 GiB - 5 MiB` (R2 single-`PutObject`
+  platform limit; no separate compressed cap below the platform ceiling)
+- Raw ext4 extraction ceiling: `min(image_len, 4 GiB)` (guards against hostile
+  sparse files inside an untrusted ext4 image while allowing `> 256 MiB`
+  Sessions to be staged for offline pruning)
 
 ## 3. Lock-scoped extraction and export
 
@@ -72,11 +74,12 @@ skip/reject over limit without Session content pruning):
      or > 65,536 block groups) before `ext4-view` validates magic, features, and
      metadata CRC32C checksums; verifies canonical ancestor directories and
      regular target without following symlinks, rejects non-empty Antigravity
-     rollback journals and files exceeding `min(image_len, 256 MiB)` before
+     rollback journals and files exceeding `min(image_len, 4 GiB)` before
      copying to host scratch, and preserves `mtime`.
    - Validates and consolidates the Session via `SessionSource::copy_to`,
-     enforces the `256 MiB` consolidated Session limit, then streams the single
-     file into the `.tar.zst` output (capped at `64 MiB`) while computing
+     enforces the `256 MiB` (`SESSION_BACKUP_MAX_EXTRACTED_BYTES`) single-file
+     limit, then streams the single file into the `.tar.zst` output (bounded
+     only by R2's `5 GiB - 5 MiB` `PutObject` ceiling) while computing
      `compressed_bytes` and `compressed_sha256`.
 
 ## 4. Failure outcomes

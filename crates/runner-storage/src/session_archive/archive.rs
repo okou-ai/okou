@@ -5,16 +5,15 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use api_contracts::generated::constants::runners::{
-    SESSION_BACKUP_MAX_COMPRESSED_BYTES, SESSION_BACKUP_MAX_EXTRACTED_BYTES,
-};
-use guest_contracts::session_source::SessionSource;
+use guest_contracts::session_source::{SESSION_BACKUP_MAX_EXTRACTED_BYTES, SessionSource};
 use sha2::{Digest, Sha256};
 
 use super::{SessionArchiveError, SessionArchiveExport, create_scratch_dir};
 
 const ZSTD_LEVEL: i32 = 3;
 const MAX_USTAR_OCTAL_VALUE: u64 = 0o77_777_777_777;
+/// Maximum R2 single-`PutObject` size (`5 GiB - 5 MiB`).
+const MAX_COMPRESSED_BYTES: u64 = 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024;
 
 /// Validate an extracted Session directory via `SessionSource::copy_to` and stream into `.tar.zst`.
 pub fn pack_extracted_session_archive<W: Write>(
@@ -29,7 +28,7 @@ pub fn pack_extracted_session_archive<W: Write>(
         scratch_dir,
         writer,
         SESSION_BACKUP_MAX_EXTRACTED_BYTES,
-        SESSION_BACKUP_MAX_COMPRESSED_BYTES,
+        MAX_COMPRESSED_BYTES,
     )
 }
 

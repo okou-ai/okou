@@ -6,7 +6,6 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use api_contracts::generated::constants::runners::SESSION_BACKUP_MAX_EXTRACTED_BYTES;
 use ext4_view::{Ext4, Ext4Error};
 use guest_contracts::codex_thread_id::CodexThreadId;
 use guest_contracts::session_files::{
@@ -26,6 +25,8 @@ const MAX_EXT4_LOG_BLOCK_SIZE: u32 = 6;
 /// while supporting standard 4 KiB-block filesystems up to 8 TiB.
 const MAX_EXT4_BLOCK_GROUPS: u64 = 65_536;
 const MAX_CODEX_SCAN_ENTRIES: usize = 16_384;
+/// Safety ceiling for a single extracted Session file (`4 GiB`).
+const MAX_EXTRACTED_SESSION_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 fn map_superblock_read_error(error: io::Error) -> SessionArchiveError {
     if error.kind() == io::ErrorKind::UnexpectedEof {
@@ -113,7 +114,7 @@ pub fn extract_ext4_session_files(
     dest_root: &Path,
 ) -> Result<(), SessionArchiveError> {
     let image_len = validate_ext4_superblock_clean(&image_file)?;
-    let max_extract_bytes = image_len.min(SESSION_BACKUP_MAX_EXTRACTED_BYTES);
+    let max_extract_bytes = image_len.min(MAX_EXTRACTED_SESSION_BYTES);
     let fs = Ext4::load(Box::new(image_file)).map_err(map_ext4_read_error)?;
 
     let rel = match selected {

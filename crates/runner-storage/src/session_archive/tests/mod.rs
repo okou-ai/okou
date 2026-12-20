@@ -6,11 +6,8 @@ use std::os::unix::fs::{FileExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use api_contracts::generated::constants::runners::{
-    SESSION_BACKUP_MAX_COMPRESSED_BYTES, SESSION_BACKUP_MAX_EXTRACTED_BYTES,
-};
 use ext4_view::Ext4;
-use guest_contracts::session_source::SessionSource;
+use guest_contracts::session_source::{SESSION_BACKUP_MAX_EXTRACTED_BYTES, SessionSource};
 use rusqlite::Connection;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -602,9 +599,8 @@ fn rejects_corrupt_dirty_ext4_and_invalid_sources_with_zero_leftovers() {
 }
 
 #[test]
-fn enforces_extracted_and_compressed_session_backup_size_limits() {
+fn enforces_session_backup_size_limits() {
     assert_eq!(SESSION_BACKUP_MAX_EXTRACTED_BYTES, 256 * 1024 * 1024);
-    assert_eq!(SESSION_BACKUP_MAX_COMPRESSED_BYTES, 64 * 1024 * 1024);
 
     let work = tempfile::tempdir().unwrap();
     let scratch = work.path().join("scratch");
@@ -613,28 +609,8 @@ fn enforces_extracted_and_compressed_session_backup_size_limits() {
     let claude_rel = format!(".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl");
     let claude = SessionSource::ClaudeCode(CLAUDE_ID.to_owned());
 
-    // 1. Extracted ceiling (`SESSION_BACKUP_MAX_EXTRACTED_BYTES`) rejects >256 MiB files even
-    // inside an ext4 image larger than 256 MiB without copying bytes into scratch.
-    let over_extracted_src = work.path().join("over-extracted-src");
-    let over_extracted_file = over_extracted_src.join(&claude_rel);
-    fs::create_dir_all(over_extracted_file.parent().unwrap()).unwrap();
-    File::create(&over_extracted_file)
-        .unwrap()
-        .set_len(SESSION_BACKUP_MAX_EXTRACTED_BYTES + 1)
-        .unwrap();
-    let over_extracted_img = work.path().join("over-extracted-300m.ext4");
-    build_ext4_image(&over_extracted_src, &over_extracted_img, 300 * 1024 * 1024);
-    let extract_err =
-        export_ext4_session_archive(&over_extracted_img, &claude, &scratch, &mut Vec::new())
-            .unwrap_err();
-    assert!(
-        matches!(&extract_err, SessionArchiveError::LimitExceeded(msg) if msg.contains(&SESSION_BACKUP_MAX_EXTRACTED_BYTES.to_string())),
-        "unexpected extracted-limit error: {extract_err:?}"
-    );
-    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
-
-    // 2. Post-`copy_to` extracted limit and streaming compressed `.tar.zst` limit enforce exact
-    // inclusive boundaries and clean up scratch on failure.
+    // Post-`copy_to` uncompressed limit (`SESSION_BACKUP_MAX_EXTRACTED_BYTES`) and streaming
+    // `.tar.zst` platform ceiling enforce exact inclusive boundaries and clean up scratch on error.
     let pack_src = work.path().join("pack-src");
     let claude_body = format!(
         "{}\n",

@@ -76,10 +76,6 @@ import {
   RUNNER_DISPATCH_MAX_BODY_BYTES,
   RUNNER_DISPATCH_MAX_VALIDITY_MS,
 } from "../contracts/runner-dispatch";
-import {
-  SESSION_BACKUP_MAX_COMPRESSED_BYTES,
-  SESSION_BACKUP_MAX_EXTRACTED_BYTES,
-} from "../contracts/runner-session-backups";
 
 export type RustConstantValue =
   | {
@@ -550,22 +546,6 @@ export const rustConstantBindings = [
     rustDoc: [
       "Maximum configured runner hostname length accepted by the runner-facing API.",
       "Rust runners use JavaScript UTF-16 string length semantics when enforcing this shared boundary.",
-    ],
-  },
-  {
-    rustModulePath: ["runners"],
-    rustConstName: "SESSION_BACKUP_MAX_COMPRESSED_BYTES",
-    value: rustU64(SESSION_BACKUP_MAX_COMPRESSED_BYTES),
-    rustDoc: [
-      "Maximum compressed `.tar.zst` Session backup size accepted by the API and exported/downloaded by runners.",
-    ],
-  },
-  {
-    rustModulePath: ["runners"],
-    rustConstName: "SESSION_BACKUP_MAX_EXTRACTED_BYTES",
-    value: rustU64(SESSION_BACKUP_MAX_EXTRACTED_BYTES),
-    rustDoc: [
-      "Maximum uncompressed single Session file size extracted during offline export or unpacked on cold restore.",
     ],
   },
   {

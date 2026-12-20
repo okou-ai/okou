@@ -209,12 +209,6 @@ pub mod runners {
     /// Host scheduling, observation, and terminal proof delivery allowance.
     pub const RUNNER_JOB_TERMINAL_HOST_SLACK_MS: u64 = 3250;
 
-    /// Maximum compressed `.tar.zst` Session backup size accepted by the API and exported/downloaded by runners.
-    pub const SESSION_BACKUP_MAX_COMPRESSED_BYTES: u64 = 67108864;
-
-    /// Maximum uncompressed single Session file size extracted during offline export or unpacked on cold restore.
-    pub const SESSION_BACKUP_MAX_EXTRACTED_BYTES: u64 = 268435456;
-
     /// Wire and blob metadata value for gzip-compressed resume session history.
     /// Rust and TypeScript components use this shared contract value when negotiating session history uploads and execution publications.
     pub const SESSION_HISTORY_ENCODING_GZIP: &str = "gzip";

@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import {
   runnerSessionBackupsContract,
-  SESSION_BACKUP_MAX_COMPRESSED_BYTES,
   type SessionBackupRequest,
 } from "@okouai/api-contracts/contracts/runner-session-backups";
 import { HttpResponse, http } from "msw";
@@ -572,7 +571,7 @@ describe("Runner Session backups", () => {
         access({ ...uploadRequest, profile: "another-profile" }),
         [404],
       );
-      const maxBytes = SESSION_BACKUP_MAX_COMPRESSED_BYTES;
+      const maxBytes = 5115 * 1024 ** 2;
       const maxGrant = await accept(
         access({ ...uploadRequest, bytes: maxBytes }),
         [200],
