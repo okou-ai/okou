@@ -609,6 +609,28 @@ class ArtifactSqlitePreviewTest {
             compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top <
                 compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top,
         )
+
+        // Close Find and perform 3rd click on score: clears sort back to original row order.
+        compose
+            .onNodeWithContentDescription(
+                compose.activity.getString(R.string.artifact_find_close),
+            )
+            .performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_table_toolbar"), 5_000)
+        scoreHeader.performClick()
+        compose.waitUntil(5_000) {
+            runCatching {
+                    val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
+                    val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
+                    val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
+                    val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
+                    caraTop < danTop && danTop < adaTop && adaTop < bobTop
+                }
+                .getOrDefault(false)
+        }
+        scoreHeader.assert(
+            hasStateDescription(compose.activity.getString(R.string.artifact_table_not_sorted)),
+        )
     }
 
     @Test

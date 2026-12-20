@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.moveBy
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,6 +38,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -61,6 +64,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
@@ -495,13 +499,22 @@ class ArtifactStructuredTextPreviewTest {
         lateinit var find: PreviewFindController
         setThemedContent {
             find = rememberPreviewFindController(pageKey = "csv-sort-find")
-            StructuredPreview(
-                id = "csv-sort-find",
-                title = "metrics.csv",
-                text = raw,
-                structured = structured,
-                find = find,
-            )
+            Column(Modifier.fillMaxSize()) {
+                PreviewFindToolbarHost(
+                    find = find,
+                    wide = false,
+                    expanded = false,
+                    wideDetailInset = false,
+                ) {}
+                StructuredPreview(
+                    id = "csv-sort-find",
+                    title = "metrics.csv",
+                    text = raw,
+                    structured = structured,
+                    modifier = Modifier.weight(1f),
+                    find = find,
+                )
+            }
         }
 
         assertEquals(
@@ -513,11 +526,10 @@ class ArtifactStructuredTextPreviewTest {
         )
 
         // Filter to "Core" (Cara=10, Ada=2), then sort ascending by Score -> Ada above Cara.
-        compose.runOnIdle {
-            find.open()
-            find.commitQuery("core")
-        }
-        compose.waitUntil(5_000) { find.status == PreviewFindStatus.Filtered(2, 3) }
+        compose.runOnIdle { find.open() }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("core")
+        compose.waitUntilExactlyOneExists(hasText("2 / 3"), 5_000)
         compose.onNodeWithText("Bob").assertDoesNotExist()
 
         compose.onNodeWithTag("artifact_csv_header_1").performClick()
@@ -527,7 +539,11 @@ class ArtifactStructuredTextPreviewTest {
         }
 
         // Closing Find preserves the active ascending sort across all 3 rows.
-        compose.runOnIdle { find.close() }
+        compose
+            .onNodeWithContentDescription(
+                compose.activity.getString(R.string.artifact_find_close),
+            )
+            .performClick()
         compose.waitUntil(5_000) {
             runCatching {
                     val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top

@@ -51,7 +51,11 @@ data class TableSortState(val columnIndex: Int, val direction: TableSortDirectio
 }
 
 fun TableSortState?.toggleColumn(columnIndex: Int): TableSortState? =
-    this?.toggle(columnIndex) ?: TableSortState(columnIndex, TableSortDirection.Ascending)
+    if (this == null) {
+        TableSortState(columnIndex, TableSortDirection.Ascending)
+    } else {
+        toggle(columnIndex)
+    }
 
 fun TableSortState?.directionFor(columnIndex: Int): TableSortDirection? =
     this?.takeIf { it.columnIndex == columnIndex }?.direction
