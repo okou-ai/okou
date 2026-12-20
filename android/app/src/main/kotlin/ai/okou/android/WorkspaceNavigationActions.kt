@@ -59,9 +59,11 @@ import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
+import ai.okou.android.web.AuthenticatedWebOpener
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.input.InputMode
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Stable
@@ -889,6 +891,19 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun openConversationWebLink(url: String, threadId: String?) {
         if (!openWebLink(platform.context, url) && threadId != null) {
+            reportBrowserUnavailable(threadId)
+        }
+    }
+
+    fun openConversationBrowser(
+        threadId: String,
+        opener: AuthenticatedWebOpener?,
+        title: String,
+    ) {
+        val url = conversationBrowserSessionUrl(threadId)
+        if (opener != null && opener.canOpen(url)) {
+            opener.open(url, title)
+        } else if (!openWebLink(platform.context, url)) {
             reportBrowserUnavailable(threadId)
         }
     }
@@ -1803,3 +1818,9 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build(),
         )
 }
+
+internal fun conversationBrowserSessionUrl(
+    threadId: String,
+    webOrigin: String = BuildConfig.WEB_ORIGIN,
+): HttpUrl =
+    webOrigin.toHttpUrl().newBuilder().addPathSegment("browsers").addPathSegment(threadId).build()

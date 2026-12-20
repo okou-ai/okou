@@ -4,6 +4,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.chat.TrustedPlatformUrls
@@ -39,7 +40,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -740,14 +740,13 @@ fun PdfViewerPage(
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Spacer(Modifier.height(12.dp))
-                        Button(
+                        OkouActionButton(
+                            label = stringResource(R.string.artifact_pdf_password_unlock),
                             onClick = { loadState = required.copy(promptOpen = true) },
                             modifier =
                                 Modifier.heightIn(min = 48.dp)
                                     .testTag("artifact_pdf_unlock_button"),
-                        ) {
-                            Text(stringResource(R.string.artifact_pdf_password_unlock))
-                        }
+                        )
                     }
                 }
             }

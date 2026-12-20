@@ -45,6 +45,7 @@
     <string name="conversation_queue_automation">Automatización de flujo de trabajo</string>
     <string name="conversation_skip_automation">Omitir esta automatización</string>
     <string name="conversation_skip_failed">No se pudo omitir la automatización.</string>
+    <string name="conversation_open_browser">Abrir navegador</string>
     <string name="conversation_find">Buscar mensajes</string>
     <string name="conversation_find_date_unavailable">Fecha desconocida</string>
     <string name="conversation_find_empty">No hay mensajes para buscar</string>

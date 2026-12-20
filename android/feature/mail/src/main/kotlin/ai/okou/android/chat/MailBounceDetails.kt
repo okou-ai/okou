@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.mail.R as MailR
 import ai.okou.android.okouAnimateContentSize
@@ -8,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,8 +61,8 @@ fun MailBounceDetails(draft: MailDraft) {
         }
         if (fold) {
             val remaining = failures.size - visible
-            TextButton(onClick = { expanded = !expanded }) {
-                Text(
+            OkouActionButton(
+                label =
                     when {
                         expanded -> stringResource(MailR.string.mail_review_bounce_show_less)
                         all -> stringResource(MailR.string.mail_review_bounce_show_addresses)
@@ -72,8 +73,9 @@ fun MailBounceDetails(draft: MailDraft) {
                                 remaining,
                             )
                     },
-                )
-            }
+                onClick = { expanded = !expanded },
+                treatment = OkouActionTreatment.Text,
+            )
             if (expanded) {
                 for (index in visible until failures.size) {
                     val failure = failures[index]

@@ -10,6 +10,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
 import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -61,20 +62,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,10 +80,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -476,20 +472,19 @@ private fun ForYouCardBody(
                 ForYouParagraph(card.content.rationale)
                 if (!direction) {
                     if (sourceId != null) {
-                        TextButton(
+                        val title = state.sourceTitles[sourceId]
+                        OkouActionButton(
+                            label =
+                                if (title == null) stringResource(R.string.for_you_source)
+                                else stringResource(R.string.for_you_source_named, title),
                             onClick = {
                                 focusReturn = ForYouFocusReturn.Source.takeIf { keyboard }
                                 model.act(card.id, ForYouAction.Source(sourceId))
                             },
-                            enabled = !state.busy,
                             modifier = Modifier.focusRequester(sourceFocus),
-                        ) {
-                            val title = state.sourceTitles[sourceId]
-                            Text(
-                                if (title == null) stringResource(R.string.for_you_source)
-                                else stringResource(R.string.for_you_source_named, title),
-                            )
-                        }
+                            enabled = !state.busy,
+                            treatment = OkouActionTreatment.Text,
+                        )
                     }
                     HorizontalDivider()
                     SuggestionActions(
@@ -518,20 +513,20 @@ private fun ForYouCardBody(
                 ForYouParagraph(
                     stringResource(R.string.for_you_credit_expiry_balance, balance, deadline),
                 )
-                OutlinedButton(
+                OkouActionButton(
+                    label = stringResource(R.string.for_you_credit_expiry_acknowledge),
                     onClick = { model.act(card.id, ForYouAction.DismissEvent) },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !state.busy,
-                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_check_circle),
-                        null,
-                        Modifier.size(ButtonDefaults.IconSize),
-                    )
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(stringResource(R.string.for_you_credit_expiry_acknowledge))
-                }
+                    treatment = OkouActionTreatment.Outline,
+                    leadingIcon = {
+                        Icon(
+                            painterResource(R.drawable.ic_check_circle),
+                            null,
+                            Modifier.size(ButtonDefaults.IconSize),
+                        )
+                    },
+                )
             }
             is ForYouCard.Automation -> AutomationActions(model, state, card)
         }
@@ -605,14 +600,15 @@ private fun SuggestionActions(
         }
     }
     ForYouActionRow {
-        TextButton(
+        OkouActionButton(
+            label = stringResource(R.string.for_you_write),
             onClick = openDirection,
-            enabled = !state.busy,
             modifier = Modifier.focusRequester(directionFocus),
-        ) {
-            Text(stringResource(R.string.for_you_write))
-        }
-        TextButton(
+            enabled = !state.busy,
+            treatment = OkouActionTreatment.Text,
+        )
+        OkouActionButton(
+            label = stringResource(R.string.for_you_later),
             onClick = {
                 model.act(
                     card.id,
@@ -620,16 +616,15 @@ private fun SuggestionActions(
                 )
             },
             enabled = !state.busy,
-        ) {
-            Text(stringResource(R.string.for_you_later))
-        }
-        TextButton(
+            treatment = OkouActionTreatment.Text,
+        )
+        OkouActionButton(
+            label = stringResource(R.string.for_you_feedback),
             onClick = feedback,
-            enabled = !state.busy,
             modifier = Modifier.focusRequester(feedbackFocus),
-        ) {
-            Text(stringResource(R.string.for_you_feedback))
-        }
+            enabled = !state.busy,
+            treatment = OkouActionTreatment.Text,
+        )
     }
 }
 
@@ -654,13 +649,14 @@ private fun AutomationActions(model: ForYouModel, state: ForYouState, card: ForY
             onClick = { model.act(card.id, ForYouAction.EnableAutomation) },
             enabled = !state.busy,
             layoutLabels = listOf(enable, working),
+            pending = state.busy,
         )
-        TextButton(
+        OkouActionButton(
+            label = stringResource(R.string.for_you_dismiss_reminder),
             onClick = { model.act(card.id, ForYouAction.DismissEvent) },
             enabled = !state.busy,
-        ) {
-            Text(stringResource(R.string.for_you_dismiss_reminder))
-        }
+            treatment = OkouActionTreatment.Text,
+        )
     }
 }
 
@@ -820,7 +816,7 @@ private val feedbackChoices =
         FeedbackChoice(
             ForYouFeedbackRequestKind.NOT_PLANNED,
             R.string.for_you_feedback_not_planned,
-            R.drawable.ic_block,
+            UiR.drawable.okou_ic_block,
         ),
         FeedbackChoice(
             ForYouFeedbackRequestKind.LATER,
@@ -861,9 +857,12 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         },
         actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = dismiss, enabled = !state.busy) {
-                    Text(stringResource(UiR.string.settings_cancel))
-                }
+                OkouActionButton(
+                    label = stringResource(UiR.string.settings_cancel),
+                    onClick = dismiss,
+                    enabled = !state.busy,
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         },
     ) {

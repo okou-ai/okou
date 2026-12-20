@@ -1255,7 +1255,7 @@ struct DesktopView: View {
         VStack(alignment: .leading, spacing: 14) {
           Text("Local Computer Use runtime diagnostics").foregroundStyle(.secondary)
           Text(
-            "Status: \(model.statusLabel)\nHost ID: \(model.runtime.hostId ?? "Not registered")\nRecovery attempt: \(model.runtime.recoveryAttempt)"
+            "Status: \(model.statusLabel)\nHost ID: \(model.runtime.hostId ?? "Not registered")"
           )
           Text("Latest error").fontWeight(.semibold)
           Text(model.error ?? model.runtime.lastError ?? "No errors captured.")

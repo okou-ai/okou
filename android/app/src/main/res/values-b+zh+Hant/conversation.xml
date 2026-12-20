@@ -43,6 +43,7 @@
     <string name="conversation_queue_automation">工作流程自動化</string>
     <string name="conversation_skip_automation">略過此次自動化</string>
     <string name="conversation_skip_failed">未能略過自動化</string>
+    <string name="conversation_open_browser">開啟瀏覽器</string>
     <string name="conversation_find">尋找訊息</string>
     <string name="conversation_find_date_unavailable">日期未知</string>
     <string name="conversation_find_empty">暫無可搜尋的訊息</string>

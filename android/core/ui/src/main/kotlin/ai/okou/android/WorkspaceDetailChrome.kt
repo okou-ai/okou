@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -182,10 +181,7 @@ fun WorkspaceDetailTopBar(
                 if (onBack != null) {
                     IconButton(
                         onClick = onBack,
-                        modifier =
-                            Modifier.layoutId(DETAIL_TOP_BAR_BACK)
-                                .then(backModifier)
-                                .workspaceSearchFocusOutline(CircleShape),
+                        modifier = Modifier.layoutId(DETAIL_TOP_BAR_BACK).then(backModifier),
                         enabled = backEnabled,
                     ) {
                         Icon(

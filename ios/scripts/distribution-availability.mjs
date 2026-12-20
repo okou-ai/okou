@@ -87,7 +87,6 @@ async function catalog(country) {
   const url = new URL("https://itunes.apple.com/lookup");
   url.search = new URLSearchParams({ id: appId, country, entity: "software" });
   const response = await fetch(url, {
-    redirect: "error",
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok)

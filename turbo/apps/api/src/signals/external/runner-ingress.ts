@@ -150,7 +150,6 @@ function dispatchRequestOptions(
 ) {
   return {
     method: "POST",
-    redirect: "error" as const,
     cache: "no-store" as const,
     headers: {
       authorization: `Bearer ${serviceToken}`,

@@ -1,11 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -97,15 +96,15 @@ fun BrowserAuthorizationCard(
                     onClick = { model.allow(request) },
                     enabled = readyToAllow || readyToContinue,
                     layoutLabels = layoutLabels,
-                    retainDisabledFocus = applying || sending,
+                    pending = applying || sending,
                 )
                 if (showAllowActions) {
-                    OutlinedButton(
+                    OkouActionButton(
+                        label = stringResource(UiR.string.settings_cancel),
                         onClick = { model.cancel(request) },
                         enabled = readyToAllow,
-                    ) {
-                        Text(stringResource(UiR.string.settings_cancel))
-                    }
+                        treatment = OkouActionTreatment.Outline,
+                    )
                 }
             }
         }

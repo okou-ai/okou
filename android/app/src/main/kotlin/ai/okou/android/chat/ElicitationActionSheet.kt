@@ -67,7 +67,7 @@ internal fun ElicitationActionSheet(
                     confirmEnabled = entry.canSend,
                     cancelEnabled = !locked,
                     confirmLayoutLabels = listOf(submit, submitting),
-                    keepConfirmFocusWhilePending = locked,
+                    confirmPending = locked,
                 )
             }
         },

@@ -78,13 +78,14 @@ final class DesktopModel: ObservableObject {
   @Published var logsDetailHeight: CGFloat = CGFloat(LogsLayout.defaultDetailHeight)
   @Published var logsClearedBefore: Date?
   @Published var remoteActivityEntries: [CommandLogEntry] = []
-  private var remoteActivityWatcher: RemoteActivityWatcher?
-  private var remoteActivityRefreshTask: Task<Void, Never>?
+  private lazy var remoteActivityWatcher = RemoteActivityWatcher { [weak self] entries in
+    guard let self, remoteActivityEntries != entries else { return }
+    remoteActivityEntries = entries
+  }
   private var promptedPermissions: Set<String> = []
   let configuration: DesktopConfiguration
   let preferences: Preferences
-  let floatingPreview: FloatingPreviewController
-  let executor: CommandExecutor
+  private let permissionsProvider = DesktopPermissions()
   let api: APIClient
   let version: String
   let deviceName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
@@ -106,7 +107,7 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator?.state.canAuthenticateHost == true
       && signedIn && organization != nil && permissionsReady && !compatibility.required
   }
-  var online: Bool { ["online", "connecting", "recovering", "stopping"].contains(runtime.status) }
+  var online: Bool { ["online", "connecting", "stopping"].contains(runtime.status) }
   var accessState: RemoteDeviceAccessState? { online ? runtime.accessState : nil }
   var accessPhase: RemoteDeviceAccessPhase { accessState?.phase(at: accessNow) ?? .off }
   var logEntries: [CommandLogEntry] {
@@ -117,7 +118,7 @@ final class DesktopModel: ObservableObject {
   var statusLabel: String {
     [
       "offline": "Offline", "online": "Online", "connecting": "Starting...",
-      "recovering": "Recovering", "stopping": "Stopping...", "disabled": "Disabled",
+      "stopping": "Stopping...", "disabled": "Disabled",
       "error": "Error",
     ][runtime.status] ?? runtime.status
   }
@@ -143,13 +144,9 @@ final class DesktopModel: ObservableObject {
     keepAwake = preferences.bool("keepAwakeEnabled")
     logsSidebarWidth = CGFloat(LogsLayout.persistedSidebarWidth(from: preferences))
     logsDetailHeight = CGFloat(LogsLayout.persistedDetailHeight(from: preferences))
-    let preview = FloatingPreviewController(
-      preferences: preferences, agentDesktopURL: Self.agentDesktopURL)
-    floatingPreview = preview
-    executor = CommandExecutor(
-      node: NodeProcessManager(
-        helpersDirectory: Self.helpersDirectoryURL, apiURL: configuration.apiURL,
-        appVersion: version))
+    let node = NodeProcessManager(
+      helpersDirectory: Self.helpersDirectoryURL, apiURL: configuration.apiURL,
+      appVersion: version)
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
     let remoteUpdate: (@MainActor @Sendable () -> Void)?
@@ -159,7 +156,7 @@ final class DesktopModel: ObservableObject {
       remoteUpdate = nil
     }
     host = HostRuntime(
-      api: api, executor: executor, installationId: installationId, hostName: deviceName,
+      api: api, node: node, installationId: installationId, hostName: deviceName,
       version: version,
       enableWorkspaceIndexing: true,
       enableRemoteAccessSync: true,
@@ -223,9 +220,6 @@ final class DesktopModel: ObservableObject {
           Task { await self.startHostIfSupported() }
         }
       })
-    floatingPreview.onStopAllTasks = { [weak self] in
-      self?.stopShellSessions()
-    }
   }
   static var authKeychainService: String { "\(Bundle.main.bundleIdentifier!).native-auth" }
   // Outside Contents/MacOS, so bundled CLI helpers do not adopt this app's Dock identity.
@@ -247,7 +241,7 @@ final class DesktopModel: ObservableObject {
   }
   func start() {
     applyKeepAwake()
-    refreshRemoteActivity()
+    remoteActivityWatcher.refresh()
     authTask = Task {
       let alreadyRequired = compatibility.required
       await checkCompatibility()
@@ -267,12 +261,11 @@ final class DesktopModel: ObservableObject {
         while !Task.isCancelled {
           do {
             try await Task.sleep(for: .seconds(5))
-            if !runtime.busy && !busy { await refreshPermissions() }
-            refreshRemoteActivity()
+            if !busy { await refreshPermissions() }
+            remoteActivityWatcher.refreshIfUnwatched()
             ticks += 1
             if ticks % 6 == 0 {
               await sessionCoordinator.synchronize()
-              await host.refreshAccessState()
             }
           } catch { return }
         }
@@ -469,8 +462,7 @@ final class DesktopModel: ObservableObject {
     perform { await self.host.stop() }
   }
   func refreshPermissions() async {
-    guard !runtime.busy else { return }
-    let value = await executor.permissions()
+    let value = await permissionsProvider.state()
     permissions = value
     await host.updatePermissions(value)
     didChange?()
@@ -480,7 +472,7 @@ final class DesktopModel: ObservableObject {
     let key = screenRecording ? "screenRecording" : "accessibility"
     let alreadyPrompted = !promptedPermissions.insert(key).inserted
     perform {
-      self.permissions = await self.executor.requestPermission(screenRecording: screenRecording)
+      await self.permissionsProvider.request(screenRecording: screenRecording)
       await self.refreshPermissions()
       let granted = self.permissions[key].bool == true
       if !granted && alreadyPrompted {
@@ -495,9 +487,6 @@ final class DesktopModel: ObservableObject {
     {
       NSWorkspace.shared.open(url)
     }
-  }
-  func stopShellSessions() {
-    perform { await self.executor.node.revokeAccess() }
   }
   func setKeepAwake(_ enabled: Bool) {
     do {
@@ -557,7 +546,7 @@ final class DesktopModel: ObservableObject {
   func setWindowMode(_ mode: WindowMode) {
     guard windowMode != mode else { return }
     windowMode = mode
-    if mode == .logs { refreshRemoteActivity() }
+    if mode == .logs { remoteActivityWatcher.refresh() }
     didChange?()
   }
   func setLogsSidebarWidth(_ width: CGFloat) {
@@ -585,34 +574,12 @@ final class DesktopModel: ObservableObject {
       .appendingPathComponent(trimmed)
     NSWorkspace.shared.open(url)
   }
-  func refreshRemoteActivity() {
-    if remoteActivityWatcher?.isWatching != true {
-      let watcher = RemoteActivityWatcher { [weak self] in
-        Task { @MainActor [weak self] in
-          self?.refreshRemoteActivity()
-        }
-      }
-      if watcher.isWatching {
-        remoteActivityWatcher = watcher
-      }
-    }
-    remoteActivityRefreshTask?.cancel()
-    remoteActivityRefreshTask = Task { [weak self] in
-      let entries = await Task.detached(priority: .utility) {
-        RemoteActivityReader.load()
-      }.value
-      guard let self, !Task.isCancelled else { return }
-      if self.remoteActivityEntries != entries {
-        self.remoteActivityEntries = entries
-      }
-    }
-  }
   func stopRemoteProcess(pid: Int32) {
     guard logEntries.contains(where: { $0.status == .running && $0.stoppablePID == pid }) else {
       return
     }
     _ = Darwin.kill(pid, SIGTERM)
-    refreshRemoteActivity()
+    remoteActivityWatcher.refresh()
   }
   func revealLogFile(at path: String) {
     let url = URL(fileURLWithPath: path)
@@ -640,10 +607,7 @@ final class DesktopModel: ObservableObject {
     subscriptionSyncTask = nil
     accessTickerTask?.cancel()
     accessTickerTask = nil
-    remoteActivityRefreshTask?.cancel()
-    remoteActivityWatcher?.stop()
-    remoteActivityWatcher = nil
-    floatingPreview.stopAll()
+    remoteActivityWatcher.stop()
     await host.stop()
     await sessionCoordinator.stop()
     if awakeAssertion != 0 {

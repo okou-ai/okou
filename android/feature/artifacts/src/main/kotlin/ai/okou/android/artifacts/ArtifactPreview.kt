@@ -18,7 +18,6 @@ import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactPageHolder
-import ai.okou.android.workspaceSearchFocusOutline
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -216,6 +215,9 @@ fun ArtifactPreview(
         null,
     zipReturnFocusKey: String? = null,
     onConsumeZipReturnFocus: () -> Unit = {},
+    onOpenSqliteObject: ((SqliteSchemaObject) -> Unit)? = null,
+    sqliteReturnFocusKey: String? = null,
+    onConsumeSqliteReturnFocus: () -> Unit = {},
     onOpenWith: (() -> Unit)? = null,
     openWithEnabled: Boolean = true,
     find: PreviewFindController? = null,
@@ -327,8 +329,7 @@ fun ArtifactPreview(
                         modifier =
                             Modifier.focusRequester(browserFocusRequester)
                                 .focusProperties { canFocus = active }
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape),
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                     ) {
                         FlowRow(
@@ -358,6 +359,9 @@ fun ArtifactPreview(
             onOpenZipEntry = onOpenZipEntry,
             zipReturnFocusKey = zipReturnFocusKey,
             onConsumeZipReturnFocus = onConsumeZipReturnFocus,
+            onOpenSqliteObject = onOpenSqliteObject,
+            sqliteReturnFocusKey = sqliteReturnFocusKey,
+            onConsumeSqliteReturnFocus = onConsumeSqliteReturnFocus,
             onOpenWith = onOpenWith,
             openWithEnabled = openWithEnabled,
             find = find,
@@ -433,6 +437,9 @@ private fun PreviewContent(
     onOpenZipEntry: ((archiveName: String, index: ZipArchiveIndex, entryIndex: Int) -> Unit)?,
     zipReturnFocusKey: String?,
     onConsumeZipReturnFocus: () -> Unit,
+    onOpenSqliteObject: ((SqliteSchemaObject) -> Unit)?,
+    sqliteReturnFocusKey: String?,
+    onConsumeSqliteReturnFocus: () -> Unit,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
     find: PreviewFindController?,
@@ -453,7 +460,9 @@ private fun PreviewContent(
         localAudioState is LocalFileState.Loading && !problem.isImageUnavailable
     val waiting =
         (problem == null &&
-            (content == null || content is ArtifactContent.PreparedZip) &&
+            (content == null ||
+                content is ArtifactContent.PreparedZip ||
+                content is ArtifactContent.PreparedSqlite) &&
             !readableLocalAudio) || checkingLocalAudio
     val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
     val localAudioLoading = rememberPreparationSkeleton(preparing = checkingLocalAudio)
@@ -558,6 +567,41 @@ private fun PreviewContent(
             Box(surface) {
                 PreviewStatus(
                     R.string.artifact_zip_invalid,
+                    onOpenWith = onOpenWith.takeIf { problem == null },
+                    openWithEnabled = openWithEnabled,
+                    openWithFocusable = interactiveActive,
+                )
+            }
+        content is ArtifactContent.Sqlite || content is ArtifactContent.LocalSqlite -> {
+            val dbIndex =
+                when (content) {
+                    is ArtifactContent.Sqlite -> content.index
+                    is ArtifactContent.LocalSqlite -> content.index
+                }
+            ArtifactSqliteOverviewBody(
+                index = dbIndex,
+                active = active,
+                onOpenObject = { schemaObject -> onOpenSqliteObject?.invoke(schemaObject) },
+                modifier = surface,
+                returnFocusKey = sqliteReturnFocusKey,
+                onReturnFocusConsumed = onConsumeSqliteReturnFocus,
+            )
+        }
+        content is ArtifactContent.SqliteEmpty ->
+            Box(surface) { PreviewStatus(R.string.artifact_sqlite_empty) }
+        content is ArtifactContent.SqliteOversized ->
+            Box(surface) {
+                PreviewStatus(
+                    R.string.artifact_sqlite_too_large,
+                    onOpenWith = onOpenWith.takeIf { problem == null },
+                    openWithEnabled = openWithEnabled,
+                    openWithFocusable = interactiveActive,
+                )
+            }
+        content is ArtifactContent.SqliteInvalid ->
+            Box(surface) {
+                PreviewStatus(
+                    R.string.artifact_sqlite_invalid,
                     onOpenWith = onOpenWith.takeIf { problem == null },
                     openWithEnabled = openWithEnabled,
                     openWithFocusable = interactiveActive,
@@ -871,7 +915,6 @@ fun PreviewStatus(
                         modifier =
                             Modifier.focusProperties { canFocus = openWithFocusable }
                                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape)
                                 .testTag("artifact_open_with_button"),
                         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                     ) {

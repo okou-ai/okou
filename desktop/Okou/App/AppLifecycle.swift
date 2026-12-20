@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   func applicationDidFinishLaunching(_ notification: Notification) {
     // GUI apps inherit a 256-FD soft limit on macOS; raise it early so multiple
     // tunnel sessions and network connections do not hit EMFILE.
-    _ = CommandExecutor.raiseOpenFileLimit()
+    _ = NodeProcessManager.raiseOpenFileLimit()
     let diagnosticRun =
       CommandLine.arguments.contains("--smoke-test")
       || CommandLine.arguments.contains("--auth-smoke-test")
@@ -427,7 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       "bundleId": .string(Bundle.main.bundleIdentifier!), "native": .bool(true),
       "version": .string(
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as! String),
-      "capabilities": .strings(CommandExecutor.capabilities),
+      "capabilities": .strings(NodeProcessManager.capabilities),
     ])
     print(proof.formatted)
   }
@@ -475,15 +475,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard model != nil, !terminating else { return .terminateNow }
-    if model.runtime.busy {
-      let alert = NSAlert()
-      alert.messageText = "Computer Use is running a command"
-      alert.informativeText =
-        "Quitting will wait for the current command to finish and report its result."
-      alert.addButton(withTitle: "Quit when finished")
-      alert.addButton(withTitle: "Cancel")
-      if alert.runModal() != .alertFirstButtonReturn { return .terminateCancel }
-    }
     terminating = true
     Task {
       await model.shutdown()

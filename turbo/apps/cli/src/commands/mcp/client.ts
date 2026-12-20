@@ -361,7 +361,6 @@ function createMcpFetch(
       return new Request(url, {
         ...init,
         headers: new Headers(headers),
-        redirect: "error",
       });
     };
     const firstRequest = buildRequest();
@@ -635,7 +634,6 @@ async function runMcpOperation<T>(
       http,
       options.confirmationId,
     ),
-    requestInit: { redirect: "error" },
     reconnectionOptions: {
       initialReconnectionDelay: 1_000,
       maxReconnectionDelay: 1_000,

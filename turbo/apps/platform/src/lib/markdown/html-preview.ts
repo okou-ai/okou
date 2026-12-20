@@ -321,7 +321,6 @@ export async function htmlPreviewImageData(
     url,
     {
       mode: "cors",
-      redirect: "error",
       referrerPolicy: "no-referrer",
     },
     signal,

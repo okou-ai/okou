@@ -48,7 +48,7 @@ async function withDataRouter<T>(
   await getClientConfig();
   const signal = AbortSignal.timeout(300_000);
   const transport = new StreamableHTTPClientTransport(getDataRouterUrl(), {
-    requestInit: { redirect: "error", signal },
+    requestInit: { signal },
     reconnectionOptions: {
       initialReconnectionDelay: 1_000,
       maxReconnectionDelay: 1_000,

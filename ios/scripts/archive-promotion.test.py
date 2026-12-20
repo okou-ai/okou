@@ -610,6 +610,9 @@ class PromotionTest(unittest.TestCase):
         (self.work / "Original.xcarchive").rename(self.root / "Original.xcarchive")
         identity = self.work / "identity"
         identity.write_text(f"123 {self.base} 124\n")
+        self.cli("verify-mini", self.work, error="Unexpected native worker bundle")
+        lint = self.work / "lint-inputs.json"
+        shutil.copyfile(self.work / "inputs.json", lint)
         for key, value in (
             ("CHILD_ID", "222"),
             ("GITHUB_SHA", "a" * 40),
@@ -631,10 +634,10 @@ class PromotionTest(unittest.TestCase):
                 "verify-mini", self.work, error="Unexpected native worker toolchain"
             )
             self.env[key] = original
-        for name in ("test-inputs.json", "package-inputs.json"):
+        for name in ("test-inputs.json", "package-inputs.json", "lint-inputs.json"):
             (self.work / name).write_text("{}")
             self.cli("verify-mini", self.work, error="Wrong native worker inputs")
-            self.capture()
+            shutil.copyfile(self.work / "inputs.json", self.work / name)
         # This fixture lacks the app extensions, so a matching checksum alone
         # must not satisfy the independent device validation.
         self.cli(

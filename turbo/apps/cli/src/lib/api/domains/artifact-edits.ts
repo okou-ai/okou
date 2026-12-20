@@ -146,7 +146,6 @@ export async function replaceArtifactFile(
       "content-length": String(stats.size),
       ...upload.headers,
     },
-    redirect: "error",
   }).finally(() => {
     stream.destroy();
   });

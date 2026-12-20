@@ -7,22 +7,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::StreamExt;
-use iroh::Watcher;
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio_util::sync::CancellationToken;
 
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
-use crate::node::iroh::endpoint::{
-    IrohEndpointConfig, apply_relay_urls, build_endpoint, normalized_relay_urls,
-    validate_relay_url, wait_relay_auth_failure, wait_relay_online,
-};
-use crate::node::iroh::identity::IrohIdentity;
-use crate::node::iroh::server::{IrohServerHandle, spawn_server};
+use crate::node::iroh::host::{HostEvent, IrohHost};
 use crate::node::ticket::TicketKeys;
-use crate::runtime::build_iroh_registration;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
@@ -85,152 +77,11 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         node_id: options.dev_node_id.clone(),
     });
 
-    struct DesktopIrohRuntime {
-        identity: IrohIdentity,
-        endpoint: iroh::Endpoint,
-        relay_urls: Vec<String>,
-        relay_token: Option<String>,
-        server: IrohServerHandle,
-        shutdown: CancellationToken,
-        relay_watch_task: tokio::task::JoinHandle<()>,
-        relay_failure_rx: tokio::sync::mpsc::Receiver<String>,
-        relay_refresh_pending: bool,
-    }
-
-    fn spawn_relay_watcher(
-        endpoint: iroh::Endpoint,
-        cancel: CancellationToken,
-        renewed: bool,
-    ) -> (
-        tokio::task::JoinHandle<()>,
-        tokio::sync::mpsc::Receiver<String>,
-    ) {
-        let (tx, rx) = tokio::sync::mpsc::channel(1);
-        let task = tokio::spawn(async move {
-            // A rejected replacement must not cause an API refresh loop.
-            if renewed && !wait_relay_online(&endpoint, Duration::from_secs(5)).await {
-                return;
-            }
-            tokio::select! {
-                _ = cancel.cancelled() => {}
-                reason = wait_relay_auth_failure(&endpoint) => {
-                    if let Some(reason) = reason {
-                        let _ = tx.send(reason).await;
-                    }
-                }
-            }
-        });
-        (task, rx)
-    }
-
-    impl DesktopIrohRuntime {
-        async fn update_relays(
-            &mut self,
-            relay_urls: Vec<String>,
-            relay_token: Option<String>,
-        ) -> Result<bool, String> {
-            let additions: Vec<_> = relay_urls
-                .iter()
-                .filter(|url| !self.relay_urls.contains(url))
-                .cloned()
-                .collect();
-            if additions.is_empty() && relay_urls.len() == self.relay_urls.len() {
-                return Ok(false);
-            }
-
-            // Add replacements first so iroh can select a new home without closing QUIC sessions.
-            apply_relay_urls(&self.endpoint, &additions, relay_token.as_deref()).await?;
-            for url in &self.relay_urls {
-                if !relay_urls.contains(url) {
-                    self.endpoint
-                        .remove_relay(&validate_relay_url(url)?.into())
-                        .await;
-                }
-            }
-            if !additions.is_empty() {
-                self.relay_token = relay_token;
-            }
-            self.relay_urls = relay_urls;
-            Ok(true)
-        }
-
-        async fn rebind_endpoint(
-            &mut self,
-            ctx: &Arc<NodeContext>,
-            relay_urls: Vec<String>,
-            relay_token: Option<String>,
-        ) -> Result<(), String> {
-            let new_ep = build_endpoint(
-                &self.identity,
-                &IrohEndpointConfig {
-                    relay_urls: relay_urls.clone(),
-                    relay_auth_token: relay_token.clone(),
-                    relay_only: false,
-                    bind_addr: None,
-                    accept_inbound: true,
-                },
-            )
-            .await?;
-            let new_server = spawn_server(new_ep.clone(), ctx.clone(), self.shutdown.clone());
-            let old_server = std::mem::replace(&mut self.server, new_server);
-            self.relay_watch_task.abort();
-            let old_ep = std::mem::replace(&mut self.endpoint, new_ep.clone());
-            old_server.shutdown().await;
-            let _ = tokio::time::timeout(Duration::from_secs(2), old_ep.close()).await;
-            let (watch_task, failure_rx) = spawn_relay_watcher(new_ep, self.shutdown.clone(), true);
-            self.relay_watch_task = watch_task;
-            self.relay_failure_rx = failure_rx;
-            self.relay_urls = relay_urls;
-            self.relay_token = relay_token;
-            self.relay_refresh_pending = false;
-            Ok(())
-        }
-
-        async fn shutdown(self) {
-            self.shutdown.cancel();
-            self.relay_watch_task.abort();
-            self.server.shutdown().await;
-            let _ = tokio::time::timeout(Duration::from_secs(2), self.endpoint.close()).await;
-        }
-    }
-
-    let mut iroh_runtime = async {
-        let identity_path = options.home.join(".okou").join("iroh-identity.key");
-        let identity = IrohIdentity::load_or_create(&identity_path)
-            .map_err(|err| format!("Failed to initialize desktop iroh identity: {err}"))?;
-
-        let endpoint = build_endpoint(
-            &identity,
-            &IrohEndpointConfig {
-                relay_urls: Vec::new(),
-                relay_auth_token: None,
-                relay_only: false,
-                bind_addr: None,
-                accept_inbound: true,
-            },
-        )
-        .await
-        .map_err(|err| format!("Failed to start desktop iroh endpoint: {err}"))?;
-
-        ctx.update_state(|state| state.endpoint_id = Some(identity.endpoint_id_hex()));
-        let shutdown = CancellationToken::new();
-        let server = spawn_server(endpoint.clone(), ctx.clone(), shutdown.clone());
-        super::iroh::loopback::start(ctx.clone(), identity.clone(), shutdown.clone());
-
-        let (relay_watch_task, relay_failure_rx) =
-            spawn_relay_watcher(endpoint.clone(), shutdown.clone(), false);
-        Ok::<_, String>(DesktopIrohRuntime {
-            identity,
-            endpoint,
-            relay_urls: Vec::new(),
-            relay_token: None,
-            server,
-            shutdown,
-            relay_watch_task,
-            relay_failure_rx,
-            relay_refresh_pending: false,
-        })
-    }
+    let mut iroh_runtime = IrohHost::start(
+        &options.home.join(".okou").join("iroh-identity.key"),
+        ctx.clone(),
+        CancellationToken::new(),
+    )
     .await?;
 
     #[cfg(target_os = "macos")]
@@ -241,7 +92,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let ready = serde_json::json!({
         "type": "ready",
         "tunnelV3Version": super::iroh::CONTROL_VERSION,
-        "endpointId": iroh_runtime.identity.endpoint_id_hex(),
+        "endpointId": iroh_runtime.endpoint_id(),
     });
     let mut stdout = tokio::io::stdout();
     stdout
@@ -250,11 +101,10 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         .map_err(|err| format!("Could not report readiness: {err}"))?;
     stdout.flush().await.map_err(|err| err.to_string())?;
 
-    let mut addresses = iroh_runtime.endpoint.watch_addr().stream().skip(1);
     let mut installation_id = options.installation_id.clone();
 
-    let emit_iroh_transport = |rt: &DesktopIrohRuntime, install_id: &str| {
-        let reg = build_iroh_registration(&rt.identity, install_id, &rt.endpoint, &rt.relay_urls);
+    let emit_iroh_transport = |rt: &IrohHost, install_id: &str| {
+        let reg = rt.registration(install_id);
         serde_json::json!({
             "type": "irohTransport",
             "irohTransport": reg,
@@ -283,22 +133,22 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     proof_refresh.tick().await;
     loop {
         let line = tokio::select! {
-            _ = async {
+            Some(event) = async {
                 tokio::select! {
-                    _ = proof_refresh.tick() => {}
-                    Some(_) = addresses.next() => {}
+                    _ = proof_refresh.tick(), if installation_id.is_some() => Some(HostEvent::AddressChanged),
+                    event = iroh_runtime.next_event() => event,
                 }
-            }, if installation_id.is_some() => {
-                if let Some(install_id) = installation_id.as_deref() {
-                    let msg = emit_iroh_transport(&iroh_runtime, install_id);
-                    stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
-                    stdout.flush().await.map_err(|e| e.to_string())?;
+            } => {
+                match event {
+                    HostEvent::RefreshCredentials => {
+                        stdout.write_all(b"{\"type\":\"irohRelayRefresh\"}\n").await.map_err(|e| e.to_string())?;
+                    }
+                    HostEvent::AddressChanged => {
+                        let Some(install_id) = installation_id.as_deref() else { continue };
+                        let msg = emit_iroh_transport(&iroh_runtime, install_id);
+                        stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                    }
                 }
-                continue;
-            }
-            Some(_) = iroh_runtime.relay_failure_rx.recv() => {
-                iroh_runtime.relay_refresh_pending = true;
-                stdout.write_all(b"{\"type\":\"irohRelayRefresh\"}\n").await.map_err(|e| e.to_string())?;
                 stdout.flush().await.map_err(|e| e.to_string())?;
                 continue;
             }
@@ -377,39 +227,13 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     installation_id = Some(new_id);
                     should_emit_transport = true;
                 }
-                if !iroh_relays.is_empty() {
-                    // iroh 1.7 caches credentials in active relay actors. Only rebind
-                    // after an explicit authentication failure and a fresh token.
-                    let renew = iroh_runtime.relay_refresh_pending
-                        && iroh_relay_token.is_some()
-                        && iroh_relay_token != iroh_runtime.relay_token;
-                    let initial = iroh_runtime.relay_urls.is_empty();
-                    let update = match normalized_relay_urls(&iroh_relays) {
-                        Ok(urls) if renew => iroh_runtime
-                            .rebind_endpoint(&ctx, urls, iroh_relay_token)
-                            .await
-                            .map(|()| true),
-                        Ok(urls) => iroh_runtime.update_relays(urls, iroh_relay_token).await,
-                        Err(err) => Err(err),
-                    };
-                    match update {
-                        Ok(true) => {
-                            if renew {
-                                addresses = iroh_runtime.endpoint.watch_addr().stream().skip(1);
-                            }
-                            if initial || renew {
-                                let _ = wait_relay_online(
-                                    &iroh_runtime.endpoint,
-                                    Duration::from_secs(2),
-                                )
-                                .await;
-                            }
-                            should_emit_transport = true;
-                        }
-                        Ok(false) => {}
-                        Err(err) => {
-                            tracing::warn!(error = %err, "Failed applying desktop iroh relay configuration")
-                        }
+                match iroh_runtime
+                    .configure(&iroh_relays, iroh_relay_token, Duration::from_secs(2))
+                    .await
+                {
+                    Ok(changed) => should_emit_transport |= changed,
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Failed applying desktop iroh relay configuration")
                     }
                 }
                 if should_emit_transport && let Some(install_id) = installation_id.as_deref() {

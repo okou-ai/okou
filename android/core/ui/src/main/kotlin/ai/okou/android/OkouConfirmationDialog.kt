@@ -18,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -110,16 +109,14 @@ fun OkouConfirmationDialog(
                                     if (compact) PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                     else ButtonDefaults.TextButtonContentPadding
                                 if (dismissLabel != null) {
-                                    WithButtonFocusOutline(colors.onSurface) {
-                                        TextButton(
-                                            onClick = onDismiss,
-                                            modifier = Modifier.heightIn(min = 48.dp),
-                                            enabled = dismissEnabled,
-                                            contentPadding = buttonPadding,
-                                        ) {
-                                            Text(dismissLabel)
-                                        }
-                                    }
+                                    OkouActionButton(
+                                        label = dismissLabel,
+                                        onClick = onDismiss,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        enabled = dismissEnabled,
+                                        treatment = OkouActionTreatment.Text,
+                                        contentPadding = buttonPadding,
+                                    )
                                 }
                                 OkouActionButton(
                                     label =
@@ -127,12 +124,12 @@ fun OkouConfirmationDialog(
                                         else confirm,
                                     onClick = onConfirm,
                                     modifier = Modifier.heightIn(min = 48.dp),
-                                    enabled = confirmEnabled && !confirmPending,
+                                    enabled = confirmEnabled,
                                     treatment = OkouActionTreatment.Text,
                                     layoutLabels =
                                         if (pendingConfirmLabel == null) emptyList()
                                         else listOf(confirm, pendingConfirmLabel),
-                                    retainDisabledFocus = confirmPending,
+                                    pending = confirmPending,
                                     contentPadding = buttonPadding,
                                     destructive = destructive,
                                 )

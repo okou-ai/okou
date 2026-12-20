@@ -290,6 +290,33 @@ class LocalizedResourcesTest {
             )
         }
     }
+
+    @Test
+    fun conversationOpenBrowserResolvesAcrossAllSupportedLocales() {
+        val english = resourcesFor("en-US").getString(R.string.conversation_open_browser)
+        val cases =
+            listOf(
+                "en-US" to "Open browser",
+                "zh-Hans" to "打开浏览器",
+                "zh-Hant" to "開啟瀏覽器",
+                "de-DE" to "Browser öffnen",
+                "es-ES" to "Abrir navegador",
+                "fr-FR" to "Ouvrir le navigateur",
+                "hi-IN" to "ब्राउज़र खोलें",
+                "id-ID" to "Buka browser",
+                "it-IT" to "Apri il browser",
+                "ja-JP" to "ブラウザを開く",
+                "ko-KR" to "브라우저 열기",
+                "pt-BR" to "Abrir navegador",
+            )
+        for ((tag, expected) in cases) {
+            val actual = resourcesFor(tag).getString(R.string.conversation_open_browser)
+            assertEquals(tag, expected, actual)
+            if (tag != "en-US") {
+                assertTrue(tag, actual != english)
+            }
+        }
+    }
 }
 
 private fun resourcesFor(tag: String): Resources {

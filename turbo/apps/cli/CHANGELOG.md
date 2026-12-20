@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.47.5](https://github.com/okou-ai/okou/compare/cli-v11.47.4...cli-v11.47.5) (2026-12-20)
+
+
+### Bug Fixes
+
+* **api:** use fetch defaults for outbound redirects across runtimes ([#57888](https://github.com/okou-ai/okou/issues/57888)) ([b0a4835](https://github.com/okou-ai/okou/commit/b0a483515ab5f585ca4fc216804d6557c5165415))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.81.0
+    * @okouai/connectors bumped to 3.34.2
+    * @okouai/core bumped to 8.1006.0
+    * @okouai/pi-agent-runtime bumped to 1.59.8
+
 ## [11.47.4](https://github.com/okou-ai/okou/compare/cli-v11.47.3...cli-v11.47.4) (2026-12-20)
 
 

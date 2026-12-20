@@ -130,7 +130,8 @@ data class ArtifactInfo(
             if (
                 item.kind == ArtifactKind.Image ||
                     item.kind == ArtifactKind.Pdf ||
-                    item.kind == ArtifactKind.Zip
+                    item.kind == ArtifactKind.Zip ||
+                    item.kind == ArtifactKind.Database
             )
                 resolvedAccess?.fileId ?: (resource as? ArtifactResource.File)?.fileId
             else null
@@ -196,6 +197,22 @@ sealed interface ArtifactContent {
     data object ZipUnsafe : ArtifactContent
 
     data object ZipInvalid : ArtifactContent
+
+    data object PreparedSqlite : ArtifactContent
+
+    data class LocalSqlite(val file: File, val index: SqliteDatabaseIndex) : ArtifactContent
+
+    data class Sqlite(
+        val source: PinnedDiskFile,
+        val index: SqliteDatabaseIndex,
+        val prepared: Boolean = false,
+    ) : ArtifactContent
+
+    data object SqliteEmpty : ArtifactContent
+
+    data object SqliteOversized : ArtifactContent
+
+    data object SqliteInvalid : ArtifactContent
 
     data class WebsiteCover(val image: Image?) : ArtifactContent {
         val bitmap: Bitmap?
@@ -265,6 +282,9 @@ data class ArtifactAccess(
 
     val isZip: Boolean
         get() = archiveFormat != null
+
+    val isSqlite: Boolean
+        get() = url != null && isSqliteCandidate(type, name)
 }
 
 data class ChatUploadGrant(
@@ -760,9 +780,11 @@ class ArtifactService(
                 resolvedType == "application/pdf" ||
                 (resolvedType != null &&
                     detectArchiveFormat(resolvedType, reference.filename) != null) ||
+                (resolvedType != null && isSqliteCandidate(resolvedType, reference.filename)) ||
                 externalVideoMimeType(url) != null ||
                 url.pathSegments.lastOrNull()?.fileExtension() == "pdf" ||
-                url.pathSegments.lastOrNull()?.let(::archiveFormatForFilename) != null
+                url.pathSegments.lastOrNull()?.let(::archiveFormatForFilename) != null ||
+                url.pathSegments.lastOrNull()?.let(::sqliteMimeTypeForFilename) != null
         ) {
             return ArtifactThumbnailRead(version)
         }
@@ -1115,7 +1137,8 @@ class ArtifactService(
                     it == ArtifactKind.Image ||
                         it == ArtifactKind.Video ||
                         it == ArtifactKind.Pdf ||
-                        it == ArtifactKind.Zip
+                        it == ArtifactKind.Zip ||
+                        it == ArtifactKind.Database
                 }
             if (fullViewportMedia && error.forbiddenOrMissing) throw ChatAttachmentAccessLost(error)
             throw error
@@ -1306,6 +1329,9 @@ fun artifactFileTypeForFilename(contentType: String, filename: String): String {
         archiveMimeTypeForFilename(filename)?.let {
             return it
         }
+        sqliteMimeTypeForFilename(filename)?.let {
+            return it
+        }
     }
     val extension = filename.fileExtension()
     val resolved = artifactFileType(contentType, extension)
@@ -1324,6 +1350,7 @@ fun artifactFileType(contentType: String, extension: String): String {
     if (type != "application/octet-stream" && type.isNotEmpty()) return type
     val ext = extension.lowercase(Locale.ROOT)
     if (ext == "pdf") return "application/pdf"
+    if (ext == "sqlite" || ext == "sqlite3" || ext == "db") return "application/vnd.sqlite3"
     return supplementalMediaMimeTypeForExtension(ext)
         ?: documentExtensionMimeTypes[ext]
         ?: platformMediaMimeTypeFromOs(ext)
@@ -1339,6 +1366,7 @@ fun fileArtifactKind(contentType: String, filename: String): ArtifactKind {
         type.startsWith("audio/") -> ArtifactKind.Audio
         type == "application/pdf" -> ArtifactKind.Pdf
         detectArchiveFormat(type, filename) != null -> ArtifactKind.Zip
+        isSqliteCandidate(type, filename) -> ArtifactKind.Database
         extension == "pptx" -> ArtifactKind.PresentationFile
         else -> ArtifactKind.File
     }

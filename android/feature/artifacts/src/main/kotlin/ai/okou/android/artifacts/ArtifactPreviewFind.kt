@@ -12,7 +12,6 @@ import ai.okou.android.committedSearchText
 import ai.okou.android.contentFade
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.searchClearAction
-import ai.okou.android.workspaceSearchFocusOutline
 import android.graphics.RectF
 import android.util.SparseArray
 import androidx.annotation.DrawableRes
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -955,7 +953,7 @@ private fun FindNavigationButton(
             IconButtonDefaults.iconButtonColors(
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
-        modifier = Modifier.workspaceSearchFocusOutline(CircleShape).testTag(tag),
+        modifier = Modifier.testTag(tag),
     ) {
         Icon(
             painterResource(icon),

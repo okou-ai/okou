@@ -808,14 +808,13 @@ def extract_archive(archive_file, work):
 
 def verify_mini(work):
     """Check the granted child on Linux before accepting any publication inputs."""
-    files = {
-        "identity",
+    fingerprints = (
         "inputs.json",
         "test-inputs.json",
         "package-inputs.json",
-        "archive.tar.gz",
-        "archive-sha256.txt",
-    }
+        "lint-inputs.json",
+    )
+    files = {"identity", *fingerprints, "archive.tar.gz", "archive-sha256.txt"}
     if {p.name for p in work.iterdir()} != files or any(
         p.is_symlink() or not p.is_file() for p in work.iterdir()
     ):
@@ -840,7 +839,7 @@ def verify_mini(work):
     ):
         raise ValueError("Unexpected native worker toolchain")
     target = inputs(sha, tools)
-    for name in ("inputs.json", "test-inputs.json", "package-inputs.json"):
+    for name in fingerprints:
         if read_json(work / name) != target:
             raise ValueError(f"Wrong native worker inputs: {name}")
     archive = work / "archive.tar.gz"

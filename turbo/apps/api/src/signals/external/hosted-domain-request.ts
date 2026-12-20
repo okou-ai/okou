@@ -22,8 +22,6 @@ export async function fetchHostedDomainJson(
     const response = await fetch(url, {
       ...init,
       signal,
-      // Keep redirects rejected in both Node and the Cloudflare API runtime.
-      redirect: "manual",
       credentials: "omit",
       cache: "no-store",
     });

@@ -10,7 +10,6 @@ import ai.okou.android.OkouFormFooter
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.chat.MailDraftModel.BatchEntry
 import ai.okou.android.chat.MailDraftModel.BatchMemberReview
 import ai.okou.android.chat.MailDraftModel.Entry
@@ -44,15 +43,14 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionState
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
@@ -400,7 +398,7 @@ fun MailReviewCard(
                         label = stringResource(UiR.string.retry),
                         onClick = { model.retryTimedOutDraft(timeoutId) },
                         enabled = !retrying && !entry.busy,
-                        retainDisabledFocus = true,
+                        pending = retrying || entry.busy,
                         modifier = Modifier.testTag("mail-review-timeout-retry"),
                     )
                 }
@@ -781,14 +779,14 @@ fun MailReviewPanel(
                                 enabled = entry.canDelete,
                                 treatment = OkouActionTreatment.Text,
                                 layoutLabels = listOf(deleteLabel, deletingLabel),
-                                retainDisabledFocus = deleting,
+                                pending = deleting,
                             )
                             OkouActionButton(
                                 label = if (sending) sendingLabel else sendLabel,
                                 onClick = { model.send(id, draft) },
                                 enabled = entry.canSend,
                                 layoutLabels = listOf(sendLabel, sendingLabel),
-                                retainDisabledFocus = sending,
+                                pending = sending,
                             )
                         }
                     }
@@ -879,7 +877,7 @@ fun MailReviewPanel(
                                             enabled = canAct,
                                             treatment = OkouActionTreatment.Text,
                                             layoutLabels = listOf(discardLabel, discardingLabel),
-                                            retainDisabledFocus = discarding,
+                                            pending = discarding,
                                         )
                                         OkouActionButton(
                                             label = if (sending) sendingLabel else sendLabel,
@@ -898,7 +896,7 @@ fun MailReviewPanel(
                                             },
                                             enabled = canAct,
                                             layoutLabels = listOf(sendLabel, sendingLabel),
-                                            retainDisabledFocus = sending,
+                                            pending = sending,
                                         )
                                     }
                                 }
@@ -1075,13 +1073,10 @@ fun MailReviewPanel(
                     Row(
                         Modifier.fillMaxWidth()
                             .clip(MailPanelRowShape)
-                            .updateFocusOutline(
-                                MailPanelRowShape,
-                                colors.onSurface,
-                                keyboardOnly = true,
-                            )
                             .triStateToggleable(
                                 state = selectAllState,
+                                interactionSource = null,
+                                indication = ripple(focusRingShape = MailPanelRowShape),
                                 enabled = selectAllEnabled,
                                 role = Role.Checkbox,
                                 onClick = {
@@ -1138,18 +1133,18 @@ fun MailReviewPanel(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        TextButton(
+                        OkouActionButton(
+                            label = stringResource(MailR.string.mail_review_previous_page),
                             onClick = { model.setBatchPage(batchLink.id, page - 1) },
                             enabled = page > 0,
-                        ) {
-                            Text(stringResource(MailR.string.mail_review_previous_page))
-                        }
-                        TextButton(
+                            treatment = OkouActionTreatment.Text,
+                        )
+                        OkouActionButton(
+                            label = stringResource(MailR.string.mail_review_next_page),
                             onClick = { model.setBatchPage(batchLink.id, page + 1) },
                             enabled = page + 1 < pageCount,
-                        ) {
-                            Text(stringResource(MailR.string.mail_review_next_page))
-                        }
+                            treatment = OkouActionTreatment.Text,
+                        )
                     }
                     Text(
                         stringResource(MailR.string.mail_review_batch_page, page + 1, pageCount),
@@ -1211,22 +1206,20 @@ fun MailReviewPanel(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (showCheckbox) {
-                                WithButtonFocusOutline(colors.onSurface) {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = { isChecked ->
-                                            model.toggleBatchSelection(
-                                                batchLink.id,
-                                                mailId,
-                                                isChecked,
-                                            )
-                                        },
-                                        enabled = ready && !bulkBusy,
-                                        modifier =
-                                            Modifier.testTag("mail-review-batch-checkbox-$mailId")
-                                                .semantics { contentDescription = selectLabel },
-                                    )
-                                }
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { isChecked ->
+                                        model.toggleBatchSelection(
+                                            batchLink.id,
+                                            mailId,
+                                            isChecked,
+                                        )
+                                    },
+                                    enabled = ready && !bulkBusy,
+                                    modifier =
+                                        Modifier.testTag("mail-review-batch-checkbox-$mailId")
+                                            .semantics { contentDescription = selectLabel },
+                                )
                             }
                             SettingsRow(
                                 title = rowTitle,
@@ -1237,12 +1230,12 @@ fun MailReviewPanel(
                                     else Color.Unspecified,
                                 modifier =
                                     Modifier.weight(1f)
-                                        .clip(MailPanelRowShape)
                                         .testTag("mail-review-batch-row")
                                         .then(
                                             if (available) Modifier.focusRequester(rowFocus)
                                             else
-                                                Modifier.updateFocusOutline(
+                                                Modifier.clip(MailPanelRowShape)
+                                                    .updateFocusOutline(
                                                         MailPanelRowShape,
                                                         colors.onSurface,
                                                         keyboardOnly = true,
@@ -1459,7 +1452,7 @@ private fun MailDraftDetails(
             label = stringResource(UiR.string.retry),
             onClick = { model.retryTimedOutDraft(id) },
             enabled = !retrying && !checking && !entry.busy,
-            retainDisabledFocus = true,
+            pending = retrying || checking || entry.busy,
             modifier = Modifier.testTag("mail-review-timeout-retry"),
         )
     }
@@ -1480,7 +1473,7 @@ private fun MailDraftDetails(
             enabled = !checking && !retrying,
             treatment = OkouActionTreatment.Text,
             layoutLabels = listOf(checkLabel, checkingLabel),
-            retainDisabledFocus = true,
+            pending = checking || retrying,
         )
     }
     if (entry == null && effectiveStatus != MailDraftStatus.DELETED) {
@@ -1492,13 +1485,12 @@ private fun MailDraftDetails(
     }
     if (draft == null || effectiveStatus == MailDraftStatus.DELETED) return
     if (reconnectRequired && model.canReconnect) {
-        Button(
+        OkouActionButton(
+            label = stringResource(MailR.string.mail_review_reconnect),
             onClick = { reconnect(draft) },
-            enabled = reconnectEnabled,
             modifier = Modifier.focusRequester(reconnectFocus),
-        ) {
-            Text(stringResource(MailR.string.mail_review_reconnect))
-        }
+            enabled = reconnectEnabled,
+        )
     }
     val provider =
         when (draft.provider) {
@@ -1518,9 +1510,12 @@ private fun MailDraftDetails(
     MailDetailField(MailR.string.mail_review_subject, draft.subjectLabel())
     val providerLink = effectiveStatus?.let { draft.providerReviewUrl(it) }
     if (providerLink != null) {
-        TextButton(onClick = { openLink(providerLink.toString()) }) {
-            Text(stringResource(MailR.string.mail_review_open_provider, stringResource(provider)))
-        }
+        OkouActionButton(
+            label =
+                stringResource(MailR.string.mail_review_open_provider, stringResource(provider)),
+            onClick = { openLink(providerLink.toString()) },
+            treatment = OkouActionTreatment.Text,
+        )
     }
     if (!draft.detailAvailable || reconnectRequired) {
         MailReviewNotice(
@@ -1548,10 +1543,8 @@ private fun MailDraftDetails(
             },
             supportingText = attachmentHost.summary(part.contentType, part.size, part.filename),
             modifier =
-                Modifier.clip(MailPanelRowShape)
-                    .then(
-                        if (clickable) Modifier else Modifier.semantics(mergeDescendants = true) {},
-                    ),
+                if (clickable) Modifier
+                else Modifier.clip(MailPanelRowShape).semantics(mergeDescendants = true) {},
             onClick = if (clickable) ({ openAttachment(part) }) else null,
         )
     }

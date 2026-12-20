@@ -130,7 +130,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                     enabled = !entry.busy,
                     layoutLabels =
                         if (isContinueAction) listOf(idleLabel, sendingLabel) else emptyList(),
-                    retainDisabledFocus = isContinueAction && sending,
+                    pending = isContinueAction && sending,
                 )
             }
         }

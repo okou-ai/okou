@@ -9,7 +9,6 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryTitleStyle
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +70,7 @@ internal fun ConversationToolbarActions(
     renameFocus: WorkspaceRenameTarget.Chat?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     openResources: ((restoreFocus: Boolean) -> Unit)? = null,
+    openBrowser: (() -> Unit)? = null,
     actionsFocus: FocusRequester? = null,
     onFind: ((restoreFocus: Boolean) -> Unit)? = null,
     canShare: () -> Boolean = { false },
@@ -84,7 +83,7 @@ internal fun ConversationToolbarActions(
                 thread?.let { listState.value.rowActions(it) }.orEmpty()
             }
         }
-    if (actions.isEmpty() && openResources == null && onFind == null) return
+    if (actions.isEmpty() && openResources == null && openBrowser == null && onFind == null) return
     key(thread?.id) {
         var menu by remember { mutableStateOf(false) }
         var delete by remember { mutableStateOf(false) }
@@ -112,9 +111,9 @@ internal fun ConversationToolbarActions(
                     menu = true
                 },
                 modifier =
-                    Modifier.focusRequester(focus)
-                        .onFocusChanged { keyboardFocused = it.isFocused }
-                        .workspaceSearchFocusOutline(CircleShape),
+                    Modifier.focusRequester(focus).onFocusChanged {
+                        keyboardFocused = it.isFocused
+                    },
             )
             val readingActions =
                 if (!menu) emptyList()
@@ -138,6 +137,15 @@ internal fun ConversationToolbarActions(
                                 menu = false
                                 open(restoreFocus)
                                 restoreFocus = false
+                            }
+                        },
+                        openBrowser?.let { open ->
+                            WorkspaceMenuItem(
+                                stringResource(R.string.conversation_open_browser),
+                                UiR.drawable.okou_ic_language,
+                            ) {
+                                menu = false
+                                open()
                             }
                         },
                         onShare
@@ -180,7 +188,10 @@ internal fun ConversationToolbarActions(
                                 }
                             },
                 close = { menu = false },
-                separatorBefore = readingActions.size.takeIf { menu && onFind != null },
+                separatorBefore =
+                    readingActions.size.takeIf {
+                        menu && readingActions.isNotEmpty() && actions.isNotEmpty()
+                    },
             )
         }
         if (delete && thread != null)

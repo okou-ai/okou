@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Run the queue's three native producers together on one reserved Mac.
+"""Run the queue's native producers and SwiftLint together on one reserved Mac.
 
-From the checkout root, pass the worker's dedicated local cache directory.
+From the checkout root, pass the private Xcode and SwiftLint cache directories.
 RUNNER_TEMP must be job-owned on the same volume, with toolchain.json captured
-and IOS_TEST_DESTINATION already booted. Leave the unsigned archive and package
-inputs in RUNNER_TEMP. Only an isolated simulator failure can propagate exit 70.
+and IOS_TEST_DESTINATION already booted. Leave the unsigned archive, package
+and lint inputs in RUNNER_TEMP. Only an isolated simulator failure can propagate exit 70.
 """
 
 import hashlib
@@ -80,7 +80,23 @@ def restore(cache, temp, key):
     return same_paths
 
 
-def run_producers():
+def prepare_sources(temp, warm):
+    # Both Xcode invocations use system Git and the same job-local mirrors.
+    sources = subprocess.check_output(
+        [sys.executable, "ios/scripts/prepare-package-sources.py", LOCK, temp],
+        text=True,
+    ).strip()
+    os.environ.update(
+        GIT_CONFIG_GLOBAL=str(temp / "package-sources.gitconfig"),
+        IOS_PACKAGE_SOURCES_DIR=sources,
+        IOS_SWIFTPM_CACHE_HIT=str(warm).lower(),
+        IOS_BUILD_CACHE_ENABLED="true",
+        IOS_ARCHIVE_CACHE_ENABLED="true",
+        IOS_ARCHIVE_DIR=str(temp / "okou-ios-promotion"),
+    )
+
+
+def run_producers(temp, warm, lint_cache):
     """Complete all branches and preserve build failures over a lost simulator."""
     children = []
 
@@ -92,6 +108,9 @@ def run_producers():
         return proc
 
     try:
+        # Start before installing the app's Git rewrites. SwiftLint has its own pins.
+        lint = start("ci-swiftlint", lint_cache)
+        prepare_sources(temp, warm)
         archive = start("build-archive")
         packages = start("ci-package-test")
         build = start("ci-test", "build")
@@ -100,12 +119,13 @@ def run_producers():
             simulator = start("ci-test", "run").wait()
         package_status = packages.wait()
         archive_status = archive.wait()
+        lint_status = lint.wait()
         print(
             f"App build={build.returncode} packages={package_status} "
-            f"archive={archive_status} simulator={simulator}",
+            f"archive={archive_status} simulator={simulator} lint={lint_status}",
             flush=True,
         )
-        if build.returncode or package_status or archive_status:
+        if build.returncode or package_status or archive_status or lint_status:
             return 1
         return simulator
     finally:
@@ -122,14 +142,18 @@ def run_producers():
                     proc.wait()
 
 
-def main(cache):
+def main(cache, lint_cache):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     started = time.monotonic()
     temp = Path(os.environ["RUNNER_TEMP"]).resolve()
     tools = temp / "toolchain.json"
     archive = temp / "okou-ios-promotion"
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    if commit != os.environ["QUEUE_SHA"] or cache.is_symlink():
+    if (
+        commit != os.environ["QUEUE_SHA"]
+        or cache.is_symlink()
+        or lint_cache.is_symlink()
+    ):
         raise ValueError("Unexpected queue checkout or cache directory")
     cache = cache.resolve()
     for root in ROOTS:
@@ -138,21 +162,7 @@ def main(cache):
     warm = restore(cache, temp, key)
     print(f"Local SwiftPM checkouts restored: {warm}", flush=True)
 
-    # Fetch one set of pinned mirrors. Both Xcode invocations use system Git
-    # and a job-local config, including when their checkouts are cold.
-    sources = subprocess.check_output(
-        [sys.executable, "ios/scripts/prepare-package-sources.py", LOCK, temp],
-        text=True,
-    ).strip()
-    os.environ.update(
-        GIT_CONFIG_GLOBAL=str(temp / "package-sources.gitconfig"),
-        IOS_PACKAGE_SOURCES_DIR=sources,
-        IOS_SWIFTPM_CACHE_HIT=str(warm).lower(),
-        IOS_BUILD_CACHE_ENABLED="true",
-        IOS_ARCHIVE_CACHE_ENABLED="true",
-        IOS_ARCHIVE_DIR=str(archive),
-    )
-    result = run_producers()
+    result = run_producers(temp, warm, lint_cache)
     if result:
         return result
 
@@ -169,6 +179,15 @@ def main(cache):
             ],
             check=True,
         )
+    # The linter is built from protected main. Keep its verified tool across
+    # unrelated lockfile changes, cold Xcode caches and failed queue builds.
+    new_tool = temp / "next-swiftlint-cache"
+    if new_tool.is_dir():
+        lint_cache.parent.mkdir(parents=True, exist_ok=True)
+        if lint_cache.exists():
+            lint_cache.rename(temp / "previous-swiftlint-cache")
+        new_tool.rename(lint_cache)
+
     # Keep only locked checkouts and Xcode's compiler cache. Never reuse build
     # products, Swift test scratch directories, test records or signed material.
     staged = temp / "next-native-cache"
@@ -187,4 +206,4 @@ def main(cache):
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1])))
+    sys.exit(main(Path(sys.argv[1]), Path(sys.argv[2])))

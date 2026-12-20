@@ -263,7 +263,7 @@ internal fun PermissionReviewSheet(
                     confirmEnabled = !busy && !reading && !readFailed,
                     cancelEnabled = !busy,
                     confirmLayoutLabels = listOf(continueLabel, changeLabel, savingLabel),
-                    keepConfirmFocusWhilePending = busy,
+                    confirmPending = busy,
                 )
             }
         },

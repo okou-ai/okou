@@ -1,6 +1,6 @@
 {
   "name": "@okouai/app",
-  "version": "0.1331.5",
+  "version": "0.1331.6",
   "private": true,
   "type": "module",
   "scripts": {

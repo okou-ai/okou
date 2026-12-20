@@ -18,7 +18,7 @@ export interface PureBrowserIrohDialParams {
 /**
  * Pluggable pure-browser `iroh-wasm` dialer hook. Keeps the core TypeScript
  * package free of a Rust/WASM build step while connecting browsers end-to-end
- * over QUIC-in-WebSocket through `*.relay.okou.site`.
+ * over QUIC-in-WebSocket through the authorized relay directory.
  */
 export type PureBrowserIrohDialer = (
   params: PureBrowserIrohDialParams,

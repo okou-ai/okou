@@ -36,7 +36,7 @@ before activation. The labels alone do not enforce access control.
    and verifies the parent commit. It has read access to Actions and contents.
 4. The Mac boots the reserved simulator and checks out the exact queue SHA.
    By default it verifies the hosted package job's products before running
-   the App suite. Full native mode builds those products locally.
+   the App suite. Full native mode builds those products and runs SwiftLint locally.
    A failed simulator reservation or boot before tests,
    or a GitHub-confirmed runner disconnect without a failing step, allows one
    hosted attempt. Xcode can also lose a booted device. That case requires
@@ -45,7 +45,7 @@ before activation. The labels alone do not enforce access control.
    Shutdown checks the booted inventory for up to 15 seconds and stops only
    the reserved device within 45 seconds. A cleanup failure alone after both
    tests and evidence upload pass also selects one hosted attempt. It never
-   overrides a test or evidence failure. Compilation, formatting, product
+   overrides a test or evidence failure. Compilation, formatting, lint, product
    verification, assertions, cancellations and unknown errors after the grant
    cannot trigger a retry.
 5. Linux requires worker and test-step success before the parent imports the
@@ -95,14 +95,16 @@ published results remain bound to the exact queue SHA.
 ## Full native mode
 
 With `IOS_MINI_NATIVE=true`, `select-native` offers the complete build before
-the hosted producers start. Changes to package manifests and build configuration
-also stay hosted. One grant covers the entire job. No grant or a verified
-infrastructure failure selects the original GitHub jobs together, without a
-second offer. A failure in either compiler or the Swift packages takes
-precedence over a simultaneous simulator failure.
+the hosted producers start. Changes to package manifests, build configuration,
+SwiftLint tools, rule sources, fixtures, version pins or lint configuration
+stay hosted. One grant covers the entire job. No grant or a verified
+infrastructure failure selects the original GitHub jobs together, including
+Linux SwiftLint, without a second offer. A compiler, lint or package test
+failure takes precedence over a simultaneous simulator failure.
 
-The worker resolves the pinned sources once. It runs the package suites,
-App build followed by simulator tests, and unsigned device archive in parallel.
+The worker starts [SwiftLint](../../ios/scripts/ci-swiftlint.sh) while it
+resolves the app's pinned package sources. Package tests, the App build
+followed by simulator tests, and the unsigned device archive run in parallel.
 Debug and Release have separate build roots. The runner's private cache at
 `~/Library/Caches/okou-ios-native` holds one generation of locked source
 checkouts and Xcode compiler caches. A new job claims that slot inside
@@ -115,9 +117,18 @@ dependency resolution. Each run recreates products and test outputs.
 Only a successful native build can replace the local slot. Nothing writes
 these caches to R2.
 
-The Linux `build-native-mini` importer checks the exact worker receipt,
-recomputes all three input fingerprints, verifies the transfer checksum and
-validates the extracted unsigned archive without any publishing credentials.
+The separate `~/Library/Caches/okou-ios-swiftlint` slot holds only the tool,
+license and receipt. A miss builds from the verified dispatch commit on
+protected main. The key includes the SwiftLint pin, builder, custom rules,
+platform and Xcode toolchain. Every run checks the binary checksum, version
+and rule identity against the queue checkout before running all lint checks.
+A successful native run can replace the slot. A cold Xcode cache does not
+invalidate the tool. No scan results are cached.
+
+The Linux `build-native-mini` importer checks the exact worker receipt and
+recomputes the inputs for lint, both suites and the archive. It verifies the
+transfer checksum and validates the extracted unsigned archive without any
+publishing credentials.
 The persistent Mac is a trusted compiler for release inputs in this mode.
 The importer cannot establish that a compromised compiler produced honest
 binaries. Keep the machine dedicated and disable routing if its trust changes.
@@ -170,7 +181,7 @@ parent pin. Check the runner registration, labels and runtime before setting
 and pins whenever either workflow or the guard changes.
 
 After verifying simulator-only routing, enable `IOS_MINI_NATIVE=true` to
-route all three tasks. Check the worker URL from `select-native`, the Linux
+route all four tasks. Check the worker URL from `select-native`, the Linux
 import, publication and the final iOS gate on the same run. Set
 `IOS_MINI_NATIVE=false` to return to simulator-only routing.
 Set the ID variable to `0` to keep future dispatches on GitHub. Allow existing

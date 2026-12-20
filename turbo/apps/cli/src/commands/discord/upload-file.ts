@@ -77,7 +77,6 @@ async function uploadCanonicalBody(
     method: "PUT",
     headers,
     body: content,
-    redirect: "error",
   });
   if (!response.ok) {
     throw new Error(`Canonical file upload failed (HTTP ${response.status})`);

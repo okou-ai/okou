@@ -32,7 +32,6 @@ import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.rememberConnectorPermissionsOpen
-import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceToolListItemShapes
@@ -46,7 +45,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -69,7 +67,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -540,27 +537,23 @@ private fun ConnectorCatalogHeaderRow(
             topPadding = 0.dp,
             bottomPadding = 0.dp,
         )
-        TextButton(
+        OkouActionButton(
+            label = stringResource(R.string.connector_custom_new),
             onClick = onCreate,
-            enabled = canCreate && !unavailable,
             modifier =
                 Modifier.focusRequester(focusRequester)
                     .semantics { contentDescription = newDescription }
-                    .updateFocusOutline(
-                        ButtonDefaults.textShape,
-                        MaterialTheme.colorScheme.onBackground,
-                    )
                     .testTag("connector-new-custom"),
-            contentPadding = ButtonDefaults.TextButtonWithIconContentPadding,
-        ) {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_add),
-                null,
-                Modifier.size(ButtonDefaults.IconSize),
-            )
-            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(stringResource(R.string.connector_custom_new))
-        }
+            enabled = canCreate && !unavailable,
+            treatment = OkouActionTreatment.Text,
+            leadingIcon = {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_add),
+                    null,
+                    Modifier.size(ButtonDefaults.IconSize),
+                )
+            },
+        )
     }
 }
 
@@ -1423,11 +1416,7 @@ fun ConnectorNavigationRow(
         )
     ListItem(
         onClick = onClick,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .semantics { role = Role.Button }
-                .updateFocusOutline(shapes.focusedShape, colors.contentColor, keyboardOnly = true),
+        modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
         enabled = enabled,
         leadingContent = leadingContent,
         supportingContent = supportingContent,

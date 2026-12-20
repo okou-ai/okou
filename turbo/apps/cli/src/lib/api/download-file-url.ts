@@ -22,16 +22,20 @@ interface DownloadResult {
   readonly size: number;
 }
 
-async function fetchDownloadEndpoint(endpoint: URL) {
+async function fetchDownloadEndpoint(endpoint: URL, kind: "metadata" | "file") {
   const token = await getActiveToken();
   if (!token) {
     throw new ApiRequestError("Not authenticated", "UNAUTHORIZED", 401);
   }
   const response = await fetch(endpoint, {
     headers: headersWithCliClientHeaders({ Authorization: `Bearer ${token}` }),
-    redirect: "manual",
+    // The file endpoint returns the size and MIME type on its 302 response.
+    ...(kind === "file" ? { redirect: "manual" } : {}),
   });
-  if (response.status !== 200 && response.status !== 302) {
+  if (
+    response.status !== 200 &&
+    !(kind === "file" && response.status === 302)
+  ) {
     const error = apiErrorSchema.safeParse(await response.json());
     throw new ApiRequestError(
       error.success
@@ -44,9 +48,8 @@ async function fetchDownloadEndpoint(endpoint: URL) {
   return response;
 }
 
-/** Only the configured API receives the CLI credential. */
 async function resolveFileDownloadUrl(endpoint: URL) {
-  const response = await fetchDownloadEndpoint(endpoint);
+  const response = await fetchDownloadEndpoint(endpoint, "metadata");
   return fileDownloadUrlSchema.parse(await response.json());
 }
 
@@ -68,7 +71,7 @@ export async function downloadFileFromApi(
   outPath: string,
   options: DownloadOptions = {},
 ): Promise<DownloadResult> {
-  let response = await fetchDownloadEndpoint(endpoint);
+  let response = await fetchDownloadEndpoint(endpoint, "file");
   const metadata = {
     contentType:
       response.headers.get("x-file-mimetype") ?? "application/octet-stream",
@@ -77,11 +80,8 @@ export async function downloadFileFromApi(
       : undefined,
   };
   if (response.status === 302) {
-    const location = fileDownloadUrlSchema.shape.downloadUrl.parse(
-      response.headers.get("location"),
-    );
     await response.body?.cancel();
-    response = await fetchFileUrl(location);
+    response = await fetchFileUrl(response.headers.get("location"));
   }
   return writeDownloadFile(response, metadata, outPath, options);
 }
@@ -99,29 +99,15 @@ function contentLength(response: Response): number | undefined {
   return length;
 }
 
-async function fetchFileUrl(initialUrl: string) {
-  let url = fileDownloadUrlSchema.shape.downloadUrl.parse(initialUrl);
-  let redirects = 0;
-  while (true) {
-    const response = await fetch(url, {
-      credentials: "omit",
-      headers: { "Accept-Encoding": "identity" },
-      redirect: "manual",
-    });
-    if (response.status === 200) return response;
-    if (![301, 302, 303, 307, 308].includes(response.status)) {
-      await response.body?.cancel();
-      throw new Error(`File download failed (HTTP ${response.status})`);
-    }
-    const location = response.headers.get("location");
-    await response.body?.cancel();
-    if (!location || redirects++ >= 5) {
-      throw new Error("File download has an invalid redirect chain");
-    }
-    url = fileDownloadUrlSchema.shape.downloadUrl.parse(
-      new URL(location, url).href,
-    );
-  }
+async function fetchFileUrl(location: string | null) {
+  const url = fileDownloadUrlSchema.shape.downloadUrl.parse(location);
+  const response = await fetch(url, {
+    credentials: "omit",
+    headers: { "Accept-Encoding": "identity" },
+  });
+  if (response.status === 200) return response;
+  await response.body?.cancel();
+  throw new Error(`File download failed (HTTP ${response.status})`);
 }
 
 function downloadMimetype(

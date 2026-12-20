@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.markdown.R
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.updateFocusOutline
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -13,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -81,8 +80,12 @@ fun ConversationMermaidPreview(
             Modifier.clip(shape)
                 .focusProperties { canFocus = interactive }
                 .then(restoration)
-                .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
-                .clickable(onClickLabel = openLabel, role = Role.Button) {
+                .clickable(
+                    interactionSource = null,
+                    indication = ripple(focusRingShape = shape),
+                    onClickLabel = openLabel,
+                    role = Role.Button,
+                ) {
                     if (!latestInteractive) return@clickable
                     openPreview(
                         MermaidPreviewSelection(bitmap, renderer, request, description, focusKey),

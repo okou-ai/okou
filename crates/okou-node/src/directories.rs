@@ -83,7 +83,7 @@ impl DirectoryBrowser {
                 continue;
             }
             let entry_path = entry.path();
-            // Follow symlinks so symlinked directories appear, matching Desktop DirectoryBrowser.
+            // Follow symlinks so symlinked directories appear.
             let Ok(target_meta) = fs::metadata(&entry_path) else {
                 continue;
             };

@@ -65,6 +65,9 @@ data class ArtifactPreviewState(
     val isZip: Boolean
         get() = resolvedKind == ArtifactKind.Zip
 
+    val isSqlite: Boolean
+        get() = resolvedKind == ArtifactKind.Database
+
     val isImage: Boolean
         get() = resolvedKind == ArtifactKind.Image
 
@@ -85,6 +88,8 @@ data class ArtifactPreviewState(
                 content is ArtifactContent.Pdf ||
                 content is ArtifactContent.Zip ||
                 content is ArtifactContent.LocalZip ||
+                content is ArtifactContent.Sqlite ||
+                content is ArtifactContent.LocalSqlite ||
                 content is ArtifactContent.WebsiteCover
 }
 
