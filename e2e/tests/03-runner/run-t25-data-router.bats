@@ -38,6 +38,7 @@ curl --fail --silent --show-error --max-time 45 \
     --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' \
     --output "$catalog" \
     "$OKOU_DATA_ROUTER_URL"
+lease_ready_at=$(date +%s)
 jq -e '[.result.tools[] | select(._meta["ai.okou/data"])] | length > 0' "$catalog" >/dev/null
 okou data tools --json >"$result"
 tool=$(jq -er '.tools[0].name' "$result")
@@ -50,6 +51,12 @@ for tool in $history_tools; do
     okou data call "$tool" --input '{"limit":1}' --json >"$result"
     jq -e 'type == "object"' "$result" >/dev/null
 done
+# Expire the 5-second billable firewall lease after registering a Router request
+# so the next call exercises the API's Data Router billing lookup on refresh.
+lease_wait=$((lease_ready_at + 6 - $(date +%s)))
+if [ "$lease_wait" -gt 0 ]; then
+    sleep "$lease_wait"
+fi
 # A required input rejected by MCP must remain a readable error, rather than
 # being mistaken for a lost paid response. Discover the schema instead of
 # maintaining a tool-specific argument list in the CLI test.
@@ -58,6 +65,10 @@ if okou data call "$required_tool" --input '{}' --json >"$result"; then
     exit 1
 fi
 # The call prints a summary; the rejected MCP result itself is the saved body.
+if [ ! -s "$result" ]; then
+    echo "okou data call $required_tool failed before returning an MCP error summary" >&2
+    exit 1
+fi
 body=$(jq -er 'select(.status >= 400) | .file' "$result")
 jq -e '.isError == true and any(.content[]; .type == "text" and (.text | length > 0))' "$body" >/dev/null
 printf 'DATA_ROUTER_DIRECT_OK\n'
@@ -73,7 +84,7 @@ EOF
     run jq -e '.status == "completed"' <<<"$output"
     assert_success
 
-    run runner_e2e_wait_for_chat_text "$THREAD_ID" "$RUN_ID" DATA_ROUTER_DIRECT_OK 30
+    run _wait_for_runner_chat_output "$THREAD_ID" "$RUN_ID" DATA_ROUTER_DIRECT_OK 30
     assert_success
 
     run runner_e2e_wait_for_firewall_log \
