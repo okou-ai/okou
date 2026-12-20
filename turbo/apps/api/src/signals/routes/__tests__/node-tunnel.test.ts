@@ -600,9 +600,9 @@ describe("node tunnel routes", () => {
     const computerUse = createComputerUseBddApi(context);
 
     const v3Install = randomUUID();
-    // The trusted DNS suffix alone cannot admit a host-supplied relay.
+    // An arbitrary home hint cannot add a relay to the directory.
     const v3Identity = makeIrohTransport(v3Install, {
-      relayUrls: ["https://unlisted.relay.okou.site"],
+      relayUrls: ["https://unlisted.example.org"],
     });
     const v3Host = await computerUse.startComputerUseHost(owner, {
       installationId: v3Install,
@@ -674,40 +674,22 @@ describe("node tunnel routes", () => {
     expect(dirV3?.supportsTunnelV3).toBeTruthy();
   });
 
-  it("rejects untrusted, plaintext HTTP, and public n0 relay URLs on host registration", async () => {
+  it("rejects malformed, plaintext HTTP, and public n0 relay origins on host registration", async () => {
     const owner = member();
     const computerUse = createComputerUseBddApi(context);
     const installId = randomUUID();
     const base = makeIrohTransport(installId);
 
-    // Default Okou allowlist rejects non-Okou HTTPS relays (403 INVALID_IROH_TRANSPORT)
-    // and primes the authenticated Clerk host session for the raw schema checks below.
-    const evilRelay = await computerUse.registerComputerUseHostRejected(owner, {
+    const invalid = await computerUse.registerComputerUseHostRejected(owner, {
       installationId: installId,
       supportedCapabilities: serviceCapabilities(),
       irohTransport: {
         ...base.transport,
-        relayUrls: ["https://evil.example.com"],
+        relayUrls: ["https://relay.example.org/path"],
       },
     });
-    expect(evilRelay.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+    expect(invalid.body.error.code).toBe("INVALID_IROH_TRANSPORT");
 
-    // Unlisted non-relay okou.ai subdomains are rejected under default policy.
-    const disallowedOkou = await computerUse.registerComputerUseHostRejected(
-      owner,
-      {
-        installationId: installId,
-        supportedCapabilities: serviceCapabilities(),
-        irohTransport: {
-          ...base.transport,
-          relayUrls: ["https://unlisted.okou.ai"],
-        },
-      },
-    );
-    expect(disallowedOkou.body.error.code).toBe("INVALID_IROH_TRANSPORT");
-
-    // Public n0 relays, plaintext HTTP, and userinfo URLs are rejected by the
-    // single API allowlist in iroh-transport.ts.
     const rawRegister = setupRawAppRequest({
       context,
       routes: computerUseRoutes,
@@ -968,6 +950,46 @@ describe("node tunnel routes", () => {
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const stopped = await accept(renew(identity.endpointId), [409]);
     expect(stopped.body.error.code).toBe("HOST_OFFLINE");
+  });
+
+  it("updates relay access from a Stripe subscription and revokes removed scopes on the next sync", async () => {
+    const owner = member();
+    const plan = publicPlanLifecycle(context, owner);
+    await plan.update("active");
+    const computerUse = createComputerUseBddApi(context);
+    const { publicKeyBase64Url } = setupOkouRelayEnv();
+    const installationId = randomUUID();
+    const runtime = {
+      installationId,
+      hostName: "Subscription host",
+      supportedCapabilities: serviceCapabilities(),
+    };
+    const host = await computerUse.startComputerUseHost(owner, runtime);
+    expect(host.irohRelays).toStrictEqual(standardRelayUrls);
+
+    await plan.update("active", {
+      cn2RelayAllowed: "true",
+      relayScopes: " cn2-ap, cn2-ap, unknown-scope, ,",
+    });
+    const granted = await computerUse.syncComputerUseHostState(
+      host.connection,
+      runtime,
+    );
+    expect(granted.irohRelays).toContain("https://ap-cn2.relay.okou.site");
+    expect(granted.irohRelays).not.toContain("https://us-cn2.relay.okou.site");
+    expect(
+      verifyRelayToken(granted.irohRelayToken ?? "", publicKeyBase64Url).scopes,
+    ).toStrictEqual(["cn2-ap", "standard"]);
+
+    await plan.update("active");
+    const revoked = await computerUse.syncComputerUseHostState(
+      host.connection,
+      runtime,
+    );
+    expect(revoked.irohRelays).toStrictEqual(standardRelayUrls);
+    expect(
+      verifyRelayToken(revoked.irohRelayToken ?? "", publicKeyBase64Url).scopes,
+    ).toStrictEqual(["standard"]);
   });
 
   it("grants configured CN2 relays and signed scopes by org entitlement regardless of country or target home", async () => {

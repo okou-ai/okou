@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import {
   createPrivateKey,
   createPublicKey,
@@ -21,6 +21,10 @@ import {
   orgIrohRelayScopes as grants,
 } from "@okouai/db/schema/iroh-relay";
 import { env, envSingleton } from "../../lib/env";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { now } from "../../lib/time";
 import { db$ } from "../external/db";
 import { safeSync } from "../utils";
@@ -38,10 +42,6 @@ const BLOCKED_RELAY_SUFFIXES = [
   "iroh.network",
   "n0.computer",
   "n0.network",
-] as const;
-const DEFAULT_ALLOWED_RELAY_SUFFIXES = [
-  "relay.okou.ai",
-  "relay.okou.site",
 ] as const;
 
 // Both host and sandbox registrations accept at most eight URLs.
@@ -74,7 +74,6 @@ export interface ResolveIrohRelaySessionParams {
 function parseHttpsOrigin(raw: string): {
   readonly origin: string;
   readonly host: string;
-  readonly hostname: string;
 } | null {
   const result = safeSync(() => {
     const parsed = new URL(raw.trim());
@@ -98,26 +97,9 @@ function parseHttpsOrigin(raw: string): {
     ) {
       return null;
     }
-    return { origin: parsed.origin, host: parsed.host, hostname };
+    return { origin: parsed.origin, host: parsed.host };
   });
   return "ok" in result ? result.ok : null;
-}
-
-/**
- * Validates and normalizes an Okou `iroh-relay` HTTPS origin.
- * The node directory separately restricts outbound relay hostnames.
- * Public n0 relays, plaintext HTTP, credentials, paths/queries, and untrusted
- * third-party hosts are rejected.
- */
-export function normalizeAllowedIrohRelayUrl(raw: string): string | null {
-  const parsed = parseHttpsOrigin(raw);
-  if (!parsed) {
-    return null;
-  }
-  const matchesAllowedDomain = DEFAULT_ALLOWED_RELAY_SUFFIXES.some((suffix) => {
-    return parsed.hostname === suffix || parsed.hostname.endsWith(`.${suffix}`);
-  });
-  return matchesAllowedDomain ? parsed.origin : null;
 }
 
 const getRelayTokenSigningKey = envSingleton(
@@ -205,6 +187,11 @@ export const resolveIrohRelaySession$ = command(
     const [plan] = await db
       .select({
         cn2RelayAllowed: orgPlanEntitlements.cn2RelayAllowed,
+        relayScopes: sql`CASE
+          WHEN ${orgPlanEntitlements.source} = 'stripe_subscription'
+            AND ${orgPlanEntitlements.stripeSubscriptionId} IS NOT NULL
+          THEN ${orgPlanEntitlements.sourceMetadata} ->> 'relayScopes'
+        END`.mapWith(nullableDriverValueDecoder(pgTextDecoder)),
         status: orgPlanEntitlements.status,
       })
       .from(orgPlanEntitlements)
@@ -214,11 +201,19 @@ export const resolveIrohRelaySession$ = command(
 
     // Explicit org grants supplement standard access and live subscription benefits.
     const includedScopes = ["standard"];
-    if (
-      plan?.cn2RelayAllowed &&
-      runtimeStatusForEntitlement(plan.status) === "active"
-    ) {
-      includedScopes.push("cn2-us", "cn2-ap");
+    if (plan && runtimeStatusForEntitlement(plan.status) === "active") {
+      // An explicit subscription list supersedes the legacy all-CN2 switch.
+      // Only exact matches against the directory can enter the signed token.
+      if (plan.relayScopes !== null) {
+        for (const entry of plan.relayScopes.split(",")) {
+          const scope = entry.trim();
+          if (scope) {
+            includedScopes.push(scope);
+          }
+        }
+      } else if (plan.cn2RelayAllowed) {
+        includedScopes.push("cn2-us", "cn2-ap");
+      }
     }
     const orgScopes = db
       .select({ scope: grants.scope })
@@ -291,20 +286,22 @@ export function verifyEd25519Hex(
   return "ok" in result && result.ok;
 }
 
+// Peers can report a stale home. Treat origins only as hints. The directory
+// query above supplies every address and scope returned to the dialer.
 function validateRelayList(relayUrls: readonly string[]): string[] | null {
   const normalized: string[] = [];
   for (const raw of relayUrls) {
-    const allowed = normalizeAllowedIrohRelayUrl(raw);
-    if (!allowed) {
+    const parsed = parseHttpsOrigin(raw);
+    if (!parsed) {
       return null;
     }
-    normalized.push(allowed);
+    normalized.push(parsed.origin);
   }
   return [...new Set(normalized)];
 }
 
 /**
- * Verifies Ed25519 proof-of-possession and strict relay URL allowlist
+ * Verifies Ed25519 proof-of-possession and relay origin syntax
  * reported by an `okou-node` host.
  */
 export function verifyIrohTransportRegistration(
@@ -336,7 +333,7 @@ export function verifyIrohTransportRegistration(
 }
 
 /**
- * Verifies Ed25519 proof-of-possession and strict relay URL allowlist for a
+ * Verifies Ed25519 proof-of-possession and relay origin syntax for a
  * Sandbox Guest ephemeral `iroh` endpoint (`sandbox:<runId>:<nodeId>`).
  */
 export function verifySandboxIrohTransport(
