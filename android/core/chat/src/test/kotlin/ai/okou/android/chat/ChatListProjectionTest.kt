@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ChatReplayFixture
 import ai.okou.android.ChatReplayFixture.edit
 import ai.okou.android.ChatReplayFixture.projection
 import ai.okou.android.ChatReplayFixture.row
@@ -228,7 +229,7 @@ class ChatListProjectionTest {
                 eventId = id(1001),
                 serviceTierEventId = id(1002),
             )
-        assertTrue(projection.acknowledgeModel(initial.id, request))
+        projection.beginModelWrite(initial.id, request).use { assertTrue(it.acknowledge()) }
         val afterWrite = projection.acknowledgedEventIds(includeRenames = true)
         assertEquals(setOf(id(1002)), afterWrite)
 
@@ -245,6 +246,34 @@ class ChatListProjectionTest {
         projection.read(snapshot(listOf(confirmed), seq = 102), acknowledgedBeforeRead = afterWrite)
         assertEquals(confirmed, projection.rows().threads.single())
         assertTrue(projection.acknowledgedEventIds(includeRenames = true).isEmpty())
+    }
+
+    @Test
+    fun lateModelResponseKeepsTheNewerSelectionAfterCompaction() {
+        val initial = row(1).copy(selectedModel = "first")
+        val projection = projection(initial)
+        val reset =
+            SetThreadModelRequest(
+                model = null,
+                codexServiceTier = CanonicalOptional.Present(null),
+                eventId = id(101),
+                serviceTierEventId = id(102),
+            )
+        projection.beginModelWrite(initial.id, reset).use { write ->
+            val events =
+                ChatReplayFixture.decodeEvents(
+                    ChatReplayFixture.event(101, "model_selection_updated", initial.id),
+                    ChatReplayFixture.event(102, "service_tier_updated", initial.id),
+                )
+            val baseline = snapshot(listOf(initial))
+            projection.read(baseline.copy(events = events, cursor = events.last().cursor()))
+            assertNull(projection.rows().threads.single().selectedModel)
+
+            val newer = initial.copy(selectedModel = "newer")
+            projection.read(snapshot(listOf(newer), seq = 104))
+            assertFalse(write.acknowledge())
+            assertEquals(newer, projection.rows().threads.single())
+        }
     }
 
     private fun ChatCheckpoint.withEvents(vararg events: ChatEventsEventsItemVariant1) =

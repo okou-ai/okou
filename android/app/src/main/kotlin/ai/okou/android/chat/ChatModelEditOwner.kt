@@ -84,22 +84,25 @@ internal class ChatModelEditOwner(
                     return
                 continue
             }
-            when (val outcome = sendConversationModelEdit(threadId, edit)) {
-                is CoalescedWriteAttempt.Confirmed -> {
-                    hasUnresolvedWrite = false
-                    if (!finishConversationModelWrite(threadId, edit, accepted = true)) return
+            val hasMore =
+                projection.beginModelWrite(threadId, edit.request).use { write ->
+                    when (val outcome = sendConversationModelEdit(threadId, edit)) {
+                        is CoalescedWriteAttempt.Confirmed -> {
+                            hasUnresolvedWrite = false
+                            finishConversationModelWrite(threadId, write, accepted = true)
+                        }
+                        CoalescedWriteAttempt.Superseded ->
+                            dropSupersededConversationModelEdit(threadId, edit, coalesceTail = true)
+                        is CoalescedWriteAttempt.Rejected,
+                        is CoalescedWriteAttempt.Unresolved -> {
+                            if (outcome is CoalescedWriteAttempt.Unresolved)
+                                hasUnresolvedWrite = true
+                            finishConversationModelWrite(threadId, write, accepted = false)
+                        }
+                        null -> false
+                    }
                 }
-                CoalescedWriteAttempt.Superseded -> {
-                    if (!dropSupersededConversationModelEdit(threadId, edit, coalesceTail = true))
-                        return
-                }
-                is CoalescedWriteAttempt.Rejected,
-                is CoalescedWriteAttempt.Unresolved -> {
-                    if (outcome is CoalescedWriteAttempt.Unresolved) hasUnresolvedWrite = true
-                    if (!finishConversationModelWrite(threadId, edit, accepted = false)) return
-                }
-                null -> return
-            }
+            if (!hasMore) return
         }
     }
 
@@ -162,12 +165,12 @@ internal class ChatModelEditOwner(
 
     private fun finishConversationModelWrite(
         threadId: String,
-        edit: ConversationModelEdit,
+        write: ChatListProjection.ModelWrite,
         accepted: Boolean,
     ): Boolean {
         val state = mutable.value
         val edits = checkNotNull(state.conversationModelEdits[threadId])
-        val rowsChanged = accepted && projection.acknowledgeModel(threadId, edit.request)
+        val rowsChanged = accepted && write.acknowledge()
         val chat =
             projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
         val remaining = chat?.let { edits.pending.drop(1).rebaseOn(it) }.orEmpty()

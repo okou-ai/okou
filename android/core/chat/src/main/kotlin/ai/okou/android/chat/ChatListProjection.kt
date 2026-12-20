@@ -66,11 +66,10 @@ class ChatListProjection {
     private class ModelReceipt(
         val request: SetThreadModelRequest,
         val cursorAtAcknowledgement: Long,
-    ) {
-        // The tier event follows the model event in the same committed write.
-        val lastEventId = checkNotNull(request.serviceTierEventId)
-    }
+        val lastEventId: String,
+    )
 
+    private val unobservedModelEvents = mutableSetOf<String>()
     private val acknowledgedModels = mutableMapOf<String, List<ModelReceipt>>()
 
     class OutgoingAttempt internal constructor(internal val threadId: String) {
@@ -204,17 +203,38 @@ class ChatListProjection {
         return true
     }
 
-    fun acknowledgeModel(threadId: String, request: SetThreadModelRequest): Boolean {
-        val checkpoint = checkNotNull(confirmedCheckpoint)
-        val receipt = ModelReceipt(request, checkpoint.cursor.seqId)
-        if (checkpoint.containsEvent(receipt.lastEventId)) return false
-        val row =
-            confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
-                ?: return false
-        // A concurrent list read may still return the pre-write value after this receipt.
-        acknowledgedModels[threadId] = acknowledgedModels[threadId].orEmpty() + receipt
-        confirmedRows = confirmedRows.withModelRows(mapOf(threadId to row.withModelEdit(request)))
-        return true
+    fun beginModelWrite(threadId: String, request: SetThreadModelRequest) =
+        ModelWrite(threadId, request)
+
+    inner class ModelWrite
+    internal constructor(
+        private val threadId: String,
+        private val request: SetThreadModelRequest,
+    ) : AutoCloseable {
+        // The tier event follows the model event in the same committed write.
+        private val lastEventId = checkNotNull(request.serviceTierEventId)
+
+        init {
+            unobservedModelEvents.add(lastEventId)
+        }
+
+        fun acknowledge(): Boolean {
+            // A refresh can replay and compact the event before the HTTP response arrives.
+            if (!unobservedModelEvents.remove(lastEventId)) return false
+            val row =
+                confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
+                    ?: return false
+            val receipt =
+                ModelReceipt(request, checkNotNull(confirmedCheckpoint).cursor.seqId, lastEventId)
+            acknowledgedModels[threadId] = acknowledgedModels[threadId].orEmpty() + receipt
+            confirmedRows =
+                confirmedRows.withModelRows(mapOf(threadId to row.withModelEdit(request)))
+            return true
+        }
+
+        override fun close() {
+            unobservedModelEvents.remove(lastEventId)
+        }
     }
 
     fun acknowledgedEventIds(includeRenames: Boolean): Set<String> =
@@ -366,7 +386,12 @@ class ChatListProjection {
         val editsBefore = rowEdits
         val activityCount = outgoingActivity.size
         val observed =
-            if (!hasPendingMutations && acknowledgedModels.isEmpty()) emptySet()
+            if (
+                !hasPendingMutations &&
+                    acknowledgedModels.isEmpty() &&
+                    unobservedModelEvents.isEmpty()
+            )
+                emptySet()
             else
                 buildSet {
                     read.checkpoint.snapshotCursor.eventId?.let(::add)
@@ -404,6 +429,7 @@ class ChatListProjection {
                         }
                     }
                 }
+        if (unobservedModelEvents.isNotEmpty()) unobservedModelEvents.removeAll(observed)
         if (hasPendingMutations) {
             settleRowEdits(
                 observed,
