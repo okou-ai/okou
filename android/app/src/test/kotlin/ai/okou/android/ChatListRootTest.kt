@@ -951,8 +951,9 @@ private fun renamedChatEvent(
     seq: Long,
     title: String,
     id: String = "000000${seq.toString().padStart(2, '0')}-0000-4000-8000-000000000000",
-    thread: String = CHAT_PERSONAL,
-) = seq to chatEventWire(id = id, seq = seq, thread = thread, kind = "renamed", title = title)
+) =
+    seq to
+        chatEventWire(id = id, seq = seq, thread = CHAT_PERSONAL, kind = "renamed", title = title)
 
 private fun projectChatEvent(
     seq: Long = 23,
@@ -1069,11 +1070,12 @@ private fun searchMessagesResponse(vararg items: String): MockResponse =
 private fun searchMessageResponse(
     content: String,
     ranges: List<Pair<Int, Int>>,
-    role: String = "assistant",
     seqId: Int = 23,
     agentName: String? = "Okou",
 ): MockResponse =
-    searchMessagesResponse(searchMessageResult(content, ranges, role, seqId, agentName))
+    searchMessagesResponse(
+        searchMessageResult(content, ranges, seqId = seqId, agentName = agentName),
+    )
 
 @RunWith(RobolectricTestRunner::class)
 @Config(

@@ -1818,15 +1818,6 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
 }
 
 internal class ConversationHistoryProjectionTest {
-    private fun row(
-        id: String = HISTORY_LAST_EVENT,
-        seq: Long = 37,
-        thread: String = CHAT_PERSONAL,
-        type: String = "output.message",
-        payload: String = "{\"content\":\"reply\"}",
-        revoke: String? = null,
-    ) = historyRow(id, seq, thread, type, payload, revoke)
-
     private fun project(vararg events: HistoryEvent) =
         projectHistory(
             HistoryCheckpoint(
@@ -1839,7 +1830,7 @@ internal class ConversationHistoryProjectionTest {
     @Test
     fun projectionPreservesStructuredUnknownsRejectionsAndRevocation() {
         val input =
-            row(
+            historyRow(
                 "input",
                 2,
                 type = "input.prompt",
@@ -1847,7 +1838,7 @@ internal class ConversationHistoryProjectionTest {
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"hello"},{"type":"future","data":[null,7]}]}}""",
             )
         val rejected =
-            row(
+            historyRow(
                 "rejected",
                 7,
                 type = "input.rejected",
@@ -1856,7 +1847,11 @@ internal class ConversationHistoryProjectionTest {
                 revoke = "input",
             )
         val stopped =
-            row(seq = 17, type = "run.cancelled", payload = """{"error":"Stopped by user"}""")
+            historyRow(
+                seq = 17,
+                type = "run.cancelled",
+                payload = """{"error":"Stopped by user"}""",
+            )
         val result = project(input, rejected, stopped)
         assertEquals(listOf("rejected", HISTORY_LAST_EVENT), result.messages.map { it.id })
         assertTrue(result.messages.first().rejected)
@@ -1870,9 +1865,9 @@ internal class ConversationHistoryProjectionTest {
         assertEquals(HistoryBlockKind.Unsupported, raw.messages.single().blocks.last().kind)
         assertTrue(raw.messages.single().blocks.last().text.contains("future"))
         val terminal =
-            row(seq = 17, type = "run.completed", payload = """{"content":"Final answer"}""")
+            historyRow(seq = 17, type = "run.completed", payload = """{"content":"Final answer"}""")
         val budget =
-            row(
+            historyRow(
                 "budget",
                 7,
                 type = "input.budget",
@@ -1881,7 +1876,8 @@ internal class ConversationHistoryProjectionTest {
             )
         val content = project(budget, terminal)
         assertEquals(listOf("Final answer"), content.messages.flatMap { it.blocks }.map { it.text })
-        val usage = row(type = "usage.recorded", payload = """{"usage":{"futureMetric":5}}""")
+        val usage =
+            historyRow(type = "usage.recorded", payload = """{"usage":{"futureMetric":5}}""")
         val usageOnly = project(usage)
         assertTrue(usageOnly.messages.isEmpty())
         assertEquals(setOf(usage.id), usageOnly.persistedIds)

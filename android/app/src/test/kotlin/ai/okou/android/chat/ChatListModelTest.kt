@@ -104,8 +104,7 @@ private val EmptyChatSnapshot =
         """{"chatThreads":[],"latestEventId":null,"latestSeqId":null}""",
     )
 
-private fun unreadOnly(thread: String = CHAT_PERSONAL, at: String = CHAT_DATE) =
-    Indicators(emptyMap(), mapOf(thread to at))
+private fun unreadOnly() = Indicators(emptyMap(), mapOf(CHAT_PERSONAL to CHAT_DATE))
 
 private fun activeIndicators(thread: String = CHAT_PERSONAL) =
     Indicators(mapOf(thread to IndicatorValue.ACTIVE), emptyMap())
@@ -321,8 +320,7 @@ private val ChatListModel.singleProject
 
 private fun ChatListModel.isUnread(threadId: String = CHAT_PERSONAL) = state.isUnread(threadId)
 
-private suspend fun ChatListModel.restoreAnchor(threadId: String = CHAT_PERSONAL) =
-    history.restoreReadingAnchor(threadId)
+private suspend fun ChatListModel.restoreAnchor() = history.restoreReadingAnchor(CHAT_PERSONAL)
 
 private fun ChatListModel.assertPhases(
     list: Phase? = null,
@@ -372,10 +370,8 @@ private fun ChatListUiState.assertRowIdle(
     if (checkReadIntents) assertTrue(readIntents.isEmpty())
 }
 
-private fun ChatListUiState.assertProjectRenameRejected(
-    eventId: String,
-    projectId: String = CHAT_PROJECT,
-) = assertEquals(ProjectRenameRejection(projectId, eventId), projectRenameRejection)
+private fun ChatListUiState.assertProjectRenameRejected(eventId: String) =
+    assertEquals(ProjectRenameRejection(CHAT_PROJECT, eventId), projectRenameRejection)
 
 private suspend fun ChatCacheStore.Lease.savedChatTitle() =
     replayChats(checkNotNull(load()).checkpoint).single().title

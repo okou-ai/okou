@@ -354,7 +354,7 @@ class RemoteDeviceBatchOverlayTest {
         }
     }
 
-    private fun emitChange(changes: MutableSharedFlow<Unit>, update: () -> Unit = {}) {
+    private fun emitChange(changes: MutableSharedFlow<Unit>, update: () -> Unit) {
         compose.runOnIdle {
             update()
             check(changes.tryEmit(Unit))

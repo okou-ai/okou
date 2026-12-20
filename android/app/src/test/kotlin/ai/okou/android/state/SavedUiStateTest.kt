@@ -991,7 +991,7 @@ class HubArtifactNavigationTest {
 private fun <T> ComposeContentTestRule.restoreState(
     initial: T,
     actionLabel: String,
-    beforeRestore: () -> Unit = {},
+    beforeRestore: () -> Unit,
     rememberState: @Composable () -> Pair<T, () -> Unit>,
 ): T {
     val restoration = StateRestorationTester(this)

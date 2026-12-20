@@ -133,8 +133,7 @@ class MainActivityAppEntryTest {
 
     private fun tag(name: String) = compose.onNodeWithTag(name)
 
-    private fun text(value: String, substring: Boolean = false) =
-        compose.onNodeWithText(value, substring = substring)
+    private fun text(value: String) = compose.onNodeWithText(value)
 
     private fun clickBack() = compose.onNodeWithContentDescription("Back").performClick()
 
