@@ -23,7 +23,8 @@ const questionsSchema = array(
   .min(1)
   .max(MCP_ELICITATION_MAX_FIELDS);
 
-// Preserve the complete text rendering if any question cannot fit the card.
+// Preserve the complete text rendering if no question offers structured choices
+// or any question cannot fit the card.
 export function codexQuestionFormUrl(
   threadId: string,
   runId: string,
@@ -31,7 +32,12 @@ export function codexQuestionFormUrl(
   questions: readonly unknown[],
 ): string | undefined {
   const parsed = questionsSchema.safeParse(questions);
-  if (!parsed.success) {
+  if (
+    !parsed.success ||
+    !parsed.data.some((question) => {
+      return Array.isArray(question.options);
+    })
+  ) {
     return undefined;
   }
   const properties = Object.fromEntries(

@@ -700,6 +700,11 @@ describe("run-lifecycle-chat-events.bdd", () => {
             execution.appendSystemPrompt?.includes("okou chat form --help"),
           ).toBe(enabled);
           expect(
+            execution.appendSystemPrompt?.includes(
+              "open-ended free-text questions in plain text",
+            ),
+          ).toBe(enabled);
+          expect(
             execution.appendSystemPrompt?.includes("okou chat options --help"),
           ).toBe(enabled);
           const headers = { authorization: `Bearer ${execution.sandboxToken}` };
@@ -727,6 +732,15 @@ describe("run-lifecycle-chat-events.bdd", () => {
             item,
             { ...item, id: "note", text: "Progress", questions: null },
             { ...item, id: "regular", text: "Regular message", delivery: null },
+            {
+              ...item,
+              id: "free-text-only",
+              text: "Which port did you plug in?",
+              questions: [
+                { title: "Which port did you plug in?", options: null },
+                { title: "Does it light up?" },
+              ],
+            },
             {
               ...item,
               id: "invalid",
@@ -776,6 +790,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
           ).toStrictEqual([
             "Progress",
             "Regular message",
+            "Which port did you plug in?",
             "Original question",
             "Long question",
           ]);
