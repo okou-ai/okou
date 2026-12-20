@@ -88,9 +88,7 @@ class WorkflowRecapCardTest {
             OkouTheme {
                 Column {
                     Box(Modifier.spaceAfterFinalFrame()) { ConversationMessageRow(row.value) }
-                    ConversationReplyActions(
-                        ResolvedTurnActions(copyReply = listOf(row.value.message)),
-                    )
+                    ConversationReplyActions(ResolvedTurnActions(copyReply = row.value.results))
                 }
             }
         }

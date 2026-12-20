@@ -128,7 +128,8 @@ internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()
 internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, String> {
     val first = mutableMapOf<String, Long>()
     val names = mutableMapOf<String, String>()
-    for ((message) in this) {
+    for (row in this) {
+        val message = row.message
         val seq = message.sourceSeqId ?: continue
         for (block in message.blocks) {
             val id = block.sharedFileId ?: continue
@@ -203,12 +204,10 @@ internal fun conversationShareRows(
             if (target != null && row.message.id != replyId && row.message.id != target.promptId)
                 continue
             if (row.summary?.phase == ReplyPhase.Replying) continue
-            val cards = row.earlier.filter { it.isWorkflowRecap }
-            for (card in cards) {
-                if (card.eligibleForConversationShare(history)) add(ConversationMessage(card))
+            for (result in row.results) {
+                if (result.eligibleForConversationShare(history))
+                    add(if (row.results.size == 1) row else ConversationMessage(result))
             }
-            if (row.message.eligibleForConversationShare(history))
-                add(if (cards.isEmpty()) row else ConversationMessage(row.message))
         }
     }
     if (replyId != null && eligible.none { it.message.id == replyId }) return emptyList()

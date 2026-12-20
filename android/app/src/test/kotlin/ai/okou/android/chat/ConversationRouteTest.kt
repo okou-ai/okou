@@ -243,7 +243,7 @@ class ConversationRouteTest {
                     ConversationReplyActions(
                         actions =
                             ResolvedTurnActions(
-                                copyReply = listOfNotNull(message.turnActions?.reply?.message),
+                                copyReply = message.turnActions?.reply?.results.orEmpty(),
                             ),
                     )
                 }

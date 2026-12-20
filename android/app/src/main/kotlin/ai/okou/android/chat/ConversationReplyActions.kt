@@ -160,7 +160,7 @@ internal fun resolveTurnActions(
     val usageResult = usageRunId?.let { usageResults[it] }
     return ResolvedTurnActions(
         debugRunId = debugRunId,
-        copyReply = if (reply == null) emptyList() else reply.recaps + reply.message,
+        copyReply = reply?.results.orEmpty(),
         shareReplyId = shareReplyId,
         forkMessage = forkMessage,
         usageRunId = usageRunId,

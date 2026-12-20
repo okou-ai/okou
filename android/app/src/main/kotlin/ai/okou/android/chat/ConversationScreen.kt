@@ -425,10 +425,8 @@ internal fun ConversationRoute(
                         !readingTarget.isRun -> readingTarget.id
                         else ->
                             content
-                                .asSequence()
-                                .flatMap { (it.earlier + it.message).asSequence() }
-                                .firstOrNull { it.runId == readingTarget.id }
-                                ?.id
+                                .firstOrNull { it.message.runId == readingTarget.id }
+                                ?.firstMessageId
                     }
                 }
             key(model, threadId) {
@@ -1841,10 +1839,7 @@ private fun LazyListState.restoreSharePosition(
     val anchorKeys = buildSet {
         add(position.key)
         val anchor = source?.firstOrNull { it.key == position.key }
-        if (anchor is ConversationMessage) {
-            add(anchor.message.id)
-            anchor.earlier.mapTo(this) { it.id }
-        }
+        if (anchor is ConversationMessage) anchor.results.mapTo(this) { it.id }
     }
     val index = rows.indexOfFirst { it.key in anchorKeys }
     if (index >= 0) {

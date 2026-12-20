@@ -159,6 +159,8 @@ class HistoryWorkflowRecapTest {
         val turns = conversationTurns(history.messages, emptySet()).messages
         assertEquals(listOf("save-1", "steer", "save-9"), turns.map { it.message.id })
         assertEquals("save-4", turns.last().key)
+        assertEquals(listOf("save-8"), turns.last().work.map { it.id })
+        assertEquals(visible.drop(2), turns.last().results.map { it.id })
         for (id in visible) assertTrue(turns.any { it.includes(id) })
         assertEquals("save-9", turns.last().turnActions?.reply?.message?.id)
         val picker = conversationShareRows(history)

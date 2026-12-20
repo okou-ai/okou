@@ -184,7 +184,7 @@ internal fun ChatArtifactActions.withReplyCardFocus(
 ): ChatArtifactActions {
     val focus = restoreKey ?: return this
     val reply = imageFocusReply(focus) ?: return this
-    if ("/card/" !in focus || entry.earlier.none { it.id == reply }) return this
+    if ("/card/" !in focus || entry.work.none { it.id == reply }) return this
     // A newer reply moved the card out of the body. Keep its artifact identity.
     return copy(restoreKey = turnCardFocusKey(entry.key, focus.substringAfterLast('/')))
 }

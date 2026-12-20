@@ -101,27 +101,28 @@ internal sealed interface ConversationTimelineRow {
 }
 
 internal data class ConversationMessage(
-    val message: HistoryMessage,
-    val earlier: List<HistoryMessage> = emptyList(),
+    val results: List<HistoryMessage>,
+    val work: List<HistoryMessage> = emptyList(),
+    val firstMessageId: String = results.first().id,
     val preview: ComposerMessagePreview? = null,
     val summary: ReplySummary? = null,
     val feedbackHeaderPhase: ReplyPhase? = null,
     val failureEventIds: List<String> = emptyList(),
     override val turnActions: ConversationTurnActions? = null,
 ) : ConversationTimelineRow {
+    constructor(message: HistoryMessage) : this(listOf(message))
+
+    val message = results.last()
+
     override val key: String
-        get() =
-            failureEventIds.firstOrNull()
-                ?: earlier.firstOrNull()?.id
-                ?: message.inputOriginId
-                ?: message.id
+        get() = failureEventIds.firstOrNull() ?: message.inputOriginId ?: firstMessageId
 
     fun includes(id: String?) =
         id != null &&
-            (message.id == id ||
-                message.inputOriginId == id ||
+            (message.inputOriginId == id ||
                 id in failureEventIds ||
-                earlier.any { it.id == id })
+                results.any { it.id == id } ||
+                work.any { it.id == id })
 }
 
 @Composable
@@ -176,8 +177,7 @@ internal fun ConversationMessageRow(
                     phase = entry.summary?.phase,
                 )
                 if (entry.summary != null) {
-                    val (recaps, work) =
-                        remember(entry.earlier) { entry.earlier.partition { it.isWorkflowRecap } }
+                    val work = entry.work
                     var expanded by rememberEarlierRepliesExpanded()
                     if (findHighlight?.reveal != null) {
                         val targetId = findHighlight.messageId
@@ -230,37 +230,35 @@ internal fun ConversationMessageRow(
                     } else {
                         Spacer(Modifier.height(8.dp))
                     }
-                    for (recap in recaps) {
-                        key(recap.id) {
-                            MessageBody(
-                                recap,
-                                modifier = Modifier.testTag("message_${recap.id}"),
-                                findHighlight = findHighlight?.takeIf { it.messageId == recap.id },
-                                links = links,
-                                onQuoteSelection = onQuoteSelection,
-                                onForkSelection = onForkSelection,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                        }
+                }
+                val entrance =
+                    belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody)
+                for (result in entry.results) {
+                    val last = result === message
+                    // Keep the final body's pending media interaction when another output arrives.
+                    key(if (last) null else result.id) {
+                        MessageBody(
+                            result,
+                            artifactActions = if (last) replyActions else null,
+                            artifactTurnKey = entry.key,
+                            earlier = if (last) entry.work else emptyList(),
+                            findHighlight = findHighlight?.takeIf { it.messageId == result.id },
+                            links = links,
+                            code = codeActions,
+                            actionContext = actionContext,
+                            onQuoteSelection = onQuoteSelection,
+                            onForkSelection = onForkSelection,
+                            modifier =
+                                if (last)
+                                    Modifier.conversationEntrance(
+                                        entrance,
+                                        lift = belowHeader != null,
+                                    )
+                                else Modifier.testTag("message_${result.id}"),
+                        )
+                        if (!last) Spacer(Modifier.height(12.dp))
                     }
                 }
-                MessageBody(
-                    message,
-                    artifactActions = replyActions,
-                    artifactTurnKey = entry.key,
-                    earlier = entry.earlier,
-                    findHighlight = findHighlight?.takeIf { it.messageId == message.id },
-                    links = links,
-                    code = codeActions,
-                    actionContext = actionContext,
-                    onQuoteSelection = onQuoteSelection,
-                    onForkSelection = onForkSelection,
-                    modifier =
-                        Modifier.conversationEntrance(
-                            belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody),
-                            lift = belowHeader != null,
-                        ),
-                )
             }
         else ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
