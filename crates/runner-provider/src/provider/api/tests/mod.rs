@@ -28,7 +28,6 @@ const TEST_HEARTBEAT_GENERATION: u64 = 7;
 
 mod execution_inputs;
 mod supplied;
-mod template_guidance;
 
 fn api_client_for_url(api_url: String) -> ApiClient {
     ApiClient::new(

@@ -59,18 +59,6 @@ pub(crate) fn extract_tar_gz(
     target: &Path,
     concurrency: usize,
 ) -> Result<(), DownloadError> {
-    extract_tar_gz_checked(source, target, concurrency, u64::MAX, |_, _, _, _| Ok(()))
-}
-
-/// Reuse Storage extraction with an additional package contract before each write.
-/// Validation runs before each write; extraction retains the non-atomic semantics above.
-pub(crate) fn extract_tar_gz_checked(
-    source: ArchiveSource<'_>,
-    target: &Path,
-    concurrency: usize,
-    max_unpacked_bytes: u64,
-    validate_entry: impl FnMut(&Path, tar::EntryType, u64, &tar::Header) -> Result<(), DownloadError>,
-) -> Result<(), DownloadError> {
     let (reader, http_body_read_failure) = source.into_parts();
     // A gzip member boundary can fall anywhere in the same tar stream.
     match reader {
@@ -82,16 +70,12 @@ pub(crate) fn extract_tar_gz_checked(
             http_body_read_failure,
             target,
             concurrency,
-            max_unpacked_bytes,
-            validate_entry,
         ),
         ArchiveReader::Stream(reader) => extract_tar(
             flate2::read::MultiGzDecoder::new(reader),
             http_body_read_failure,
             target,
             concurrency,
-            max_unpacked_bytes,
-            validate_entry,
         ),
     }
 }
@@ -101,21 +85,13 @@ fn extract_tar(
     http_body_read_failure: crate::source::HttpBodyReadFailure,
     target: &Path,
     concurrency: usize,
-    max_unpacked_bytes: u64,
-    mut validate_entry: impl FnMut(
-        &Path,
-        tar::EntryType,
-        u64,
-        &tar::Header,
-    ) -> Result<(), DownloadError>,
 ) -> Result<(), DownloadError> {
     debug_assert!(concurrency > 0);
     let mut skipped_entries = SkippedEntries { target, skipped: 0 };
     #[cfg(target_os = "linux")]
     let mut rooted = rooted::RootedWriter::new(target, concurrency);
-    let decoder = decoded.take(max_unpacked_bytes.saturating_add(1));
     let budget = MetadataBudget::default();
-    let mut archive = tar::Archive::new(MetadataReader::new(decoder, &budget));
+    let mut archive = tar::Archive::new(MetadataReader::new(decoded, &budget));
 
     // Extract entries one by one, validating paths to prevent symlink path traversal.
     let mut entries = archive
@@ -143,7 +119,6 @@ fn extract_tar(
         let entry_path = entry
             .path()
             .map_err(|e| archive_error("Failed to read entry path", e))?;
-        validate_entry(&entry_path, entry_type, entry.size(), entry.header())?;
 
         #[cfg(target_os = "linux")]
         {
@@ -257,9 +232,6 @@ fn extract_tar(
     let mut decoder = archive.into_inner();
     io::copy(&mut decoder, &mut io::sink())
         .map_err(|e| archive_error("Failed to finish gzip archive", e))?;
-    if decoder.into_inner().limit() == 0 {
-        return Err(DownloadError::new("Archive exceeds expanded size limit"));
-    }
 
     Ok(())
 }
@@ -348,7 +320,7 @@ fn diagnostic_text(value: impl fmt::Display, input_truncated: bool) -> String {
     rendered.0
 }
 
-pub(crate) fn archive_error(message: impl fmt::Display, error: io::Error) -> DownloadError {
+fn archive_error(message: impl fmt::Display, error: io::Error) -> DownloadError {
     DownloadError::new(format!("{message}: {}", diagnostic_text(&error, false)))
 }
 

@@ -2551,13 +2551,13 @@ queue_rejection "Rollback target predates anchor-free template diagnostics reade
 # Empty floor file coverage for git-show floor loaders.
 queue_rejection "Missing or invalid template guidance bundle reader rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_TEMPLATE_GUIDANCE_BUNDLE_READER_COMMIT=
-queue_rejection "Rollback target predates anchor-free template startup readers" '^(curl|ssh) ' '' '' \
+queue_rejection "Rollback target predates on-demand template resolution" '^(curl|ssh) ' '' '' \
   MOCK_TEMPLATE_GUIDANCE_BUNDLE_API_VALID=0
 queue_rejection "Rollback API target predates startup inputs" '' '' '' \
   MOCK_STARTUP_INPUTS_API_VALID=0
 queue_rejection "predates startup inputs" '' '' '' \
   MOCK_STARTUP_INPUTS_RUNNER_VALID=0
-queue_rejection "predates anchor-free template startup readers" '^ssh |releases/tags/' '' '' \
+queue_rejection "predates on-demand template resolution" '^ssh |releases/tags/' '' '' \
   MOCK_TEMPLATE_GUIDANCE_BUNDLE_RUNNER_VALID=0
 
 # A main policy update is authoritative even when the selected artifact is old.
