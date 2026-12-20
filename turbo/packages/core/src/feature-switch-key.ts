@@ -46,7 +46,6 @@ export enum FeatureSwitchKey {
   PresentationTemplatePage = "presentationTemplatePage",
   AccountSettingsDialog = "accountSettingsDialog",
   AuditPermissions = "auditPermissions",
-  ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
   ChatForms = "chatForms",
