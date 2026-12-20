@@ -7,6 +7,7 @@ import ai.okou.android.settings.ProactiveSetting as Setting
 import ai.okou.android.settings.SettingsNotice as Notice
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -392,6 +393,7 @@ class ProactiveSettingsModelTest {
                     authorized = { true },
                     onSessionFailure = {},
                     notice = { notices.value += it },
+                    clock = TimeSource.Monotonic,
                 )
             m.show()
             for (setting in Setting.entries) {
@@ -441,5 +443,6 @@ class ProactiveSettingsModelTest {
             authorized,
             {},
             notice,
+            clock = TimeSource.Monotonic,
         )
 }

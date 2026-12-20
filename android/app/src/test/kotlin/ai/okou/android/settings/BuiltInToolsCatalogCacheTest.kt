@@ -15,6 +15,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
@@ -291,6 +292,7 @@ class BuiltInToolsCatalogCacheTest {
                     onSessionFailure = {},
                     notice = {},
                     nowMillis = { fixed },
+                    clock = TimeSource.Monotonic,
                 )
             m.show()
             val _ = m.morningBrief.state.first { it.confirmed != null }
@@ -654,6 +656,7 @@ class BuiltInToolsCatalogCacheTest {
             defaultModelStore(fileName),
             { auth.ok },
             { testScheduler.currentTime },
+            clock = TimeSource.Monotonic,
         ) {
             if (it is ApiFailure.Unauthenticated || it is ApiFailure.Http && it.status == 401)
                 auth.revoke()

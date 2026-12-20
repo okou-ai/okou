@@ -4,7 +4,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
-import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.SettingsApiFixture.Companion as Acct
 import ai.okou.android.api.ApiFailure
@@ -73,7 +72,7 @@ internal abstract class WorkspaceSettingsModelTestFixture {
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
         realtimeInvalidations: Flow<WorkspaceSettingsRealtimeInvalidation> = emptyFlow(),
-        monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
+        monotonicMillis: () -> Long = { testScheduler.currentTime },
         nowMillis: () -> Long = System::currentTimeMillis,
     ): WorkspaceSettingsModel =
         ViewModelProvider(

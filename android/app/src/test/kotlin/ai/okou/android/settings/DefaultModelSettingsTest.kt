@@ -17,6 +17,7 @@ import androidx.datastore.preferences.core.*
 import java.net.NoRouteToHostException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -147,6 +148,7 @@ class DefaultModelSettingsTest {
             store,
             { true },
             { currentTime },
+            clock = TimeSource.Monotonic,
             onFailure = onFailure,
         )
 

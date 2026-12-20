@@ -3,7 +3,9 @@ package ai.okou.android.settings
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import java.nio.file.Files
+import kotlin.time.TimeSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.SetSerializer
@@ -36,10 +38,17 @@ class BuiltInToolsAccessDeniedTest {
                     cache,
                     authorized = { true },
                     onSessionFailure = {},
+                    catalogClock = TimeSource.Monotonic,
                     notice = {},
                 )
 
             settings.show()
+            val _ =
+                settings.state.first {
+                    it.disabled != null &&
+                        it.confirmedImage != null &&
+                        it.paidImageModelsAvailable != null
+                }
             runCurrent()
             assertEquals(setOf(webSearchTool), settings.state.value.disabled)
             assertEquals(initialImage, settings.state.value.confirmedImage)
@@ -56,9 +65,9 @@ class BuiltInToolsAccessDeniedTest {
             service.disabledOverride = { throw ApiFailure.Http(403, null, null, null) }
             service.imageOverride = { throw ApiFailure.Http(403, null, null, null) }
             settings.refresh()
+            val evicted = settings.state.first { it.preferencesUnavailable && it.imageUnavailable }
             runCurrent()
 
-            val evicted = settings.state.value
             assertNull(evicted.disabled)
             assertTrue(evicted.preferencesUnavailable)
             assertNull(evicted.confirmedImage)
@@ -81,6 +90,7 @@ class BuiltInToolsAccessDeniedTest {
                 cache = null,
                 authorized = { true },
                 onSessionFailure = {},
+                catalogClock = TimeSource.Monotonic,
                 notice = {},
             )
 
@@ -119,10 +129,17 @@ class BuiltInToolsAccessDeniedTest {
                     cache,
                     authorized = { true },
                     onSessionFailure = {},
+                    catalogClock = TimeSource.Monotonic,
                     notice = { notices += it },
                 )
 
             settings.show()
+            val _ =
+                settings.state.first {
+                    it.disabled != null &&
+                        it.confirmedImage != null &&
+                        it.paidImageModelsAvailable != null
+                }
             runCurrent()
             assertEquals(true, settings.state.value.enabled(imageGenerationTool))
 
@@ -130,6 +147,7 @@ class BuiltInToolsAccessDeniedTest {
             service.selectImageOverride = { _ -> throw ApiFailure.Http(403, null, null, null) }
 
             settings.chooseImage(otherImage)
+            val _ = settings.state.first { it.imageUnavailable && it.pendingImage == null }
             runCurrent()
             assertNull(settings.state.value.confirmedImage)
             assertNull(settings.state.value.pendingImage)
@@ -138,6 +156,7 @@ class BuiltInToolsAccessDeniedTest {
             assertEquals(listOf(SettingsNotice.ImageModelSaveFailed), notices)
 
             settings.toggle(webSearchTool, true)
+            val _ = settings.state.first { it.preferencesUnavailable && it.savingTools.isEmpty() }
             runCurrent()
             assertNull(settings.state.value.disabled)
             assertTrue(settings.state.value.savingTools.isEmpty())
