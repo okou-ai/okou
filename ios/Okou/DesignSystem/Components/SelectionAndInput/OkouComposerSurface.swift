@@ -5,7 +5,6 @@ struct OkouComposerSurface<
   Content: View, InlineAction: View, Leading: View, Trailing: View, BottomBar: View
 >: View {
   let isExpanded: Bool
-  let compactLeadingCount: Int
   let compactTrailingCount: Int
   let showsBottomBar: Bool
   let bottomBar: BottomBar
@@ -16,7 +15,6 @@ struct OkouComposerSurface<
 
   init(
     isExpanded: Bool = false,
-    compactLeadingCount: Int = 1,
     compactTrailingCount: Int = 1,
     showsBottomBar: Bool = false,
     @ViewBuilder content: () -> Content,
@@ -26,7 +24,6 @@ struct OkouComposerSurface<
     @ViewBuilder bottomBar: () -> BottomBar = { EmptyView() }
   ) {
     self.isExpanded = isExpanded
-    self.compactLeadingCount = compactLeadingCount
     self.compactTrailingCount = compactTrailingCount
     self.showsBottomBar = showsBottomBar
     self.bottomBar = bottomBar()
@@ -57,9 +54,7 @@ struct OkouComposerSurface<
       content.padding(.vertical, isExpanded ? 0 : OkouSpace.six)
       inlineAction
     }
-    .padding(
-      .leading, isExpanded ? textInset : CGFloat(compactLeadingCount) * actionSize + OkouSpace.sm
-    )
+    .padding(.leading, isExpanded ? textInset : actionSize + OkouSpace.sm)
     .padding(.trailing, isExpanded ? textInset : compactTrailingInset)
     .padding(.top, isExpanded ? 17 : 0)
     .padding(.bottom, isExpanded ? 62 : 0)
@@ -81,9 +76,7 @@ struct OkouComposerSurface<
       } else {
         trailing
           .geometryGroup()
-          .padding(
-            .leading, isExpanded ? CGFloat(compactLeadingCount) * actionSize + OkouSpace.xs : 0
-          )
+          .padding(.leading, isExpanded ? actionSize + OkouSpace.xs : 0)
           .padding([.trailing, .bottom], toolbarInset)
       }
     }

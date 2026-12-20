@@ -25,7 +25,7 @@ struct RemoteDevicesView: View {
   }
 }
 
-struct RemoteDeviceRows: View {
+private struct RemoteDeviceRows: View {
   let resources: RemoteDeviceResources
   let webURL: URL
   @LoadableValue private var directory: Loadable<[ChatRemoteDevice]>

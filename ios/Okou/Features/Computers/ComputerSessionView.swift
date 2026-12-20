@@ -5,7 +5,6 @@ import UIKit
 struct ComputerSessionView: View {
   let resources: RemoteDeviceResources
   let selection: ComputerSelection
-  let inChat: Bool
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @State private var mode: ChatComputer.Mode
@@ -20,10 +19,9 @@ struct ComputerSessionView: View {
   @State private var suspended = false
   @State private var orientationFailed = false
 
-  init(resources: RemoteDeviceResources, selection: ComputerSelection, inChat: Bool = false) {
+  init(resources: RemoteDeviceResources, selection: ComputerSelection) {
     self.resources = resources
     self.selection = selection
-    self.inChat = inChat
     _mode = State(initialValue: selection.mode)
   }
 
@@ -107,13 +105,10 @@ struct ComputerSessionView: View {
       Button {
         dismiss()
       } label: {
-        HStack(spacing: OkouSpace.xs) {
-          OkouIcon("chevron-left", size: OkouIconSize.standard)
-          if inChat { Text(computerText("Chat")) }
-        }
-        .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
+        OkouIcon("chevron-left", size: OkouIconSize.standard)
+          .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
       }
-      .accessibilityLabel(inChat ? computerText("Back to chat") : computerText("Close"))
+      .accessibilityLabel(computerText("Close"))
       VStack(alignment: .leading, spacing: OkouSpace.two) {
         Text(verbatim: computer.device.displayName)
           .lineLimit(1).font(.okou(.headline))

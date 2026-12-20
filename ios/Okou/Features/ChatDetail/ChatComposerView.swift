@@ -45,18 +45,7 @@ private struct ChatComposerContent: View {
   /// The connector choices' writes, which gate sending, kept in the session Store.
   @ResolvedValue private var resolvedConnectors: ComposerConnectorStore.Status?
 
-  @ResolvedValue private var computersEnabled: Bool?
-  @State private var showsComputers = false
-
-  private var computerResources: RemoteDeviceResources? {
-    guard computersEnabled == true, !writesDirection else { return nil }
-    return (connectorSelection ?? modelSelection?.connectors)?.remoteDevices
-  }
-
   init(configuration: ChatComposerView) {
-    let connectors = configuration.connectorSelection ?? configuration.modelSelection?.connectors
-    _computersEnabled = ResolvedValue(
-      connectors?.remoteDevices?.computersEnabled ?? RemoteDeviceResources.unavailable)
     self.configuration = configuration
     _draftPresentation = ResolvedValue(configuration.draftState.presentation)
     _resolvedModels = ResolvedValue(
@@ -65,9 +54,6 @@ private struct ChatComposerContent: View {
       ComposerConnectorStore.status(
         of: configuration.connectorSelection ?? configuration.modelSelection?.connectors))
   }
-
-  private func openAdd() { showsAddSheet = true }
-  private func openComputers() { showsComputers = true }
 
   private var isBusy: Bool { configuration.isBusy }
   private var showsProgress: Bool { configuration.showsProgress }
@@ -172,8 +158,7 @@ private struct ChatComposerContent: View {
       || current.draft.document.hasFeedback || showsModels
   }
   private var presentsTool: Bool {
-    showsAddSheet || showsComputers || pendingAdd != nil || showsModels || showsConnectors
-      || showsPhotos
+    showsAddSheet || pendingAdd != nil || showsModels || showsConnectors || showsPhotos
       || showsFiles || showsCamera || showsScanner
   }
   private var showsStop: Bool { canStop && !hasContent }
@@ -236,12 +221,6 @@ private struct ChatComposerContent: View {
         showsAddSheet = false
       }
     }
-    .onChange(of: computerResources.map(ObjectIdentifier.init)) { _, _ in
-      showsComputers = false
-    }
-    .sheet(isPresented: $showsComputers) {
-      if let computerResources { ChatComputerPicker(resources: computerResources) }
-    }
     .sheet(isPresented: $showsModels) {
       if let modelSelection { ChatModelPickerView(selection: modelSelection) }
     }
@@ -285,7 +264,6 @@ private struct ChatComposerContent: View {
     .onChange(of: newChatActivation) { _, _ in
       pendingAdd = nil
       showsAddSheet = false
-      showsComputers = false
       showsConnectors = false
       showsModels = false
       showsCamera = false
@@ -344,6 +322,27 @@ private struct ChatComposerContent: View {
   private var canSendRecording: Bool {
     !isBusy && !needsUpgrade && current.attachments.isReady && modelsAllowSending
       && draftState.canEditVoice
+  }
+
+  private var addButton: some View {
+    let uncertain = connectorSelection != nil && connectors.uncertain
+    return Button {
+      showsAddSheet = true
+    } label: {
+      OkouToolbarIcon("plus")
+        .frame(width: actionSize, height: actionSize)
+        .contentShape(Rectangle())
+        .overlay(alignment: .topTrailing) {
+          if uncertain {
+            OkouIcon("circle-alert", size: OkouIconSize.badge)
+              .foregroundStyle(OkouStatusColor.warning)
+          }
+        }
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Add attachments and tools")
+    .accessibilityValue(uncertain ? "Confirm connector settings before sending" : "")
+    .disabled(isBusy || needsUpgrade)
   }
 
   private var trailingActions: some View {
@@ -611,7 +610,6 @@ extension ChatComposerContent {
       let hidesEditor = voiceActive && !expandsInput
       OkouComposerSurface(
         isExpanded: expandsInput,
-        compactLeadingCount: computerResources == nil ? 1 : 2,
         compactTrailingCount: draftState.voice == nil ? 1 : 2,
         showsBottomBar: voiceActive
       ) {
@@ -622,10 +620,7 @@ extension ChatComposerContent {
           .accessibilityHidden(hidesEditor)
           .accessibilityIdentifier("message-input")
       } leading: {
-        ComposerLeadingActions(
-          uncertain: connectorSelection != nil && connectors.uncertain,
-          addDisabled: isBusy || needsUpgrade, needsUpgrade: needsUpgrade,
-          showsComputerButton: computerResources != nil, add: openAdd, computers: openComputers)
+        addButton
       } trailing: {
         trailingActions
       } bottomBar: {
@@ -656,53 +651,5 @@ extension ChatComposerContent {
         ? sendTransition?.composerAnimation : nil,
       value: hasText
     )
-  }
-}
-
-private struct ComposerLeadingActions: View {
-  let uncertain: Bool
-  let addDisabled: Bool
-  let needsUpgrade: Bool
-  let showsComputerButton: Bool
-  let add: () -> Void
-  let computers: () -> Void
-  private let actionSize = OkouControl.minimumTarget
-
-  var body: some View {
-    HStack(spacing: 0) {
-      Button {
-        add()
-      } label: {
-        OkouToolbarIcon("plus")
-          .frame(width: actionSize, height: actionSize)
-          .contentShape(Rectangle())
-          .overlay(alignment: .topTrailing) {
-            if uncertain {
-              OkouIcon("circle-alert", size: OkouIconSize.badge)
-                .foregroundStyle(OkouStatusColor.warning)
-            }
-          }
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Add attachments and tools")
-      .accessibilityValue(
-        uncertain
-          ? "Confirm connector settings before sending" : ""
-      )
-      .disabled(addDisabled)
-      if showsComputerButton {
-        Button {
-          computers()
-        } label: {
-          OkouToolbarIcon("monitor")
-            .frame(width: actionSize, height: actionSize)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("Computers", tableName: "Computers"))
-        .accessibilityIdentifier("composer-computers")
-        .disabled(needsUpgrade)
-      }
-    }
   }
 }
