@@ -37,22 +37,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-private val ZipArchiveEntry.placeholder: ZipEntryPrepared
-    get() =
-        when {
-            isEncrypted -> ZipEntryPrepared.Encrypted
-            kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
-            else -> ZipEntryPrepared.Loading
-        }
-
-private val ZipEntryPrepared.extractedFile: File?
-    get() =
-        when (this) {
-            is ZipEntryPrepared.FileReady -> file
-            is ZipEntryPrepared.Inspected -> (preview as? ArtifactContent.ReadyFile)?.file
-            else -> null
-        }
-
 private suspend fun ZipEntryOverlay.prepareFile(entry: ZipArchiveEntry): ZipEntryPrepared {
     val format =
         when (entry.kind) {
@@ -155,18 +139,7 @@ internal fun ZipEntrySequenceScreen(
     val find = rememberPreviewFindController(pageKey = findPageKey, store = overlay.findStore)
 
     LaunchedEffect(overlay, settledIndex) {
-        val previous = overlay.prepared
-        if (overlay.settledEntryIndex == settledIndex && previous !is ZipEntryPrepared.Loading) {
-            return@LaunchedEffect
-        }
-        val entry = entries[settledIndex]
-        overlay.settledEntryIndex = settledIndex
-        overlay.prepared = entry.placeholder
-        previous.extractedFile?.let { file ->
-            withContext(NonCancellable + Dispatchers.IO) { file.delete() }
-        }
-        if (overlay.prepared != ZipEntryPrepared.Loading) return@LaunchedEffect
-        overlay.prepared =
+        overlay.prepareEntry(settledIndex) { entry ->
             if (entry.kind == ZipEntryKind.Document) {
                 val extracted =
                     withContext(Dispatchers.IO) {
@@ -203,6 +176,7 @@ internal fun ZipEntrySequenceScreen(
                     ZipTextExtractResult.Failed -> ZipEntryPrepared.Failed
                 }
             } else overlay.prepareFile(entry)
+        }
     }
 
     val currentPreviewOnly by rememberUpdatedState(previewOnly)
@@ -224,7 +198,7 @@ internal fun ZipEntrySequenceScreen(
     val settledPrepared =
         overlay.prepared.takeIf {
             overlay.settledEntryIndex == settledIndex && it != ZipEntryPrepared.Loading
-        } ?: settledEntry.placeholder
+        } ?: settledEntry.previewPlaceholder
     val fileExport =
         rememberPreviewFileExport(
             settledEntry.mimeType,
@@ -366,7 +340,7 @@ internal fun ZipEntrySequenceScreen(
     ) { index, zoom, viewer, pagingActions, pageModifier, animationScale ->
         val entry = entries[index]
         val active = index == settledIndex
-        val pagePrepared = if (active) settledPrepared else entry.placeholder
+        val pagePrepared = if (active) settledPrepared else entry.previewPlaceholder
         val pageSaveResult = export.saveResultFor(entry.key).takeIf { active }
         val pageSnackbar = export.snackbar.takeIf { active }
         val pageSharing = active && export.isSharing(entry.key)

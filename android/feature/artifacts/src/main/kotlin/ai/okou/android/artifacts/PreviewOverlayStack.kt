@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 private val nextZipOverlayNumber = AtomicLong(1L)
 
@@ -30,7 +33,23 @@ sealed interface ZipEntryPrepared {
     data class TextReady(val document: PreparedArtifactDocument<*>) : ZipEntryPrepared
 
     data class Inspected(val preview: ArtifactContent.FilePreview) : ZipEntryPrepared
+
+    val extractedFile: File?
+        get() =
+            when (this) {
+                is FileReady -> file
+                is Inspected -> (preview as? ArtifactContent.ReadyFile)?.file
+                else -> null
+            }
 }
+
+val ZipArchiveEntry.previewPlaceholder: ZipEntryPrepared
+    get() =
+        when {
+            isEncrypted -> ZipEntryPrepared.Encrypted
+            kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
+            else -> ZipEntryPrepared.Loading
+        }
 
 class ZipEntryOverlay(
     val depth: Int,
@@ -51,6 +70,40 @@ class ZipEntryOverlay(
         mutableIntStateOf(initialEntryIndex.coerceIn(0, index.entries.lastIndex.coerceAtLeast(0)))
     // A child can outlive the parent page's composition and still uses its extracted file.
     var prepared by mutableStateOf<ZipEntryPrepared>(ZipEntryPrepared.Loading)
+        private set
+
+    // A pager can settle during its exit animation. A cancelled read can also still be on IO.
+    private var activePreparations = 0
+    private var deleteOnRelease: ((List<File>) -> Unit)? = null
+
+    suspend fun prepareEntry(entryIndex: Int, load: suspend (ZipArchiveEntry) -> ZipEntryPrepared) {
+        if (deleteOnRelease != null) return
+        if (settledEntryIndex == entryIndex && prepared != ZipEntryPrepared.Loading) return
+        val previous = prepared.extractedFile
+        val entry = index.entries[entryIndex]
+        settledEntryIndex = entryIndex
+        prepared = entry.previewPlaceholder
+        if (previous != null) withContext(NonCancellable + Dispatchers.IO) { previous.delete() }
+        if (deleteOnRelease != null || prepared != ZipEntryPrepared.Loading) return
+
+        activePreparations++
+        try {
+            val result = load(entry)
+            if (deleteOnRelease == null) prepared = result
+        } finally {
+            activePreparations--
+            if (activePreparations == 0) deleteOnRelease?.invoke(listOf(tempDir))
+        }
+    }
+
+    /**
+     * Return idle directories for batch deletion. The last running preparation releases its own.
+     */
+    internal fun release(deleteDirs: (List<File>) -> Unit): File? {
+        sourcePin?.close()
+        deleteOnRelease = deleteDirs
+        return tempDir.takeIf { activePreparations == 0 }
+    }
 }
 
 data class PreviewReturnFocus(
@@ -170,8 +223,7 @@ class PreviewOverlayStack(
         returnFocus = settled?.let {
             PreviewReturnFocus(expected.openerArtifactId, expected.parentOverlayId, it.key)
         }
-        expected.sourcePin?.close()
-        deleteDirs(listOf(expected.tempDir))
+        releaseArchives(listOf(expected))
     }
 
     fun popSqliteTableOverlay(expected: SqliteTableOverlay) {
@@ -207,9 +259,11 @@ class PreviewOverlayStack(
         zipEntryStack = emptyList()
         returnFocus = null
         table?.sourcePin?.close()
-        if (archives.isNotEmpty()) {
-            archives.first().sourcePin?.close()
-            deleteDirs(archives.asReversed().map { it.tempDir })
-        }
+        releaseArchives(archives.asReversed())
+    }
+
+    private fun releaseArchives(archives: List<ZipEntryOverlay>) {
+        val dirs = archives.mapNotNull { it.release(deleteDirs) }
+        if (dirs.isNotEmpty()) deleteDirs(dirs)
     }
 }

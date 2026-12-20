@@ -14,12 +14,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -374,6 +377,52 @@ class ArtifactZipPreviewStoreTest {
                 store.overlays.returnFocus,
             )
         }
+    }
+
+    @Test
+    fun releasesAnInFlightExtractionAndRejectsPagerSettlementsAfterExit() = runTest {
+        val file = temporary.newFile("local.zip")
+        file.writeBytes(textZip("private.pdf" to "private bytes"))
+        val index = (ZipArchiveReader.inspect(file) as ZipInspectResult.Ready).index
+        val stack =
+            PreviewOverlayStack(
+                createDir = { temporary.newFolder("layer-$it") },
+                deleteDirs = { dirs -> dirs.forEach { it.deleteRecursively() } },
+            )
+        fun open(): ZipEntryOverlay {
+            assertTrue(
+                stack.openArchive(
+                    "local",
+                    file.name,
+                    ArtifactContent.Zip(file, index),
+                    0,
+                    previewOnly = false,
+                    initiallyExpanded = false,
+                ),
+            )
+            return stack.zipEntryStack.single()
+        }
+
+        val exiting = open()
+        val resume = CompletableDeferred<Unit>()
+        val read =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                exiting.prepareEntry(0) { entry ->
+                    resume.await()
+                    val result = ZipArchiveReader.extractEntryToFile(file, entry, exiting.tempDir)
+                    ZipEntryPrepared.FileReady((result as ZipExtractResult.Ready).file)
+                }
+            }
+        stack.popZipOverlay(exiting)
+        resume.complete(Unit)
+        read.join()
+        assertFalse(exiting.tempDir.exists())
+        assertNull(exiting.prepared.extractedFile)
+
+        val cleared = open()
+        stack.clear()
+        cleared.prepareEntry(0) { error("A departing pager started another extraction") }
+        assertFalse(cleared.tempDir.exists())
     }
 
     @Test
