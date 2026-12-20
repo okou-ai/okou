@@ -85,6 +85,10 @@ import {
   RUNNER_DISPATCH_MAX_BODY_BYTES,
   RUNNER_DISPATCH_MAX_VALIDITY_MS,
 } from "../../contracts/runner-dispatch";
+import {
+  SESSION_BACKUP_MAX_COMPRESSED_BYTES,
+  SESSION_BACKUP_MAX_EXTRACTED_BYTES,
+} from "../../contracts/runner-session-backups";
 
 const canonicalGuestHomeDirDoc = [
   "Canonical home directory path expected for the sandbox user inside runner guests.",
@@ -541,6 +545,22 @@ const expectedBindings = [
   },
   {
     rustModulePath: ["runners"],
+    rustConstName: "SESSION_BACKUP_MAX_COMPRESSED_BYTES",
+    value: rustU64(SESSION_BACKUP_MAX_COMPRESSED_BYTES),
+    rustDoc: [
+      "Maximum compressed `.tar.zst` Session backup size accepted by the API and exported/downloaded by runners.",
+    ],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "SESSION_BACKUP_MAX_EXTRACTED_BYTES",
+    value: rustU64(SESSION_BACKUP_MAX_EXTRACTED_BYTES),
+    rustDoc: [
+      "Maximum uncompressed single Session file size extracted during offline export or unpacked on cold restore.",
+    ],
+  },
+  {
+    rustModulePath: ["runners"],
     rustConstName: "SESSION_HISTORY_ENCODING_GZIP",
     value: rustString(SESSION_HISTORY_ENCODING_GZIP),
     rustDoc: sessionHistoryEncodingGzipDoc,
@@ -747,6 +767,8 @@ describe("Rust constant bindings", () => {
 
   it("renders deterministic Rust constants for the supported registry", () => {
     expect(BUILTIN_FIREWALL_CATALOG_MAX_BYTES).toBe(16 * 1024 * 1024);
+    expect(SESSION_BACKUP_MAX_COMPRESSED_BYTES).toBe(64 * 1024 * 1024);
+    expect(SESSION_BACKUP_MAX_EXTRACTED_BYTES).toBe(256 * 1024 * 1024);
 
     const firstRender = renderRustConstants(rustConstantBindings);
     const secondRender = renderRustConstants(rustConstantBindings);
@@ -833,6 +855,12 @@ describe("Rust constant bindings", () => {
     );
     expect(firstRender).toContain(
       `pub const CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE: &str = "${CONNECTOR_RUNTIME_SYNC_RUN_TERMINAL_ERROR_CODE}";`,
+    );
+    expect(firstRender).toContain(
+      `pub const SESSION_BACKUP_MAX_COMPRESSED_BYTES: u64 = ${SESSION_BACKUP_MAX_COMPRESSED_BYTES};`,
+    );
+    expect(firstRender).toContain(
+      `pub const SESSION_BACKUP_MAX_EXTRACTED_BYTES: u64 = ${SESSION_BACKUP_MAX_EXTRACTED_BYTES};`,
     );
     expect(firstRender).toContain(
       `pub const SESSION_HISTORY_ENCODING_GZIP: &str = "${SESSION_HISTORY_ENCODING_GZIP}";`,

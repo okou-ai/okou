@@ -53,7 +53,11 @@ export {
 } from "./instructions";
 export { runnersRunStartupContract } from "./runner-startup";
 export { runnerBrowserContract } from "./runner-browser";
-export { runnerSessionBackupsContract } from "./runner-session-backups";
+export {
+  runnerSessionBackupsContract,
+  SESSION_BACKUP_MAX_COMPRESSED_BYTES,
+  SESSION_BACKUP_MAX_EXTRACTED_BYTES,
+} from "./runner-session-backups";
 export {
   googleDrivePickerConfigSchema,
   googleDrivePickerContract,

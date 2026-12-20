@@ -44,11 +44,16 @@ ustar limits) containing **exactly one regular file**:
   - Antigravity: `.gemini/antigravity-cli/conversations/<uuid>.db` (SQLite WAL
     consolidated into a standalone rollback-free database)
 
-Export safety ceilings:
+Export safety ceilings (shared via `@okouai/api-contracts` `runners` constants,
+skip/reject over limit without Session content pruning):
 
-- Compressed archive limit: `5 GiB - 5 MiB` (R2 single-`PutObject` limit)
-- Extracted single Session file limit: `min(image_len, 4 GiB)` (guards against
-  hostile sparse files inside an untrusted ext4 image)
+- Compressed `.tar.zst` archive limit: `64 MiB`
+  (`SESSION_BACKUP_MAX_COMPRESSED_BYTES`, enforced by `POST /api/runners/session-backups`
+  and `pack_extracted_session_archive`)
+- Extracted / consolidated single Session file limit: `256 MiB`
+  (`SESSION_BACKUP_MAX_EXTRACTED_BYTES`; `min(image_len, 256 MiB)` during ext4
+  extraction to guard against hostile sparse files, plus a post-`SessionSource::copy_to`
+  `256 MiB` check covering Antigravity SQLite WAL consolidation and direct callers)
 
 ## 3. Lock-scoped extraction and export
 
@@ -67,10 +72,11 @@ Export safety ceilings:
      or > 65,536 block groups) before `ext4-view` validates magic, features, and
      metadata CRC32C checksums; verifies canonical ancestor directories and
      regular target without following symlinks, rejects non-empty Antigravity
-     rollback journals and files exceeding `min(image_len, 4 GiB)` before
+     rollback journals and files exceeding `min(image_len, 256 MiB)` before
      copying to host scratch, and preserves `mtime`.
-   - Validates and consolidates the Session via `SessionSource::copy_to`, then
-     streams the single file into the `.tar.zst` output while computing
+   - Validates and consolidates the Session via `SessionSource::copy_to`,
+     enforces the `256 MiB` consolidated Session limit, then streams the single
+     file into the `.tar.zst` output (capped at `64 MiB`) while computing
      `compressed_bytes` and `compressed_sha256`.
 
 ## 4. Failure outcomes

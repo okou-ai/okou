@@ -21,9 +21,11 @@ const runner = {
   heartbeatGeneration: runnerHeartbeatGenerationSchema,
 };
 
-// R2's per-request limit for a single PutObject upload (5 GiB - 5 MiB).
-// https://developers.cloudflare.com/r2/platform/limits/
-const maxObjectBytes = 5 * 1024 ** 3 - 5 * 1024 ** 2;
+// Maximum compressed `.tar.zst` Session archive size accepted for R2 upload and download.
+export const SESSION_BACKUP_MAX_COMPRESSED_BYTES = 64 * 1024 * 1024;
+// Maximum uncompressed single Session file size extracted during export or unpacked during restore.
+export const SESSION_BACKUP_MAX_EXTRACTED_BYTES = 256 * 1024 * 1024;
+
 const grant = object({
   url: url(),
   headers: record(string(), string()),
@@ -34,7 +36,7 @@ const body = discriminatedUnion("action", [
     ...runner,
     threadId: uuid(),
     sourceRunId,
-    bytes: number().int().positive().max(maxObjectBytes),
+    bytes: number().int().positive().max(SESSION_BACKUP_MAX_COMPRESSED_BYTES),
     sha256,
   }).strict(),
   object({
