@@ -65,8 +65,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Stream assistant replies directly from the Runner through Ably.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
