@@ -669,7 +669,8 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "app/src/main/kotlin/ai/okou/android/GoodIntentsAndLocale.kt",
                 "fun incoming(intent: Intent?): Boolean {\n"
                 "    val locale = LocalConfiguration.current.locales[0]\n"
-                "    return intent != null && intent.action == Intent.ACTION_VIEW && intent.action != Intent.ACTION_VIEW\n"
+                "    return intent != null && intent.action == Intent.ACTION_VIEW && "
+                "intent.action != android.content.Intent.ACTION_VIEW\n"
                 "}\n",
             )
             self.assertEqual([], MODULE.violations(root))
@@ -684,13 +685,16 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "    val b = Intent(action = ACTION_VIEW)\n"
                 "    val c = Intent().setAction(Intent.ACTION_VIEW)\n"
                 "    val d = Intent().apply { action = Intent.ACTION_VIEW }\n"
-                "    val e = CustomTabsIntent.Builder().build()\n"
+                "    val e = Intent(android.content.Intent.ACTION_VIEW, uri)\n"
+                "    val f = Intent().setAction(android.content.Intent.ACTION_VIEW)\n"
+                "    val g = Intent().apply { action = android.content.Intent.ACTION_VIEW }\n"
+                "    val h = CustomTabsIntent.Builder().build()\n"
                 "    val locale = LocalConfiguration.current.locale\n"
                 "}\n",
             )
             findings = MODULE.violations(root)
-            self.assertEqual(8, len(findings))
-            self.assertTrue(any("EXTERNAL_INTENT_ALLOWED" in item for item in findings))
+            self.assertEqual(11, len(findings))
+            self.assertTrue(any("openWebLink" in item and "EXTERNAL_INTENT_ALLOWED" in item for item in findings))
             self.assertTrue(any("LocalConfiguration.current.locales[0]" in item for item in findings))
 
 

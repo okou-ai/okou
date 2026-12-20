@@ -314,8 +314,12 @@ suspend fun SnackbarHostState.showFeedbackAction(
         duration = SnackbarDuration.Indefinite,
     )
 
-suspend fun SnackbarHostState.showFeedbackVisuals(visuals: SnackbarVisuals): SnackbarResult =
-    showSnackbar(visuals)
+suspend fun SnackbarHostState.showFeedbackVisuals(visuals: SnackbarVisuals): SnackbarResult {
+    require(visuals.duration == SnackbarDuration.Indefinite) {
+        "Workspace feedback visuals must use SnackbarDuration.Indefinite so WorkspaceFeedbackTimeout owns the deadline."
+    }
+    return showSnackbar(visuals)
+}
 
 // The workspace timeout owns the deadline once the notice is current.
 private suspend fun SnackbarHostState.showFeedbackMessage(message: String) {

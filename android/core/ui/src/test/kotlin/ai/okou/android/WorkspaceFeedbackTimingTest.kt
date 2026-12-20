@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +39,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.abs
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -340,6 +347,41 @@ class WorkspaceFeedbackTimingTest {
         val dismiss = compose.onNodeWithContentDescription("Dismiss")
         dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         verify(dismiss, restored)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun showFeedbackVisualsRequiresIndefiniteDurationAndPreservesVisualsIdentity() = runTest {
+        val snackbar = SnackbarHostState()
+        for (duration in listOf(SnackbarDuration.Short, SnackbarDuration.Long)) {
+            val invalid =
+                object : SnackbarVisuals {
+                    override val message = "Transient notice"
+                    override val actionLabel: String? = null
+                    override val withDismissAction = false
+                    override val duration = duration
+                }
+            var threw = false
+            try {
+                snackbar.showFeedbackVisuals(invalid)
+            } catch (_: IllegalArgumentException) {
+                threw = true
+            }
+            assertTrue("Expected showFeedbackVisuals to reject $duration", threw)
+        }
+
+        val indefinite =
+            object : SnackbarVisuals {
+                override val message = "Managed notice"
+                override val actionLabel: String? = null
+                override val withDismissAction = false
+                override val duration = SnackbarDuration.Indefinite
+            }
+        val shown = async { snackbar.showFeedbackVisuals(indefinite) }
+        runCurrent()
+        assertSame(indefinite, snackbar.currentSnackbarData?.visuals)
+        snackbar.currentSnackbarData?.dismiss()
+        assertEquals(SnackbarResult.Dismissed, shown.await())
     }
 
     private fun undoSnackbar(threadId: String): ChatFeedbackSnackbar =

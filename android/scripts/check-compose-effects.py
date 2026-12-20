@@ -309,14 +309,14 @@ RULES = (
     ),
     (
         re.compile(
-            r"\bIntent\s*\(\s*(?:action\s*=\s*)?(?:Intent\s*\.\s*)?ACTION_VIEW\b"
-            r"|\bsetAction\s*\(\s*(?:Intent\s*\.\s*)?ACTION_VIEW\b"
-            r"|(?<![!=])=(?!=)\s*(?:Intent\s*\.\s*)?ACTION_VIEW\b"
+            r"\bIntent\s*\(\s*(?:action\s*=\s*)?(?:(?:android\s*\.\s*content\s*\.\s*)?Intent\s*\.\s*)?ACTION_VIEW\b"
+            r"|\bsetAction\s*\(\s*(?:(?:android\s*\.\s*content\s*\.\s*)?Intent\s*\.\s*)?ACTION_VIEW\b"
+            r"|(?<![!=])=(?!=)\s*(?:(?:android\s*\.\s*content\s*\.\s*)?Intent\s*\.\s*)?ACTION_VIEW\b"
             r"|\bCustomTabsIntent\b"
             r"|\bimport\s+androidx\s*\.\s*browser\s*\.\s*customtabs\s*\.\s*\*"
         ),
         EXTERNAL_INTENT_ALLOWED,
-        "use WebLinks / openExternalUrl instead of raw ACTION_VIEW or CustomTabsIntent, or audit external handoff in EXTERNAL_INTENT_ALLOWED",
+        "use WebLinks (openWebLink / openInSystemBrowser / openMailLink) instead of raw ACTION_VIEW or CustomTabsIntent, or audit external handoff in EXTERNAL_INTENT_ALLOWED",
     ),
     (
         re.compile(r"\bLocalConfiguration\s*\.\s*current\s*\.\s*locale\b"),
