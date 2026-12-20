@@ -135,8 +135,11 @@ class DefaultModelSettings(
     private val mutable = MutableStateFlow(DefaultModelState())
     val state = mutable.asStateFlow()
 
+    private data class ModelsRead(val revision: Long, val preference: DefaultModelPreference)
+
     // Reads and invalidations get a sequence number on arrival, saves on confirmation.
     private var sequence = 0L
+    private var latestRead: ModelsRead? = null
     private var confirmedRevision = 0L
     private var requestedRefresh: Long? = null
     private var storeLoaded = false
@@ -458,23 +461,27 @@ class DefaultModelSettings(
         if (refresh != null && request < refresh) return
         if (catalog) requestedRefresh = null
 
-        // A picker can load choices before the first sync. Later reads update the
-        // confirmed baseline beneath any pending edit, unless a newer result won.
+        // Both reads have the same payload. A picker may show choices before the
+        // first sync, which then confirms the newest response, even if it came
+        // from the picker. A save confirms only the preference, never the choices.
+        val read =
+            latestRead?.takeIf { it.revision > request } ?: ModelsRead(request, response.preference)
         val existing = current.record
         val sync = !catalog || refresh != null
-        val newer = request > confirmedRevision
         val cold = !sync && existing != null && existing.lastRefreshMillis == null
         val preference =
-            if (newer && !cold) {
-                confirmedRevision = request
-                response.preference
+            if (read.revision > confirmedRevision && !cold) {
+                confirmedRevision = read.revision
+                read.preference
             } else existing?.confirmed ?: return
+        latestRead = read
 
         // Only a scheduled or explicitly requested sync advances the timer. A slow
         // sync still completed its interval even if a save supplied the newer value.
         val lastRefresh = if (sync) nowMillis() else existing?.lastRefreshMillis
+        val needsOptions = catalog || current.options != null || catalogRead?.isActive == true
         val next =
-            if (catalog || newer && current.options != null)
+            if (read.revision == request && needsOptions)
                 current.copy(
                     options = modelOptions(response),
                     catalogUnavailable = false,
@@ -593,6 +600,7 @@ class DefaultModelSettings(
     ) {
         if (evictRecord) {
             deniedSinceLoad = true
+            latestRead = null
             confirmedRevision = ++sequence
             requestedRefresh = null
         }

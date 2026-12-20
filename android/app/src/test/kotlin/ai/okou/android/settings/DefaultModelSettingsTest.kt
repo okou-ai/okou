@@ -756,6 +756,51 @@ class DefaultModelSettingsTest {
         }
 
     @Test
+    fun latePickerReadCannotRestoreModelsRemovedByTheScheduledSync() =
+        checkOverlappingModelReads(pickerFirst = true)
+
+    @Test
+    fun firstSyncConfirmsTheNewerCatalogWithoutExposingTheDefaultEarly() =
+        checkOverlappingModelReads(pickerFirst = false)
+
+    private fun checkOverlappingModelReads(pickerFirst: Boolean) =
+        withDefaultModel { api, fixture ->
+            val connected = api.service.userModels()
+            fixture.onlyAuto = true
+            fixture.selectAutoElsewhere()
+            val disconnected = api.service.userModels()
+            val started = gate()
+            val release = gate()
+            val service =
+                api.service.onModels {
+                    if (started.complete(Unit)) {
+                        release.await()
+                        connected
+                    } else disconnected
+                }
+            val store = temporary.modelStore(backgroundScope)
+            if (pickerFirst) {
+                store.save(api.identity, DefaultModelRecord(connected.preference, currentTime))
+            }
+            val m = model(api, store, service = service)
+            m.showSettings(null)
+            m.foreground(true)
+            val _ = m.await { it.record != null }
+            if (pickerFirst) m.showComposerOptions(true)
+            started.await()
+            if (pickerFirst) advance(600_000) else m.showComposerOptions(true)
+            val loaded = m.await { it.options != null }
+            assertTrue(checkNotNull(loaded.options).choices.isEmpty())
+            assertEquals(if (pickerFirst) "auto" else null, loaded.selectedModel)
+
+            release.complete(Unit)
+            runCurrent()
+            assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
+            assertEquals("auto", m.ui.selectedModel)
+            assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
+        }
+
+    @Test
     fun anOlderCatalogCannotOverwriteANewerConfirmedSave() = withDefaultModel { api, fixture ->
         val started = gate()
         val release = gate()

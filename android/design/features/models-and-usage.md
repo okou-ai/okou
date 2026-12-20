@@ -261,7 +261,8 @@ to Settings Overview.
   `320dp` with large text and both themes.
 - Disconnect the last account elsewhere while Model accounts is open. Return
   to Settings and verify the new default, including after a failed save.
-  Check that a late refresh cannot overwrite a newer confirmed edit.
+  Check that a late refresh cannot overwrite a newer confirmed edit or
+  restore an unavailable model when the picker and periodic refresh overlap.
 - Verify Model usage chart scrubbing/keyboard selection, `By model` highlight
   toggle, and empty billing-period/zero-usage states.
 - Verify Credit balance and Credit usage are sibling entries on Settings
