@@ -440,7 +440,7 @@ jobs:
           JOB_REF: ${{ steps.set-job-ref.outputs.job-ref }}
           APP_PREVIEW_DOMAIN: ${{ vars.CF_PAGES_PREVIEW_DOMAIN }}
         run: |
-          set -euo pipefail
+          set -eu
           app_url="$(bash .github/scripts/resolve-app-preview-url.sh "$JOB_REF" "$APP_PREVIEW_DOMAIN")"
           api_url="$(node -p 'require("./.github/scripts/api-worker-preview.cjs").previewOrigin(process.env.JOB_REF)')"
           {
