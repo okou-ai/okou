@@ -839,10 +839,10 @@ private fun CreditUsageBreakdownSheet(
                     Row(
                         label,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(CreditBreakdownDotGap),
                     ) {
                         Box(
-                            Modifier.size(10.dp)
+                            Modifier.size(CreditBreakdownDotSize)
                                 .background(creditUsageKindColor(segment.kind, dark), CircleShape),
                         )
                         Text(
@@ -854,7 +854,7 @@ private fun CreditUsageBreakdownSheet(
                     }
                     Text(
                         formatBalance(segment.credits),
-                        modifier = if (stacked) value.padding(start = 18.dp) else value,
+                        modifier = value.indentPastCreditDot(stacked),
                         style = typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurface,
                         textAlign = align,

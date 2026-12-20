@@ -20,6 +20,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -81,6 +83,24 @@ class CreditUsageLayoutTest {
         compose.onNodeWithText("GPT Image 2", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Open chat").assertDoesNotExist()
         compose.onNodeWithText("Close").performClick()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-392dpi")
+    fun stackedBreakdownAmountAlignsWithItsLabelAtFractionalDensity() {
+        renderUsage(state = sampleMineState(loadMoreFailed = false), showTeamTab = false)
+        compose.onNodeWithText("Quarterly forecast").performScrollTo().performClick()
+
+        // The legend repeats the label and the provider row repeats the amount.
+        fun bounds(text: String, sibling: String) =
+            compose
+                .onNode(hasText(text) and hasAnySibling(hasText(sibling)), useUnmergedTree = true)
+                .getUnclippedBoundsInRoot()
+
+        val label = bounds("Models", "100.5")
+        val amount = bounds("100.5", "Models")
+        assertTrue(amount.top >= label.bottom)
+        assertEquals(label.left, amount.left)
     }
 
     @Test

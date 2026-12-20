@@ -593,11 +593,12 @@ private fun CreditBreakdownRow(
         Row(
             labelModifier,
             verticalAlignment = if (stacked) Alignment.CenterVertically else Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(if (stacked) 8.dp else 10.dp),
+            horizontalArrangement =
+                Arrangement.spacedBy(if (stacked) CreditBreakdownDotGap else 10.dp),
         ) {
             Box(
                 Modifier.padding(top = if (stacked) 0.dp else 5.dp)
-                    .size(10.dp)
+                    .size(CreditBreakdownDotSize)
                     .background(dotColor, CircleShape),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -610,7 +611,7 @@ private fun CreditBreakdownRow(
                 if (!stacked) supportingLine(Modifier.fillMaxWidth())
             }
         }
-        val amountModifier = if (stacked) valueModifier.padding(start = 18.dp) else valueModifier
+        val amountModifier = valueModifier.indentPastCreditDot(stacked)
         if (stacked) supportingLine(amountModifier)
         Text(
             value,

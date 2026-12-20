@@ -213,6 +213,7 @@ class CreditBalanceLayoutTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-392dpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowWidthAndLargeTextStackCleanlyInLightAndDarkThemes() {
         val dark = mutableStateOf(false)
