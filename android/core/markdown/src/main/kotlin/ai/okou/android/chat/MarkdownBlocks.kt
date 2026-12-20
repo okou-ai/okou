@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -59,6 +61,19 @@ val MarkdownBlockSpacing = 12.dp
 private val MarkdownTableHorizontalPadding = 12.dp
 private val MarkdownTableCellPadding =
     PaddingValues(horizontal = MarkdownTableHorizontalPadding, vertical = 8.dp)
+
+/** Only a document reader supplies this. Paths follow block, list item and cell indices. */
+val LocalMarkdownFind = compositionLocalOf<MarkdownFind?> { null }
+
+interface MarkdownFind {
+    @Composable fun decorate(path: String, text: AnnotatedString): MarkdownFindDecoration?
+}
+
+class MarkdownFindDecoration(
+    val text: AnnotatedString,
+    val modifier: Modifier,
+    val onTextLayout: (TextLayoutResult) -> Unit,
+)
 
 class MarkdownHighlightSlots(
     val isHighlighted: (path: String) -> Boolean = { false },
@@ -412,7 +427,7 @@ private fun MarkdownContentView(
             )
         }
     if (inserts.isEmpty()) {
-        ConversationLinkText(text, style, focusPrefix, links, modifier, alignment)
+        ConversationLinkText(text, style, focusPrefix, links, modifier, alignment, findPath = path)
         return
     }
     val omitStandaloneWrappers =
@@ -445,6 +460,7 @@ private fun MarkdownContentView(
                     focusPrefix,
                     links,
                     alignment = alignment,
+                    findPath = "$path/$start",
                 )
                 Spacer(Modifier.height(MarkdownBlockSpacing))
             } else if (previous != null) {
@@ -483,6 +499,7 @@ private fun MarkdownContentView(
                 focusPrefix,
                 links,
                 alignment = alignment,
+                findPath = "$path/$start",
             )
         }
     }

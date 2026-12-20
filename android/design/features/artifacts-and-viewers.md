@@ -97,9 +97,9 @@ previews, local draft and Mail attachment previews, nested archive entry
 previews, and SQLite table and view detail overlays whenever the active page
 has ready searchable or filterable content: PDFs (when text search is supported
 by the device), archives, CSV/TSV tables and SQLite tables/views with loaded
-data rows, formatted JSON, syntax-highlighted code and configuration files, and
+data rows, Markdown documents, formatted JSON, syntax-highlighted code and configuration files, and
 non-empty plain text and logs. Hide `Find` on images, audio, video, hosted
-presentations, websites, Markdown documents, SQLite database overviews, loading
+presentations, websites, SQLite database overviews, loading
 states, empty tables, errors, encrypted or unsupported files, and PDFs on
 devices without platform PDF search support.
 
@@ -122,7 +122,7 @@ devices without platform PDF search support.
     has not yet reported a hit) with polite TalkBack announcements.
   - Trailing `48 × 48dp` `keyboard_arrow_up` (`Previous match`) and
     `keyboard_arrow_down` (`Next match`) `IconButton`s (`4dp` gap) in
-    match-navigation modes (PDF, formatted JSON, code, plain text), omitted in
+    match-navigation modes (PDF, Markdown, formatted JSON, code, plain text), omitted in
     Archive and CSV/TSV filter modes.
   - **Responsive reflow:** Keep the search bar on one row whenever available
     width leaves at least `136dp` for the search input pill; otherwise wrap the
@@ -153,13 +153,21 @@ devices without platform PDF search support.
     `No matching rows` beneath the header (centered in the viewport on wide
     SQLite tables) when none match, keep any truncation notice visible, and
     keep `Copy table` copying the full previewed table.
-  - *Code, formatted JSON, & plain text:* Match case-insensitively off the main
+  - *Markdown, code, formatted JSON, & plain text:* Match case-insensitively off the main
     thread, highlight up to `1,000` matches (`SecondaryContainer` /
     `OnSecondaryContainer` for matches, `Primary` / `OnPrimary` for the active
     match—overriding syntax token foreground colors to maintain `>= 4.5:1`
     contrast across all eight palettes), wrap Previous/Next cycling, scroll the
     active match into view vertically and horizontally, and keep any `256 KiB`
     truncation notice visible.
+    - In Markdown, follow reading order through headings, paragraphs, link
+      labels, quotes, nested lists, table cells (row by row), and the text
+      shown in code cards. Scroll within wide tables and code cards to reveal
+      the match. Keep matches within a single text run, including across
+      changes in emphasis. Images and formulas separate runs. Skip hidden
+      image descriptions, diagrams, embedded web content, and controls.
+      Include visible fallback text and expanded source. Leave `Full Code`
+      and lines available only there outside the document search.
 
 ## Text-selection quoting into chat
 
@@ -495,8 +503,8 @@ presentation).
   two-row vs. `320dp`/`200%` control-bar reflow, PDF password/link confirmation,
   presentation isolation, and pulsing vs. reduced-motion media skeletons.
 - Verify in-preview Find across PDF (when search-capable), archives, CSV/TSV,
-  SQLite tables/views, formatted JSON, code, and plain text (and hidden on
-  images, media, sites, presentations, Markdown, SQLite overviews, empty
+  SQLite tables/views, Markdown, formatted JSON, code, and plain text (and hidden on
+  images, media, sites, presentations, SQLite overviews, empty
   tables, loading/error/encrypted states, and unsupported PDFs): overflow
   first-item entry (and SQLite top-bar entry), toolbar replacement and
   `320dp`/`200%` two-row reflow, LIFO Back precedence (Schema sheet → Find →
@@ -506,3 +514,7 @@ presentation).
   composition, `tnum` on CSV/TSV numeric cells, steady column widths, and
   full-table copy), `1,000`-match highlight cap, and white-paper PDF highlight
   persistence across light/dark theme switches.
+- Verify Markdown Find in remote, local, and archive previews. Cycle in both
+  directions across nested blocks, off-screen cells, and long code lines.
+  Check highlighting after inline decorations, the preview limit notice,
+  and that skipping non-text content leaves the counter and target aligned.

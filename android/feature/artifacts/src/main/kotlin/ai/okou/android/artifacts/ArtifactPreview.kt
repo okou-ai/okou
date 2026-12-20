@@ -6,6 +6,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.chat.ConversationHtmlViewport
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.LocalHtmlViewport
+import ai.okou.android.chat.LocalMarkdownFind
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -682,10 +683,17 @@ fun ArtifactTextPreviewBody(
             val style = MaterialTheme.typography.bodyLarge
             when {
                 markdown != null -> {
-                    if (active) DisablePreviewFind(find)
+                    BindPreviewFindMode(
+                        find = find,
+                        enabled = active && text.isNotEmpty(),
+                        mode = PreviewFindMode.NavigateMatches,
+                    )
+                    val markdownFind =
+                        rememberMarkdownFind(markdown, find?.takeIf { active && it.isOpen })
                     wrapDocument {
                         CompositionLocalProvider(
                             LocalDestinationInteractive provides interactiveActive,
+                            LocalMarkdownFind provides markdownFind,
                         ) {
                             markdown.Content(style, documentActions)
                         }

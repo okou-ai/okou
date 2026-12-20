@@ -266,6 +266,7 @@ fun ConversationCodeCard(
                             .pagerAwareHorizontalScroll(horizontal),
                         enabled = interactive,
                         onFocus = retainSource,
+                        findPath = path,
                     )
                     if (
                         openFullCode != null &&
@@ -528,6 +529,7 @@ private fun CodeText(
     retainedField: TextFieldState? = null,
     enabled: Boolean = true,
     onFocus: () -> Unit = {},
+    findPath: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val display = remember(source) { codeDisplayText(source) }
@@ -545,14 +547,25 @@ private fun CodeText(
                         },
                 )
         }
+    val match =
+        if (findPath != null) {
+            LocalMarkdownFind.current?.decorate(
+                findPath,
+                remember(display) { AnnotatedString(display) },
+            )
+        } else null
+    val foundText = match?.text
     val syntax =
-        remember(highlighted, language, colors, background) {
+        remember(highlighted, language, colors, background, foundText) {
             OutputTransformation {
                 val styled = highlighted.value
                 if (
                     styled != null && styled.matches(language, colors, background, asCharSequence())
                 ) {
                     styled.text.spanStyles.forEach { addStyle(it.item, it.start, it.end) }
+                }
+                if (foundText != null && foundText.text.contentEquals(asCharSequence())) {
+                    foundText.spanStyles.forEach { addStyle(it.item, it.start, it.end) }
                 }
             }
         }
@@ -584,6 +597,7 @@ private fun CodeText(
                 outputTransformation = syntax,
                 modifier =
                     Modifier.testTag("conversation_code_source")
+                        .then(match?.modifier ?: Modifier)
                         .onFocusChanged { if (it.isFocused) onFocus() }
                         .updateFocusOutline(
                             MaterialTheme.shapes.extraSmall,
@@ -601,6 +615,7 @@ private fun CodeText(
                     ),
                 onTextLayout = { getResult ->
                     if (vertical != null) measured = getResult()?.layoutInput?.text?.text
+                    if (match != null) getResult()?.let(match.onTextLayout)
                 },
             )
         }

@@ -197,11 +197,12 @@ fun ConversationLinkText(
     actions: ConversationLinkActions?,
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
+    findPath: String? = null,
 ) {
     val formulas =
         remember(text) { text.getStringAnnotations(ConversationMathAnnotation, 0, text.length) }
     if (formulas.isEmpty()) {
-        ConversationFormattedText(text, style, key, actions, modifier, alignment)
+        ConversationFormattedText(text, style, key, actions, findPath, modifier, alignment)
         return
     }
     val ink = mathInk(style)
@@ -228,6 +229,7 @@ fun ConversationLinkText(
             style,
             key,
             actions,
+            findPath,
             alignment = alignment,
             math = inline,
         )
@@ -302,6 +304,7 @@ private fun ConversationFormattedText(
     style: TextStyle,
     key: String,
     actions: ConversationLinkActions?,
+    findPath: String?,
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
     math: Map<AnnotatedString.Range<String>, InlineTextContent> = emptyMap(),
@@ -345,7 +348,14 @@ private fun ConversationFormattedText(
             }
         }
     if (links.isEmpty() && colors.isEmpty() && math.isEmpty()) {
-        Text(styledText, modifier, style = style, textAlign = alignment)
+        val match = findPath?.let { LocalMarkdownFind.current?.decorate(it, styledText) }
+        Text(
+            match?.text ?: styledText,
+            modifier.then(match?.modifier ?: Modifier),
+            style = style,
+            textAlign = alignment,
+            onTextLayout = match?.onTextLayout ?: {},
+        )
         return
     }
     val onSurface = colorScheme.onSurface
@@ -375,9 +385,18 @@ private fun ConversationFormattedText(
                         val mathRange = mathRanges.getOrNull(formula)?.takeIf { it.end <= end }
                         if (mathRange != null && (color == null || mathRange.start < color.start)) {
                             appendSlice(start, mathRange.start)
+                            val formulaStart = length
                             appendInlineContent(
                                 mathInlineId(mathRange),
                                 styledText.text.substring(mathRange.start, mathRange.end),
+                            )
+                            // The placeholder keeps the formula's alternative text. Preserve its
+                            // exclusion range in the final coordinates after icons and swatches.
+                            addStringAnnotation(
+                                ConversationMathAnnotation,
+                                mathRange.item,
+                                formulaStart,
+                                length,
                             )
                             start = mathRange.end
                             formula++
@@ -459,13 +478,16 @@ private fun ConversationFormattedText(
         remember(icons, math) {
             if (math.isEmpty()) icons else icons + math.mapKeys { mathInlineId(it.key) }
         }
+    val match = findPath?.let { LocalMarkdownFind.current?.decorate(it, rendered) }
+    val finalModifier = modifier.then(match?.modifier ?: Modifier)
     if (focus == null || actions == null) {
         Text(
-            rendered,
-            modifier,
+            match?.text ?: rendered,
+            finalModifier,
             style = style,
             textAlign = alignment,
             inlineContent = inlineContent,
+            onTextLayout = match?.onTextLayout ?: {},
         )
         return
     }
@@ -485,8 +507,8 @@ private fun ConversationFormattedText(
         actions.restored()
     }
     Text(
-        rendered,
-        modifier
+        match?.text ?: rendered,
+        finalModifier
             .focusRequester(focus)
             .focusProperties {
                 canFocus = false
@@ -524,7 +546,10 @@ private fun ConversationFormattedText(
         style = style,
         textAlign = alignment,
         inlineContent = inlineContent,
-        onTextLayout = { layout = it },
+        onTextLayout = {
+            layout = it
+            match?.onTextLayout?.invoke(it)
+        },
     )
 }
 
@@ -546,18 +571,20 @@ private fun linkLabelWithCombinedDecorations(
     ) {
         return slice
     }
-    return AnnotatedString(
-        text = slice.text,
-        spanStyles =
-            slice.spanStyles.map { span ->
-                if (span.item.textDecoration?.contains(TextDecoration.LineThrough) == true) {
-                    span.copy(item = span.item.copy(textDecoration = CombinedLinkStrikeDecoration))
-                } else {
-                    span
-                }
-            },
-        paragraphStyles = slice.paragraphStyles,
-    )
+    // Preserve inline math ranges even while the formula is still displayed as source.
+    return slice.mapAnnotations { range ->
+        val style = range.item
+        if (
+            style is SpanStyle && style.textDecoration?.contains(TextDecoration.LineThrough) == true
+        ) {
+            AnnotatedString.Range(
+                style.copy(textDecoration = CombinedLinkStrikeDecoration),
+                range.start,
+                range.end,
+                range.tag,
+            )
+        } else range
+    }
 }
 
 private fun Rect.limitHeight(height: Float): Rect {
