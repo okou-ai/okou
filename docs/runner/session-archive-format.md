@@ -62,12 +62,13 @@ Export safety ceilings:
    releases the entry lock immediately.
 2. **Unlocked validation and streaming (`extract_ext4_session_files` +
    `pack_extracted_session_archive`):**
-   - Rejects ext4 images with `EXT4_ERROR_FS` or `INCOMPAT_RECOVER` set before
-     `ext4-view` validates magic, geometry, and metadata CRC32C checksums;
-     verifies canonical ancestor directories and regular target without
-     following symlinks, rejects non-empty Antigravity rollback journals and
-     files exceeding `min(image_len, 4 GiB)` before copying to host scratch, and
-     preserves `mtime`.
+   - Rejects ext4 images with `EXT4_ERROR_FS`, `INCOMPAT_RECOVER`, or unbounded
+     superblock geometry (block size > 64 KiB, filesystem length > image length,
+     or > 65,536 block groups) before `ext4-view` validates magic, features, and
+     metadata CRC32C checksums; verifies canonical ancestor directories and
+     regular target without following symlinks, rejects non-empty Antigravity
+     rollback journals and files exceeding `min(image_len, 4 GiB)` before
+     copying to host scratch, and preserves `mtime`.
    - Validates and consolidates the Session via `SessionSource::copy_to`, then
      streams the single file into the `.tar.zst` output while computing
      `compressed_bytes` and `compressed_sha256`.

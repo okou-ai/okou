@@ -274,7 +274,127 @@ fn rejects_corrupt_dirty_ext4_and_invalid_sources_with_zero_leftovers() {
         SessionArchiveError::Invalid(_)
     ));
 
-    // 1b. Corrupt ext4 file extent hit during `io::copy` maps to `Invalid`, not `Io`
+    // 1a. Hostile superblock geometry (huge block size / unbounded block groups) and truncated
+    // images fail fast with `Invalid` without triggering unbounded `ext4-view` allocations or `Io`
+    let truncated_sb = work.path().join("truncated-sb.ext4");
+    File::create(&truncated_sb).unwrap().set_len(1500).unwrap();
+    assert!(matches!(
+        export_ext4_session_archive(&truncated_sb, &claude, &scratch, &mut Vec::new()).unwrap_err(),
+        SessionArchiveError::Invalid(_)
+    ));
+
+    let truncated_bgd = work.path().join("truncated-bgd.ext4");
+    File::create(&truncated_bgd).unwrap().set_len(3072).unwrap();
+    {
+        let mut sb = [0u8; 1024];
+        sb[0x04..0x08].copy_from_slice(&3u32.to_le_bytes()); // 3 * 1 KiB == 3072 bytes
+        sb[0x14..0x18].copy_from_slice(&1u32.to_le_bytes());
+        sb[0x18..0x1C].copy_from_slice(&0u32.to_le_bytes()); // 1 KiB blocks
+        sb[0x20..0x24].copy_from_slice(&1u32.to_le_bytes()); // 2 block groups
+        sb[0x28..0x2C].copy_from_slice(&1u32.to_le_bytes());
+        sb[0x38..0x3A].copy_from_slice(&0xEF53u16.to_le_bytes());
+        sb[0x58..0x5A].copy_from_slice(&256u16.to_le_bytes());
+        sb[0x60..0x64].copy_from_slice(&0x0082u32.to_le_bytes()); // IS_64BIT | FILE_TYPE_IN_DIR_ENTRY
+        sb[0xFE..0x100].copy_from_slice(&1024u16.to_le_bytes()); // 1 BGD/block -> group 1 hits EOF
+        File::options()
+            .write(true)
+            .open(&truncated_bgd)
+            .unwrap()
+            .write_all_at(&sb, 1024)
+            .unwrap();
+    }
+    let truncated_bgd_err =
+        export_ext4_session_archive(&truncated_bgd, &claude, &scratch, &mut Vec::new())
+            .unwrap_err();
+    assert!(
+        matches!(&truncated_bgd_err, SessionArchiveError::Invalid(msg) if msg.contains("truncated ext4 image")),
+        "unexpected truncated-bgd error: {truncated_bgd_err:?}"
+    );
+
+    let oom_groups = work.path().join("oom-groups.ext4");
+    File::create(&oom_groups)
+        .unwrap()
+        .set_len(4 * 1024 * 1024)
+        .unwrap();
+    {
+        let mut sb = [0u8; 1024];
+        sb[0x04..0x08].copy_from_slice(&u32::MAX.to_le_bytes());
+        sb[0x18..0x1C].copy_from_slice(&2u32.to_le_bytes()); // 4 KiB blocks
+        sb[0x20..0x24].copy_from_slice(&1u32.to_le_bytes()); // 1 block/group
+        sb[0x28..0x2C].copy_from_slice(&1u32.to_le_bytes());
+        sb[0x38..0x3A].copy_from_slice(&0xEF53u16.to_le_bytes());
+        sb[0x58..0x5A].copy_from_slice(&256u16.to_le_bytes());
+        sb[0x60..0x64].copy_from_slice(&0x0002u32.to_le_bytes()); // FILE_TYPE_IN_DIR_ENTRY
+        File::options()
+            .write(true)
+            .open(&oom_groups)
+            .unwrap()
+            .write_all_at(&sb, 1024)
+            .unwrap();
+    }
+    assert!(matches!(
+        export_ext4_session_archive(&oom_groups, &claude, &scratch, &mut Vec::new()).unwrap_err(),
+        SessionArchiveError::Invalid(_)
+    ));
+
+    let oom_block_size = work.path().join("oom-block-size.ext4");
+    fs::copy(&base_img, &oom_block_size).unwrap();
+    File::options()
+        .write(true)
+        .open(&oom_block_size)
+        .unwrap()
+        .write_all_at(&21u32.to_le_bytes(), 1024 + 0x18)
+        .unwrap();
+    assert!(matches!(
+        export_ext4_session_archive(&oom_block_size, &claude, &scratch, &mut Vec::new())
+            .unwrap_err(),
+        SessionArchiveError::Invalid(_)
+    ));
+
+    let many_groups_in_bounds = work.path().join("many-groups-in-bounds.ext4");
+    File::create(&many_groups_in_bounds)
+        .unwrap()
+        .set_len(68 * 1024 * 1024)
+        .unwrap();
+    {
+        let mut sb = [0u8; 1024];
+        sb[0x04..0x08].copy_from_slice(&65_538u32.to_le_bytes());
+        sb[0x14..0x18].copy_from_slice(&1u32.to_le_bytes());
+        sb[0x18..0x1C].copy_from_slice(&0u32.to_le_bytes()); // 1 KiB blocks (65_538 KiB < 68 MiB)
+        sb[0x20..0x24].copy_from_slice(&1u32.to_le_bytes()); // 65_537 groups > MAX_EXT4_BLOCK_GROUPS
+        sb[0x28..0x2C].copy_from_slice(&1u32.to_le_bytes());
+        sb[0x38..0x3A].copy_from_slice(&0xEF53u16.to_le_bytes());
+        sb[0x58..0x5A].copy_from_slice(&256u16.to_le_bytes());
+        sb[0x60..0x64].copy_from_slice(&0x0002u32.to_le_bytes());
+        File::options()
+            .write(true)
+            .open(&many_groups_in_bounds)
+            .unwrap()
+            .write_all_at(&sb, 1024)
+            .unwrap();
+    }
+    let many_groups_err =
+        export_ext4_session_archive(&many_groups_in_bounds, &claude, &scratch, &mut Vec::new())
+            .unwrap_err();
+    assert!(
+        matches!(&many_groups_err, SessionArchiveError::Invalid(msg) if msg.contains("block group count")),
+        "unexpected many-groups error: {many_groups_err:?}"
+    );
+
+    // 1b. Missing session errors must not leak the raw Session ID
+    let missing_err = export_ext4_session_archive(
+        &base_img,
+        &SessionSource::ClaudeCode("secret-session-id-99".into()),
+        &scratch,
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&missing_err, SessionArchiveError::Invalid(msg) if !msg.contains("secret-session-id-99")),
+        "missing session error leaked session id: {missing_err:?}"
+    );
+
+    // 1c. Corrupt ext4 file extent hit during `io::copy` maps to `Invalid`, not `Io`
     let bad_block = work.path().join("bad-block.ext4");
     File::create(&bad_block)
         .unwrap()

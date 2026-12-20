@@ -139,7 +139,7 @@ impl<W: Write> Write for BoundedHashingWriter<W> {
         let n = self.inner.write(buf)?;
         self.hasher.update(
             buf.get(..n)
-                .ok_or_else(|| io::Error::other("short write"))?,
+                .ok_or_else(|| io::Error::other("write exceeded buffer length"))?,
         );
         self.written += n as u64;
         Ok(n)

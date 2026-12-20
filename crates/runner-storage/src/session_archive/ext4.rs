@@ -17,8 +17,13 @@ use guest_contracts::session_source::SessionSource;
 use super::SessionArchiveError;
 
 const SUPERBLOCK_OFFSET: u64 = 1024;
+const SUPERBLOCK_SIZE: usize = 1024;
 const EXT4_ERROR_FS: u16 = 0x0002;
 const INCOMPAT_RECOVER: u32 = 0x0004;
+const MAX_EXT4_LOG_BLOCK_SIZE: u32 = 6;
+/// Caps `ext4-view`'s eager `Vec::with_capacity(num_block_groups)` allocation to ~1 MiB
+/// while supporting standard 4 KiB-block filesystems up to 8 TiB.
+const MAX_EXT4_BLOCK_GROUPS: u64 = 65_536;
 const MAX_CODEX_SCAN_ENTRIES: usize = 16_384;
 /// Safety ceiling for a single extracted Session file (`4 GiB`).
 const MAX_EXTRACTED_SESSION_BYTES: u64 = 4 * 1024 * 1024 * 1024;
@@ -31,25 +36,72 @@ fn map_superblock_read_error(error: io::Error) -> SessionArchiveError {
     }
 }
 
-/// Reject superblock flags `ext4-view` does not check (`EXT4_ERROR_FS` and `INCOMPAT_RECOVER`);
-/// magic, geometry, and metadata checksums are validated by `Ext4::load`.
+fn read_u16_le(bytes: &[u8], offset: usize) -> Result<u16, SessionArchiveError> {
+    let slice: [u8; 2] = bytes
+        .get(offset..offset + 2)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| SessionArchiveError::Invalid("truncated ext4 superblock".into()))?;
+    Ok(u16::from_le_bytes(slice))
+}
+
+fn read_u32_le(bytes: &[u8], offset: usize) -> Result<u32, SessionArchiveError> {
+    let slice: [u8; 4] = bytes
+        .get(offset..offset + 4)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| SessionArchiveError::Invalid("truncated ext4 superblock".into()))?;
+    Ok(u32::from_le_bytes(slice))
+}
+
+/// Reject superblock flags and unbounded geometry `ext4-view` does not guard before allocating
+/// (`EXT4_ERROR_FS`, `INCOMPAT_RECOVER`, oversized block sizes/counts, and excessive block groups);
+/// magic, features, and metadata checksums are validated by `Ext4::load`.
 fn validate_ext4_superblock_clean(file: &File) -> Result<u64, SessionArchiveError> {
     let image_len = file.metadata()?.len();
-    let mut state = [0u8; 2];
-    file.read_exact_at(&mut state, SUPERBLOCK_OFFSET + 0x3A)
+    let mut sb = [0u8; SUPERBLOCK_SIZE];
+    file.read_exact_at(&mut sb, SUPERBLOCK_OFFSET)
         .map_err(map_superblock_read_error)?;
-    if u16::from_le_bytes(state) & EXT4_ERROR_FS != 0 {
+    if read_u16_le(&sb, 0x3A)? & EXT4_ERROR_FS != 0 {
         return Err(SessionArchiveError::Invalid(
             "ext4 superblock has EXT4_ERROR_FS set".into(),
         ));
     }
-    let mut incompat = [0u8; 4];
-    file.read_exact_at(&mut incompat, SUPERBLOCK_OFFSET + 0x60)
-        .map_err(map_superblock_read_error)?;
-    if u32::from_le_bytes(incompat) & INCOMPAT_RECOVER != 0 {
+    if read_u32_le(&sb, 0x60)? & INCOMPAT_RECOVER != 0 {
         return Err(SessionArchiveError::Invalid(
             "ext4 superblock has INCOMPAT_RECOVER set".into(),
         ));
+    }
+
+    let log_block_size = read_u32_le(&sb, 0x18)?;
+    if log_block_size > MAX_EXT4_LOG_BLOCK_SIZE {
+        return Err(SessionArchiveError::Invalid(
+            "ext4 superblock has unsupported block size".into(),
+        ));
+    }
+    let block_size = 1024u64 << log_block_size;
+    let blocks_count =
+        (u64::from(read_u32_le(&sb, 0x150)?) << 32) | u64::from(read_u32_le(&sb, 0x04)?);
+    let first_data_block = u64::from(read_u32_le(&sb, 0x14)?);
+    let blocks_per_group = u64::from(read_u32_le(&sb, 0x20)?);
+    let Some(fs_bytes) = blocks_count.checked_mul(block_size) else {
+        return Err(SessionArchiveError::Invalid(
+            "ext4 superblock filesystem size overflows".into(),
+        ));
+    };
+    if blocks_per_group == 0 || fs_bytes > image_len {
+        return Err(SessionArchiveError::Invalid(
+            "ext4 superblock geometry exceeds image bounds".into(),
+        ));
+    }
+    let Some(num_data_blocks) = blocks_count.checked_sub(first_data_block) else {
+        return Err(SessionArchiveError::Invalid(
+            "ext4 superblock first_data_block exceeds blocks_count".into(),
+        ));
+    };
+    let num_block_groups = num_data_blocks.div_ceil(blocks_per_group);
+    if num_block_groups == 0 || num_block_groups > MAX_EXT4_BLOCK_GROUPS {
+        return Err(SessionArchiveError::Invalid(format!(
+            "ext4 superblock block group count ({num_block_groups}) out of bounds"
+        )));
     }
     Ok(image_len)
 }
@@ -145,10 +197,9 @@ fn ext4_abs_path(rel: &Path) -> Result<String, SessionArchiveError> {
 fn verify_ext4_dir(fs: &Ext4, rel: &Path) -> Result<(), SessionArchiveError> {
     match fs.symlink_metadata(ext4_abs_path(rel)?.as_str()) {
         Ok(meta) if meta.is_dir() => Ok(()),
-        Ok(_) | Err(Ext4Error::NotFound) => Err(SessionArchiveError::Invalid(format!(
-            "missing or non-directory session ancestor {}",
-            rel.display()
-        ))),
+        Ok(_) | Err(Ext4Error::NotFound) => Err(SessionArchiveError::Invalid(
+            "missing or non-directory session ancestor".into(),
+        )),
         Err(error) => Err(map_ext4_read_error(error)),
     }
 }
@@ -218,28 +269,28 @@ fn copy_verified_ext4_regular_file(
     required: bool,
     max_extract_bytes: u64,
 ) -> Result<(), SessionArchiveError> {
+    let label = if required {
+        "selected session file"
+    } else {
+        "optional session sidecar"
+    };
     let abs = ext4_abs_path(rel)?;
     let meta = match fs.symlink_metadata(abs.as_str()) {
         Ok(meta) => meta,
         Err(Ext4Error::NotFound) if !required => return Ok(()),
         Err(Ext4Error::NotFound) => {
-            return Err(SessionArchiveError::Invalid(format!(
-                "required session file {} not found",
-                rel.display()
-            )));
+            return Err(SessionArchiveError::Invalid(format!("{label} not found")));
         }
         Err(error) => return Err(map_ext4_read_error(error)),
     };
     if !meta.file_type().is_regular_file() || (required && meta.len() == 0) {
         return Err(SessionArchiveError::Invalid(format!(
-            "session path {} must be a non-empty regular file",
-            rel.display()
+            "{label} must be a non-empty regular file"
         )));
     }
     if meta.len() > max_extract_bytes {
         return Err(SessionArchiveError::LimitExceeded(format!(
-            "ext4 session file {} ({} bytes) exceeds limit ({max_extract_bytes})",
-            rel.display(),
+            "{label} ({} bytes) exceeds limit ({max_extract_bytes})",
             meta.len()
         )));
     }
@@ -262,8 +313,7 @@ fn copy_verified_ext4_regular_file(
     })?;
     if copied != meta.len() {
         return Err(SessionArchiveError::Invalid(format!(
-            "ext4 session file {} size mismatch: expected {}, read {copied}",
-            rel.display(),
+            "{label} size mismatch: expected {}, read {copied}",
             meta.len()
         )));
     }
@@ -277,7 +327,20 @@ fn copy_verified_ext4_regular_file(
 
 fn map_ext4_read_error(error: Ext4Error) -> SessionArchiveError {
     match error {
-        Ext4Error::Io(io_err) => SessionArchiveError::Io(io::Error::other(io_err)),
+        Ext4Error::Io(io_err) => {
+            let err = match io_err.downcast::<io::Error>() {
+                Ok(err) => *err,
+                Err(io_err) => match io_err.downcast::<Box<io::Error>>() {
+                    Ok(err) => **err,
+                    Err(other) => io::Error::other(other),
+                },
+            };
+            if err.kind() == io::ErrorKind::UnexpectedEof {
+                SessionArchiveError::Invalid(format!("truncated ext4 image: {err}"))
+            } else {
+                SessionArchiveError::Io(err)
+            }
+        }
         other => SessionArchiveError::Invalid(format!("ext4 read error: {other}")),
     }
 }
