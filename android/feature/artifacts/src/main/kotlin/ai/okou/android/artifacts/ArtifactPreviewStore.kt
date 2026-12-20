@@ -1116,6 +1116,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 val failure = problem(error)
+                if (!catalog.isAuthorized() && failure != ArtifactProblem.Denied) return@launch
                 if (failure == ArtifactProblem.Denied || failure == ArtifactProblem.Missing) {
                     catalog.onCatalogEdgeFailure(query, failure)
                     visit.denyAccess()
@@ -1174,22 +1175,31 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     fun save(id: String, destination: () -> OutputStream) {
-        if (mutableSaveResult.value?.second == ArtifactSaveResult.Saving) return
+        if (
+            !catalog.isAuthorized() || mutableSaveResult.value?.second == ArtifactSaveResult.Saving
+        ) {
+            return
+        }
         val cached = activePreviews[id]?.state?.access?.save
         mutableSaveResult.value = id to ArtifactSaveResult.Saving
         scope.launch {
             var destinationStarted = false
             val result =
                 try {
-                    retryArtifactOperation(canRetry = { !destinationStarted }) {
+                    retryArtifactOperation(
+                        canRetry = { !destinationStarted && catalog.isAuthorized() },
+                    ) {
+                        if (!catalog.isAuthorized()) return@retryArtifactOperation null
                         val file =
                             cached
                                 ?: service.info(id).let { info ->
+                                    if (!catalog.isAuthorized()) return@retryArtifactOperation null
                                     (info.resource as? ArtifactResource.File)?.let {
                                         (info.resolvedAccess ?: service.fileAccess(it, info.item))
                                             .save
                                     }
                                 }
+                        if (!catalog.isAuthorized()) return@retryArtifactOperation null
                         if (file == null) ArtifactSaveResult.Denied
                         else {
                             service.save(file) {
@@ -1207,10 +1217,19 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     return@launch
                 } catch (error: Exception) {
                     catalog.handleSessionFailure(error)
-                    if (error.artifactHttpStatus?.let { it in 401..404 } == true) {
-                        ArtifactSaveResult.Denied
-                    } else ArtifactSaveResult.Failed
+                    val denied = error.artifactHttpStatus?.let { it in 401..404 } == true
+                    if (!catalog.isAuthorized() && !denied) {
+                        if (mutableSaveResult.value?.first == id) mutableSaveResult.value = null
+                        return@launch
+                    }
+                    if (denied) ArtifactSaveResult.Denied else ArtifactSaveResult.Failed
                 }
+            if (
+                result == null || (!catalog.isAuthorized() && result != ArtifactSaveResult.Denied)
+            ) {
+                if (mutableSaveResult.value?.first == id) mutableSaveResult.value = null
+                return@launch
+            }
             if (result == ArtifactSaveResult.Denied) {
                 withdrawExport(id, saveDenied = true)
             } else {
@@ -1233,7 +1252,10 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         original: ArtifactSave,
         destination: () -> OutputStream,
     ): ArtifactSaveResult {
-        fun isCurrent() = isSelected(id) && activePreviews[id]?.state?.access?.save == original
+        fun isCurrent() =
+            catalog.isAuthorized() &&
+                isSelected(id) &&
+                activePreviews[id]?.state?.access?.save == original
         if (!isCurrent()) return ArtifactSaveResult.Denied
         return try {
             // The private temporary destination can be replaced on a recoverable retry.
@@ -1254,7 +1276,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     suspend fun renewMediaAccess(id: String): HttpUrl? {
-        if (id !in activePreviews) return null
+        if (!catalog.isAuthorized() || id !in activePreviews) return null
         val target = parsePreviewTarget(id, service::parseArtifact)
         if (target is PreviewTarget.ExternalMedia) return null
         val unverifiedTarget =
@@ -1263,13 +1285,31 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         return try {
             val details = service.info(id)
             if (!unverifiedTarget) stage = ReadStage.Detail
-            if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
+            if (
+                !catalog.isAuthorized() ||
+                    failClosedIfUnavailable(id, details) ||
+                    id !in activePreviews
+            ) {
+                return null
+            }
             val resource = details.resource as? ArtifactResource.File ?: return null
             val access = details.resolvedAccess ?: service.fileAccess(resource, details.item)
-            if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
+            if (
+                !catalog.isAuthorized() ||
+                    failClosedIfUnavailable(id, details) ||
+                    id !in activePreviews
+            ) {
+                return null
+            }
             val freshUrl = access.url ?: return null
             val mediaContent = service.fileContent(resource, access) as? ArtifactContent.Media
-            if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
+            if (
+                !catalog.isAuthorized() ||
+                    failClosedIfUnavailable(id, details) ||
+                    id !in activePreviews
+            ) {
+                return null
+            }
             if (mediaContent != null) {
                 updatePreview(id) {
                     copy(
@@ -1819,6 +1859,9 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
+                if (!catalog.isAuthorized() && artifactProblem(error) != ArtifactProblem.Denied) {
+                    return@launch
+                }
                 handlePreviewFailure(id, error, target, unverifiedTarget, stage)
             }
         }

@@ -36,24 +36,29 @@ internal abstract class WorkspaceSettingsModelTestFixture {
 
     internal fun newStore(): ViewModelStore = ViewModelStore().also { stores += it }
 
-    internal fun withSettingsSession(block: suspend TestScope.(ChatListApiFixture) -> Unit) =
-        runTest {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    internal fun withSettingsSession(
+        immediateMain: Boolean = false,
+        block: suspend TestScope.(ChatListApiFixture) -> Unit,
+    ) = runTest {
+        Dispatchers.setMain(
+            if (immediateMain) UnconfinedTestDispatcher(testScheduler)
+            else StandardTestDispatcher(testScheduler),
+        )
+        try {
+            ChatListApiFixture().use { block(it) }
+        } finally {
             try {
-                ChatListApiFixture().use { block(it) }
-            } finally {
-                try {
-                    withContext(NonCancellable) {
-                        stores.forEach { it.clear() }
-                        stores.clear()
-                        presentationJobs.joinAll()
-                        presentationJobs.clear()
-                    }
-                } finally {
-                    Dispatchers.resetMain()
+                withContext(NonCancellable) {
+                    stores.forEach { it.clear() }
+                    stores.clear()
+                    presentationJobs.joinAll()
+                    presentationJobs.clear()
                 }
+            } finally {
+                Dispatchers.resetMain()
             }
         }
+    }
 
     internal fun settingsFile(name: String = "workspace-settings.preferences_pb"): File =
         temporary.newFolder().resolve(name)
@@ -1017,4 +1022,99 @@ internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture
         runCurrent()
         assertEquals(readsAfterOpen + 1, modelReads)
     }
+
+    @Test
+    fun activateAndResetCancelInFlightAccountsReadWithoutConcurrentRereadOnImmediateDispatcher() =
+        withSettingsSession(immediateMain = true) { api ->
+            SettingsApiFixture(api).apply { resetCreditsByAccount[Acct.primaryAccount] = 2L }
+            var accountReads = 0
+            val read2Started = CompletableDeferred<Unit>()
+            val holdRead2 = CompletableDeferred<Unit>()
+            val read3Completed = CompletableDeferred<Unit>()
+            val read4Started = CompletableDeferred<Unit>()
+            val holdRead4 = CompletableDeferred<Unit>()
+            val read5Completed = CompletableDeferred<Unit>()
+            val activateStarted = CompletableDeferred<Unit>()
+            val holdActivate = CompletableDeferred<Unit>()
+            val resetStarted = CompletableDeferred<Unit>()
+            val holdReset = CompletableDeferred<Unit>()
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun recoverySubscriptions(): ModelAccountDirectory {
+                        val read = ++accountReads
+                        if (read == 2) {
+                            read2Started.complete(Unit)
+                            holdRead2.await()
+                        } else if (read == 4) {
+                            read4Started.complete(Unit)
+                            holdRead4.await()
+                        }
+                        return api.service.recoverySubscriptions().also {
+                            if (read == 3) read3Completed.complete(Unit)
+                            if (read == 5) read5Completed.complete(Unit)
+                        }
+                    }
+
+                    override suspend fun activateModelAccount(
+                        accountId: String,
+                    ): ModelAccountActivation {
+                        activateStarted.complete(Unit)
+                        holdActivate.await()
+                        return api.service.activateModelAccount(accountId)
+                    }
+
+                    override suspend fun resetSubscription(
+                        accountId: String,
+                        idempotencyKey: String,
+                    ): SubscriptionResetResult {
+                        resetStarted.complete(Unit)
+                        holdReset.await()
+                        return api.service.resetSubscription(accountId, idempotencyKey)
+                    }
+                }
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val m = settings(api, service = service, realtimeInvalidations = invalidations)
+
+            m.visible(Dest.ModelAccounts)
+            val _ = m.uiState.first { it.accounts.value != null }
+            assertEquals(1, accountReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            read2Started.await()
+            assertEquals(2, accountReads)
+
+            m.activate(Acct.alternateAccount)
+            activateStarted.await()
+            assertEquals(
+                Acct.alternateAccount,
+                m.uiState.value.switching[ModelAccountProvider.ChatGPT],
+            )
+            assertEquals(2, accountReads)
+
+            holdActivate.complete(Unit)
+            read3Completed.await()
+            val _ = m.uiState.first { it.switching.isEmpty() }
+            assertEquals(3, accountReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            read4Started.await()
+            assertEquals(4, accountReads)
+
+            m.reset(Acct.primaryAccount)
+            resetStarted.await()
+            assertEquals(setOf(Acct.primaryAccount), m.uiState.value.resetting)
+            assertEquals(4, accountReads)
+
+            holdReset.complete(Unit)
+            read5Completed.await()
+            val afterReset =
+                m.uiState.first { state ->
+                    state.resetting.isEmpty() &&
+                        state.accounts.value
+                            ?.firstOrNull { it.id == Acct.primaryAccount }
+                            ?.subscriptionResetCredits == 1L
+                }
+            assertTrue(afterReset.actionFailures.isEmpty())
+            assertEquals(5, accountReads)
+        }
 }

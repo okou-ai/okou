@@ -1128,12 +1128,13 @@ class ArtifactCatalogModel(
         val visited = mutableSetOf<String?>()
         var next = cursor
         do {
+            if (!isAuthorized()) break
             if (!visited.add(next)) throw ApiFailure.IncompatibleResponse()
             val page =
                 retryArtifactOperation(canRetry = ::isAuthorized) { service.page(query, next) }
             page.items.forEach { items.putIfAbsent(it.id, it) }
             next = page.nextCursor
-        } while (next != null && items.size < targetSize)
+        } while (next != null && items.size < targetSize && isAuthorized())
         return ArtifactPage(items.values.toList(), next)
     }
 

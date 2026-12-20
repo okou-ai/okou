@@ -616,7 +616,8 @@ class WorkspaceSettingsModel(
                     if (usagePackRead === currentCoroutineContext()[Job]) {
                         usagePackRead = null
                         val rerun =
-                            usagePackRefreshRequested &&
+                            currentCoroutineContext().isActive &&
+                                usagePackRefreshRequested &&
                                 canRead() &&
                                 visible == SettingsDestination.CreditBalance
                         usagePackRefreshRequested = false
@@ -655,7 +656,8 @@ class WorkspaceSettingsModel(
                     if (workspaceCreditsRead === currentCoroutineContext()[Job]) {
                         workspaceCreditsRead = null
                         val rerun =
-                            workspaceCreditsRefreshRequested &&
+                            currentCoroutineContext().isActive &&
+                                workspaceCreditsRefreshRequested &&
                                 canRead() &&
                                 visible == SettingsDestination.CreditBalance
                         workspaceCreditsRefreshRequested = false
@@ -735,7 +737,9 @@ class WorkspaceSettingsModel(
                     if (accountsRead === currentCoroutineContext()[Job]) {
                         accountsRead = null
                         if (
-                            mutable.value.switching.isEmpty() && mutable.value.resetting.isEmpty()
+                            currentCoroutineContext().isActive &&
+                                mutable.value.switching.isEmpty() &&
+                                mutable.value.resetting.isEmpty()
                         ) {
                             val rerun =
                                 accountsRefreshRequested &&
@@ -767,13 +771,13 @@ class WorkspaceSettingsModel(
         )
             return
 
+        mutable.update { latest ->
+            latest.copy(switching = latest.switching + (provider to accountId))
+        }
         val refresh = accountsRead
         if (refresh?.isActive == true) {
             accountsRefreshRequested = true
             refresh.cancel()
-        }
-        mutable.update { latest ->
-            latest.copy(switching = latest.switching + (provider to accountId))
         }
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -841,16 +845,16 @@ class WorkspaceSettingsModel(
         if (!authorized() || accountId in state.resetting || state.switching[provider] == accountId)
             return
 
-        val refresh = accountsRead
-        if (refresh?.isActive == true) {
-            accountsRefreshRequested = true
-            refresh.cancel()
-        }
         val pending =
             pendingResetKeys.getOrPut(accountId) {
                 PendingResetKey(UUID.randomUUID().toString(), baselineCredits)
             }
         mutable.update { latest -> latest.copy(resetting = latest.resetting + accountId) }
+        val refresh = accountsRead
+        if (refresh?.isActive == true) {
+            accountsRefreshRequested = true
+            refresh.cancel()
+        }
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 var shouldRefresh = false

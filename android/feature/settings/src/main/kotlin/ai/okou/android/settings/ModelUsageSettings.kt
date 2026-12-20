@@ -16,6 +16,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class ModelUsageRange {
@@ -256,7 +257,12 @@ class ModelUsageSettings(
                 } finally {
                     if (readJob === currentCoroutineContext()[Job]) {
                         readJob = null
-                        val rerun = pendingRefresh && authorized() && visible && foreground
+                        val rerun =
+                            currentCoroutineContext().isActive &&
+                                pendingRefresh &&
+                                authorized() &&
+                                visible &&
+                                foreground
                         pendingRefresh = false
                         if (rerun) {
                             val latest = mutable.value
