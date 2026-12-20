@@ -353,13 +353,13 @@ class WorkspaceFeedbackTimingTest {
     @Test
     fun showFeedbackVisualsRequiresIndefiniteDurationAndPreservesVisualsIdentity() = runTest {
         val snackbar = SnackbarHostState()
-        for (duration in listOf(SnackbarDuration.Short, SnackbarDuration.Long)) {
+        for (invalidDuration in listOf(SnackbarDuration.Short, SnackbarDuration.Long)) {
             val invalid =
                 object : SnackbarVisuals {
                     override val message = "Transient notice"
                     override val actionLabel: String? = null
                     override val withDismissAction = false
-                    override val duration = duration
+                    override val duration = invalidDuration
                 }
             var threw = false
             try {
@@ -367,7 +367,7 @@ class WorkspaceFeedbackTimingTest {
             } catch (_: IllegalArgumentException) {
                 threw = true
             }
-            assertTrue("Expected showFeedbackVisuals to reject $duration", threw)
+            assertTrue("Expected showFeedbackVisuals to reject $invalidDuration", threw)
         }
 
         val indefinite =
