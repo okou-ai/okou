@@ -49,6 +49,7 @@
     <string name="settings_account_reconnect_title">Reconectar %1$s</string>
     <string name="settings_account_replace">Faça login com %1$s. Se escolher outra conta, ela substituirá a conexão atual.</string>
     <string name="settings_account_open">Abrir %1$s</string>
+    <string name="settings_account_restart">Reiniciar login</string>
     <string name="settings_account_starting">Preparando o login…</string>
     <string name="settings_account_device_help">Copie este código, abra o ChatGPT e insira o código para fazer login. Volte aqui após autorizar o acesso.</string>
     <string name="settings_account_claude_help">Faça login no Claude e autorize o acesso. Copie o código de autorização e cole aqui.</string>

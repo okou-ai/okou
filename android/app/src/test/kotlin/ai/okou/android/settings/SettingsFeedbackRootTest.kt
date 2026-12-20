@@ -202,9 +202,10 @@ class SettingsFeedbackRootTest {
     @Test
     fun connectInBrowserThenDisconnectTheOnlyModelAccount() {
         val linked = AtomicBoolean(false)
+        val rejected = AtomicBoolean(false)
         val previous = app.transport.commandResponse
         val route = "/api/model-providers/claude-code/device-auth/sessions"
-        val authUrl = "https://claude.example/approve?state=original"
+        fun authUrl(token: String) = "https://claude.example/approve?state=$token"
         val id = SettingsApiFixture.claudeAccount
         val claude = modelCatalog("claude-test", "Claude Test", "claude", selected = true)
         val auto = modelCatalog("auto", "Okou", "built-in")
@@ -215,15 +216,26 @@ class SettingsFeedbackRootTest {
                 "/api/v2/models" -> jsonResponse(if (linked.get()) claude else auto)
                 "/api/me/3rd-party-subscriptions" ->
                     jsonResponse("""{"subscriptions":[${if (linked.get()) item else ""}]}""")
-                route ->
+                route -> {
+                    val token = if (rejected.get()) "new-attempt" else "original"
                     jsonResponse(
-                        """{"sessionToken":"original","type":"claude-code","status":"pending","scope":"personal","browserUrl":"$authUrl","expiresIn":300}""",
+                        """{"sessionToken":"$token","type":"claude-code","status":"pending","scope":"personal","browserUrl":"${authUrl(token)}","expiresIn":300}""",
                     )
+                }
+                "$route/cancel" -> jsonResponse("""{"status":"cancelled"}""")
                 "$route/complete" -> {
                     val body = request.body.readUtf8()
-                    check(body.contains("original") && body.contains("pasted-code"))
-                    linked.set(true)
-                    jsonResponse("""{"status":"complete","provider":$item,"created":true}""")
+                    if (!rejected.getAndSet(true)) {
+                        check(body.contains("original") && body.contains("spent-code"))
+                        jsonResponse(
+                                """{"error":{"code":"BAD_REQUEST","message":"Invalid grant"}}""",
+                            )
+                            .setResponseCode(400)
+                    } else {
+                        check(body.contains("new-attempt") && body.contains("pasted-code"))
+                        linked.set(true)
+                        jsonResponse("""{"status":"complete","provider":$item,"created":true}""")
+                    }
                 }
                 "/api/me/model-provider-accounts/$id" -> {
                     check(request.method == "DELETE")
@@ -240,7 +252,19 @@ class SettingsFeedbackRootTest {
         absent("Google AI")
         text("Claude").performClick()
         awaitShown("Open Claude")
-        assertCustomTabAndBrowserError(text("Open Claude"), authUrl)
+        assertCustomTabAndBrowserError(text("Open Claude"), authUrl("original"))
+        text("Connect").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput("spent-code")
+        text("Connect").performClick()
+        await("Restart sign-in")
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        text("Connect").assertIsEnabled()
+        text("Restart sign-in").performScrollTo().performClick()
+        awaitClick("Open Claude")
+        assertEquals(
+            authUrl("new-attempt"),
+            shadowOf(compose.activity).nextStartedActivity?.dataString,
+        )
         text("Connect").assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextInput("pasted-code")
         text("Connect").assertIsEnabled().performClick()

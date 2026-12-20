@@ -53,6 +53,7 @@
     <string name="settings_account_reconnect_title">Reconnect %1$s</string>
     <string name="settings_account_replace">Sign in with %1$s. Choosing another account replaces this connection.</string>
     <string name="settings_account_open">Open %1$s</string>
+    <string name="settings_account_restart">Restart sign-in</string>
     <string name="settings_account_starting">Starting sign-in…</string>
     <string name="settings_account_device_help">Copy this code, open ChatGPT and enter it to sign in. Return here after approving access.</string>
     <string name="settings_account_claude_help">Sign in to Claude and approve access. Copy the authorization code and paste it here.</string>

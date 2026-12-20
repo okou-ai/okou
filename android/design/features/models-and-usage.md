@@ -65,7 +65,10 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   and poll at the supplied interval. For Claude and Google AI use a labeled
   sensitive field for the authorization code or final redirect URL respectively.
   Keep secrets out of saved state. Confirm only on a successful server receipt.
-  Show failures in the panel and allow restarting expired authorization.
+  Use the panel Snackbar for browser launch failures. Keep rejected input in
+  the focused field with a supporting error. For Claude also offer
+  `Restart sign-in` in the browser action slot because a rejected grant can
+  end that session. Allow restarting expired authorization for each provider.
 - **Quota windows:** Determinate `4dp` Material 3 `LinearProgressIndicator`
   (`Primary` fill / `SecondaryContainer` track) with tabular percentage and
   renewal time in `bodyMedium` (single window spans full width; multiple

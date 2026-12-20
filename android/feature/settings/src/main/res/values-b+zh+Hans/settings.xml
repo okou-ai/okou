@@ -49,6 +49,7 @@
     <string name="settings_account_reconnect_title">重新连接 %1$s</string>
     <string name="settings_account_replace">请使用 %1$s 登录。选择其他账号会替换当前绑定。</string>
     <string name="settings_account_open">前往 %1$s</string>
+    <string name="settings_account_restart">重新登录</string>
     <string name="settings_account_starting">正在准备登录…</string>
     <string name="settings_account_device_help">复制验证码，前往 ChatGPT 登录并输入此码。授权后请返回这里。</string>
     <string name="settings_account_claude_help">登录 Claude 并授权，复制授权码，回到这里粘贴。</string>

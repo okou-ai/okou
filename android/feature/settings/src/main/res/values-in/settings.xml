@@ -49,6 +49,7 @@
     <string name="settings_account_reconnect_title">Hubungkan kembali %1$s</string>
     <string name="settings_account_replace">Masuk dengan %1$s. Memilih akun lain akan menggantikan koneksi ini.</string>
     <string name="settings_account_open">Buka %1$s</string>
+    <string name="settings_account_restart">Login ulang</string>
     <string name="settings_account_starting">Menyiapkan proses masuk…</string>
     <string name="settings_account_device_help">Salin kode ini, buka ChatGPT, lalu masukkan kode untuk masuk. Kembali ke sini setelah menyetujui akses.</string>
     <string name="settings_account_claude_help">Masuk ke Claude dan setujui akses. Salin kode otorisasi dan tempel di sini.</string>

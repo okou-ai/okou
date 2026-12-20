@@ -49,6 +49,7 @@
     <string name="settings_account_reconnect_title">%1$s erneut verbinden</string>
     <string name="settings_account_replace">Melde dich mit %1$s an. Ein anderes Konto ersetzt diese Verbindung.</string>
     <string name="settings_account_open">%1$s öffnen</string>
+    <string name="settings_account_restart">Anmeldung neu starten</string>
     <string name="settings_account_starting">Anmeldung wird vorbereitet…</string>
     <string name="settings_account_device_help">Kopiere diesen Code, öffne ChatGPT und gib ihn zur Anmeldung ein. Kehre nach der Bestätigung hierher zurück.</string>
     <string name="settings_account_claude_help">Melde dich bei Claude an und erlaube den Zugriff. Kopiere den Autorisierungscode und füge ihn hier ein.</string>

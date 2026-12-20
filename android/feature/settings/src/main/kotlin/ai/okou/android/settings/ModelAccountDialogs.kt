@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
@@ -10,16 +11,17 @@ import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
-import ai.okou.android.openWebLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
@@ -27,15 +29,15 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -210,16 +212,13 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
             provider,
         )
     val session = link.session
-    val context = LocalContext.current
     val submitting = link.phase == LinkPhase.Submitting
     val restart = link.phase == LinkPhase.Expired || link.phase == LinkPhase.Failed
     val device = link.provider == ModelAccountProvider.ChatGPT
     // Do not let a pasted authorization code or redirect URL enter a saved-state bundle.
     val field = remember(session) { TextFieldState() }
-    var browserFailed by remember(session) { mutableStateOf(false) }
-    val openBrowser: () -> Unit = {
-        if (session != null) browserFailed = !openWebLink(context, session.browserUrl)
-    }
+    val snackbar = remember(session) { SnackbarHostState() }
+    val openBrowser = session?.let { settingsWebClick(it.browserUrl, snackbar) }
     val open = stringResource(R.string.settings_account_open, provider)
     val confirm = stringResource(R.string.settings_account_finish)
     val checking = stringResource(R.string.settings_account_checking)
@@ -230,6 +229,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
         secure = true,
         animateSize = true,
         dismissible = !submitting,
+        feedback = SettingsSheetFeedback(snackbar),
         actionSpacing = OkouFormLayout.GroupGap,
         actions = {
             OkouFormActions(
@@ -247,7 +247,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                 confirm = {
                     when {
                         restart -> access.restart()
-                        device -> openBrowser()
+                        device -> openBrowser?.invoke()
                         else -> access.submit(field.text.toString())
                     }
                 },
@@ -306,6 +306,9 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                 }
                 else -> {
                     val google = link.provider == ModelAccountProvider.GoogleAi
+                    val invalid = link.phase == LinkPhase.InvalidCode
+                    val fieldFocus = remember { FocusRequester() }
+                    LaunchedWhenInteractive(invalid) { if (invalid) fieldFocus.requestFocus() }
                     Text(
                         stringResource(
                             if (google) R.string.settings_account_google_help
@@ -313,23 +316,32 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    // Claude uses the same 400 response for malformed input and a spent grant.
+                    val canRestart = !google && invalid
+                    val startAgain = stringResource(R.string.settings_account_restart)
                     OkouActionButton(
-                        open,
-                        openBrowser,
+                        if (canRestart) startAgain else open,
+                        { if (canRestart) access.restart() else openBrowser?.invoke() },
+                        Modifier.fillMaxWidth(),
                         enabled = !submitting,
                         treatment = OkouActionTreatment.Outline,
-                        leadingIcon = {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_open_in_new),
-                                null,
-                                Modifier.size(18.dp),
-                            )
-                        },
+                        layoutLabels = if (google) emptyList() else listOf(open, startAgain),
+                        leadingIcon =
+                            if (canRestart) null
+                            else {
+                                {
+                                    Icon(
+                                        painterResource(UiR.drawable.okou_ic_open_in_new),
+                                        null,
+                                        Modifier.size(18.dp),
+                                    )
+                                }
+                            },
                     )
-                    val invalid = link.phase == LinkPhase.InvalidCode
                     val message = stringResource(R.string.settings_account_invalid_code)
                     OkouOutlinedSecureTextField(
                         state = field,
+                        modifier = Modifier.focusRequester(fieldFocus),
                         label =
                             stringResource(
                                 if (google) R.string.settings_account_redirect
@@ -342,7 +354,6 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                     )
                 }
             }
-            if (browserFailed) AccountError(stringResource(UiR.string.browser_unavailable))
         }
     }
 }
