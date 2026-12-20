@@ -303,7 +303,7 @@ internal class RemoteDeviceBatchAndDurationModelTest : RemoteDeviceActionFixture
                 RemoteDeviceDirectorySnapshot(
                     listOf(
                         RemoteDeviceDirectoryEntry(
-                            id = fixture.request.deviceId,
+                            id = request.deviceId,
                             displayName = "Alpha Mac",
                             accessAllowed = true,
                             batchAccess = true,
@@ -323,7 +323,7 @@ internal class RemoteDeviceBatchAndDurationModelTest : RemoteDeviceActionFixture
             }
             val firstItem =
                 RemoteBatchItem(
-                    fixture.request.deviceId,
+                    request.deviceId,
                     RemoteDeviceService.CONTROL,
                     "Build",
                     listOf(RemoteDeviceService.EXEC),
@@ -354,7 +354,7 @@ internal class RemoteDeviceBatchAndDurationModelTest : RemoteDeviceActionFixture
                 RemoteDeviceDirectorySnapshot(
                     listOf(
                         RemoteDeviceDirectoryEntry(
-                            id = fixture.request.deviceId,
+                            id = request.deviceId,
                             displayName = "Alpha Mac",
                             accessAllowed = true,
                             services = listOf(servicePolicy(RemoteWireService.EXEC, firstAction)),

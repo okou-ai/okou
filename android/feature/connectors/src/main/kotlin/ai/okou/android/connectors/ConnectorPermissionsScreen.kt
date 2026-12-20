@@ -120,6 +120,7 @@ internal fun ConnectorPermissionsScreen(
     Column(Modifier.fillMaxSize().testTag("connector-permissions-screen")) {
         WorkspaceDetailTopBar(
             stringResource(R.string.connector_permissions),
+            modifier = Modifier.testTag("connector-permissions-top-bar"),
             onBack = ::close,
             backEnabled = !saving,
             wrapTitle = true,

@@ -599,7 +599,7 @@ internal class ChatComposerReceiveContentLockTest {
                                 if (pending?.id == id) pending = null
                             },
                         )
-                        WorkspaceFeedbackHost(snackbar)
+                        WorkspaceFeedbackHost(snackbar, Modifier)
                     }
                 }
             }

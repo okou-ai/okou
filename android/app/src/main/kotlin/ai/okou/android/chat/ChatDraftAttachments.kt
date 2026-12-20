@@ -85,6 +85,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -718,6 +719,7 @@ internal fun ChatAttachmentFilePreview(
     close: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val savedMessage = stringResource(MediaR.string.artifact_saved)
@@ -753,22 +755,24 @@ internal fun ChatAttachmentFilePreview(
                 }
             },
         )
+    val currentSaveBusy by rememberUpdatedState(documentSave.busy)
+    val isSaveBusyNow: () -> Boolean = { currentSaveBusy || pickerTargetState.value != null }
     val handoff =
         rememberPreviewHandoff(
             activeKey = openKey,
-            canStart = { !documentSave.busy && currentReadyFile != null },
+            canStart = { !isSaveBusyNow() && currentReadyFile != null },
             onStarted = { snackbar.currentSnackbarData?.dismiss() },
             onFailure = { _, messageRes ->
-                scope.launch { snackbar.showFeedbackFailure(context.getString(messageRes)) }
+                scope.launch { snackbar.showFeedbackFailure(resources.getString(messageRes)) }
             },
         )
     val packageConfirmation =
         rememberPackageOpenConfirmation(
             activeKey = openKey,
-            enabled = readyFile != null && !documentSave.busy && !handoff.active,
-            canConfirm = { currentReadyFile != null && !documentSave.busy && !handoff.active },
+            enabled = readyFile != null && !isSaveBusyNow() && !handoff.active,
+            canConfirm = { currentReadyFile != null && !isSaveBusyNow() && !handoff.active },
         )
-    val actionsEnabled = !documentSave.busy && !handoff.active && !packageConfirmation.active
+    val actionsEnabled = !isSaveBusyNow() && !handoff.active && !packageConfirmation.active
     val handleClose: () -> Unit = {
         packageConfirmation.dismiss()
         handoff.cancel()
@@ -798,7 +802,7 @@ internal fun ChatAttachmentFilePreview(
                         label = stringResource(UiR.string.instructions_save),
                         onClick = {
                             if (
-                                documentSave.busy ||
+                                isSaveBusyNow() ||
                                     handoff.active ||
                                     packageConfirmation.active ||
                                     currentReadyFile == null
@@ -828,8 +832,7 @@ internal fun ChatAttachmentFilePreview(
                                             filename = safeFilename,
                                             contentType = contentType,
                                             canCommit = {
-                                                currentReadyFile === targetFile &&
-                                                    !documentSave.busy
+                                                currentReadyFile == targetFile && !isSaveBusyNow()
                                             },
                                             allowPackageInstall = allowPackageInstall,
                                         ) { copy ->
@@ -837,7 +840,7 @@ internal fun ChatAttachmentFilePreview(
                                                 copyLocalFileToOutput(targetFile) {
                                                     copy.outputStream()
                                                 }
-                                            if (currentReadyFile === targetFile) copied
+                                            if (currentReadyFile == targetFile) copied
                                             else ArtifactSaveResult.Failed
                                         }
                                     }
