@@ -20,8 +20,6 @@ android {
     }
     lint {
         warningsAsErrors = true
-        textReport = true
-        textOutput = file("stdout")
         // Upstream releases can change version suggestions without a source change.
         informational += "NewerVersionAvailable"
         informational += "GradleDependency"
