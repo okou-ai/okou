@@ -123,6 +123,33 @@ class CreditBalanceLayoutTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun expandedMemberAdditionsFollowTheCardWidthWithinAWiderWindow() {
+        val cardWidth = mutableStateOf(312.dp)
+        renderContent {
+            Column(Modifier.width(cardWidth.value)) {
+                MemberCreditBalancesPage(
+                    workspace = "Acme",
+                    state = sampleState(pausedAutoRecharge = false),
+                    waitingForWorkspace = false,
+                    nowMillis = { fixedNow },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Credit additions (1)").performScrollTo().performClick()
+        val label = compose.onNodeWithText("Purchased", useUnmergedTree = true)
+        val amount = compose.onNodeWithText("+800", useUnmergedTree = true)
+        assertEquals(label.getUnclippedBoundsInRoot().top, amount.getUnclippedBoundsInRoot().top)
+
+        compose.runOnIdle { cardWidth.value = 311.dp }
+        val stackedLabel = label.getUnclippedBoundsInRoot()
+        val stackedAmount = amount.getUnclippedBoundsInRoot()
+        assertTrue(stackedAmount.top >= stackedLabel.bottom)
+        assertEquals(stackedLabel.left, stackedAmount.left)
+    }
+
+    @Test
     fun memberBalancesWaitsOrShowsErrorInsteadOfFabricatingZerosWhenMemberCreditsUnconfirmed() {
         val sample = sampleState(pausedAutoRecharge = false)
         val unavailable = mutableStateOf(false)

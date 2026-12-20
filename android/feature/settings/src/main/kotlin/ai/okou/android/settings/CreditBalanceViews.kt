@@ -377,7 +377,6 @@ private fun MemberCreditBalanceCard(
     onToggleExpanded: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val stacked = settingsDetailsStacked()
     val reducedMotion = rememberReducedMotion()
     val purchasedColor = usagePackCategoryColor(UsagePackGrantType.PURCHASED, dark)
     val bonusColor = usagePackCategoryColor(UsagePackGrantType.BONUS, dark)
@@ -514,11 +513,7 @@ private fun MemberCreditBalanceCard(
             Column(Modifier.fillMaxWidth().okouAnimateContentSize()) {
                 if (expanded) {
                     HorizontalDivider()
-                    CreditAdditionsSection(
-                        additions = additions,
-                        showHeading = false,
-                        stacked = stacked,
-                    )
+                    CreditAdditionsSection(additions = additions, showHeading = false)
                 }
             }
         }
@@ -703,10 +698,10 @@ private fun AutoRechargeStatusRow(autoRecharge: WorkspaceAutoRechargeSummary) {
 private fun CreditAdditionsSection(
     additions: List<CreditAdditionRowData>,
     showHeading: Boolean,
-    stacked: Boolean = settingsDetailsStacked(),
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val stacked = settingsDetailsStacked()
     Column(
         Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
