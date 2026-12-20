@@ -37,6 +37,17 @@ class CoreMarkdownEngineTest {
             ConversationLink.Web(gmailAttachmentUrl.toHttpUrl()),
             conversationLink(gmailAttachmentUrl),
         )
+        assertEquals(
+            ConversationLink.Chat(chatId, anchor = null),
+            conversationLink(
+                "https://staging.example.com/chats/$chatId",
+                webOrigin = "https://staging.example.com",
+            ),
+        )
+        assertEquals(
+            ConversationLink.Web("https://staging.example.com/chats/$chatId".toHttpUrl()),
+            conversationLink("https://staging.example.com/chats/$chatId"),
+        )
     }
 
     @Test
@@ -231,6 +242,12 @@ class CoreMarkdownEngineTest {
         assertTrue(copied.contains("[x] Ship engine"))
         assertTrue(copied.contains("[ ] Follow up"))
         assertTrue(copied.contains("One\tLogo [https://app.okou.ai/artifacts/logo.png]"))
+
+        val genericCopied =
+            parseConversationMarkdownWithLinks(source)
+                .markdownForCopy(MarkdownCopyHooks(imageLabel = "Image"))
+        assertTrue(genericCopied.contains("One\tLogo"))
+        assertFalse(genericCopied.contains("/artifacts/logo.png"))
     }
 
     @Test

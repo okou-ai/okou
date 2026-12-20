@@ -138,7 +138,7 @@ private fun Density.chatLinkPlaceholder() =
     Placeholder(20.dp.toSp(), 16.dp.toSp(), PlaceholderVerticalAlign.TextCenter)
 
 // TextMeasurer does not apply TextLinkStyles or insert the decorations drawn by Text.
-fun TextMeasurer.conversationTextWidth(
+internal fun TextMeasurer.conversationTextWidth(
     text: AnnotatedString,
     style: TextStyle,
     constraints: Constraints,

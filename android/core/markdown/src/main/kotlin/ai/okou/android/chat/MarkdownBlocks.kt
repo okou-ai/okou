@@ -401,12 +401,11 @@ private fun MarkdownContentView(
 ) {
     val text = content.text
     val showImages = embeds.renderImage != null
-    val showArtifactCards = showCards && embeds.renderCard != null
     val showActions = embeds.renderAction != null
     val inserts =
-        remember(content, showArtifactCards, showImages, showActions) {
+        remember(content, showCards, showImages, showActions) {
             val images = content.images.takeIf { showImages }.orEmpty()
-            val cards = content.cards.takeIf { showArtifactCards }.orEmpty()
+            val cards = content.cards.takeIf { showCards }.orEmpty()
             val actions = content.actions.takeIf { showActions }.orEmpty()
             (images + cards + actions).sortedWith(
                 compareBy<MarkdownInsert>({ it.start }, { it.end }),

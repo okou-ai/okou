@@ -72,7 +72,7 @@ class MarkdownSource(
     val timeFormat: MarkdownTimeFormat?,
     showCode: Boolean,
 ) {
-    val lineEndings = if (showCode) lazy { text.markdownLineEndings() } else null
+    internal val lineEndings = if (showCode) lazy { text.markdownLineEndings() } else null
 }
 
 sealed interface MarkdownBlock {
@@ -307,7 +307,7 @@ data class MarkdownFindPassage(
     val imagePath: String? = null,
 )
 
-fun isStandaloneCardWrapper(before: String, after: String): Boolean {
+internal fun isStandaloneCardWrapper(before: String, after: String): Boolean {
     var left = before.trim()
     var right = after.trim()
     while (
@@ -319,7 +319,7 @@ fun isStandaloneCardWrapper(before: String, after: String): Boolean {
     return left.isEmpty() && right.isEmpty()
 }
 
-fun MarkdownBlock.startsWithImage(): Boolean =
+internal fun MarkdownBlock.startsWithImage(): Boolean =
     when (this) {
         is MarkdownBlock.Paragraph -> content.startsWithImage()
         is MarkdownBlock.Quote -> blocks.firstOrNull()?.startsWithImage() == true
@@ -331,7 +331,7 @@ fun MarkdownBlock.startsWithImage(): Boolean =
         is MarkdownBlock.Table -> false
     }
 
-fun MarkdownBlock.endsWithImage(): Boolean =
+internal fun MarkdownBlock.endsWithImage(): Boolean =
     when (this) {
         is MarkdownBlock.Paragraph -> content.endsWithImage()
         is MarkdownBlock.Quote -> blocks.lastOrNull()?.endsWithImage() == true
@@ -395,12 +395,14 @@ fun List<MarkdownBlock>.hasHtmlPreview(): Boolean = any { block ->
     }
 }
 
-fun MarkdownBlock.indexedImages(path: String): Sequence<Pair<String, MarkdownInsert.Image>> =
+private fun MarkdownBlock.indexedImages(
+    path: String,
+): Sequence<Pair<String, MarkdownInsert.Image>> =
     indexedContents(path).flatMap { (key, content) ->
         content.images.asSequence().map { "$key/${it.ordinal}" to it }
     }
 
-fun MarkdownBlock.indexedContents(path: String): Sequence<Pair<String, MarkdownContent>> =
+private fun MarkdownBlock.indexedContents(path: String): Sequence<Pair<String, MarkdownContent>> =
     when (this) {
         is MarkdownBlock.Paragraph -> sequenceOf(path to content)
         is MarkdownBlock.Math -> sequenceOf(path to MarkdownContent(AnnotatedString(formula.raw)))
@@ -453,7 +455,7 @@ fun MarkdownBlock.cardInserts(): Sequence<MarkdownInsert.Card> =
         is MarkdownBlock.Divider -> emptySequence()
     }
 
-fun MarkdownBlock.findText(): String =
+private fun MarkdownBlock.findText(): String =
     when (this) {
         is MarkdownBlock.Paragraph -> content.visibleFindSlice()
         is MarkdownBlock.Code -> source.text
@@ -824,7 +826,7 @@ private fun Paragraph.standaloneParagraphDestination(requireUrlTerminator: Boole
         else -> null
     }
 
-fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
+private fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
 
 fun Node.markdownImages(): Sequence<Image> =
     if (this is Image) sequenceOf(this) else children().flatMap { it.markdownImages() }
@@ -891,9 +893,9 @@ private fun markdownRows(
         }
         .toList()
 
-fun TableBlock.markdownRows(): Sequence<Node> = children().flatMap { it.children() }
+private fun TableBlock.markdownRows(): Sequence<Node> = children().flatMap { it.children() }
 
-fun Node.markdownCells(): Sequence<TableCell> = children().filterIsInstance<TableCell>()
+private fun Node.markdownCells(): Sequence<TableCell> = children().filterIsInstance<TableCell>()
 
 private val tableCellSeparators = Regex("[\\t\\r\\n]+")
 
