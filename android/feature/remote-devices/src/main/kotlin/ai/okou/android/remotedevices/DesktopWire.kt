@@ -48,9 +48,30 @@ internal suspend fun ComputerStream.readVideoFrame(acknowledge: suspend () -> Un
  * Transitions (clicks, keystrokes) are complete units. Video acknowledgements bypass input gating.
  */
 internal class DesktopInput(private val display: DisplaySpec, private val pixelScroll: Boolean) {
-    private class Packet(val bytes: ByteArray, val control: Any?)
+    private class Packet(var bytes: ByteArray, val control: Any?) {
+        // Only adjacent unsent moves or pixel scrolls can share a packet. Keep
+        // the latest position, and split scrolls if either sum exceeds i16.
+        fun mergeMotion(next: ByteArray): Boolean {
+            if (bytes[0] != next[0]) return false
+            if (bytes[0].toInt() == 5) {
+                val previous = ByteBuffer.wrap(bytes)
+                val current = ByteBuffer.wrap(next)
+                val dx = previous.getShort(5) + current.getShort(5)
+                val dy = previous.getShort(7) + current.getShort(7)
+                if (
+                    dx !in Short.MIN_VALUE..Short.MAX_VALUE ||
+                        dy !in Short.MIN_VALUE..Short.MAX_VALUE
+                )
+                    return false
+                current.putShort(5, dx.toShort()).putShort(7, dy.toShort())
+            }
+            bytes = next
+            return true
+        }
+    }
 
     private val outgoing = Channel<Packet>(128)
+    private var lastMotion: Packet? = null
     @Volatile private var control: Any? = Any()
     private var x = display.width / 2
     private var y = display.height / 2
@@ -59,17 +80,39 @@ internal class DesktopInput(private val display: DisplaySpec, private val pixelS
         control = if (enabled) Any() else null
     }
 
-    private fun submit(data: ByteArray) {
+    private fun offer(packet: Packet, motion: Boolean = false): Boolean =
+        synchronized(outgoing) {
+            val last = lastMotion
+            if (
+                motion &&
+                    last != null &&
+                    last.control === packet.control &&
+                    last.mergeMotion(packet.bytes)
+            ) {
+                return true
+            }
+            lastMotion = if (motion) packet else null
+            outgoing.trySend(packet).isSuccess
+        }
+
+    private fun submit(data: ByteArray, motion: Boolean = false) {
         val owner = control ?: return
-        if (!outgoing.trySend(Packet(data, owner)).isSuccess) {
+        if (!offer(Packet(data, owner), motion)) {
             outgoing.close(SessionException(ViewerFailure.Disconnected))
         }
     }
 
-    suspend fun acknowledge() = outgoing.send(Packet(byteArrayOf(0), null))
+    suspend fun acknowledge() {
+        val ack = Packet(byteArrayOf(0), null)
+        if (!offer(ack)) outgoing.send(ack)
+    }
 
     suspend fun writeNext(stream: ComputerStream) {
         val packet = outgoing.receive()
+        // Freeze the bytes before handing them to the suspending writer.
+        synchronized(outgoing) {
+            if (lastMotion === packet) lastMotion = null
+        }
         if (packet.control == null || packet.control === control) stream.write(packet.bytes)
     }
 
@@ -90,7 +133,7 @@ internal class DesktopInput(private val display: DisplaySpec, private val pixelS
 
     fun move(dx: Int, dy: Int) {
         position(x + dx, y + dy)
-        submit(pointer(0))
+        submit(pointer(0), motion = true)
     }
 
     fun tap(px: Int, py: Int, secondary: Boolean) {
@@ -113,6 +156,7 @@ internal class DesktopInput(private val display: DisplaySpec, private val pixelS
                     .putShort(dx.coerceIn(-32768, 32767).toShort())
                     .putShort(dy.coerceIn(-32768, 32767).toShort())
                     .array(),
+                motion = true,
             )
         } else {
             val vertical = if (dy < 0) 8 else if (dy > 0) 16 else 0

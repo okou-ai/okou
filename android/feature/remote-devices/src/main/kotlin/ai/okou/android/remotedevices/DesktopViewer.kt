@@ -72,7 +72,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
@@ -297,29 +296,13 @@ private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
             .pointerInput(input) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    var total = Offset.Zero
-                    var scrolling = false
+                    val gesture =
+                        DesktopTouchpadGesture(input, density, viewConfiguration.touchSlop)
                     do {
                         val event = awaitPointerEvent()
-                        if (event.changes.count { it.pressed } > 1) scrolling = true
                         val delta = event.calculatePan()
-                        total += delta
-                        if (
-                            total.getDistance() > viewConfiguration.touchSlop &&
-                                delta != Offset.Zero
-                        ) {
+                        if (gesture.pan(delta.x, delta.y, event.changes.count { it.pressed })) {
                             event.changes.forEach { it.consume() }
-                            if (scrolling) {
-                                input.scroll(
-                                    (-delta.x / density).roundToInt(),
-                                    (-delta.y / density).roundToInt(),
-                                )
-                            } else {
-                                input.move(
-                                    (delta.x * 3f / density).roundToInt(),
-                                    (delta.y * 3f / density).roundToInt(),
-                                )
-                            }
                         }
                     } while (event.changes.any { it.pressed })
                 }

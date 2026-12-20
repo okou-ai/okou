@@ -119,8 +119,10 @@ the screen private in system previews.
 - **Remote desktop.** Fit the display without changing its aspect ratio.
   Pinch to zoom, pan the enlarged image and use `Fit to screen` to reset.
   In portrait, offer a separate touchpad for relative movement, tap for
-  left-click, long press for right-click and two-finger scrolling. Direct
-  taps target the displayed pixel. In short windows prioritize the display.
+  left-click, long press for right-click and two-finger scrolling. Keep
+  tracking a drag when it reverses direction and retain fractional movement
+  during slow scrolling. Two-finger gestures never click. Direct taps target
+  the displayed pixel. In short windows prioritize the display.
   Keep the zoomed display in bounds as the window or keyboard changes size.
   Offer keyboard input and fullscreen. Send committed text before subsequent
   keys such as Enter, without forwarding IME composition. Start in control. `View only` stops

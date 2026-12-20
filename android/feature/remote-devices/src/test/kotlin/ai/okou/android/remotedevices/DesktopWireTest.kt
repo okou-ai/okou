@@ -3,6 +3,7 @@ package ai.okou.android.remotedevices
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,6 +60,70 @@ internal class DesktopWireTest {
     }
 
     @Test
+    fun touchpadKeepsSlowScrollAndTracksDragReversalsAfterSlop() = runTest {
+        val input = DesktopInput(DisplaySpec(100, 100, Avc), true)
+        val wire = WireFixture()
+        val drag = DesktopTouchpadGesture(input, density = 3f, touchSlop = 6f)
+        assertFalse(drag.pan(0f, 0f, 1))
+        assertTrue(drag.pan(8f, 0f, 1))
+        assertTrue(drag.pan(-7f, 0f, 1))
+        input.writeNext(wire)
+        assertArrayEquals(byteArrayOf(3, 0, 0, 51, 0, 50), wire.sent)
+
+        val scroll = DesktopTouchpadGesture(input, density = 3f, touchSlop = 6f)
+        assertTrue(scroll.pan(0f, 0f, 2))
+        repeat(36) { scroll.pan(0f, -1f, 2) }
+        assertTrue(scroll.pan(8f, 0f, 1))
+        input.acknowledge()
+        input.writeNext(wire)
+        assertArrayEquals(
+            byteArrayOf(5, 0, 51, 0, 50, 0, 0, 0, 10),
+            wire.sent.drop(6).toByteArray(),
+        )
+    }
+
+    @Test
+    fun slowPeerKeepsLatestPointerAndTotalScrollAcrossInputBarriers() = runTest {
+        val input = DesktopInput(DisplaySpec(800, 800, Avc), true)
+        val wire = WireFixture()
+        repeat(200) { input.move(1, -1) }
+        input.click(false)
+        repeat(200) { input.scroll(1, -1) }
+        input.acknowledge()
+        input.scroll(-2, 3)
+        repeat(5) { input.writeNext(wire) }
+        assertArrayEquals(
+            byteArrayOf(3, 0, 2, 88, 0, -56) +
+                byteArrayOf(3, 1, 2, 88, 0, -56, 3, 0, 2, 88, 0, -56) +
+                byteArrayOf(5, 2, 88, 0, -56, 0, -56, -1, 56) +
+                byteArrayOf(0) +
+                byteArrayOf(5, 2, 88, 0, -56, -1, -2, 0, 3),
+            wire.sent,
+        )
+    }
+
+    @Test
+    fun scrollNeverCrossesKeysOwnershipOrTheSignedWireRange() = runTest {
+        val input = DesktopInput(DisplaySpec(100, 100, Avc), true)
+        val wire = WireFixture()
+        input.scroll(-1, 2)
+        input.setControl(false)
+        input.setControl(true)
+        input.scroll(32767, 0)
+        input.scroll(1, -1)
+        input.key(65)
+        input.scroll(0, 2)
+        repeat(5) { input.writeNext(wire) }
+        assertArrayEquals(
+            byteArrayOf(5, 0, 50, 0, 50, 127, -1, 0, 0) +
+                byteArrayOf(5, 0, 50, 0, 50, 0, 1, -1, -1) +
+                byteArrayOf(2, 1, 0, 0, 0, 65, 2, 0, 0, 0, 0, 65) +
+                byteArrayOf(5, 0, 50, 0, 50, 0, 0, 0, 2),
+            wire.sent,
+        )
+    }
+
+    @Test
     fun clickReleasesAtClampedPositionAndWheelMatchesHostFeature() = runTest {
         val display = DisplaySpec(300, 200, Avc)
         val input = DesktopInput(display, true)
@@ -72,8 +137,9 @@ internal class DesktopWireTest {
         )
         val linux = DesktopInput(display, false)
         val wheel = WireFixture()
-        linux.scroll(0, -3)
-        linux.writeNext(wheel)
-        assertArrayEquals(byteArrayOf(3, 8, 0, -106, 0, 100, 3, 0, 0, -106, 0, 100), wheel.sent)
+        repeat(2) { linux.scroll(0, -3) }
+        repeat(2) { linux.writeNext(wheel) }
+        val pulse = byteArrayOf(3, 8, 0, -106, 0, 100, 3, 0, 0, -106, 0, 100)
+        assertArrayEquals(pulse + pulse, wheel.sent)
     }
 }
