@@ -218,12 +218,21 @@ class SettingsFeedbackRootTest {
         }
         try {
             openSettings()
-            compose.waitUntil("Settings starts the switch read", 10_000) { started.count == 0L }
+            val model = settingsModel()
+            compose.waitUntil("Settings starts the switch read", 10_000) {
+                // The cache restore resumes on the Android main looper before the network read.
+                shadowOf(Looper.getMainLooper()).idle()
+                started.count == 0L
+            }
             openSection("Model accounts")
             awaitClick("Connect account")
             awaitShown("ChatGPT", "Claude")
             absent("Google AI")
             release.countDown()
+            compose.waitUntil("Settings receives Google AI eligibility", 10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.uiState.value.conversationOptions.value?.googleAi == true
+            }
             awaitShown("Google AI")
             assertEquals(1, app.settings.featureSwitchReads.get())
         } finally {
