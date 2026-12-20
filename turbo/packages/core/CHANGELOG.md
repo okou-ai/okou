@@ -17,6 +17,28 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1009.0](https://github.com/okou-ai/okou/compare/core-v8.1008.0...core-v8.1009.0) (2026-12-20)
+
+
+### Features
+
+* **api:** use workers for previews, add lab routing and fix app store connect signing ([#57936](https://github.com/okou-ai/okou/issues/57936)) ([2f15667](https://github.com/okou-ai/okou/commit/2f15667d817dff79edd7cf024f76602ddd297c07))
+* **app:** preview image templates and create six-page brand guides ([#57972](https://github.com/okou-ai/okou/issues/57972)) ([6224934](https://github.com/okou-ai/okou/commit/6224934d27fd429feda49168037b42e06a664774))
+* **app:** roll out the enterprise plan card to everyone ([#57966](https://github.com/okou-ai/okou/issues/57966)) ([7f72b04](https://github.com/okou-ai/okou/commit/7f72b046afebf5447478ec3f9b3264a24e50d21e))
+* **app:** roll out the tools settings cards to everyone ([#57968](https://github.com/okou-ai/okou/issues/57968)) ([85f3a3c](https://github.com/okou-ai/okou/commit/85f3a3cdd24b43dcaa10282d1de7f8185bbb713a))
+
+
+### Performance Improvements
+
+* load system guides on demand instead of mounting startup skills ([#57967](https://github.com/okou-ai/okou/issues/57967)) ([a85b883](https://github.com/okou-ai/okou/commit/a85b883f6be35516bf40996d1e388b88ca7f8701))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.84.0
+
 ## [8.1008.0](https://github.com/okou-ai/okou/compare/core-v8.1007.0...core-v8.1008.0) (2026-12-20)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.37.0](https://github.com/okou-ai/okou/compare/desktop-v1.36.9...desktop-v1.37.0) (2026-12-20)
+
+
+### Features
+
+* **api:** use workers for previews, add lab routing and fix app store connect signing ([#57936](https://github.com/okou-ai/okou/issues/57936)) ([2f15667](https://github.com/okou-ai/okou/commit/2f15667d817dff79edd7cf024f76602ddd297c07))
+
 ## [1.36.9](https://github.com/okou-ai/okou/compare/desktop-v1.36.8...desktop-v1.36.9) (2026-12-20)
 
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## [11.49.0](https://github.com/okou-ai/okou/compare/cli-v11.48.1...cli-v11.49.0) (2026-12-20)
+
+
+### Features
+
+* **api:** use workers for previews, add lab routing and fix app store connect signing ([#57936](https://github.com/okou-ai/okou/issues/57936)) ([2f15667](https://github.com/okou-ai/okou/commit/2f15667d817dff79edd7cf024f76602ddd297c07))
+
+
+### Performance Improvements
+
+* load system guides on demand instead of mounting startup skills ([#57967](https://github.com/okou-ai/okou/issues/57967)) ([a85b883](https://github.com/okou-ai/okou/commit/a85b883f6be35516bf40996d1e388b88ca7f8701))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.84.0
+    * @okouai/connectors bumped to 3.36.0
+    * @okouai/core bumped to 8.1009.0
+    * @okouai/pi-agent-runtime bumped to 1.59.12
+
 ## [11.48.1](https://github.com/okou-ai/okou/compare/cli-v11.48.0...cli-v11.48.1) (2026-12-20)
 
 
