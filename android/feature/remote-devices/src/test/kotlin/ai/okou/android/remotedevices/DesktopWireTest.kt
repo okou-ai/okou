@@ -44,6 +44,21 @@ internal class DesktopWireTest {
     }
 
     @Test
+    fun pasteBatchesCompleteKeyTransitionsAcrossMultiplePackets() = runTest {
+        val input = DesktopInput(DisplaySpec(320, 180, Avc), false)
+        val wire = WireFixture()
+        input.text("x".repeat(256) + "😀")
+        input.writeNext(wire)
+        assertEquals(256 * 12, wire.sent.size)
+        input.writeNext(wire)
+        assertEquals(257 * 12, wire.sent.size)
+        assertArrayEquals(
+            byteArrayOf(2, 1, 1, 1, -10, 0, 2, 0, 1, 1, -10, 0),
+            wire.sent.takeLast(12).toByteArray(),
+        )
+    }
+
+    @Test
     fun clickReleasesAtClampedPositionAndWheelMatchesHostFeature() = runTest {
         val display = DisplaySpec(300, 200, Avc)
         val input = DesktopInput(display, true)

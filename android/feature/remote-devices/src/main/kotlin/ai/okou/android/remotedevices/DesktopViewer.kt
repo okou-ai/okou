@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +42,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -62,10 +65,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -150,6 +151,9 @@ internal fun DesktopViewer(
                     DesktopTouchpad(controls, Modifier.weight(0.7f).fillMaxWidth().padding(16.dp))
                 }
             }
+            if (controls != null && controlling && keyboard) {
+                DesktopKeyboard(controls, onDismiss = { keyboard = false })
+            }
         }
         if (controls != null && !fullscreen) {
             Row(
@@ -196,9 +200,6 @@ internal fun DesktopViewer(
                 }
             }
         }
-    }
-    if (controls != null && controlling && keyboard) {
-        DesktopKeyboard(controls, onDismiss = { keyboard = false })
     }
 }
 
@@ -327,8 +328,8 @@ private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
 private fun DesktopKeyboard(input: DesktopInput, onDismiss: () -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val empty = remember { TextFieldValue("\u200b", TextRange(1)) }
-    var value by remember { mutableStateOf(empty) }
+    val empty = "\u200b"
+    val field = remember(input) { TextFieldState(empty) }
     val visible = WindowInsets.isImeVisible
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(visible) {
@@ -338,17 +339,17 @@ private fun DesktopKeyboard(input: DesktopInput, onDismiss: () -> Unit) {
         requester.requestFocus()
         keyboard?.show()
     }
-    BasicTextField(
-        value = value,
-        onValueChange = { next ->
-            if (next.composition != null) {
-                value = next
-            } else {
-                if (next.text.isEmpty()) input.key(0xff08)
-                else input.text(next.text.removePrefix(empty.text))
-                value = empty
+    LaunchedEffect(field) {
+        snapshotFlow { if (field.composition == null) field.text.toString() else empty }
+            .collect { text ->
+                if (text != empty) {
+                    if (text.isEmpty()) input.key(0xff08) else input.text(text.removePrefix(empty))
+                    field.setTextAndPlaceCursorAtEnd(empty)
+                }
             }
-        },
+    }
+    BasicTextField(
+        state = field,
         modifier =
             Modifier.size(1.dp)
                 .alpha(0f)
@@ -370,13 +371,13 @@ private fun DesktopKeyboard(input: DesktopInput, onDismiss: () -> Unit) {
                     if (event.type == KeyEventType.KeyDown) input.key(symbol)
                     true
                 },
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions =
             KeyboardOptions(
                 autoCorrectEnabled = false,
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Send,
             ),
-        keyboardActions = KeyboardActions(onSend = { input.key(0xff0d) }),
+        onKeyboardAction = { input.key(0xff0d) },
     )
 }

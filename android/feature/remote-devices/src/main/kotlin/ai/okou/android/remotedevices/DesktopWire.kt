@@ -121,24 +121,22 @@ internal class DesktopInput(private val display: DisplaySpec, private val pixelS
         }
     }
 
+    private fun ByteBuffer.stroke(symbol: Int) {
+        put(2).put(1).putInt(symbol).put(2).put(0).putInt(symbol)
+    }
+
     fun key(symbol: Int) {
-        submit(
-            ByteBuffer.allocate(12)
-                .put(2)
-                .put(1)
-                .putInt(symbol)
-                .put(2)
-                .put(0)
-                .putInt(symbol)
-                .array(),
-        )
+        submit(ByteBuffer.allocate(12).apply { stroke(symbol) }.array())
     }
 
     fun text(text: String) {
+        if (text.isEmpty()) return
+        // Batch IME commits so a normal paste does not exhaust the bounded input queue.
+        val batch = ByteBuffer.allocate(12 * minOf(text.length, 256))
         var start = 0
         while (start < text.length) {
             val code = text.codePointAt(start)
-            key(
+            batch.stroke(
                 when (code) {
                     8 -> 0xff08
                     9 -> 0xff09
@@ -150,6 +148,10 @@ internal class DesktopInput(private val display: DisplaySpec, private val pixelS
                 },
             )
             start += Character.charCount(code)
+            if (!batch.hasRemaining() || start == text.length) {
+                submit(batch.array().copyOf(batch.position()))
+                batch.clear()
+            }
         }
     }
 }

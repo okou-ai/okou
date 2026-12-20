@@ -52,7 +52,7 @@ internal suspend fun ComputerStream.pairRecords(
     val prk = hmac(Base64.getUrlDecoder().decode(pairingKey), secret)
     val tx = hmac(prk, info + 1.toByte())
     val rx = hmac(prk, tx + info + 2.toByte())
-    val records = PairedStream(this, RecordCipher(tx), RecordCipher(rx))
+    val records = PairedStream(this, tx, rx)
     records.confirm()
     return records
 }
@@ -69,23 +69,30 @@ private fun hmac(key: ByteArray, bytes: ByteArray): ByteArray =
         doFinal(bytes)
     }
 
-private class RecordCipher(key: ByteArray) {
+// One instance for each direction of one ephemeral ECDH handshake. The protocol assigns
+// distinct keys, a single reader/writer and a new 96-bit nonce for every record, including
+// confirmation. PairedStreamTest checks the counter against WebCrypto vectors.
+private class RecordCipher(key: ByteArray, private val mode: Int) {
     private val keySpec = SecretKeySpec(key, "AES")
+    // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
     private val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     private var sequence = 0L
 
-    fun apply(mode: Int, bytes: ByteArray, offset: Int = 0, size: Int = bytes.size): ByteArray {
+    fun apply(bytes: ByteArray, offset: Int = 0, size: Int = bytes.size): ByteArray {
         val nonce = ByteBuffer.allocate(12).putInt(0).putLong(sequence++).array()
+        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         cipher.init(mode, keySpec, GCMParameterSpec(TagBytes * 8, nonce))
         return cipher.doFinal(bytes, offset, size)
     }
 }
 
-private class PairedStream(
+internal class PairedStream(
     private val raw: ComputerStream,
-    private val tx: RecordCipher,
-    private val rx: RecordCipher,
+    sendKey: ByteArray,
+    receiveKey: ByteArray,
 ) : ComputerStream {
+    private val tx = RecordCipher(sendKey, Cipher.ENCRYPT_MODE)
+    private val rx = RecordCipher(receiveKey, Cipher.DECRYPT_MODE)
     private var buffer = byteArrayOf()
     private var offset = 0
 
@@ -97,7 +104,7 @@ private class PairedStream(
     private suspend fun receive(): ByteArray {
         val size = ByteBuffer.wrap(raw.read(2)).short.toInt() and 0xffff
         require(size in TagBytes..(RecordLimit + TagBytes))
-        return rx.apply(Cipher.DECRYPT_MODE, raw.read(size))
+        return rx.apply(raw.read(size))
     }
 
     override suspend fun read(size: Int): ByteArray {
@@ -118,7 +125,7 @@ private class PairedStream(
     }
 
     private suspend fun send(bytes: ByteArray, start: Int, count: Int) {
-        val record = tx.apply(Cipher.ENCRYPT_MODE, bytes, start, count)
+        val record = tx.apply(bytes, start, count)
         raw.write(
             ByteBuffer.allocate(2 + record.size)
                 .putShort(record.size.toShort())
