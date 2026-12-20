@@ -1116,11 +1116,17 @@ internal fun Modifier.revealFindHit(
     val input = LocalInputModeManager.current
     val bringIntoView = remember { BringIntoViewRequester() }
     val currentReveal by rememberUpdatedState(highlight.reveal)
-    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var coordinates by remember(highlight.target) { mutableStateOf<LayoutCoordinates?>(null) }
     LaunchedWhileInteractive(highlight.target) {
-        if (currentReveal == null) return@LaunchedWhileInteractive
-        val bounds = snapshotFlow { coordinates?.takeIf { it.isAttached } }.filterNotNull().first()
-        val reveal = currentReveal ?: return@LaunchedWhileInteractive
+        // An underlay can be composed before it is allowed to reveal its match.
+        if (highlight.target.positioned) return@LaunchedWhileInteractive
+        val (reveal, bounds) =
+            snapshotFlow {
+                val request = currentReveal ?: return@snapshotFlow null
+                coordinates?.takeIf { it.isAttached }?.let { request to it }
+            }
+                .filterNotNull()
+                .first()
         reveal(bounds)
         if (!bounds.isAttached) return@LaunchedWhileInteractive
         // Finish positioning the timeline before a cancellable scroll inside a table.

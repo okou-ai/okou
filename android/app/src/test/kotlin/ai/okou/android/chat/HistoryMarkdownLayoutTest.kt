@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
@@ -40,6 +41,7 @@ class HistoryMarkdownLayoutTest {
     fun touchFindCompletesTimelinePositioningBeforeScrollingToAnOffscreenCell() {
         val target = ConversationFindTarget("reply", null)
         val horizontal = ScrollState(0)
+        val ready = mutableStateOf(false)
         var offsetAtPositioning = -1
         val reveal: suspend (LayoutCoordinates) -> Unit = {
             offsetAtPositioning = horizontal.value
@@ -50,12 +52,19 @@ class HistoryMarkdownLayoutTest {
                 Row(Modifier.width(160.dp).horizontalScroll(horizontal)) {
                     Spacer(Modifier.width(240.dp))
                     val hit =
-                        ConversationFindHighlight(target, reveal.takeUnless { target.positioned })
+                        ConversationFindHighlight(
+                            target,
+                            reveal.takeIf { ready.value && !target.positioned },
+                        )
                     Text("Launch", Modifier.width(120.dp).conversationFindHighlight(hit))
                 }
             }
         }
 
+        compose.runOnIdle {
+            assertEquals(-1, offsetAtPositioning)
+            ready.value = true
+        }
         compose.onNodeWithText("Launch").assertIsDisplayed().assertIsNotFocused()
         compose.runOnIdle {
             assertTrue(target.positioned)
