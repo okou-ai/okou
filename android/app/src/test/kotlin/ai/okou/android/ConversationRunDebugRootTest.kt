@@ -318,7 +318,7 @@ class ConversationRunDebugRootTest {
                 ),
             ),
         )
-        compose.runOnIdle { historyModel().refresh() }
+        compose.runOnIdle { historyModel().invalidate(CHAT_PERSONAL) }
         compose.waitUntilExactlyOneExists(hasText("First streamed reply"), 10_000)
 
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
