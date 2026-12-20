@@ -1,11 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouSkeletonBlock
-import ai.okou.android.artifacts.InlineImageRequest
-import ai.okou.android.artifacts.InlineImageStatus
-import ai.okou.android.artifacts.PreviewTarget
-import ai.okou.android.artifacts.inlineImageSource
-import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.rememberDestinationResumed
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -47,8 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 
@@ -56,11 +49,17 @@ private const val MaxPreviewHeight = 16_000
 // Several cards can become eligible together. Bound their parsing and image compression.
 private val htmlDispatcher = Dispatchers.Default.limitedParallelism(2)
 
+interface HtmlPreviewImageResolver {
+    val cacheKey: Any?
+
+    suspend fun resolveManagedImage(url: String, awaitReady: suspend () -> Boolean): Bitmap?
+}
+
 @Composable
-internal fun ConversationHtmlPreview(
+fun ConversationHtmlPreview(
     source: ConversationCodeSource,
     blockId: String,
-    artifacts: ChatArtifactActions?,
+    imageResolver: HtmlPreviewImageResolver?,
     modifier: Modifier,
     fallback: @Composable () -> Unit,
 ) {
@@ -74,22 +73,13 @@ internal fun ConversationHtmlPreview(
     val ink = MaterialTheme.colorScheme.onSurface.toArgb()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = constraints.maxWidth
-        key(
-            viewport,
-            blockId,
-            source.text,
-            artifacts?.images,
-            artifacts?.threadId,
-            width,
-            density,
-            ink,
-        ) {
+        key(viewport, blockId, source.text, imageResolver?.cacheKey, width, density, ink) {
             val sizeKey = remember { HtmlSizeKey(blockId, source.text.hashCode(), width) }
             val card = remember {
                 HtmlCard(viewport.heights.get(sizeKey) ?: with(density) { 96.dp.roundToPx() })
             }
 
-            HtmlSlot(card, viewport, sizeKey, source.text, ink, artifacts, modifier, fallback)
+            HtmlSlot(card, viewport, sizeKey, source.text, ink, imageResolver, modifier, fallback)
         }
     }
 }
@@ -101,7 +91,7 @@ private fun HtmlSlot(
     sizeKey: HtmlSizeKey,
     source: String,
     ink: Int,
-    artifacts: ChatArtifactActions?,
+    imageResolver: HtmlPreviewImageResolver?,
     modifier: Modifier,
     fallback: @Composable () -> Unit,
 ) {
@@ -118,7 +108,7 @@ private fun HtmlSlot(
         LaunchedEffect(card) {
             viewport.awaitLoad()
             if (!card.visible) return@LaunchedEffect
-            val prepared = prepareHtmlPage(source, ink, artifacts, viewport)
+            val prepared = prepareHtmlPage(source, ink, imageResolver, viewport)
             if (prepared == null) viewport.awaitResize() else viewport.awaitMount()
             if (!card.visible) return@LaunchedEffect
             if (prepared == null) {
@@ -171,7 +161,7 @@ private fun HtmlSlot(
 private suspend fun prepareHtmlPage(
     source: String,
     ink: Int,
-    artifacts: ChatArtifactActions?,
+    imageResolver: HtmlPreviewImageResolver?,
     viewport: ConversationHtmlViewport,
 ): HtmlPage? {
     // The visible slot has already been laid out. Overlap local parsing with WebKit startup.
@@ -180,19 +170,13 @@ private suspend fun prepareHtmlPage(
     val html =
         staticChatDocument(source, ink) { url ->
             managedImages = true
-            val images = artifacts?.images ?: return@staticChatDocument null
-            val managed =
-                inlineImageSource(url)?.takeUnless {
-                    parsePreviewTarget(it) is PreviewTarget.ExternalMedia
+            val resolver = imageResolver ?: return@staticChatDocument null
+            val bitmap =
+                resolver.resolveManagedImage(url) {
+                    if (!startup.await()) return@resolveManagedImage false
+                    viewport.awaitReportIdle()
+                    true
                 } ?: return@staticChatDocument null
-            if (!startup.await()) return@staticChatDocument null
-            viewport.awaitReportIdle()
-            val image =
-                images
-                    .observe(InlineImageRequest(artifacts.threadId, managed, 800))
-                    .filterNotNull()
-                    .first { it.status != InlineImageStatus.Loading }
-            val bitmap = image.bitmap ?: return@staticChatDocument null
             withContext(htmlDispatcher) {
                 val bytes = ByteArrayOutputStream()
                 if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes))
@@ -293,7 +277,7 @@ private fun StaticChatDocument(page: HtmlPage) {
 }
 
 // Parse off the UI thread. Only native, authorized image bytes can supplement the static document.
-internal suspend fun staticChatDocument(
+suspend fun staticChatDocument(
     source: String,
     ink: Int = Color.BLACK,
     image: suspend (String) -> String?,

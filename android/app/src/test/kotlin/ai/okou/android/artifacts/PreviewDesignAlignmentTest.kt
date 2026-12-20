@@ -15,6 +15,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.FullCodePage
+import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.withKeyboardInput
@@ -407,7 +408,7 @@ class PreviewDesignAlignmentTest {
 
     @Test
     fun fullCodePageStaysSilentBefore250msThenShowsStaticSkeletonWithAccessibleLabel() {
-        val loadingLabel = string(R.string.conversation_code_loading)
+        val loadingLabel = string(MarkdownR.string.conversation_code_loading)
         compose.mainClock.autoAdvance = false
         try {
             setInteractiveContent {

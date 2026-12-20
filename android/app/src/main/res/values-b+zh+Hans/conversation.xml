@@ -55,21 +55,7 @@
     <string name="conversation_find_attachment">附件</string>
     <string name="conversation_link_unavailable">这个对话链接暂不可用</string>
     <string name="chat_model_save_failed">未能确认此聊天的模型设置是否保存。</string>
-    <string name="conversation_code_generic">代码</string>
     <string name="conversation_table">表格</string>
-    <string name="conversation_mermaid_show_source">查看源码</string>
-    <string name="conversation_mermaid_hide_source">收起源码</string>
-    <string name="conversation_mermaid_unavailable">暂时无法渲染此图表</string>
-    <string name="conversation_mermaid_diagram">Mermaid 图表</string>
-    <string name="conversation_mermaid_open">查看 Mermaid 图表</string>
-    <plurals name="conversation_code_lines">
-        <item quantity="other">显示 %1$d / %2$d 行</item>
-    </plurals>
-    <string name="conversation_code_view">查看完整代码</string>
-    <string name="conversation_code_full">完整代码</string>
-    <string name="conversation_code_loading">正在加载代码…</string>
-    <string name="conversation_code_expand">展开代码查看器</string>
-    <string name="conversation_code_collapse">收起代码查看器</string>
     <string name="conversation_feedback_suggestion">建议</string>
     <string name="conversation_feedback_email_draft">邮件草稿</string>
     <string name="conversation_feedback_sent_email">已发送的邮件</string>

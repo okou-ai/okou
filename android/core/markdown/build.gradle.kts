@@ -9,7 +9,6 @@ android {
     compileSdkMinor = 2
     buildToolsVersion = "37.0.0"
     defaultConfig { minSdk = 28 }
-    androidResources { enable = false }
     buildFeatures {
         compose = true
         buildConfig = false
@@ -26,6 +25,10 @@ android {
         informational += "GradleDependency"
         informational += "AndroidGradlePluginVersion"
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        animationsDisabled = true
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -39,13 +42,20 @@ dependencies {
     api(libs.commonmarkTables)
     api(libs.commonmarkStrikethrough)
     api(libs.commonmarkTaskListItems)
-    implementation(project(":core:ui"))
+    api(project(":core:ui"))
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
+    implementation(libs.jsoup)
     implementation(libs.okhttp)
     implementation(libs.webkit)
     implementation(libs.mermaid.compose)
     implementation(libs.mermaid.layout)
     implementation(libs.ratex.android)
+    debugImplementation(libs.compose.ui.test.manifest)
+    testImplementation(testFixtures(project(":core:ui")))
+    testImplementation(libs.compose.ui.test)
+    testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.test.core.ktx)
 }

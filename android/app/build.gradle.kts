@@ -576,7 +576,6 @@ dependencies {
     implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
-    implementation(libs.jsoup)
     implementation(project(":core:api"))
     implementation(project(":core:auth"))
     implementation(project(":core:database"))

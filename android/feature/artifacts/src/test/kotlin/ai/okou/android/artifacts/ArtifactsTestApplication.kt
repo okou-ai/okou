@@ -111,6 +111,11 @@ open class ArtifactsTestApplication :
         // Robolectric recreates applications within a JVM; Coil's singleton is process-global.
         SingletonImageLoader.reset()
         super.onCreate()
+        // FileProvider caches paths statically across Robolectric tests despite fresh cacheDirs.
+        checkNotNull(
+                contentResolver.acquireContentProviderClient("$packageName.artifact-shares"),
+            )
+            .close()
     }
 
     override fun newImageLoader(context: Context): ImageLoader = imageLoaderLazy.value

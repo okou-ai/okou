@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.IndentedCodeBlock
+import org.commonmark.node.ListItem
 import org.commonmark.node.Node
 
 const val ConversationCodePreviewLines = 12
@@ -96,3 +97,18 @@ fun codeDisplayText(source: String): String {
         }
     }
 }
+
+fun Node.markdownBlockAt(path: String): Node? =
+    path.split('/').fold<String, Node?>(this) { parent, index ->
+        index.toIntOrNull()?.let {
+            val children =
+                if (parent is ListItem) parent.listItemContentBlocks()
+                else parent?.let { node -> generateSequence(node.firstChild) { it.next } }
+            children?.elementAtOrNull(it)
+        }
+    }
+
+fun conversationMarkdownCode(source: String, path: String): ConversationCodeSource? =
+    parseCodeMarkdownDocument(source)
+        .markdownBlockAt(path)
+        ?.conversationCodeSource(source.markdownLineEndings())

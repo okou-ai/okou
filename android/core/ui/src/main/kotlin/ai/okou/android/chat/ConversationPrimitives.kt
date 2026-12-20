@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LatestCopyJob
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settingsRowRipple
@@ -23,6 +25,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +38,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+
+// Provisional replies can copy from the transcript before Full Code navigation is available.
+class ConversationCopyActions(val feedback: (CopyFeedbackNotice) -> Unit) {
+    val job = LatestCopyJob()
+}
+
+val LocalConversationCopy = compositionLocalOf<ConversationCopyActions?> { null }
+
+// Transcript actions share a clipboard destination. Standalone readers own their own copy.
+@Composable
+fun rememberConversationCopyJob(): LatestCopyJob =
+    LocalConversationCopy.current?.job ?: remember { LatestCopyJob() }
 
 @Composable
 fun ConversationBlockHeader(

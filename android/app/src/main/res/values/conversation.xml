@@ -58,22 +58,7 @@
     <string name="conversation_find_attachment">Attachment</string>
     <string name="conversation_link_unavailable">This conversation link is unavailable.</string>
     <string name="chat_model_save_failed">Couldn’t confirm the model change for this chat.</string>
-    <string name="conversation_code_generic">Code</string>
     <string name="conversation_table">Table</string>
-    <string name="conversation_mermaid_show_source">Show source</string>
-    <string name="conversation_mermaid_hide_source">Hide source</string>
-    <string name="conversation_mermaid_unavailable">Couldn’t render this diagram</string>
-    <string name="conversation_mermaid_diagram">Mermaid diagram</string>
-    <string name="conversation_mermaid_open">Open Mermaid diagram</string>
-    <plurals name="conversation_code_lines">
-        <item quantity="one">Showing %1$d / %2$d line</item>
-        <item quantity="other">Showing %1$d / %2$d lines</item>
-    </plurals>
-    <string name="conversation_code_view">View full code</string>
-    <string name="conversation_code_full">Full code</string>
-    <string name="conversation_code_loading">Loading code…</string>
-    <string name="conversation_code_expand">Expand code viewer</string>
-    <string name="conversation_code_collapse">Collapse code viewer</string>
     <string name="conversation_feedback_suggestion">Suggestion</string>
     <string name="conversation_feedback_email_draft">an email draft</string>
     <string name="conversation_feedback_sent_email">a sent email</string>
