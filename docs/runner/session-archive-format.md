@@ -126,8 +126,10 @@ paths or identifiers.
 ## 6. Cold-start restore
 
 Keep the normal finalizing-predecessor handoff, Sandbox lookup and local Home
-checkout. Only a continuation with a reuse key and a local Home miss on a
-cold or blank Sandbox can request a backup. The official Runner sends one
+checkout. The API evaluates `sessionRestore` at Run admission. Unless
+`featureFlags.sessionRestore` is true, the Runner skips both the grant request
+and the download. Only a continuation with a reuse key and a local Home miss
+on a cold or blank Sandbox can request a backup. The official Runner sends one
 `read` to `POST /api/runners/session-backups` with the current Run, profile,
 Runner ID and heartbeat generation. The API resolves the predecessor from
 the active Run and Thread and compares it with the committed object's metadata.

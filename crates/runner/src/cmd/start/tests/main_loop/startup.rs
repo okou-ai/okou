@@ -714,7 +714,6 @@ server:
             api_url: None,
             token: None,
             local: true,
-            disable_session_restore: false,
         },
         &provider,
         || {

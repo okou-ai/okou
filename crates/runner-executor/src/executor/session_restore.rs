@@ -30,6 +30,10 @@ impl PreparedRunInputs {
         if home == HomeReuseResult::CacheMiss
             && context.continue_session
             && context.reuse_key().is_some_and(|key| !key.is_empty())
+            && context
+                .feature_flags
+                .as_ref()
+                .is_some_and(|flags| flags.get("sessionRestore") == Some(&true))
         {
             self.session_restore = Some(SessionRestore {
                 profile: params.profile_name.clone(),

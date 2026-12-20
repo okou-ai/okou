@@ -22,6 +22,7 @@ export interface AdmittedExecutionFacts {
   readonly continueSession: boolean;
   readonly featureFlags: {
     readonly [FeatureSwitchKey.SessionOutputRpc]: boolean;
+    readonly [FeatureSwitchKey.SessionRestore]: boolean;
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
     // Runner protocol field controlled by the chatRunActivity switch.
     readonly agentLiveProgress: boolean;

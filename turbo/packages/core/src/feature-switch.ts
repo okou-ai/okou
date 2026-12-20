@@ -80,6 +80,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Stream assistant replies directly from the Runner through Ably.",
     enabled: true,
   },
+  [FeatureSwitchKey.SessionRestore]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Download the previous CLI session from a backup when the Runner cannot reuse it locally.",
+    enabled: false,
+  },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
     description: "Sync chat drafts across devices while typing.",

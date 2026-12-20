@@ -23,7 +23,10 @@ enum Start {
     LocalHome,
     First,
     Switched,
+    NoFlags,
+    MissingSwitch,
     Disabled,
+    NoReader,
     Stale,
     Unpinned,
     Missing,
@@ -44,7 +47,10 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
         (LocalHome, 0, 0, HomeReuseResult::Reused),
         (First, 0, 0, HomeReuseResult::CacheMiss),
         (Switched, 0, 0, HomeReuseResult::CacheMiss),
+        (NoFlags, 0, 0, HomeReuseResult::CacheMiss),
+        (MissingSwitch, 0, 0, HomeReuseResult::CacheMiss),
         (Disabled, 0, 0, HomeReuseResult::CacheMiss),
+        (NoReader, 0, 0, HomeReuseResult::CacheMiss),
         (Stale, 1, 0, HomeReuseResult::CacheMiss),
         (Unpinned, 1, 0, HomeReuseResult::CacheMiss),
         (Missing, 1, 0, HomeReuseResult::CacheMiss),
@@ -62,6 +68,11 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
         context.reuse_key = Some("thread:home-cache-restore".into());
         context.is_first_run = Some(case == First);
         context.continue_session = !matches!(case, First | Switched);
+        context.feature_flags = match case {
+            NoFlags => None,
+            MissingSwitch => Some(HashMap::from([("sessionOutputRpc".into(), true)])),
+            _ => Some(HashMap::from([("sessionRestore".into(), case != Disabled)])),
+        };
         context.cli_agent_type = "claude-code".into();
         context.api_start_time = Some(chrono::Utc::now().timestamp_millis() as u64);
         let producer = Uuid::new_v4();
@@ -75,7 +86,7 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
             seed_home_image_cache(&cache, &paths, "restore", params.home_disk_mb).await;
         }
         config.home_cache = Some(cache);
-        if case != Disabled {
+        if case != NoReader {
             config.session_backup_reader = Some(SessionBackupReader::new(
                 ApiClient::new(config.http.clone(), "official".into()),
                 identity,

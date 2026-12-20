@@ -22,7 +22,7 @@ session’s run-specific system prompt. Claude uses a SessionStart hook matching
 `startup` on `--continue`. Pi checks the messages projected by `continueRecent`.
 First turns and successful continuations receive no extra instruction.
 
-On a local miss, an eligible Runner first tries a
+On a local miss with `sessionRestore` enabled, an eligible Runner first tries a
 [committed Session backup](session-archive-format.md#6-cold-start-restore).
 The CLI still decides whether to continue. Keep session IDs, paths, signed
 URLs, hashes and contents out of labels.

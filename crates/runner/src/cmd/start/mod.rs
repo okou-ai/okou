@@ -93,9 +93,6 @@ pub struct StartArgs {
     /// Use local file queue provider instead of API (for testing)
     #[arg(long)]
     local: bool,
-    /// Skip remote Session reads on a local Home miss.
-    #[arg(long)]
-    disable_session_restore: bool,
 }
 
 #[cfg(test)]
@@ -762,9 +759,13 @@ async fn run_start_observed(
             cancel_tokens.clone(),
         );
         let connector_runtime_sync = provider.connector_runtime_sync_handle();
-        let reader = (!args.disable_session_restore)
-            .then(|| provider.session_backup_reader(runner_identity));
-        (provider, group_name, Some(connector_runtime_sync), reader)
+        let reader = provider.session_backup_reader(runner_identity);
+        (
+            provider,
+            group_name,
+            Some(connector_runtime_sync),
+            Some(reader),
+        )
     };
 
     let guest_rpc = guest_rpc.map(|runtime| match &connector_runtime_sync {

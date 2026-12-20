@@ -1212,7 +1212,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   );
 
   it(
-    "grants the Runner publish access only to the admitted Run by default and respects opt-out",
+    "scopes publish access to the admitted Run and lets members opt into Session restore independently",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -1224,6 +1224,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         },
       );
       expect(execution.featureFlags?.sessionOutputRpc).toBeTruthy();
+      expect(execution.featureFlags?.sessionRestore).toBeUndefined();
       const publisher = execution.sessionOutputPublisher;
       if (!publisher) {
         throw new Error("Expected a Run publisher");
@@ -1248,13 +1249,15 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
       await setFeatureSwitches(setup.actor, {
         [FeatureSwitchKey.SessionOutputRpc]: false,
+        [FeatureSwitchKey.SessionRestore]: true,
       });
-      const optedOut = await setup.launchChatRun(setup.actor, {
+      const nextRun = await setup.launchChatRun(setup.actor, {
         prompt: "Describe the current release",
         model: CLAUDE_MODEL,
       });
-      expect(optedOut.execution.sessionOutputPublisher).toBeUndefined();
-      expect(optedOut.execution.featureFlags?.sessionOutputRpc).toBeUndefined();
+      expect(nextRun.execution.sessionOutputPublisher).toBeUndefined();
+      expect(nextRun.execution.featureFlags?.sessionOutputRpc).toBeUndefined();
+      expect(nextRun.execution.featureFlags?.sessionRestore).toBeTruthy();
     },
   );
 

@@ -48,16 +48,18 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("keeps the Cloudflare API opt-in even for staff", () => {
-    const key = FeatureSwitchKey.CloudflareApi;
-    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
-    expect(isFeatureEnabled(key, {})).toBe(false);
-    expect(isFeatureEnabled(key, { orgId })).toBe(false);
-    expect(isFeatureEnabled(key, { orgId, overrides: { [key]: true } })).toBe(
-      true,
-    );
-  });
+  it.each([FeatureSwitchKey.CloudflareApi, FeatureSwitchKey.SessionRestore])(
+    "keeps %s opt-in even for staff",
+    (key) => {
+      const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+      expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+      expect(isFeatureEnabled(key, {})).toBe(false);
+      expect(isFeatureEnabled(key, { orgId })).toBe(false);
+      expect(isFeatureEnabled(key, { orgId, overrides: { [key]: true } })).toBe(
+        true,
+      );
+    },
+  );
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],

@@ -18,13 +18,15 @@ Remote execution requires an official Runner configuration. Independent
 `runner start --local` submissions use the local filesystem queue, acceptance
 and executor.
 
-Official Runners try a [Session backup](../../docs/runner/session-archive-format.md#6-cold-start-restore)
-only after local reuse misses on a continuation. Deploy the Runner with its
-paired Guest image. Older Runners and local queues skip reads. An older API
-or an absent writer leaves a fresh Home on a miss. An unrecognized Guest
-helper requires a fresh replacement because installation cannot be confirmed.
-To disable reads, add `--disable-session-restore` to `runner start` and drain
-and restart the Runner normally. Remove the flag and restart to re-enable.
+The `sessionRestore` feature switch controls [Session backup downloads](../../docs/runner/session-archive-format.md#6-cold-start-restore)
+on official Runners. It defaults to off. Changes in Lab apply to newly
+admitted Runs without a Runner restart. With the switch on, a continuation
+can request a backup only after both local reuse paths miss.
+
+Deploy the Runner with its paired Guest image. Older Runners, Runs from
+older APIs and local queues skip reads. An absent writer leaves a fresh
+Home on a miss. An unrecognized Guest helper requires a fresh replacement
+because installation cannot be confirmed.
 
 ## Direct Run Intake
 
