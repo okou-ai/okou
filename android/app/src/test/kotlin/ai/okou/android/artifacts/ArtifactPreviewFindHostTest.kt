@@ -6,6 +6,7 @@ import ai.okou.android.chat.LocalFilePreviewItem
 import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.ModalLocalFileViewerDialog
+import ai.okou.android.runWithManualClock
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
@@ -252,8 +253,19 @@ class ArtifactPreviewFindHostTest {
         // intact.
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_toolbar"), 5_000)
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-
+        compose.runWithManualClock {
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.mainClock.advanceTimeUntil(1_000) {
+                compose
+                    .onAllNodes(hasTestTag("artifact_zip_summary"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            // The first frame back must already show the filtered directory.
+            compose.onNodeWithTag("artifact_zip_entry_1").assertExists()
+            compose.onNodeWithTag("artifact_zip_entry_0").assertDoesNotExist()
+            compose.onNodeWithTag("artifact_zip_entry_2").assertDoesNotExist()
+        }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
         compose.waitUntilExactlyOneExists(hasText("1 / 3"), 5_000)
         compose.onNodeWithTag("artifact_zip_entry_1").assertIsDisplayed()

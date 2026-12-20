@@ -228,6 +228,9 @@ internal data class TableDisplayState<T>(
     val onToggleColumn: (Int) -> Unit,
 )
 
+private data class FilteredRows(override val matched: Int, override val total: Int) :
+    PreviewFindStatus.Filtered
+
 @Composable
 internal fun <T> rememberTableDisplayState(
     tableKey: Any,
@@ -256,9 +259,7 @@ internal fun <T> rememberTableDisplayState(
             withContext(Dispatchers.Default) { latestTransform(effectiveQuery, sortState) }
         applied = AppliedTableRows(effectiveQuery, sortState, processed)
         if (hasQuery) {
-            activeFind.updateStatus(
-                PreviewFindStatus.Filtered(matched = processed.size, total = totalRows),
-            )
+            activeFind.updateStatus(FilteredRows(matched = processed.size, total = totalRows))
         } else {
             activeFind?.updateStatus(PreviewFindStatus.Idle)
         }

@@ -490,7 +490,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (!isSelected(artifactId)) return false
         val state = activePreviews[artifactId]?.state ?: return false
         val archive = state.content as? ArtifactContent.Zip ?: return false
-        if (state.problem.isImageUnavailable || archive.index !== index) return false
+        // StateFlow can retain the previous, equal directory after the file is re-inspected.
+        if (state.problem.isImageUnavailable || archive.index != index) return false
         return overlays.openArchive(
             artifactId,
             archiveName,

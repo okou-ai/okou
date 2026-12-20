@@ -274,6 +274,25 @@ class ArtifactZipPreviewStoreTest {
     }
 
     @Test
+    fun opensAnEquivalentArchiveIndexAfterReinspectionButRejectsChangedEntries() {
+        val id = zipId(18)
+        val bytes = textZip("current.txt" to "current")
+        withZipCatalog(setup = { zip(id, "current.zip", bytes) }) { model ->
+            model.select(id)
+            val root = model.awaitZip(id)
+            val displayed = (ZipArchiveReader.inspect(root.file) as ZipInspectResult.Ready).index
+            val previous = temporary.newFile("previous.zip")
+            previous.writeBytes(textZip("previous.txt" to "previous"))
+            val stale = (ZipArchiveReader.inspect(previous) as ZipInspectResult.Ready).index
+
+            val store = model.previewStore
+            assertFalse(store.openRootZipEntry(id, "Archive", stale, 0))
+            assertTrue(store.openRootZipEntry(id, "Archive", displayed, 0))
+            assertEquals(root.file, store.overlays.zipEntryStack.single().archiveFile)
+        }
+    }
+
+    @Test
     fun supportsUnboundedNestedZipStackPushPopAndFocusRestoration() {
         val id = zipId(8)
         val leafZip = textZip("leaf-a.txt" to "A", "leaf-b.txt" to "B")
