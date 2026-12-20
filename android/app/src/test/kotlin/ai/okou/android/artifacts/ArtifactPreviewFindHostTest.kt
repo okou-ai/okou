@@ -135,7 +135,7 @@ class ArtifactPreviewFindHostTest {
     }
 
     @Test
-    fun overflowMenuPlacesFindFirstOnTextAndHidesFindOnMarkdown() {
+    fun overflowMenuPlacesFindFirstOnTextAndMarkdown() {
         val logFile = temporary.newFile("server.log").apply { writeText("INFO ready\nERROR boom") }
         val mdFile = temporary.newFile("guide.md").apply { writeText("# Heading\nSome markdown") }
         val items =
@@ -184,7 +184,7 @@ class ArtifactPreviewFindHostTest {
                 .getUnclippedBoundsInRoot()
         assertTrue("Expected Find to be placed before Save file", findBounds.top < saveBounds.top)
 
-        // Open Find on page 0, then close and swipe to Markdown page 1 where Find must be hidden.
+        // The Markdown page gets a fresh Find action after switching from the log.
         compose
             .onNode(hasAnyAncestor(hasTestTag("workspace_popup")) and hasText("Find"))
             .performClick()
@@ -196,9 +196,46 @@ class ArtifactPreviewFindHostTest {
         compose.waitUntilExactlyOneExists(hasText("Heading"), 5_000)
         compose.onNodeWithContentDescription("More actions").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("workspace_popup"), 5_000)
-        compose
-            .onNode(hasAnyAncestor(hasTestTag("workspace_popup")) and hasText("Find"))
-            .assertDoesNotExist()
+        val find = compose.onNode(hasAnyAncestor(hasTestTag("workspace_popup")) and hasText("Find"))
+        val save =
+            compose.onNode(hasAnyAncestor(hasTestTag("workspace_popup")) and hasText("Save file"))
+        assertTrue(find.getUnclippedBoundsInRoot().top < save.getUnclippedBoundsInRoot().top)
+        find.performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("heading")
+        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+    }
+
+    @Test
+    fun markdownArchiveEntryFindSearchesItsOwnDocument() {
+        val zip =
+            buildZipFile("docs.zip", listOf("Guide.md" to "# Steps\n\n- Step one\n- Step two"))
+        val item =
+            LocalFilePreviewItem(
+                accessKey = "docs",
+                kind = LocalFilePreviewKind.Zip,
+                filename = zip.name,
+                contentType = "application/zip",
+                size = zip.length(),
+                file = LocalFileState.Ready(zip),
+            )
+        compose.setContent {
+            OkouTheme(dark = false) {
+                LocalFileViewer(item = item, wide = false, onBack = {}, scopeTitle = "Attachments")
+            }
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_zip_entry_0"), 5_000)
+        compose.onNodeWithTag("artifact_zip_entry_0").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Steps"), 5_000)
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Find"), 5_000)
+        compose.onNodeWithText("Find").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("step")
+        compose.waitUntilExactlyOneExists(hasText("1 / 3"), 5_000)
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_toolbar"), 5_000)
+        compose.onNodeWithText("Steps").assertIsDisplayed()
     }
 
     @Test

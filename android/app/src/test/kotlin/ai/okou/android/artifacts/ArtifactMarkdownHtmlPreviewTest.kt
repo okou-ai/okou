@@ -39,8 +39,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,6 +50,7 @@ import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -209,6 +212,48 @@ class ArtifactMarkdownHtmlPreviewTest {
             onBack = {},
             backLabel = UiR.string.back,
         )
+    }
+
+    @Test
+    fun findInRemoteMarkdownSkipsImageAndHtmlContentsUntilSourceIsShown() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val images = InlineImageFixture(api).apply { install(earlier = false) }
+            val previous = api.commandResponse
+            val source =
+                """
+                Before mark ![mark](/artifacts/${images.readyReference}) after mark
+
+                ```html-preview
+                <p>mark</p>
+                ```
+            """
+                    .trimIndent()
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                    MockResponse().setBody(source)
+                } else previous(request)
+            }
+            val (model, document) = loadSummaryModel(api, fixture)
+            assertTrue(document.hasInlineMedia)
+            val enabled = mutableStateOf(true)
+            val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
+            val page = ArtifactPageState()
+            setPreviewContent(host = { host.takeIf { enabled.value } }, interactive = { true }) {
+                SummarySelectionPreview(model, page, fixture.summary.id)
+            }
+            compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
+            compose.onNodeWithContentDescription("More actions").performClick()
+            compose.waitUntilExactlyOneExists(hasText("Find"), 5_000)
+            compose.onNodeWithText("Find").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+            compose.onNodeWithTag("artifact_find_input").performTextInput("mark")
+            compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+            compose.runOnIdle { enabled.value = false }
+            compose.waitUntilExactlyOneExists(hasText("1 / 3"), 5_000)
+            compose.runOnIdle { enabled.value = true }
+            compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+        }
     }
 
     @Test
