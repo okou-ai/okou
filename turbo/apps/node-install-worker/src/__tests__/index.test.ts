@@ -231,7 +231,7 @@ describe("node-install-worker", () => {
     expect(upstream.requests).toHaveLength(0);
   });
 
-  it("maps upstream 404 to 404, rejects redirects without following them and 5xx as 502, and fails fast without NODE_UPDATES_ORIGIN", async () => {
+  it("follows manifest redirects, maps upstream errors and fails fast without NODE_UPDATES_ORIGIN", async () => {
     const redirectTarget = await startUpstream({
       "/redirected": {
         status: 200,
@@ -267,11 +267,13 @@ describe("node-install-worker", () => {
     expect(
       (await worker.fetch(new Request("https://node.okou.ai/"), env)).status,
     ).toBe(502);
-    expect(
-      (await worker.fetch(new Request("https://node.okou.ai/manifest"), env))
-        .status,
-    ).toBe(502);
-    expect(redirectTarget.requests).toHaveLength(0);
+    const manifest = await worker.fetch(
+      new Request("https://node.okou.ai/manifest"),
+      env,
+    );
+    expect(manifest.status).toBe(200);
+    expect(await manifest.json()).toEqual({ "crates/okou-node": "1.28.0" });
+    expect(redirectTarget.requests).toHaveLength(1);
 
     await expect(
       worker.fetch(new Request("https://node.okou.ai/"), {

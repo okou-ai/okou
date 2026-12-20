@@ -221,6 +221,7 @@ export class GatewayConnection {
 }
 
 export interface Delivery {
+  url: string;
   rawBody: string;
   timestamp: string | null;
   signature: string | null;
@@ -317,9 +318,11 @@ export abstract class RelayFixture {
       return new Response(null, { status: 101, webSocket: connection.client });
     }
     if (
-      request.url === "https://api.example.test/api/internal/discord/gateway"
+      request.url === "https://api.example.test/api/internal/discord/gateway" ||
+      request.url === "https://api.example.test/api/internal/discord/gateway/v2"
     ) {
       const delivery: Delivery = {
+        url: request.url,
         rawBody: await request.text(),
         timestamp: request.headers.get("x-discord-gateway-timestamp"),
         signature: request.headers.get("x-discord-gateway-signature"),

@@ -33,7 +33,6 @@ async function api(
   const timestamp = String(Math.floor(Date.now() / 1000));
   const response = await fetch(new URL(path, origin), {
     method: "POST",
-    redirect: "manual",
     headers: {
       "Content-Type": "application/json",
       "x-wechat-timestamp": timestamp,

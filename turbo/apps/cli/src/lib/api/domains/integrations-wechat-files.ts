@@ -95,7 +95,6 @@ export async function downloadWechatFile(
     headers: headersWithCliClientHeaders({
       Authorization: `Bearer ${token}`,
     }),
-    redirect: "error",
     signal: controller.signal,
   });
   if (!response.ok) {

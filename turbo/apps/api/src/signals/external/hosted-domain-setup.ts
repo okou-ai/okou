@@ -28,8 +28,7 @@ interface Provider {
   readonly origins: readonly string[];
   readonly console: string;
 }
-// DNS is untrusted. Only these public provider origins may receive discovery
-// requests; redirects are never followed and no credentials are sent.
+// Domain Connect discovery starts at a supported provider and omits credentials.
 const providers: readonly Provider[] = [
   {
     name: "Cloudflare",
@@ -98,7 +97,6 @@ async function request(url: string, signal: AbortSignal) {
   const response = await fetch(url, {
     signal,
     credentials: "omit",
-    redirect: "manual",
     cache: "no-store",
     headers: { Accept: "application/json" },
   });

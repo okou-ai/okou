@@ -17,7 +17,6 @@ if (
 async function request(url, token, body) {
   const response = await fetch(url, {
     method: body ? "POST" : "GET",
-    redirect: "error",
     signal: AbortSignal.timeout(30_000),
     headers: {
       Authorization: `Bearer ${token}`,

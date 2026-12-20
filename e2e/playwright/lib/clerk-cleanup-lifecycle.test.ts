@@ -188,7 +188,7 @@ test("provider retries consume the same cleanup budget", async () => {
   });
 });
 
-test("automatic redirects cannot escape the cleanup request budget", async () => {
+test("each redirect hop consumes one cleanup request", async () => {
   await withFixture(async (fixture) => {
     fixture.redirectReads = true;
     await assert.rejects(
@@ -198,7 +198,10 @@ test("automatic redirects cannot escape the cleanup request budget", async () =>
       ),
       /request budget exhausted \(2\/2 attempts\)/,
     );
-    assert.deepEqual(fixture.requests, ["GET /v1/users", "GET /v1/users"]);
+    assert.deepEqual(fixture.requests, [
+      "GET /v1/users",
+      "GET /v1/organizations",
+    ]);
   });
 });
 

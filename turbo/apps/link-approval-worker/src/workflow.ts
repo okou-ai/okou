@@ -28,7 +28,6 @@ export async function pollApproval(env: Env, spendId: string) {
   const timestamp = String(Math.floor(Date.now() / 1000));
   const response = await fetch(url, {
     method: "POST",
-    redirect: "manual",
     signal: AbortSignal.timeout(15_000),
     headers: {
       "content-type": "application/json",

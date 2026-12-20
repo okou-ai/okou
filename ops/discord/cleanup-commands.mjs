@@ -39,7 +39,6 @@ async function main() {
   const request = async (path) => {
     const response = await fetch(`https://discord.com/api/v10${path}`, {
       headers: { Authorization: `Bot ${token}` },
-      redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {

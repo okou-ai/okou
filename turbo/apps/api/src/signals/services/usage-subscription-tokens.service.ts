@@ -589,7 +589,6 @@ export const querySubscriptionTokenUsage$ = command(
       fetch(AXIOM_APL_URL, {
         method: "POST",
         signal,
-        redirect: "error",
         headers: {
           Authorization: `Bearer ${args.axiomToken}`,
           "Content-Type": "application/json",

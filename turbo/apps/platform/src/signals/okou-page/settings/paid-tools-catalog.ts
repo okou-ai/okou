@@ -29,7 +29,6 @@ async function readDataRouterFamilies(
           { method: "tools/list", params: cursor ? { cursor } : {} },
           cursors.size + 1,
         ),
-        redirect: "error",
       },
       signal,
     );

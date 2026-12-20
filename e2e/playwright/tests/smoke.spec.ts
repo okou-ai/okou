@@ -54,7 +54,6 @@ test("receive a reply and compose with an IME", async ({ page }) => {
     });
     const response = await fetch(new URL("/api/webhooks/clerk", apiUrl), {
       method: "POST",
-      redirect: "error",
       headers: {
         "content-type": "application/json",
         "svix-id": id,

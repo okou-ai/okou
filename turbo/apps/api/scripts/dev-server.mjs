@@ -179,7 +179,6 @@ function schedule() {
             `http://127.0.0.1:3001${path}`,
             {
               headers: { Authorization: `Bearer ${cronSecret}` },
-              redirect: "error",
               signal: globalThis.AbortSignal.any([
                 shutdown.signal,
                 globalThis.AbortSignal.timeout(55_000),

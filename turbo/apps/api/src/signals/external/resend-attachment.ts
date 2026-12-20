@@ -38,5 +38,5 @@ export async function fetchResendAttachment(
   ) {
     throw new Error("Resend returned an invalid attachment download URL");
   }
-  return await accept(fetch(download, { signal, redirect: "error" }), [200]);
+  return await accept(fetch(download, { signal }), [200]);
 }

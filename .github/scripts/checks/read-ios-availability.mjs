@@ -92,7 +92,6 @@ if (
             Authorization: `Bearer ${process.env.GH_TOKEN}`,
             Accept: "application/vnd.github+json",
           },
-          redirect: "error",
           signal: AbortSignal.timeout(15_000),
         },
       );

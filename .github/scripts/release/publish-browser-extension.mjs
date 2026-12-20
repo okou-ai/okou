@@ -171,7 +171,6 @@ async function pruneExtensions(extensionId, version) {
         headers: {
           "X-Browser-Use-API-Key": required("OKOU_BROWSER_USE_API_KEY"),
         },
-        redirect: "error",
         signal: AbortSignal.timeout(45_000),
       },
     );
