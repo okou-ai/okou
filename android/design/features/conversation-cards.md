@@ -57,10 +57,11 @@ frame), single clickable target with ripple and `2dp` focus outline.
 
 ### Workflow recaps
 
-Keep a saved workflow visible in the reply stream even when a later message
-finishes the turn. Within one run, a later save of the same workflow replaces
-its previous recap, including across follow-up prompts. Keep other workflows,
-unidentified recaps and earlier runs intact.
+Show saved workflows and the final confirmation together under one reply
+header, after the expandable work history. Keep the cards visible when
+history is collapsed. Within one run, a later save of the same workflow
+replaces its previous recap, including across follow-up prompts. Keep other
+workflows, unidentified recaps and earlier runs intact.
 
 - Use the resource card surface. Only the header opens the workflow, using
   the same detail and Back behavior as a workflow trigger. Show a workflow
@@ -72,8 +73,12 @@ unidentified recaps and earlier runs intact.
   outputs with a divider and show each with a check mark. Wrap long labels and
   descriptions at narrow widths and large font sizes.
 - Find and Copy use readable saved text, including steps and outputs. Keep
-  diagrams and internal identifiers out of that text. User examples and
-  incomplete or invalid summaries keep their ordinary message formatting.
+  diagrams and internal identifiers out of that text. Copy reply includes
+  the cards and confirmation in order. Share reply includes these results
+  with their prompt. In Share conversation, each card and the confirmation
+  can be selected separately. A follow-up can still be running while an
+  earlier answer is shared. User examples and incomplete or invalid
+  summaries keep their ordinary message formatting.
 
 ## Conversation action cards
 

@@ -176,11 +176,13 @@ internal fun ConversationMessageRow(
                     phase = entry.summary?.phase,
                 )
                 if (entry.summary != null) {
+                    val (recaps, work) =
+                        remember(entry.earlier) { entry.earlier.partition { it.isWorkflowRecap } }
                     var expanded by rememberEarlierRepliesExpanded()
                     if (findHighlight?.reveal != null) {
                         val targetId = findHighlight.messageId
                         LaunchedEffect(targetId) {
-                            if (entry.earlier.any { it.id == targetId }) expanded = true
+                            if (work.any { it.id == targetId }) expanded = true
                         }
                     }
                     val returningReply =
@@ -188,22 +190,22 @@ internal fun ConversationMessageRow(
                             ?: markdownLinkFocusReply(links?.restoreKey)
                             ?: code?.returning?.target?.messageId
                     if (returningReply != null) {
-                        LaunchedEffect(returningReply, entry.earlier) {
-                            if (entry.earlier.any { it.id == returningReply }) expanded = true
+                        LaunchedEffect(returningReply, work) {
+                            if (work.any { it.id == returningReply }) expanded = true
                         }
                     }
                     ConversationReplySummary(
                         entry.summary,
-                        entry.earlier.size,
+                        work.size,
                         expanded,
                         Modifier.conversationEntrance(belowHeader),
                     ) {
                         beforeEarlierRepliesResize()
                         expanded = !expanded
                     }
-                    if (expanded && entry.earlier.isNotEmpty()) {
+                    if (expanded && work.isNotEmpty()) {
                         ConversationReplyTimeline {
-                            for (earlier in entry.earlier) {
+                            for (earlier in work) {
                                 key(earlier.id) {
                                     Column(Modifier.testTag("message_${earlier.id}")) {
                                         MessageBody(
@@ -227,6 +229,17 @@ internal fun ConversationMessageRow(
                         }
                     } else {
                         Spacer(Modifier.height(8.dp))
+                    }
+                    for (recap in recaps) {
+                        key(recap.id) {
+                            MessageBody(
+                                recap,
+                                modifier = Modifier.testTag("message_${recap.id}"),
+                                findHighlight = findHighlight?.takeIf { it.messageId == recap.id },
+                                links = links,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
                     }
                 }
                 MessageBody(

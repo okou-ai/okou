@@ -157,10 +157,44 @@ class HistoryWorkflowRecapTest {
         assertFalse(history.messages.any { it.id == "save-2" })
         val visible = listOf("save-1", "steer", "save-4", "save-5", "save-6", "save-7", "save-9")
         val turns = conversationTurns(history.messages, emptySet()).messages
-        assertEquals(visible, turns.map { it.message.id })
-        assertEquals(listOf("save-8"), turns.last().earlier.map { it.id })
+        assertEquals(listOf("save-1", "steer", "save-9"), turns.map { it.message.id })
+        assertEquals("save-4", turns.last().key)
+        for (id in visible) assertTrue(turns.any { it.includes(id) })
         assertEquals("save-9", turns.last().turnActions?.reply?.message?.id)
-        assertEquals(visible, conversationShareRows(history).map { it.message.id })
+        val picker = conversationShareRows(history)
+        assertEquals(visible, picker.map { it.message.id })
+        assertEquals(visible.size, picker.map { it.key }.distinct().size)
+        assertEquals(
+            visible.drop(1),
+            conversationShareRows(history, "save-9").map { it.message.id },
+        )
+    }
+
+    @Test
+    fun copyReplyIncludesTheSavedCardAndConfirmationButNotWorkHistory() = runTest {
+        val history =
+            recapHistory(
+                recapEvent(1, "Preparing"),
+                recapEvent(2),
+                recapEvent(3, "Saved as a **private** workflow"),
+            )
+        val row = conversationTurns(history.messages, emptySet()).messages.last()
+        val actions =
+            resolveTurnActions(
+                row,
+                history,
+                emptyMap(),
+                emptyMap(),
+                debugRunLinksEnabled = false,
+                shareSelectionActive = false,
+                canShareReply = true,
+                canForkReply = true,
+            )
+        val copy = checkNotNull(actions?.activeCopyReply).copyText("Image", null, null)
+        assertEquals(
+            history.messages[1].blocks.single().text + "\n\nSaved as a private workflow",
+            copy,
+        )
     }
 
     @Test
@@ -175,7 +209,7 @@ class HistoryWorkflowRecapTest {
             listOf(recapEvent(1, fence(Snapshot.replace("Notify", "Obsolete"))), recapEvent(2))
         val transcript = recapHistory(*rows.toTypedArray())
         val message = transcript.messages.single()
-        val copy = message.copyText("Image", null, null)
+        val copy = listOf(message).copyText("Image", null, null)
         assertEquals(
             "Morning digest\ndaily-digest\nGitHub, Gmail\n1. Fetch changes (GitHub)\nRead the latest release notes\n2. Notify (Gmail)\n✓ Email",
             copy,

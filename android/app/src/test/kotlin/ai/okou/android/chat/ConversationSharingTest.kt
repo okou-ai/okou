@@ -23,6 +23,51 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationSharingTest {
     @Test
+    fun shareReplyIncludesTheSavedWorkflowButThePickerCanShareOnlyTheCard() = runTest {
+        val question = message(1, HistoryRole.User)
+        val work = message(2, HistoryRole.Assistant)
+        val card = recapHistory(recapEvent(3, run = "run")).messages.single()
+        val confirmation = message(4, HistoryRole.Assistant)
+        val history = transcript(question, work, card, confirmation)
+        val service = ShareService()
+        val reply = createVisit(service, replyId = confirmation.id) { history }
+        reply.prepare()
+        val expected = listOf(question.id, card.id, confirmation.id)
+        assertEquals(expected, reply.settled().rows.map { it.message.id })
+        reply.create()
+        assertEquals(ConversationSharePanel.Link, reply.settled().panel)
+        assertEquals(expected, service.attempts.single().eventIds)
+
+        val picker = createVisit(service) { history }
+        picker.prepare()
+        assertEquals(expected, picker.settled().rows.map { it.message.id })
+        picker.toggle(card.id)
+        picker.review()
+        picker.create()
+        assertEquals(ConversationSharePanel.Link, picker.settled().panel)
+        assertEquals(listOf(card.id), service.attempts.last().eventIds)
+    }
+
+    @Test
+    fun aSteerKeepsThePreviousAnswerTogetherAndTheLiveAnswerOutOfSharing() {
+        val prompt = message(1, HistoryRole.User)
+        val card = recapHistory(recapEvent(2, run = "run")).messages.single()
+        val confirmation = message(3, HistoryRole.Assistant)
+        val steer = message(4, HistoryRole.User)
+        val live = message(5, HistoryRole.Assistant)
+        val history =
+            transcript(prompt, card, confirmation, steer, live)
+                .copy(execution = HistoryExecution.Running, liveRunIds = listOf("run"))
+        val expected = listOf(prompt.id, card.id, confirmation.id)
+        assertEquals(
+            expected,
+            conversationShareRows(history, confirmation.id).map { it.message.id },
+        )
+        assertEquals(expected + steer.id, conversationShareRows(history).map { it.message.id })
+        assertTrue(conversationShareRows(history, live.id).isEmpty())
+    }
+
+    @Test
     fun aSteerReplySharesOnlyItsOwnPromptAndUsesTheSameReceiptRecovery() = runTest {
         val first = message(1, HistoryRole.User)
         val firstReply = message(2, HistoryRole.Assistant)

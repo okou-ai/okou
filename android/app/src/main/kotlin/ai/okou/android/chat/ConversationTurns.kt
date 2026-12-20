@@ -64,6 +64,7 @@ internal data class ConversationReplyTarget(
     val promptId: String?,
     val phase: ReplyPhase,
     val forkMessage: HistoryMessage? = null,
+    val recaps: List<HistoryMessage> = emptyList(),
 )
 
 internal data class ConversationContent(
@@ -206,6 +207,7 @@ internal fun conversationTurns(
             val failureEvents = failure?.let { turn.filter { it.isFailureFeedback() } }.orEmpty()
             val replies = turn.filter { it.hasReplyBody() }
             val latestReply = replies.lastOrNull()
+            val earlier = replies.dropLast(1)
             val feedbackHeader =
                 if (latestReply == null) turn.firstOrNull { it.isTurnFeedback() } else null
             val phase =
@@ -243,12 +245,10 @@ internal fun conversationTurns(
                     add(
                         ConversationMessage(
                             message,
-                            replies.filterNot { it === latestReply || it.isWorkflowRecap },
+                            earlier,
                             summary = summary.takeIf { runId != null },
                         ),
                     )
-                } else if (message.isWorkflowRecap) {
-                    add(ConversationMessage(message))
                 } else if (!message.hasReplyBody()) {
                     val display =
                         if (failure != null && message.isFailureFeedback()) {
@@ -278,6 +278,7 @@ internal fun conversationTurns(
                     phase,
                     if (phase == ReplyPhase.Replying || it.streaming) null
                     else replies.lastOrNull { output -> output.canFork() },
+                    recaps = earlier.filter { output -> output.isWorkflowRecap },
                 )
             }
             val turnActions =

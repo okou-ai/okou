@@ -228,6 +228,8 @@ below the latest steer while keeping the prior turn's summary above it.
 
 ### Summary and timeline
 
+Count saved workflow cards and their confirmation as one reply.
+
 | Visible replies this turn | Summary row                                                                                                                    |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Zero                      | Omit; use activity, pending, or failure feedback.                                                                              |

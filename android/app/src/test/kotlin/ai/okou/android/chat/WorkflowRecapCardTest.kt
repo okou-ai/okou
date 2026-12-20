@@ -18,7 +18,9 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -72,6 +74,34 @@ class WorkflowRecapCardTest {
         share.value = true
         header.assertHasNoClickAction()
         compose.onNodeWithText("Notify").assertIsDisplayed()
+    }
+
+    @Test
+    fun expandingWorkKeepsTheCardAboveItsConfirmationUnderOneReplyHeader() {
+        val history =
+            recapHistory(
+                recapEvent(1, "Preparing"),
+                recapEvent(2),
+                recapEvent(3, "Saved as a private workflow"),
+            )
+        val rows = conversationTurns(history.messages, emptySet()).messages
+        compose.setContent {
+            OkouTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for (row in rows) ConversationMessageRow(row)
+                }
+            }
+        }
+        compose.onAllNodesWithTag("conversation_reply_header").assertCountEquals(1)
+        compose.onAllNodesWithText("Preparing").assertCountEquals(0)
+        val title = compose.onNodeWithText("Morning digest")
+        title.assertIsDisplayed()
+        compose.onNodeWithTag("conversation_reply_summary").performClick()
+        val work = compose.onNodeWithText("Preparing").assertIsDisplayed()
+        val confirmation = compose.onNodeWithText("Saved as a private workflow").assertIsDisplayed()
+        val card = title.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(work.fetchSemanticsNode().boundsInRoot.bottom <= card.top)
+        assertTrue(card.bottom <= confirmation.fetchSemanticsNode().boundsInRoot.top)
     }
 
     @Test

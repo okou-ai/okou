@@ -182,8 +182,7 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
                         else -> false
                     }
                 }
-            HistoryRole.Assistant ->
-                hasCopyableReplyText() && (!isWorkflowRecap || runId !in history.liveRunIds)
+            HistoryRole.Assistant -> hasCopyableReplyText()
             HistoryRole.System -> false
         }
 
@@ -192,15 +191,28 @@ internal fun conversationShareRows(
     replyId: String? = null,
 ): List<ConversationMessage> {
     val messages = conversationTurns(history.messages, history.liveRunIds.toSet()).messages
-    val eligible = messages.filter {
-        it.summary?.phase != ReplyPhase.Replying && it.message.eligibleForConversationShare(history)
+    val target =
+        if (replyId == null) null
+        else
+            messages.firstNotNullOfOrNull {
+                it.turnActions?.reply?.takeIf { target -> target.message.id == replyId }
+            } ?: return emptyList()
+    // A single reply includes all its visible results. The picker can select them individually.
+    val eligible = buildList {
+        for (row in messages) {
+            if (target != null && row.message.id != replyId && row.message.id != target.promptId)
+                continue
+            if (row.summary?.phase == ReplyPhase.Replying) continue
+            val cards = row.earlier.filter { it.isWorkflowRecap }
+            for (card in cards) {
+                if (card.eligibleForConversationShare(history)) add(ConversationMessage(card))
+            }
+            if (row.message.eligibleForConversationShare(history))
+                add(if (cards.isEmpty()) row else ConversationMessage(row.message))
+        }
     }
-    if (replyId == null) return eligible
-    val target = messages.firstNotNullOfOrNull {
-        it.turnActions?.reply?.takeIf { target -> target.message.id == replyId }
-    }
-    if (target == null || eligible.none { it.message.id == replyId }) return emptyList()
-    return eligible.filter { it.message.id == replyId || it.message.id == target.promptId }
+    if (replyId != null && eligible.none { it.message.id == replyId }) return emptyList()
+    return eligible
 }
 
 /** Selection and write identity belong to one authorized conversation visit. */
