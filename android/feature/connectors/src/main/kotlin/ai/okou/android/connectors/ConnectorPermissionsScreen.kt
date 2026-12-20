@@ -120,6 +120,7 @@ internal fun ConnectorPermissionsScreen(
     Column(Modifier.fillMaxSize().testTag("connector-permissions-screen")) {
         WorkspaceDetailTopBar(
             stringResource(R.string.connector_permissions),
+            modifier = Modifier.testTag("connector-permissions-top-bar"),
             onBack = ::close,
             backEnabled = !saving,
             wrapTitle = true,
@@ -301,7 +302,7 @@ private fun ConnectorPermissionList(
             onClear = clearSearch,
             modifier =
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp)
                     .focusRequester(searchFocus),
         )
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {

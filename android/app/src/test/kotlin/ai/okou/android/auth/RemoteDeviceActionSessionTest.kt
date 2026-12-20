@@ -21,6 +21,7 @@ import ai.okou.android.chat.RemoteDeviceDirectoryEntry
 import ai.okou.android.chat.RemoteDeviceDirectorySnapshot
 import ai.okou.android.chat.RemoteDeviceRequest
 import ai.okou.android.preferences.MemberColorTheme
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -317,7 +318,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             deviceId: String,
             target: RemoteDeviceAccessTarget,
             threadId: String,
-            duration: String,
+            duration: RemoteDeviceDuration,
             batch: ai.okou.android.chat.RemoteDeviceRequest?,
         ) {
             error("Unexpected service grant")

@@ -899,7 +899,10 @@ fun ConnectorCatalogBody(
                                 Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                             sections == null ->
                                 if (showSkeleton) {
-                                    ConnectorDirectorySkeleton(recommended && !showCatalogHeader)
+                                    ConnectorDirectorySkeleton(
+                                        recommended = recommended,
+                                        hasCatalogHeader = showCatalogHeader,
+                                    )
                                 }
                             query.isNotEmpty() ->
                                 ConnectorDirectoryEmpty(
@@ -1428,12 +1431,17 @@ fun ConnectorNavigationRow(
 }
 
 @Composable
-fun ConnectorDirectorySkeleton(recommended: Boolean) {
+fun ConnectorDirectorySkeleton(
+    recommended: Boolean,
+    hasCatalogHeader: Boolean = false,
+) {
     val label = stringResource(R.string.connector_loading)
     val type = MaterialTheme.typography
     val count = 3
+    val showHeading = recommended && !hasCatalogHeader
+    val rowTopOffset = if (recommended || hasCatalogHeader) 0.dp else 8.dp
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
-        if (recommended)
+        if (showHeading)
             WorkspaceSearchGroupHeading(
                 stringResource(R.string.connector_recommended),
                 Modifier.padding(horizontal = 16.dp),
@@ -1443,7 +1451,7 @@ fun ConnectorDirectorySkeleton(recommended: Boolean) {
             WorkspaceToolDirectoryRowSkeleton(
                 modifier = Modifier.testTag("connector-directory-skeleton-row"),
                 segmented = SegmentedRowPosition(index, count),
-                topOffset = if (recommended) 0.dp else 8.dp,
+                topOffset = rowTopOffset,
                 supportingContent = {
                     WorkspaceToolDirectorySkeletonLine(
                         type.bodyMedium.lineHeight,

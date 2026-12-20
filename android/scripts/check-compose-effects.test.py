@@ -530,25 +530,41 @@ class CheckComposeEffectsTest(unittest.TestCase):
             root = Path(tmp)
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/GoodScopes.kt",
-                "class Owner {\n"
-                "    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)\n"
-                "    fun ui() {\n"
-                "        val scope = rememberCoroutineScope()\n"
-                "        scope.launch {}\n"
-                "    }\n"
+                "app/src/main/kotlin/ai/okou/android/OkouApplication.kt",
+                "class OkouApplication {\n"
+                "    internal val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)\n"
                 "}\n",
             )
             self.write_source(
                 root,
+                "app/src/main/kotlin/ai/okou/android/GoodScopes.kt",
+                "import kotlinx.coroutines.CoroutineScope\n"
+                "class Consumer(private val scope: CoroutineScope) {\n"
+                "    fun ui() {\n"
+                "        val remembered = rememberCoroutineScope()\n"
+                "        remembered.launch {}\n"
+                "        scope.launch {}\n"
+                "    }\n"
+                "}\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+            self.write_source(
+                root,
                 "app/src/main/kotlin/ai/okou/android/BadScopes.kt",
+                "class Widget {\n"
+                "    private val providerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)\n"
+                "}\n"
                 "fun BadA() { CoroutineScope(Dispatchers.IO).launch {} }\n"
                 "fun BadB() { CoroutineScope(SupervisorJob() + Dispatchers.IO).async {} }\n"
                 "fun BadC() { val leaked = CoroutineScope(Dispatchers.Default) }\n"
                 "fun BadD() { GlobalScope.launch {} }\n",
             )
             findings = MODULE.violations(root)
-            self.assertEqual(4, len(findings))
+            self.assertTrue(any("BadScopes.kt:2:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:4:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:5:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:6:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:7:" in item for item in findings))
             self.assertTrue(all("structured owner scope" in item for item in findings))
 
     def test_rejects_raw_collect_as_state_prefs_sleep_storage_switch_and_exported_receiver(

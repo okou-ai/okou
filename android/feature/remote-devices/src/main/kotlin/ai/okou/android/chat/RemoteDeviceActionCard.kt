@@ -11,6 +11,7 @@ import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.okouFormFooterAllowance
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
@@ -179,7 +180,9 @@ fun RemoteDeviceApprovalCard(
             if (showAllowActions || showContinueAction) {
                 val duration = cardState.selectedDuration
                 val showDuration =
-                    showAllowActions && (cardState.durations != listOf("1h") || duration != "1h")
+                    showAllowActions &&
+                        (cardState.durations != listOf(RemoteDeviceDuration.HOUR_1) ||
+                            duration != RemoteDeviceDuration.HOUR_1)
                 if (showDuration) {
                     RemoteDuration(cardState, duration, inline = true) {
                         model.selectDuration(request, it)
@@ -187,7 +190,7 @@ fun RemoteDeviceApprovalCard(
                 }
                 val allowLabel =
                     stringResource(
-                        if (!showDuration && duration == "1h")
+                        if (!showDuration && duration == RemoteDeviceDuration.HOUR_1)
                             RemoteDevicesR.string.conversation_action_allow_hour
                         else UiR.string.access_allow,
                     )
@@ -249,10 +252,13 @@ fun RemoteDeviceBatchSheet(
     val showContinue =
         status == Status.Allowed && !cardState.followup.isReceipt && request.callbackPrompt != null
     val canConfirm = showAllow || showContinue
-    val showDuration = showAllow && (cardState.durations != listOf("1h") || duration != "1h")
+    val showDuration =
+        showAllow &&
+            (cardState.durations != listOf(RemoteDeviceDuration.HOUR_1) ||
+                duration != RemoteDeviceDuration.HOUR_1)
     val allowLabel =
         stringResource(
-            if (!showDuration && duration == "1h")
+            if (!showDuration && duration == RemoteDeviceDuration.HOUR_1)
                 RemoteDevicesR.string.conversation_action_allow_hour
             else UiR.string.access_allow,
         )
@@ -383,23 +389,22 @@ private fun RemoteDeviceService.labelRes(): Int =
     }
 
 @StringRes
-private fun durationLabel(value: String): Int =
+private fun durationLabel(value: RemoteDeviceDuration): Int =
     when (value) {
-        "1h" -> UiR.string.access_duration_hour
-        "24h" -> UiR.string.access_duration_day
-        "7d" -> UiR.string.access_duration_week
-        "14d" -> RemoteDevicesR.string.chat_remote_fortnight
-        "30d" -> RemoteDevicesR.string.chat_remote_month
-        "always" -> UiR.string.access_duration_always
-        else -> error("Unsupported access duration")
+        RemoteDeviceDuration.HOUR_1 -> UiR.string.access_duration_hour
+        RemoteDeviceDuration.HOURS_24 -> UiR.string.access_duration_day
+        RemoteDeviceDuration.DAYS_7 -> UiR.string.access_duration_week
+        RemoteDeviceDuration.DAYS_14 -> RemoteDevicesR.string.chat_remote_fortnight
+        RemoteDeviceDuration.DAYS_30 -> RemoteDevicesR.string.chat_remote_month
+        RemoteDeviceDuration.ALWAYS -> UiR.string.access_duration_always
     }
 
 @Composable
 private fun RemoteDuration(
     state: RemoteDeviceActionModel.CardState,
-    duration: String,
+    duration: RemoteDeviceDuration,
     inline: Boolean,
-    choose: (String) -> Unit,
+    choose: (RemoteDeviceDuration) -> Unit,
 ) {
     if (state.durations.isEmpty()) return
     AccessDurationRow(

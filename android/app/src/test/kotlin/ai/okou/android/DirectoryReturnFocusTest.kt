@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
@@ -45,6 +46,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -322,6 +324,64 @@ class DirectoryReturnFocusTest {
             compose.waitUntil(5_000) { compose.runOnIdle { visit.results?.isEmpty() == true } }
             compose.onNodeWithTag("conversation_find_query").assertIsFocused()
         }
+
+    @Test
+    fun hubKeywordChangeCancelsDirectoryReturnFocusClearsOpeningRowsAndResetsScroll() {
+        var keyword by mutableStateOf("alpha")
+        val workflowFocus = pendingReturn()
+        val connectorFocus = pendingReturn()
+        val computersFocus = pendingReturn()
+        var workflowOpening: DirectoryOpeningRow? = DirectoryOpeningRow(3, 12)
+        var connectorOpening: DirectoryOpeningRow? = DirectoryOpeningRow(4, 24)
+        var computersOpening: DirectoryOpeningRow? = DirectoryOpeningRow(5, 36)
+        lateinit var workflowPos: LazyListState
+        lateinit var connectorPos: LazyListState
+        lateinit var computersPos: LazyListState
+
+        compose.setContent {
+            workflowPos = rememberLazyListState(initialFirstVisibleItemIndex = 3)
+            connectorPos = rememberLazyListState(initialFirstVisibleItemIndex = 4)
+            computersPos = rememberLazyListState(initialFirstVisibleItemIndex = 5)
+            ResetHubDirectoriesOnKeywordChange(
+                keyword = keyword,
+                workflowReturnFocus = workflowFocus,
+                clearWorkflowOpeningRow = { workflowOpening = null },
+                workflowPosition = workflowPos,
+                connectorReturnFocus = connectorFocus,
+                clearConnectorOpeningRow = { connectorOpening = null },
+                connectorPosition = connectorPos,
+                computersReturnFocus = computersFocus,
+                clearComputersOpeningRow = { computersOpening = null },
+                computersPosition = computersPos,
+            )
+        }
+
+        // Initial composition with unchanged keyword keeps pending return state intact.
+        compose.runOnIdle {
+            assertEquals("row", workflowFocus.pending?.rowKey)
+            assertEquals("row", connectorFocus.pending?.rowKey)
+            assertEquals("row", computersFocus.pending?.rowKey)
+            assertEquals(DirectoryOpeningRow(3, 12), workflowOpening)
+            assertEquals(DirectoryOpeningRow(4, 24), connectorOpening)
+            assertEquals(DirectoryOpeningRow(5, 36), computersOpening)
+        }
+
+        // Changing the search keyword cancels all three return focuses, clears opening rows,
+        // and resets scroll positions to index 0.
+        compose.runOnIdle { keyword = "beta" }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(null, workflowFocus.pending)
+            assertEquals(null, connectorFocus.pending)
+            assertEquals(null, computersFocus.pending)
+            assertEquals(null, workflowOpening)
+            assertEquals(null, connectorOpening)
+            assertEquals(null, computersOpening)
+            assertEquals(0, workflowPos.firstVisibleItemIndex)
+            assertEquals(0, connectorPos.firstVisibleItemIndex)
+            assertEquals(0, computersPos.firstVisibleItemIndex)
+        }
+    }
 
     private fun singleEventTranscript(event: HistoryEvent) =
         listOf(event) to

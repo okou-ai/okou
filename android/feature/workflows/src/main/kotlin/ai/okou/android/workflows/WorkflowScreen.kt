@@ -21,6 +21,7 @@ import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
+import ai.okou.android.WorkspaceFormPaneLayout
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
@@ -43,6 +44,7 @@ import ai.okou.android.state.WorkflowScope
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
+import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
@@ -1045,7 +1047,7 @@ private fun WorkflowRow(
 }
 
 private fun workflowDetailPadding(wide: Boolean): PaddingValues {
-    val horizontal = workflowPaneHorizontalInset(wide)
+    val horizontal = workspaceDetailHorizontalInset(wide)
     return PaddingValues(
         start = horizontal,
         end = horizontal,
@@ -1164,7 +1166,7 @@ private fun WorkflowDetailPane(
         }
         sectionRevealed = true
     }
-    WorkflowPaneLayout(
+    WorkspaceFormPaneLayout(
         modifier = Modifier.testTag("workflow_detail"),
         minimumBodyHeight = minimumBodyHeight,
         feedback = feedback,
@@ -1294,14 +1296,14 @@ private fun WorkflowPendingDetail(
     feedback: @Composable () -> Unit,
 ) {
     val listPadding = workflowDetailPadding(wide)
-    WorkflowPaneLayout(
+    WorkspaceFormPaneLayout(
         minimumBodyHeight = 48.dp + listPadding.calculateBottomPadding(),
         feedback = feedback,
         body = {
             when (failure) {
                 null -> {
                     if (startupRecovery != null) {
-                        Box(Modifier.padding(horizontal = workflowPaneHorizontalInset(wide))) {
+                        Box(Modifier.padding(horizontal = workspaceDetailHorizontalInset(wide))) {
                             startupRecovery()
                         }
                     } else if (showSkeleton) {
@@ -1313,7 +1315,7 @@ private fun WorkflowPendingDetail(
                 is WorkflowReadFailure.Failed ->
                     WorkflowReadFailureContent(
                         Modifier.fillMaxSize()
-                            .padding(horizontal = workflowPaneHorizontalInset(wide)),
+                            .padding(horizontal = workspaceDetailHorizontalInset(wide)),
                     )
             }
         },
@@ -1335,7 +1337,7 @@ private fun WorkflowUseBar(
     HorizontalDivider()
     Column(
         Modifier.fillMaxWidth()
-            .padding(horizontal = workflowPaneHorizontalInset(wide))
+            .padding(horizontal = workspaceDetailHorizontalInset(wide))
             .padding(top = 8.dp, bottom = 10.dp),
         horizontalAlignment = if (wide) Alignment.End else Alignment.CenterHorizontally,
     ) {

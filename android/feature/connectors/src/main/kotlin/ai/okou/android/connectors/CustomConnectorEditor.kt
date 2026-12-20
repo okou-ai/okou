@@ -16,9 +16,9 @@ import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.SettingsMenuTrigger
-import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.WorkspaceFormPaneLayout
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.chat.ConversationTextAction
@@ -43,7 +43,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -51,7 +50,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -84,7 +82,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -97,7 +94,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -276,7 +272,7 @@ internal fun CustomConnectorEditorScreen(
             backEnabled = !editorState.saving,
             wrapTitle = true,
         )
-        CustomConnectorEditorPaneLayout(
+        WorkspaceFormPaneLayout(
             minimumBodyHeight = 140.dp,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             feedback = {
@@ -597,56 +593,6 @@ internal fun CustomConnectorEditorScreen(
                     stringResource(R.string.connector_custom_discard_create_detail)
                 },
             )
-        }
-    }
-}
-
-@Composable
-private fun CustomConnectorEditorPaneLayout(
-    feedback: @Composable () -> Unit,
-    minimumBodyHeight: Dp,
-    modifier: Modifier = Modifier,
-    body: @Composable () -> Unit,
-    controls: @Composable () -> Unit,
-) {
-    val scroll = rememberScrollState()
-    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val viewportHeight = constraints.maxHeight
-        Layout(
-            content = {
-                Box(Modifier.fillMaxSize()) { body() }
-                Column(Modifier.fillMaxWidth()) { controls() }
-                Box { feedback() }
-            },
-            modifier =
-                Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(scroll, overscrollEffect = null),
-        ) { children, constraints ->
-            val loose = constraints.copy(minHeight = 0)
-            val group = children[1].measure(loose)
-            val bodyHeight =
-                maxOf(
-                    viewportHeight - group.height,
-                    minimumBodyHeight.roundToPx().coerceAtMost(viewportHeight),
-                )
-            val content =
-                children[0].measure(
-                    loose.copy(minHeight = bodyHeight, maxHeight = bodyHeight),
-                )
-            val notice = children[2].measure(loose.copy(maxHeight = viewportHeight))
-            layout(constraints.maxWidth, content.height + group.height) {
-                content.placeRelative(0, 0)
-                group.placeRelative(0, content.height)
-                if (notice.height > 0) {
-                    val viewportTop = scroll.value
-                    val visibleBodyBottom = minOf(content.height, viewportTop + viewportHeight)
-                    notice.placeRelative(
-                        (constraints.maxWidth - notice.width) / 2,
-                        (visibleBodyBottom - notice.height).coerceAtLeast(viewportTop),
-                    )
-                }
-            }
         }
     }
 }

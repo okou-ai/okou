@@ -40,6 +40,7 @@ import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
 import ai.okou.android.workflows.WorkflowDraftOutcome
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -424,15 +425,18 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         }
         DisposableEffect(artifacts) { onDispose { artifacts?.setActive(false) } }
     }
-    var previousHubKeyword by remember { mutableStateOf(activeHubSearch.keyword) }
-    LaunchedEffect(activeHubSearch.keyword) {
-        if (activeHubSearch.keyword != previousHubKeyword) {
-            previousHubKeyword = activeHubSearch.keyword
-            chrome.workflowDirectoryPosition.requestScrollToItem(0)
-            chrome.connectorPosition.requestScrollToItem(0)
-            chrome.computersPosition.requestScrollToItem(0)
-        }
-    }
+    ResetHubDirectoriesOnKeywordChange(
+        keyword = activeHubSearch.keyword,
+        workflowReturnFocus = chrome.workflowReturnFocus,
+        clearWorkflowOpeningRow = { chrome.workflowOpeningRow = null },
+        workflowPosition = chrome.workflowDirectoryPosition,
+        connectorReturnFocus = chrome.connectorReturnFocus,
+        clearConnectorOpeningRow = { chrome.connectorOpeningRow = null },
+        connectorPosition = chrome.connectorPosition,
+        computersReturnFocus = chrome.computersReturnFocus,
+        clearComputersOpeningRow = { chrome.computersOpeningRow = null },
+        computersPosition = chrome.computersPosition,
+    )
     LaunchedEffect(
         artifactVisit,
         hub.artifactsCatalogOpen,
@@ -1465,4 +1469,34 @@ internal fun WorkspaceBackHandlers(
         enabled = session.shareVisit != null,
         onBack = state.actions::finishShare,
     )
+}
+
+@Composable
+internal fun ResetHubDirectoriesOnKeywordChange(
+    keyword: String,
+    workflowReturnFocus: DirectoryReturnFocus,
+    clearWorkflowOpeningRow: () -> Unit,
+    workflowPosition: LazyListState,
+    connectorReturnFocus: DirectoryReturnFocus,
+    clearConnectorOpeningRow: () -> Unit,
+    connectorPosition: LazyListState,
+    computersReturnFocus: DirectoryReturnFocus,
+    clearComputersOpeningRow: () -> Unit,
+    computersPosition: LazyListState,
+) {
+    var previousHubKeyword by remember { mutableStateOf(keyword) }
+    LaunchedEffect(keyword) {
+        if (keyword != previousHubKeyword) {
+            previousHubKeyword = keyword
+            workflowReturnFocus.cancel()
+            clearWorkflowOpeningRow()
+            connectorReturnFocus.cancel()
+            clearConnectorOpeningRow()
+            computersReturnFocus.cancel()
+            clearComputersOpeningRow()
+            workflowPosition.requestScrollToItem(0)
+            connectorPosition.requestScrollToItem(0)
+            computersPosition.requestScrollToItem(0)
+        }
+    }
 }

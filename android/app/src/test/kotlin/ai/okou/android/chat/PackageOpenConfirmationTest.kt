@@ -8,6 +8,7 @@ import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import android.content.Intent
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -449,12 +450,130 @@ internal class PackageOpenConfirmationTest {
                         Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
             )
             val uri = checkNotNull(view.data)
+            assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
             assertEquals(uri, view.clipData?.getItemAt(0)?.uri)
             assertEquals("ci-build.apk", view.clipData?.description?.label)
         } finally {
             scope.cancel()
             compose.runOnIdle { store.clear() }
         }
+    }
+
+    @Test
+    fun mailPartPreviewOpenWithStagesCopyThatSurvivesSheetDismissal() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var downloadedFile: File? = null
+        val service =
+            object : MailDraftService {
+                override suspend fun get(id: String): MailDraft = error("Unused in test")
+
+                override suspend fun getBatch(id: String): MailDraftBatch = error("Unused in test")
+
+                override fun reviewBatch(id: String) = error("Unused in test")
+
+                override suspend fun send(id: String): MailDraft = error("Unused in test")
+
+                override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
+                    error("Unused in test")
+
+                override suspend fun delete(id: String) = Unit
+
+                override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
+                    error("Unused in test")
+
+                override suspend fun downloadPart(
+                    id: String,
+                    partId: String,
+                    file: File,
+                    maxBytes: Long,
+                ) {
+                    downloadedFile = file
+                    file.writeBytes("mail-staged-bytes".toByteArray())
+                }
+            }
+        val store = ViewModelStore()
+        val switches = WorkspaceFeatureSwitches({ emptySet() }).also { store.put("switches", it) }
+        val model = MailDraftModel(service, switches, { throw it }, scope)
+        val attachment =
+            MailDraftAttachment(
+                filename = "brief.docx",
+                contentType = "application/octet-stream",
+                size = 17L,
+                partId = "att-docx",
+            )
+        val visible = mutableStateOf(true)
+        try {
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        if (visible.value) {
+                            MailPartPreview(
+                                model = model,
+                                id = "10000000-0000-4000-8000-000000000100",
+                                part = attachment,
+                                attachmentHost = AppMailAttachmentHost,
+                                close = { visible.value = false },
+                            )
+                        }
+                    }
+                }
+            }
+
+            val openLabel = str(MediaR.string.artifact_open_with)
+            compose.waitUntilExactlyOneExists(hasText(openLabel), 5_000)
+            compose.onNodeWithText(openLabel).performClick()
+
+            var launched: Intent? = null
+            compose.waitUntil(5_000) {
+                launched = shadowOf(compose.activity).nextStartedActivity
+                launched != null
+            }
+            val uri = checkNotNull(checkNotNull(launched).data)
+            assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
+
+            // Closing the preview sheet deletes MailPartPreview's temp file; the staged copy stays
+            // readable.
+            compose.onNodeWithText(str(UiR.string.updates_close)).performClick()
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    downloadedFile?.exists() == false
+                }
+            }
+            val bytes =
+                checkNotNull(compose.activity.contentResolver.openInputStream(uri)).use {
+                    it.readBytes()
+                }
+            assertEquals("mail-staged-bytes", bytes.decodeToString())
+        } finally {
+            scope.cancel()
+            compose.runOnIdle { store.clear() }
+        }
+    }
+
+    @Test
+    fun chatAttachmentFilePreviewReportsPrepareFailureAsOpenFailedInsteadOfDenied() {
+        val missingFile = File(compose.activity.cacheDir, "missing-attachment.bin")
+        missingFile.delete()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    ChatAttachmentFilePreview(
+                        filename = "missing-attachment.bin",
+                        contentType = "application/octet-stream",
+                        size = 12L,
+                        file = LocalFileState.Ready(missingFile),
+                        close = {},
+                    )
+                }
+            }
+        }
+
+        val openLabel = str(MediaR.string.artifact_open_with)
+        compose.onNodeWithText(openLabel).assertIsEnabled().performClick()
+        compose.waitUntilExactlyOneExists(hasText(str(MediaR.string.artifact_open_failed)), 5_000)
+        compose.onNodeWithText(str(MediaR.string.artifact_open_denied)).assertDoesNotExist()
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
     }
 
     private fun str(id: Int): String = compose.activity.getString(id)

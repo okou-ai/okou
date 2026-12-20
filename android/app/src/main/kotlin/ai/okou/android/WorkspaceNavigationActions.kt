@@ -683,18 +683,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun handleDeletedHubComputer(deletedId: String) {
         if (state.computersDirectory.deviceId != deletedId) return
-        platform.focus.clearFocus()
-        platform.keyboard?.hide()
-        if (state.activeHubSearch.type == WorkspaceSearchType.Computers) {
-            chrome.computersReturnFocus.returningFrom(
-                computerRowKey(deletedId),
-                platform.returnInputMode.inputMode,
-                keyboardOnly = false,
-                previousIndex = chrome.computersOpeningRow?.index,
-                rowOffset = chrome.computersOpeningRow?.offset,
-            )
-        }
-        clearComputerSelection()
+        closeHubComputerDetail()
     }
 
     fun resetSearchOnExit(next: SearchRoute, leftWorkflowChat: Boolean = false) {
@@ -1792,22 +1781,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun selectComputerItem(device: RemoteDeviceItem) {
         guardHubEdit {
-            val activeHubSearch = state.activeHubSearch
-            activeHubSearch.cancelComposition()
-            chrome.computersReturnFocus.cancel()
-            clearHubDetails(keepComputer = true)
-            val rowKey = computerRowKey(device.id)
-            val row =
-                chrome.computersPosition.layoutInfo.visibleItemsInfo.firstOrNull {
-                    it.key == rowKey
-                }
-            chrome.computersOpeningRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
-            if (
-                state.listWidth == null || platform.returnInputMode.inputMode != InputMode.Keyboard
-            ) {
-                platform.focus.clearFocus()
-            }
-            platform.keyboard?.hide()
+            chrome.computersOpeningRow =
+                prepareDirectorySelection(
+                    returnFocus = chrome.computersReturnFocus,
+                    position = chrome.computersPosition,
+                    rowKey = computerRowKey(device.id),
+                    clearDetails = { clearHubDetails(keepComputer = true) },
+                )
             state.computersDirectory.deviceId = device.id
             models.computers?.select(device.id)
         }
