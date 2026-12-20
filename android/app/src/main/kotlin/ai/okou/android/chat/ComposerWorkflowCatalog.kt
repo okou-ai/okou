@@ -1,10 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ComposerWorkflows
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowService
 import android.util.AtomicFile
 import java.io.File
 import java.io.IOException
@@ -23,17 +24,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-interface ComposerWorkflowService {
-    suspend fun composerWorkflows(): ComposerWorkflows
-
-    suspend fun recentComposerWorkflows(): List<String>
-
-    suspend fun recordComposerWorkflowUse(ids: List<String>): List<String>
-}
-
 @Serializable
 internal data class ComposerWorkflowSnapshot(
-    val workflows: ComposerWorkflows,
+    val workflows: List<ComposerWorkflow>,
     val recent: List<String>,
 )
 

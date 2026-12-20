@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.workflows.ChatWorkflowAutomations
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
+import ai.okou.android.api.generated.workflows.RecordComposerWorkflowUseRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
@@ -16,6 +17,7 @@ import ai.okou.android.api.generated.workflows.WorkflowsApi
 import ai.okou.android.api.generated.workflows.WorkflowsQuery
 import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
 import ai.okou.android.api.generated.workflows.workflows
+import kotlinx.serialization.Serializable
 
 enum class WorkflowVisibility {
     Private,
@@ -46,6 +48,22 @@ data class WorkflowUseTarget(
     val name: String,
 )
 
+@Serializable
+data class ComposerWorkflow(
+    val id: String,
+    val name: String,
+    val displayName: String?,
+    val description: String?,
+)
+
+interface ComposerWorkflowService {
+    suspend fun composerWorkflows(): List<ComposerWorkflow>
+
+    suspend fun recentComposerWorkflows(): List<String>
+
+    suspend fun recordComposerWorkflowUse(ids: List<String>): List<String>
+}
+
 internal fun WorkflowSummary.toCatalogItem(): WorkflowCatalogItem =
     WorkflowCatalogItem(
         id = id,
@@ -61,7 +79,7 @@ internal fun WorkflowSummary.toCatalogItem(): WorkflowCatalogItem =
         shadowedBy = shadowedBy?.let { WorkflowShadow(it.id, it.name, it.displayName) },
     )
 
-internal interface WorkflowOperations {
+internal interface WorkflowOperations : ComposerWorkflowService {
     suspend fun workflows(): Workflows
 
     suspend fun workflow(id: String): WorkflowDetail
@@ -93,6 +111,23 @@ internal interface WorkflowOperations {
 
 private class HttpWorkflowOperations(private val transport: ApiTransport) : WorkflowOperations {
     private val service = transport.createService<WorkflowsApi>()
+
+    override suspend fun composerWorkflows(): List<ComposerWorkflow> =
+        transport
+            .read(service) { composerWorkflows(it) }
+            .map {
+                ComposerWorkflow(it.id, it.name, it.displayName, it.description)
+            }
+
+    override suspend fun recentComposerWorkflows(): List<String> =
+        transport.read(service) { recentComposerWorkflows(it) }.workflowIds.orEmpty()
+
+    override suspend fun recordComposerWorkflowUse(ids: List<String>): List<String> =
+        transport
+            .write(service) {
+                recordComposerWorkflowUse(it, RecordComposerWorkflowUseRequest(ids))
+            }
+            .workflowIds
 
     override suspend fun workflows(): Workflows =
         transport.read(service) { workflows(it, WorkflowsQuery()) }
@@ -151,6 +186,9 @@ private class HttpWorkflowOperations(private val transport: ApiTransport) : Work
 
 class WorkflowService internal constructor(internal val operations: WorkflowOperations) {
     constructor(transport: ApiTransport) : this(HttpWorkflowOperations(transport))
+
+    val composer: ComposerWorkflowService
+        get() = operations
 
     suspend fun enableAutomationIfDisabled(id: String) {
         if (!operations.workflowAutomation(id).enabled) {

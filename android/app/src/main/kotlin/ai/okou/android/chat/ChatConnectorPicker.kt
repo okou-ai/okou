@@ -6,7 +6,6 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.settings.DefaultModelSettings
@@ -16,6 +15,7 @@ import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.rememberComposerOptions
 import ai.okou.android.state.rememberSettingsChoiceFocus
+import ai.okou.android.workflows.ComposerWorkflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -90,7 +90,7 @@ internal fun ChatConnectorOptionsButton(
     pickAttachment: ((photos: Boolean) -> Unit)? = null,
     takePhoto: (() -> Unit)? = null,
     recordVoice: (() -> Unit)? = null,
-    selectWorkflow: ((ComposerWorkflowsItem) -> Unit)? = null,
+    selectWorkflow: ((ComposerWorkflow) -> Unit)? = null,
     buttonFocus: FocusRequester = remember { FocusRequester() },
     workspacePreparing: Boolean = false,
     editAvailable: Boolean = true,
@@ -350,7 +350,7 @@ internal fun ChatConnectorOptionsButton(
 @Composable
 private fun ChatOptionsWorkflowPage(
     catalog: ComposerWorkflowCatalog?,
-    selectWorkflow: ((ComposerWorkflowsItem) -> Unit)?,
+    selectWorkflow: ((ComposerWorkflow) -> Unit)?,
     onDismissToEditor: () -> Unit,
 ) {
     if (catalog == null || selectWorkflow == null) return
@@ -456,7 +456,7 @@ private fun ChatOptionsRootPage(
     takePhoto: (() -> Unit)?,
     recordVoice: (() -> Unit)?,
     canPickAttachments: Boolean,
-    selectWorkflow: ((ComposerWorkflowsItem) -> Unit)?,
+    selectWorkflow: ((ComposerWorkflow) -> Unit)?,
     canBrowseWorkflows: Boolean,
     workflowFocus: FocusRequester,
     showModel: Boolean,

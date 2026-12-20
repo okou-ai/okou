@@ -2,9 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ComposerWorkflows
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowService
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -31,8 +31,8 @@ import org.robolectric.annotation.Config
 class ComposerWorkflowCatalogTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    private val review = ComposerWorkflowsItem("review", "review-changes", null, null)
-    private val release = ComposerWorkflowsItem("release", "release-check", null, null)
+    private val review = ComposerWorkflow("review", "review-changes", null, null)
+    private val release = ComposerWorkflow("release", "release-check", null, null)
 
     private fun CoroutineScope.catalog(
         service: ComposerWorkflowService,
@@ -80,10 +80,19 @@ class ComposerWorkflowCatalogTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun recordsAnAcceptedCommandFromTheCatalogRefreshAlreadyInFlight() = runTest {
         val refreshStarted = CompletableDeferred<Unit>()
-        val refreshResponse = CompletableDeferred<List<ComposerWorkflowsItem>>()
+        val refreshResponse = CompletableDeferred<List<ComposerWorkflow>>()
         val writes = mutableListOf<List<String>>()
         val file = temporary.newFile()
-        withCatalog(Service { listOf(review) }, file)
+        // Snapshot persisted when the catalog serialized generated API rows directly.
+        file.writeText(
+            """
+            {
+              "workflows": [{"id":"review","name":"review-changes","displayName":null,"description":null}],
+              "recent": ["review"]
+            }
+            """
+                .trimIndent(),
+        )
         val service =
             Service(
                 record = { ids ->
@@ -97,6 +106,10 @@ class ComposerWorkflowCatalogTest {
         withCatalog(service, file) { catalog ->
             try {
                 refreshStarted.await()
+                assertEquals(
+                    ComposerWorkflowSnapshot(listOf(review), listOf(review.id)),
+                    catalog.state.value.snapshot,
+                )
                 catalog.accepted("/release-check")
                 runCurrent()
             } finally {
@@ -157,7 +170,7 @@ class ComposerWorkflowCatalogTest {
         val identity =
             WorkspaceIdentity("https://api.example/", "user-a", "session-a", "org-a", "scope-a")
         val file = store.workflowCacheFile(identity)
-        val item = ComposerWorkflowsItem("workflow", "release-check", "Release check", null)
+        val item = ComposerWorkflow("workflow", "release-check", "Release check", null)
         try {
             withCatalog(Service { listOf(item) }, file)
 
@@ -245,7 +258,7 @@ class ComposerWorkflowCatalogTest {
     private class Service(
         private val recent: suspend () -> List<String> = { listOf("workflow") },
         private val record: suspend (List<String>) -> List<String> = { it },
-        private val read: suspend () -> ComposerWorkflows,
+        private val read: suspend () -> List<ComposerWorkflow>,
     ) : ComposerWorkflowService {
         override suspend fun composerWorkflows() = read()
 
