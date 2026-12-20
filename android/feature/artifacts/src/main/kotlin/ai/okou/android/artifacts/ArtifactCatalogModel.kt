@@ -7,6 +7,7 @@ import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedReadWithRemaining
+import ai.okou.android.chat.ConversationLink
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
@@ -131,7 +132,7 @@ data class ArtifactCatalogState(
 
 /** One authorized workspace owns catalog reads, recent document content and image cache keys. */
 class ArtifactCatalogModel(
-    val service: ArtifactService,
+    internal val service: ArtifactService,
     private val cache: ArtifactCatalogCache? = null,
     catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
     private val unavailableThreads: Flow<Set<String>> = emptyFlow(),
@@ -595,7 +596,11 @@ class ArtifactCatalogModel(
 
     fun parseArtifact(value: String): MessageArtifact? = service.parseArtifact(value)
 
-    fun parseArtifactKind(value: String): ArtifactKind? = service.parseArtifact(value)?.kind
+    /** HttpUrl has already normalized dot segments, so retain the original traversal decision. */
+    fun parseArtifact(link: ConversationLink.Web): MessageArtifact? =
+        if (link.hasParentTraversal) null else parseArtifact(link.url.toString())
+
+    fun parseArtifactKind(value: String): ArtifactKind? = parseArtifact(value)?.kind
 
     fun knownArtifactKind(value: String, threadId: String? = null): ArtifactKind? =
         previewStore.knownCachedKind(value)

@@ -809,8 +809,7 @@ internal class ArtifactSelectionQuoteUiTest {
                         preview: ArtifactPreviewState?,
                     ): ArtifactQuoteTarget? {
                         val metadata =
-                            preview.resolveQuoteMetadata(model.service::parseArtifact)
-                                ?: return null
+                            preview.resolveQuoteMetadata(model::parseArtifact) ?: return null
                         return ArtifactQuoteTarget(metadata.toFeedbackSource()) { selection, before
                             ->
                             before()

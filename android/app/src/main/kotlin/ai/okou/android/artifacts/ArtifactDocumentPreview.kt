@@ -40,15 +40,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import okio.ByteString
 
-internal fun ArtifactService.parseArtifact(link: ConversationLink.Web): MessageArtifact? =
-    if (link.hasParentTraversal) null else parseArtifact(link.url.toString())
-
-internal fun ArtifactCatalogModel.parseArtifact(link: ConversationLink.Web): MessageArtifact? =
-    service.parseArtifact(link)
-
-internal fun ArtifactCatalogModel.parseArtifactLink(link: ConversationLink.Web): String? =
-    service.parseArtifact(link)?.previewLink
-
 internal data class ChatArtifactDocumentActions(
     val media: ChatArtifactActions,
     val links: ConversationLinkActions,

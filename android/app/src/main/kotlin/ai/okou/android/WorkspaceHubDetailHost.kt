@@ -250,7 +250,7 @@ internal fun WorkspaceHubDetailHost(
                             composer = models.composer,
                             composerInput = models.composerInput,
                             threadsState = models.threadsState,
-                            parseArtifact = artifactsModel.service::parseArtifact,
+                            parseArtifact = artifactsModel::parseArtifact,
                             onQuoteAccepted = { request ->
                                 state.platform.cancelNotificationRouting()
                                 actions.openArtifactSourceFromHub(request)
