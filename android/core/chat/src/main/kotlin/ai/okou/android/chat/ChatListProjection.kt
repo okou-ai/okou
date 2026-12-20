@@ -2,10 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ChatEventsEventsItemVariant1
 import ai.okou.android.api.generated.ChatEventsEventsItemVariant1Kind
+import ai.okou.android.api.generated.SetThreadModelRequest
+
+data class ProvisionalChat(val threadId: String, val projectId: String?)
 
 /** Main-thread owner of the published chat baseline and its optimistic list overlays. */
-internal class ChatListProjection {
-    internal var confirmedCheckpoint: ChatCheckpoint? = null
+class ChatListProjection {
+    var confirmedCheckpoint: ChatCheckpoint? = null
         private set
 
     var replayedRows = ReplayedChats(emptyList(), emptyList())
@@ -60,15 +63,18 @@ internal class ChatListProjection {
 
     private var pinOrdering: PinOrdering? = null
 
-    private data class ModelReceipt(
-        val edit: ConversationModelEdit,
+    private class ModelReceipt(
+        val request: SetThreadModelRequest,
         val cursorAtAcknowledgement: Long,
-    )
+    ) {
+        // The tier event follows the model event in the same committed write.
+        val lastEventId = checkNotNull(request.serviceTierEventId)
+    }
 
     private val acknowledgedModels = mutableMapOf<String, List<ModelReceipt>>()
 
-    class OutgoingAttempt(val threadId: String) {
-        var sending = true
+    class OutgoingAttempt internal constructor(internal val threadId: String) {
+        internal var sending = true
     }
 
     private val outgoingActivity = linkedMapOf<String, OutgoingAttempt>()
@@ -98,7 +104,7 @@ internal class ChatListProjection {
                             acknowledgedModels[row.id]?.let { receipts ->
                                 row.id to
                                     receipts.fold(row) { chat, receipt ->
-                                        receipt.edit.applyTo(chat)
+                                        chat.withModelEdit(receipt.request)
                                     }
                             }
                         }
@@ -198,16 +204,16 @@ internal class ChatListProjection {
         return true
     }
 
-    fun acknowledgeModel(threadId: String, edit: ConversationModelEdit): Boolean {
+    fun acknowledgeModel(threadId: String, request: SetThreadModelRequest): Boolean {
         val checkpoint = checkNotNull(confirmedCheckpoint)
-        if (checkpoint.containsEvent(edit.lastEventId)) return false
+        val receipt = ModelReceipt(request, checkpoint.cursor.seqId)
+        if (checkpoint.containsEvent(receipt.lastEventId)) return false
         val row =
             confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
                 ?: return false
         // A concurrent list read may still return the pre-write value after this receipt.
-        val receipt = ModelReceipt(edit, checkpoint.cursor.seqId)
         acknowledgedModels[threadId] = acknowledgedModels[threadId].orEmpty() + receipt
-        confirmedRows = confirmedRows.withModelRows(mapOf(threadId to edit.applyTo(row)))
+        confirmedRows = confirmedRows.withModelRows(mapOf(threadId to row.withModelEdit(request)))
         return true
     }
 
@@ -220,7 +226,7 @@ internal class ChatListProjection {
                         if (pending.renameAcknowledgement != null) add(pending.edit.eventId)
                     }
                 for (receipts in acknowledgedModels.values) {
-                    for (receipt in receipts) add(receipt.edit.lastEventId)
+                    for (receipt in receipts) add(receipt.lastEventId)
                 }
             }
 
@@ -439,7 +445,7 @@ internal class ChatListProjection {
             // A covering snapshot may replace the event tail before we see these IDs.
             val settledThrough =
                 entry.value.indexOfLast { receipt ->
-                    val eventId = receipt.edit.lastEventId
+                    val eventId = receipt.lastEventId
                     eventId in observed ||
                         eventId in acknowledgedBeforeRead &&
                             checkpoint.snapshotCursor.seqId > receipt.cursorAtAcknowledgement

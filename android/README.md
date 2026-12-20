@@ -422,7 +422,7 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-banking` / `:core:api-browser` / `:core:api-common` / `:core:api-connectors` / `:core:api-mail` / `:core:api-push` / `:core:api-remote-devices` / `:core:api-settings` / `:core:api-workflows` contract bindings,
-`:core:auth` authentication, `:core:chat` confirmed list synchronization and replay, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
+`:core:auth` authentication, `:core:chat` list synchronization, replay and local chat edits, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
@@ -809,10 +809,11 @@ and emulator diagnostics captured during the run.
   confirmed chat-list storage, member preferences and the shared native theme.
   Plain business logic can stay free of Android UI types without needing a
   separate Gradle module.
-- `core:chat`: shared Kotlin/JVM logic for confirmed chat and project lists.
-  The workspace session supplies snapshot, archive and event reads. Cache
-  hydration and live refresh use the same validated checkpoints and replay.
-  The app keeps storage, optimistic edits and UI state.
+- `core:chat`: shared Kotlin/JVM logic for chat and project list synchronization
+  and replay. Cache hydration and live refresh use the same validated checkpoints.
+  The in-memory chat list projection reconciles local edits, acknowledged writes
+  and outgoing sends with replayed rows. The app owns the workspace session,
+  authorization, storage, write requests, retries and UI state.
 - `checks`: test source policies. The embedded Kotlin compiler stays on this
   module's test classpath.
 - `scripts`: SDK setup, verification, shared-token synchronization and CI selection.

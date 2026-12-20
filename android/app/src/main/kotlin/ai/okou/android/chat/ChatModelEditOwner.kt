@@ -167,7 +167,7 @@ internal class ChatModelEditOwner(
     ): Boolean {
         val state = mutable.value
         val edits = checkNotNull(state.conversationModelEdits[threadId])
-        val rowsChanged = accepted && projection.acknowledgeModel(threadId, edit)
+        val rowsChanged = accepted && projection.acknowledgeModel(threadId, edit.request)
         val chat =
             projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
         val remaining = chat?.let { edits.pending.drop(1).rebaseOn(it) }.orEmpty()
