@@ -26,12 +26,13 @@ Tabs.displayName = "Tabs";
  * on the surface that holds them and the active tab takes the shared selected
  * layer instead of a raised fill, which needs a track to lift off.
  *
- * `line` is the page-level tab: a heading-sized label with a short rule under
- * the active one and no fill at all. It is for the one tab line that switches
- * what a page is about; a line under it that only narrows the content keeps
- * `plain`, so the two levels never share a shape.
+ * `title` is the page-level tab: every label is set as the page's title, the
+ * active one in full ink and the rest receding, with no fill, rule or icon. It
+ * is for the one tab line that says what a page is; a line under it that only
+ * narrows the content keeps `plain`, so the two levels never share a shape.
+ * Selection changes only colour, so choosing a tab never shifts the line.
  */
-type TabsVariant = "default" | "plain" | "line";
+type TabsVariant = "default" | "plain" | "title";
 
 interface TabsListContextValue {
   readonly variant: TabsVariant;
@@ -53,12 +54,11 @@ const TabsVariantContext = React.createContext<TabsListContextValue>({
  */
 const INDICATOR_BASE =
   "pointer-events-none absolute left-0 -z-10 w-(--active-tab-width) translate-x-(--active-tab-left) motion-safe:transition-[translate,width] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]";
-const INDICATOR: Record<TabsVariant, string> = {
+const INDICATOR: Record<Exclude<TabsVariant, "title">, string> = {
   default:
     "top-(--active-tab-top) h-(--active-tab-height) rounded-md bg-segment-selected shadow-segment-selected",
   plain:
     "top-(--active-tab-top) h-(--active-tab-height) rounded-md bg-state-selected",
-  line: "bottom-0 h-0.5 rounded-full bg-foreground",
 };
 
 const TabsList = React.forwardRef<
@@ -67,12 +67,12 @@ const TabsList = React.forwardRef<
     variant?: TabsVariant;
     /**
      * Slide one selection between the tabs instead of filling the active tab.
-     * Always on for `line`, whose rule exists only as the indicator.
+     * A `title` tab has no fill to slide.
      */
     indicator?: boolean;
   }
 >(({ className, variant = "default", indicator, children, ...props }, ref) => {
-  const sliding = variant === "line" || indicator === true;
+  const sliding = indicator === true && variant !== "title";
   return (
     <TabsVariantContext value={{ variant, indicator: sliding }}>
       <TabsPrimitive.List
@@ -85,7 +85,7 @@ const TabsList = React.forwardRef<
           "inline-flex h-9 items-center justify-center gap-0.5 rounded-lg text-muted-foreground",
           variant === "default" && "bg-segment-track p-0.5",
           variant === "plain" && "p-0",
-          variant === "line" && "gap-6 rounded-none p-0",
+          variant === "title" && "gap-5 rounded-none p-0",
           sliding && "relative isolate",
           className,
         )}
@@ -113,14 +113,16 @@ const TabsTrigger = React.forwardRef<HTMLElement, TabsPrimitive.Tab.Props>(
         data-slot="tabs-trigger"
         className={cn(
           "inline-flex h-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap text-sm font-medium text-muted-foreground outline-none transition-colors data-active:text-foreground disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
-          // A line tab has no box to fill: its label sits on the column's
-          // edge, hover only inks it, and it reads one step up from `plain`.
-          variant === "line"
-            ? "gap-2 rounded-sm px-0 text-base not-data-active:hover:text-foreground [&_svg]:size-[18px]"
+          // A title tab has no box to fill: its label sits on the column's
+          // edge at the page title's size and weight, and hover only inks it
+          // part of the way to the active tab.
+          variant === "title"
+            ? "rounded-sm px-0 text-[17px] leading-6 font-semibold tracking-[-0.01em] text-muted-foreground/60 duration-200 not-data-active:hover:text-foreground/80"
             : "rounded-md px-3 not-data-active:hover:bg-state-hover not-data-active:hover:text-foreground",
           // Same selected treatment as SegmentControl's `plain` variant, unless
-          // the list's indicator draws it.
+          // the list's indicator draws it or the variant has no fill.
           !indicator &&
+            variant !== "title" &&
             (variant === "plain"
               ? "data-active:bg-state-selected"
               : "data-active:bg-segment-selected data-active:shadow-segment-selected"),

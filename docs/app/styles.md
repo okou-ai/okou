@@ -542,14 +542,24 @@ composer variant. They are not a supported API for a new surface; reach for
 
 ### Template pages
 
-The full-page template gallery (`presentationTemplatePage`) gives every type
-the same anatomy, so switching type never reshapes the page:
+The full-page template gallery (`presentationTemplatePage`) gives every type,
+and both ways in (a home card or Create), the same anatomy, so neither switching
+type nor the entry reshapes the page:
 
-| Line               | Component                                               | Holds                                                                                                                                                                                                                                                       |
-| ------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Type (Create only) | `TabsList variant="line"`                               | What the page makes. The page's heading line; one per page.                                                                                                                                                                                                 |
-| Second line        | `TemplateCategoryFilter` (`plain`, sliding `indicator`) | The categories that narrow a catalog; a search may end the line. Chart has no categories: its output format takes the line instead, as a `ToggleGroup` of `quiet` toggles at the tab's height and selected layer, labelled on the line and still clearable. |
-| Catalog            | `ComposerRail page` grid + `TemplateCard` family        | The choices. A card opens its preview; Use appears on hover. Multi-select (Chart) keeps the card face and its selection frame.                                                                                                                              |
+| Line        | Component                                                                | Holds                                                                                                                                                                                                                                                                                                            |
+| ----------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First line  | Title `h2`, or Create's `TabsList variant="title"`; `SearchField`; close | What the page is: its title from a home card, or the types from Create, set as that title (the active type in full ink, the rest receding; no icon, rule or fill). One row of type tabs per page. Search and close end it. A narrow page gives the search a full-width line of its own under the title or types. |
+| Second line | `TemplateCategoryFilter` (`plain`, sliding `indicator`)                  | The categories that narrow a catalog. Chart has no categories: its output format takes the line instead, as a `ToggleGroup` of `quiet` toggles at the tab's height and selected layer, labelled on the line and still clearable.                                                                                 |
+| Catalog     | `ComposerRail page` grid + `TemplateCard` family                         | The choices. A card opens its preview; Use appears on hover. Multi-select (Chart) keeps the card face and its selection frame.                                                                                                                                                                                   |
+
+Search is the product's `SearchField` (the shared `Input`, a search glyph and
+a clear button), never a bespoke field. It narrows the chosen category with
+`matchesTemplateQuery`: every word must appear in a template's name, slug or
+category, or begin the name's initials ("lm" finds Liquid Metal), ignoring case
+and accents. Searching sets the import card aside; a search that leaves nothing
+shows `TemplateSearchEmpty`, and the field's clear button is the way back. The
+search starts empty on every open and type switch, and narrows only what is
+shown: a chosen chart stays chosen when a query hides it.
 
 Other generation parameters (presentation format, slide count, image model)
 stay in the composer footer. One left edge: a line that has no fill (type

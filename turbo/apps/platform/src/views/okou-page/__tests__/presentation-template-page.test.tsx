@@ -279,6 +279,35 @@ test("presentation-template-page-009 ambient motion clips stay inactive until ho
   });
 });
 
+test("presentation-template-page-010 the page search finds templates by words or initials and starts empty on every type", async () => {
+  await openHome();
+  const create = await screen.findByRole("region", { name: "Create" });
+  click(within(create).getByTestId("capability-card-cover"));
+  const search = await screen.findByLabelText("Search templates");
+  await findAction("button", "Liquid Metal");
+  await fill(search, "lm");
+  await waitFor(() => {
+    expect(queryAction("button", deck.title)).toBeNull();
+  });
+  getAction("button", "Liquid Metal");
+  await fill(search, "CANDY charts");
+  await findAction("button", deck.title);
+  expect(queryAction("button", "Liquid Metal")).toBeNull();
+  await fill(search, "no such template");
+  await expect(
+    screen.findByText("No matching templates"),
+  ).resolves.toBeInTheDocument();
+  click(await findAction("button", "Clear search"));
+  await findAction("button", "Liquid Metal");
+  expect(search).toHaveValue("");
+  await fill(search, "lm");
+  click(await findAction("tab", "Chart"));
+  await expect(screen.findByLabelText("Search charts")).resolves.toHaveValue(
+    "",
+  );
+  await findAction("button", "Word cloud");
+});
+
 test("Add > Create lets a member preview a document, switch to Chart and keep the draft", async () => {
   const editor = await openHome();
   await fill(editor, "Keep this brief.");

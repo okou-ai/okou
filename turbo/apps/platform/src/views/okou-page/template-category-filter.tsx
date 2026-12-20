@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import { cn, Tabs, TabsList, TabsTrigger } from "@okouai/ui";
 
@@ -41,54 +42,78 @@ export interface TemplatePage {
   readonly title: string;
   readonly closeButton: ReactNode;
   readonly tabbed: boolean;
+  /** The page's search, from its first line; empty shows every template. */
+  readonly query: string;
 }
 
-/** When opened through Create, the type tabs above already name and close the page. */
-export function TemplatePageHeader({
-  page,
-  children,
-  search,
+/** The words a page search is looking for, or "" when it shows everything. */
+export function templatePageQuery(page: TemplatePage | undefined) {
+  return page?.query.trim() ?? "";
+}
+
+/**
+ * Where a search leaves a catalog with nothing. The field's own clear button
+ * is the way back, so this only says so.
+ */
+export function TemplateSearchEmpty({
+  message,
 }: {
-  readonly page: TemplatePage;
-  readonly children?: ReactNode;
-  readonly search?: ReactNode;
+  readonly message?: string;
 }) {
-  if (page.tabbed && !children && !search) {
+  const { t } = useTranslation();
+  return (
+    <p
+      role="status"
+      className="py-16 text-center text-sm text-muted-foreground"
+    >
+      {message ??
+        t(($) => {
+          return $.chat.templates.noMatches;
+        })}
+    </p>
+  );
+}
+
+/**
+ * A page catalog's cards, or `TemplateSearchEmpty` once a search has left it
+ * none. Outside a search, or while loading, the cards always show.
+ */
+export function TemplateSearchResults({
+  page,
+  isLoading,
+  count,
+  children,
+}: {
+  readonly page: TemplatePage | undefined;
+  readonly isLoading: boolean;
+  readonly count: number;
+  readonly children: ReactNode;
+}) {
+  return page && templatePageQuery(page) !== "" && !isLoading && count === 0 ? (
+    <TemplateSearchEmpty />
+  ) : (
+    children
+  );
+}
+
+/**
+ * A page's second line: what narrows the catalog, under the first line that
+ * names it (a title, or Create's types) and holds its search. It sticks under
+ * that line, which stands 56px tall, or 100px once a narrow page drops the
+ * search to a line of its own. It remounts with its type, so it eases in on
+ * open and on every type switch, while a category switch leaves it in place.
+ */
+export function TemplatePageHeader({
+  children,
+}: {
+  readonly children?: ReactNode;
+}) {
+  if (!children) {
     return null;
   }
   return (
-    <div
-      className={cn(
-        "sticky z-30 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pb-2",
-        // Under Create's 56px type line, or as the page's own first line. It
-        // remounts with its type, so it eases in on open and on every type
-        // switch, while a category switch leaves it in place.
-        page.tabbed ? "top-14 pt-2" : "top-0 pt-6",
-        "motion-safe:animate-template-header-in",
-        search && !page.tabbed && "@max-lg:flex-wrap @max-lg:gap-y-2",
-      )}
-    >
-      {!page.tabbed && (
-        <h2 className="shrink-0 text-base leading-6 font-semibold text-foreground">
-          {page.title}
-        </h2>
-      )}
+    <div className="sticky top-14 z-30 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pt-2 pb-2 motion-safe:animate-template-header-in @max-lg:top-25">
       {children}
-      {search && (
-        <div
-          className={cn(
-            "w-28 shrink-0 @lg:w-40",
-            !page.tabbed && "@max-lg:order-last @max-lg:w-full",
-          )}
-        >
-          {search}
-        </div>
-      )}
-      {!page.tabbed && (
-        <div className="ml-auto flex shrink-0 items-center">
-          {page.closeButton}
-        </div>
-      )}
     </div>
   );
 }
@@ -111,9 +136,9 @@ export function TemplateCategoryBody({
 }
 
 /**
- * A catalog's own categories, as one line at the top of its panel. A `search`
- * field ends the line, narrower in a narrow tray so the categories keep most
- * of it.
+ * A catalog's own categories, as one line at the top of its panel. In the
+ * legacy tray a `search` field ends the line, narrower in a narrow tray so the
+ * categories keep most of it; a page keeps its search on its first line.
  *
  * The line keeps 4px above and below for a category's focus ring, taken back
  * with a negative margin, so it stands 32px tall; the panel under it takes
@@ -189,7 +214,7 @@ export function TemplateCategoryFilter<Value extends string>({
       )}
     >
       {page ? (
-        <TemplatePageHeader page={page} search={search}>
+        <TemplatePageHeader>
           {categories.length > 1 ? list : null}
         </TemplatePageHeader>
       ) : (

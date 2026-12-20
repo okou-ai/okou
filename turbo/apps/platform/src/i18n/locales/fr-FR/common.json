@@ -2756,10 +2756,13 @@
         "website": "Site web",
         "workflow": "Workflow"
       },
+      "noMatches": "Aucun modèle trouvé",
       "previewTemplate": "Aperçu du modèle {{title}}",
       "removeTemplate": "Supprimer le modèle {{title}}",
       "removeWebsite": "Supprimer le modèle de site web {{title}}",
       "removeWorkflow": "Supprimer le modèle de workflow {{title}}",
+      "search": "Rechercher des modèles",
+      "searchCharts": "Rechercher des graphiques",
       "socialFormats": {
         "articleCover": "Couverture d’article",
         "cover": "Couverture de page",

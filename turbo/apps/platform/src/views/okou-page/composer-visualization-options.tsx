@@ -17,8 +17,11 @@ import {
 } from "./composer-output-picker.tsx";
 import {
   TemplatePageHeader,
+  TemplateSearchEmpty,
+  templatePageQuery,
   type TemplatePage,
 } from "./template-category-filter.tsx";
+import { matchesTemplateQuery } from "./template-search.ts";
 
 function VisualizationOutputPicker({
   signals,
@@ -196,13 +199,19 @@ export function ComposerVisualizationPage({
   );
   const output = useGet(signals.taskChips.visualization.output$);
   const setOutput = useSet(signals.taskChips.visualization.setOutput$);
+  // Search narrows what is shown, never what is chosen: a chosen chart the
+  // query hides stays in the request.
+  const query = templatePageQuery(page);
+  const charts = CURATED_VISUALIZATION_CHARTS.filter((chart) => {
+    return matchesTemplateQuery(query, copy.charts[chart], [chart]);
+  });
   return (
     <section
       className="flex min-w-0 flex-col gap-2"
       role="region"
       aria-label={copy.panelLabel}
     >
-      <TemplatePageHeader page={page}>
+      <TemplatePageHeader>
         <div className="flex min-w-0 flex-1 items-center gap-3">
           {/* The group names itself; this is the same name for the eye. The
               footer's own short divider keeps the label from reading as a
@@ -248,20 +257,24 @@ export function ComposerVisualizationPage({
         </div>
       </TemplatePageHeader>
       <div role="group" aria-label={copy.preferredCharts} className="min-w-0">
-        <ComposerRail
-          page
-          rail="charts"
-          itemWidth={200}
-          items={CURATED_VISUALIZATION_CHARTS.map((chart) => {
-            return (
-              <VisualizationChartButton
-                key={chart}
-                chart={chart}
-                signals={signals}
-              />
-            );
-          })}
-        />
+        {charts.length === 0 ? (
+          <TemplateSearchEmpty message={copy.noCharts} />
+        ) : (
+          <ComposerRail
+            page
+            rail="charts"
+            itemWidth={200}
+            items={charts.map((chart) => {
+              return (
+                <VisualizationChartButton
+                  key={chart}
+                  chart={chart}
+                  signals={signals}
+                />
+              );
+            })}
+          />
+        )}
       </div>
     </section>
   );

@@ -2712,10 +2712,13 @@
         "website": "Website",
         "workflow": "Workflow"
       },
+      "noMatches": "No matching templates",
       "previewTemplate": "Preview template {{title}}",
       "removeTemplate": "Remove template {{title}}",
       "removeWebsite": "Remove website template {{title}}",
       "removeWorkflow": "Remove workflow template {{title}}",
+      "search": "Search templates",
+      "searchCharts": "Search charts",
       "socialFormats": {
         "articleCover": "Article cover",
         "cover": "Page cover",
