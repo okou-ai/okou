@@ -62,17 +62,18 @@ impl SessionRestore {
         let started = Instant::now();
         let grant = tokio::select! {
             biased;
-            () = cancel.cancelled() => return RestoreOutcome::Miss,
+            () = cancel.cancelled() => None,
             result = tokio::time::timeout(Duration::from_secs(2),
-                reader.read(context, &self.profile, self.required_source)) => result,
+                reader.read(context, &self.profile, self.required_source)) => result.ok().flatten(),
         };
-        let Ok(Some(input)) = grant else {
+        if cancel.is_cancelled() {
+            telemetry.record_session_restore(started.elapsed(), "cancelled", None);
+            return RestoreOutcome::Miss;
+        }
+        let Some(input) = grant else {
             telemetry.record_session_restore(started.elapsed(), "no_grant", None);
             return RestoreOutcome::Miss;
         };
-        if cancel.is_cancelled() {
-            return RestoreOutcome::Miss;
-        }
         // Once accepted, let the ordinary preparation cancellation owner drain
         // the helper. A lost acknowledgement can mean the file was installed.
         let result = sandbox

@@ -33,6 +33,7 @@ enum Start {
     Replaced,
     LostReport,
     Discarded,
+    CancelledDuringGrant,
     Cancelled,
     CancelledLostReport,
 }
@@ -57,6 +58,7 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
         (Replaced, 1, 1, HomeReuseResult::CacheMiss),
         (LostReport, 1, 1, HomeReuseResult::SandboxPrepareFallback),
         (Discarded, 1, 1, HomeReuseResult::SandboxPrepareFallback),
+        (CancelledDuringGrant, 1, 0, HomeReuseResult::CacheMiss),
         (Cancelled, 1, 1, HomeReuseResult::CacheMiss),
         (CancelledLostReport, 1, 1, HomeReuseResult::CacheMiss),
     ] {
@@ -92,6 +94,7 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
                 identity,
             ));
         }
+        let cancellation = RunCancellationHandle::new();
         let grant = server.mock(|when, then| {
             when.method(POST)
                 .path(ROUTE)
@@ -104,10 +107,28 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
                 then.status(404);
             } else {
                 let etag = if case == Unpinned { "*" } else { "\"one\"" };
-                then.status(200).json_body(json!({
+                let body = json!({
                     "action":"read", "url":"https://r2.example/one",
                     "headers":{"if-match":etag}, "metadata":{"sourceRunId":producer},
-                }));
+                });
+                if case == CancelledDuringGrant {
+                    let cancellation = cancellation.clone();
+                    then.respond_with(move |_| {
+                        // The POST reached the API, but the Runner has no grant yet.
+                        assert_eq!(
+                            cancellation
+                                .request_cooperative_user_cancellation()
+                                .now_or_never(),
+                            Some(true)
+                        );
+                        httpmock::HttpMockResponse::builder()
+                            .status(200)
+                            .body(body.to_string())
+                            .build()
+                    });
+                } else {
+                    then.status(200).json_body(body);
+                }
             }
         });
         let unexpected = server.mock(|when, then| {
@@ -154,7 +175,6 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
             Cancelled | CancelledLostReport => {
                 let gate = MockLifecycleGate::new();
                 overrides.set_exec_lifecycle_gate(gate.clone());
-                let cancellation = RunCancellationHandle::new();
                 let execution = execute_job_with_prepared_notifier(
                     &factory,
                     context,
@@ -212,7 +232,7 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
                 execute_job_reuse(*sandbox, context, &config, &params, cancel).await
             }
             _ => {
-                execute_job(
+                execute_job_with_prepared_notifier(
                     &factory,
                     context,
                     NewSandboxDispatch {
@@ -221,19 +241,28 @@ async fn session_restore_runs_once_only_on_a_continuing_double_miss() {
                     },
                     &config,
                     &params,
-                    cancel,
+                    cancellation.signals(),
+                    ExecutionHooks::none(),
                 )
                 .await
             }
         };
         let rows = telemetry.pending_rows();
+        let rows = rows.as_array().unwrap();
+        let restores: Vec<_> = rows
+            .iter()
+            .filter(|row| row["action_type"] == "runner_session_restore")
+            .collect();
+        assert_eq!(restores.len(), reads, "{case:?}");
+        if case == CancelledDuringGrant {
+            assert_eq!(restores[0]["outcome"], "cancelled");
+            assert_eq!(restores[0]["session_backup_get_attempts"], 0);
+        }
         let starts: Vec<_> = rows
-            .as_array()
-            .unwrap()
             .iter()
             .filter(|row| row["action_type"] == "runner_sandbox_startup")
             .collect();
-        if matches!(case, Cancelled | CancelledLostReport) {
+        if matches!(case, CancelledDuringGrant | Cancelled | CancelledLostReport) {
             assert!(starts.is_empty());
             assert_eq!(outcome.exit_code(), EXIT_SIGKILL);
             assert!(outcome.home_reuse_result.is_none());

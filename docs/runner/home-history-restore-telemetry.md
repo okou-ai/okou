@@ -40,7 +40,8 @@ original API pending boundary and includes restore work.
 
 Count `runner_session_restore` once per Run for signing attempts. Sum
 `session_backup_get_attempts` and `session_backup_downloaded_bytes` for
-acknowledged transfers, including partial reads. `no_grant` means no GET.
+acknowledged transfers, including partial reads. Both `no_grant` and
+`cancelled` during authorization mean zero GET attempts.
 `uncertain` means the Guest did not confirm transfer counts. Keep these
 unknowns separate. Use object-store counters for exact HEAD requests since
 authorization may stop before HEAD. An `installed` attempt can still be

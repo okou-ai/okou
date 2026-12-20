@@ -549,7 +549,7 @@ impl JobTelemetry {
         op.session_backup_downloaded_bytes = downloaded_bytes;
         // A lost Guest acknowledgement does not prove a GET was attempted.
         op.session_backup_get_attempts = match outcome {
-            "no_grant" => Some(0),
+            "no_grant" | "cancelled" => Some(0),
             "installed" | "miss" => Some(1),
             _ => None,
         };
