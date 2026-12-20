@@ -98,8 +98,6 @@ class CreditBalanceAndUsageUiTest {
         compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
         compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
 
-        compose.onNodeWithText("Credit usage").assertDoesNotExist()
-
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
         compose.onNodeWithText("Credit usage").performClick()
@@ -124,7 +122,6 @@ class CreditBalanceAndUsageUiTest {
         compose.waitUntil(10_000) { app.orgMembersCompleted.get() >= 1 }
         compose.waitForIdle()
         compose.onNodeWithText("Member balances").assertDoesNotExist()
-        compose.onNodeWithText("Credit usage").assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
 

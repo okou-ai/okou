@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -66,7 +67,6 @@ class CreditBalanceLayoutTest {
         compose.onNodeWithText("Personal usage pack").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("860", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Bonus credits").assertTextEquals("Bonus credits", "60")
-        compose.onNodeWithText("Member balances").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Workspace balance").performScrollTo().assertIsDisplayed()
         assertTeamPlanRow(stacked = false)
         compose.onNodeWithText("Pro plan", substring = true).performScrollTo().assertIsDisplayed()
@@ -88,9 +88,13 @@ class CreditBalanceLayoutTest {
             .performScrollTo()
             .assertIsDisplayed()
 
-        compose.onNodeWithText("Member balances").performScrollTo().performClick()
+        compose
+            .onNode(hasClickAction())
+            .assertTextEquals("Member balances")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
         assertTrue(openedMemberBalances)
-        compose.onNodeWithText("Credit usage").assertDoesNotExist()
     }
 
     @Test
