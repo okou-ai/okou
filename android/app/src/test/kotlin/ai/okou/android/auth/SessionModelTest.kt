@@ -574,10 +574,11 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 releaseLatches(releaseSubmission) {
                     runCurrent()
                     val original = model.readyWorkspace()
-                    val actions =
-                        requireNotNull(original.actionCards?.codexResets).also {
+                    val originalCards =
+                        requireNotNull(original.actionCards).also {
                             it.viewModelScope.coroutineContext[Job]?.let(trackedScopes::add)
                         }
+                    val actions = requireNotNull(originalCards.codexResets)
                     actions.reset(codexResetRequest, requireNotNull(actions.readAccount().account))
                     submissionStarted.await()
 
@@ -588,11 +589,12 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                     runCurrent()
                     val ready = model.readyWorkspace()
                     assertEquals(original.identity, ready.identity)
-                    val resumed =
-                        requireNotNull(ready.actionCards?.codexResets).also {
-                            assertNotSame(actions, it)
+                    val readyCards =
+                        requireNotNull(ready.actionCards).also {
                             it.viewModelScope.coroutineContext[Job]?.let(trackedScopes::add)
                         }
+                    val resumed =
+                        requireNotNull(readyCards.codexResets).also { assertNotSame(actions, it) }
                     releaseSubmission.countDown()
                     val reloaded = resumed.readAccount()
                     assertEquals(CodexResetModel.Phase.Ready, reloaded.phase)
