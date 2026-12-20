@@ -2,11 +2,11 @@ package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.feature.settings.R
+import ai.okou.android.formatShortDateTime
 import ai.okou.android.push.NotificationPostResult
 import ai.okou.android.push.PushDiagnosticEvent
 import ai.okou.android.push.PushDiagnosticSnapshot
 import ai.okou.android.push.PushRegistrationOutcome
-import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -121,10 +121,10 @@ class PushDiagnosticsLayoutTest {
     fun narrowLargeTextKeepsCompleteDeviceValuesAndEventsInBothThemes() {
         val dark = mutableStateOf(false)
         val expectedTime =
-            DateUtils.formatDateTime(
+            formatShortDateTime(
                 compose.activity,
+                compose.activity.resources.configuration.locales[0],
                 1_765_000_000_000L,
-                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
             )
         compose.setContent {
             val base = LocalDensity.current

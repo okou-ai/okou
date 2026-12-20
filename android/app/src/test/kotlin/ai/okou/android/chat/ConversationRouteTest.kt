@@ -143,7 +143,7 @@ class ConversationRouteTest {
             CHAT_PERSONAL,
             rows + RecoveryApiFixture.failure("provider_request_timeout", seq = 4),
         )
-        onIdle { model.history.refresh() }
+        onIdle { model.history.invalidate(CHAT_PERSONAL) }
         waitOne(hasText("The model response timed out"), 5_000)
         text("Time limit reached").assertDoesNotExist()
         activity.assertDoesNotExist()
@@ -193,7 +193,7 @@ class ConversationRouteTest {
             val after = sinceSeq(req)
             rowsJson(rows.filter { it.first > after }.joinToString(",") { it.second }, 37)
         }
-        val model = openRoute(CHAT_PERSONAL, waitReady = true)
+        val model = openRoute(CHAT_PERSONAL)
         assertTrue(
             scrollEventId(31) in model.history.uiState.value.transcript?.persistedIds.orEmpty(),
         )
@@ -538,7 +538,7 @@ class ConversationRouteTest {
             )
         fixture.historyRows = { req -> rowsJson(if (sinceSeq(req) < 40) queued else "", 40) }
         var now = System.currentTimeMillis()
-        val model = openRoute(CHAT_IN_PROJECT, wallMillis = { now }, waitReady = true)
+        val model = openRoute(CHAT_IN_PROJECT, wallMillis = { now })
         verifyStaleSyncHiddenByStatus(
             model,
             R.string.conversation_run_queued,
@@ -974,12 +974,11 @@ class ConversationRouteTest {
     private fun openRoute(
         threadId: String,
         wallMillis: () -> Long = System::currentTimeMillis,
-        waitReady: Boolean = false,
         timeoutMs: Long = 10_000,
     ): ChatListModel =
         createListModel(wallMillis).also { model ->
             setRouteContent(model) { ConversationRoute(model.history, threadId, it) }
-            openThread(model, threadId, waitReady, timeoutMs)
+            openThread(model, threadId, waitReady = true, timeoutMs = timeoutMs)
         }
 
     private fun openThread(

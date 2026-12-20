@@ -70,6 +70,7 @@ export async function connectNodeTunnelV3(
     client,
     expectedNodeId: connect.target.nodeId,
     expectedEndpointId: connect.target.endpointId,
+    relayRegions: connect.target.relayRegions,
     signal,
   });
   return {

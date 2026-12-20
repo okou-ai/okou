@@ -77,6 +77,12 @@ internal fun testWorkflowDetail(
     )
 
 private object UnusedWorkflowOperations : WorkflowOperations {
+    override suspend fun composerWorkflows() = error("unused")
+
+    override suspend fun recentComposerWorkflows() = error("unused")
+
+    override suspend fun recordComposerWorkflowUse(ids: List<String>) = error("unused")
+
     override suspend fun workflows() = error("unused")
 
     override suspend fun workflow(id: String) = error("unused")

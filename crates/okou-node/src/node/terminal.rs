@@ -13,6 +13,7 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::{self, Read, Write},
+    num::NonZeroU16,
     os::fd::AsRawFd,
     path::PathBuf,
     process::Stdio,
@@ -128,10 +129,10 @@ fn configure_titles(cmd: &mut std::process::Command, shell: &std::path::Path) {
     }
 }
 
-fn dimensions(cols: u16, rows: u16) -> Winsize {
+fn dimensions(cols: NonZeroU16, rows: NonZeroU16) -> Winsize {
     Winsize {
-        ws_col: cols,
-        ws_row: rows,
+        ws_col: cols.get(),
+        ws_row: rows.get(),
         ws_xpixel: 0,
         ws_ypixel: 0,
     }
@@ -144,7 +145,9 @@ impl Session {
         cwd: Option<PathBuf>,
         sessions: Weak<Mutex<BTreeMap<Uuid, Session>>>,
     ) -> io::Result<Self> {
-        let pair = openpty(Some(&dimensions(80, 24)), None)?;
+        let cols = vt100::Parser::DEFAULT_COLS;
+        let rows = vt100::Parser::DEFAULT_ROWS;
+        let pair = openpty(Some(&dimensions(cols, rows)), None)?;
         for fd in [&pair.master, &pair.slave] {
             fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
         }
@@ -175,7 +178,7 @@ impl Session {
             DropPolicy::KillGroup,
         )?;
         let state = Arc::new(Mutex::new(Screen {
-            parser: vt100::Parser::new_with_callbacks(24, 80, 0, Title::default()),
+            parser: vt100::Parser::new_with_callbacks(rows, cols, 0, Title::default()),
             controller,
             events: broadcast::channel(128).0,
         }));
@@ -231,8 +234,12 @@ impl Session {
         if screen.controller != viewer {
             return;
         }
-        let cols = cols.clamp(2, 400);
-        let rows = rows.clamp(2, 160);
+        let (Some(cols), Some(rows)) = (
+            NonZeroU16::new(cols.clamp(2, 400)),
+            NonZeroU16::new(rows.clamp(2, 160)),
+        ) else {
+            return;
+        };
         // SAFETY: master stays open and dimensions lives through the ioctl.
         if unsafe {
             libc::ioctl(
@@ -244,8 +251,8 @@ impl Session {
         {
             return;
         }
-        screen.parser.screen_mut().set_size(rows, cols);
-        let _ = screen.events.send(Event::Size(cols, rows));
+        screen.parser.set_size(rows, cols);
+        let _ = screen.events.send(Event::Size(cols.get(), rows.get()));
     }
 }
 
@@ -345,9 +352,9 @@ impl Hub {
                 events: screen.events.subscribe(),
                 stop: session.stop.clone(),
             },
-            screen.parser.screen().state_formatted(),
-            cols,
-            rows,
+            screen.parser.screen().state_formatted().into_bytes(),
+            cols.get(),
+            rows.get(),
             screen.controller == viewer,
         ))
     }
@@ -481,6 +488,42 @@ pub(super) async fn serve(
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[tokio::test]
+    async fn reattached_snapshot_keeps_the_clamped_terminal_dimensions() {
+        let hub = Hub::default();
+        let (server, mut client) = tokio::io::duplex(65536);
+        let request = async {
+            write_json(&mut client, &json!({"type":"create"}))
+                .await
+                .unwrap();
+            let initial: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(initial["cols"], 80);
+            assert_eq!(initial["rows"], 24);
+            let id = &initial["id"];
+            write_json(
+                &mut client,
+                &json!({"type":"resize","id":id,"cols":500,"rows":0}),
+            )
+            .await
+            .unwrap();
+            write_json(&mut client, &json!({"type":"attach","id":id}))
+                .await
+                .unwrap();
+            loop {
+                let message: Value = read_json(&mut client).await.unwrap();
+                if message["type"] == "snapshot" {
+                    assert_eq!(message["cols"], 400);
+                    assert_eq!(message["rows"], 2);
+                    break;
+                }
+            }
+        };
+        tokio::select! {
+            result = interact(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(5), request) => result.unwrap(),
+        }
+    }
 
     #[tokio::test]
     async fn create_starts_the_shell_in_the_literal_project_directory() {

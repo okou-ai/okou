@@ -965,6 +965,7 @@ describe("node tunnel routes", () => {
     const runtime = {
       installationId,
       hostName: "Subscription host",
+      irohTransport: makeIrohTransport(installationId).transport,
       supportedCapabilities: serviceCapabilities(),
     };
     const host = await computerUse.startComputerUseHost(owner, runtime);
@@ -1003,6 +1004,24 @@ describe("node tunnel routes", () => {
       verifyRelayToken(expanded.irohRelayToken ?? "", publicKeyBase64Url)
         .scopes,
     ).toStrictEqual(["cn-beijing", "cn2-ap", "cn2-us", "standard"]);
+
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const dial = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:meta"] },
+      }),
+      [200],
+    );
+    expect(dial.body.target.relayRegions).toMatchObject({
+      "49.233.36.41": "cn-beijing",
+      "ap-cn2.relay.okou.site": "ap-cn2",
+      "us-cn2.relay.okou.site": "us-cn2",
+    });
 
     // A host may still report the full list when it loses the grant.
     await plan.update("active");
@@ -1080,6 +1099,14 @@ describe("node tunnel routes", () => {
     expect(unentitledConnect.body.target.relayUrls).toStrictEqual(
       standardRelayUrls,
     );
+    expect(unentitledConnect.body.target.relayRegions).toStrictEqual({
+      "apac.relay.okou.site": "apac",
+      "eeur.relay.okou.site": "eeur",
+      "enam.relay.okou.site": "enam",
+      "sam.relay.okou.site": "sam",
+      "weur.relay.okou.site": "weur",
+      "wnam.relay.okou.site": "wnam",
+    });
     expect(
       verifyRelayToken(
         unentitledConnect.body.target.relayToken ?? "",

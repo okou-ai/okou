@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.20.224](https://github.com/okou-ai/okou/compare/guest-init-v0.20.223...guest-init-v0.20.224) (2026-12-20)
+
 ## [0.20.223](https://github.com/okou-ai/okou/compare/guest-init-v0.20.222...guest-init-v0.20.223) (2026-12-20)
 
 ## [0.20.222](https://github.com/okou-ai/okou/compare/guest-init-v0.20.221...guest-init-v0.20.222) (2026-12-20)

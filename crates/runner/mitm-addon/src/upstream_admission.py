@@ -21,6 +21,7 @@ TLS_ADMISSION_VALID_REGISTRY_SANDBOX: Final = "valid_registry_sandbox"
 TLS_ADMISSION_INVALID_REGISTRY_SANDBOX: Final = "invalid_registry_sandbox"
 TLS_ADMISSION_REGISTRY_UNAVAILABLE: Final = "registry_unavailable"
 
+_SERVER_NAME_EXTENSION: Final = 0  # RFC 6066, section 1.1
 _TEST_ENDPOINT_PATH_PREFIX: Final = "/api/test/"
 _PLATFORM_CONNECTOR_AUTH_PATH_ALLOWLIST: Final = frozenset(("/mcp",))
 _PLATFORM_CONNECTOR_AUTH_PATH_DENYLIST: Final = frozenset(("/api",))
@@ -439,17 +440,14 @@ def handle_tls_clienthello(
 ) -> None:
     """Apply the MITM admission decision for a TLS ClientHello.
 
-    With no client peer IP, leave the interception decision unchanged. Valid registry
-    sandboxes stay intercepted and may prebind a privileged upstream. Invalid sandbox
-    entries and unavailable registry lookups also stay intercepted, preserving the
-    request hook's fail-closed path. When the connection can be keyed, these outcomes
-    record ``valid_registry_sandbox`` with run and SNI identity,
-    ``invalid_registry_sandbox``, or ``registry_unavailable`` respectively.
+    Without a client peer IP, leave interception unchanged. An unregistered client
+    or a valid sandbox with no server_name extension uses encrypted passthrough.
+    Named connections from valid sandboxes stay intercepted and may prebind a
+    privileged upstream. Invalid sandbox entries and unavailable registry lookups
+    stay intercepted for request-time rejection.
 
-    Only a client IP positively absent from a successfully loaded registry clears prior admission
-    state and switches to passthrough. TLS admission is connection identity evidence for later
-    classification, not cached authorization; current request-time registry state remains
-    authoritative for enforcement.
+    TLS admission records identify intercepted connections for later classification.
+    The current request-time registry remains authoritative for credential injection.
     """
     client_peername = connection_endpoints.client_peername(data.context.client)
     client_ip = client_peername[0] if client_peername is not None else None
@@ -469,8 +467,17 @@ def handle_tls_clienthello(
 
     sandbox_info = registry_state.sandboxes.get(client_ip)
     if sandbox_info is not None:
-        run_id = sandbox_info.get("runId", "")
         raw_sni = data.client_hello.sni
+        # mitmproxy also reports None for an unusable server_name extension.
+        # Only a genuinely absent extension leaves TLS entirely to the client.
+        if raw_sni is None and not any(
+            kind == _SERVER_NAME_EXTENSION for kind, _ in data.client_hello.extensions
+        ):
+            forget_tls_admission(data.context.client)
+            data.ignore_connection = True
+            return
+
+        run_id = sandbox_info.get("runId", "")
         record_tls_admission(
             data.context.client,
             TlsAdmission(

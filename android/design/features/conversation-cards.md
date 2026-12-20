@@ -335,7 +335,11 @@ in chat before sending.`), and a primary filled `Choose file` button:
   changes or resync (`Couldn’t check the workspace plan.` on read failure), and
   opens plan comparison via
   [External links](../shared/layout-and-navigation.md#external-links) when
-  upgrades are available (presentation paywalls keep their own destination).
+  upgrades are available. Trusted `/?settings=billing&billingView=plans` links
+  with a valid UUID `presentationPaywallRun` parameter promote to the same card
+  preserving their destination URL and keep `Compare plans` available on
+  `limited-free-1` workspaces (while absent or malformed values follow standard
+  plan-card availability).
 - **Link Wallet cards (consent, spend approval, hosted verification):** Show
   the `250ms` static skeleton (`Checking request…`) before first status, open
   the provider link in Custom Tabs (`Open Link` for fallback/hosted actions),
@@ -358,7 +362,8 @@ in chat before sending.`), and a primary filled `Choose file` button:
   Q&A user bubbles, and native member confirmation (preview-before-load,
   reverification, saved decision recovery), Options switcher/preview/`{{variable}}`
   highlighting/prefill/reconciliation, Gmail attachment picker recognition, link
-  non-interference, composer picker launch, and disabled states, Codex
+  non-interference, composer picker launch, and disabled states, presentation
+  paywall upgrade link classification and tier availability, Codex
   idempotent reset, and Link Wallet consent continuation.
 - Verify error vs. supporting color roles, passive chat-history follow-up
   settlement, and wrapping/reachability across light/dark, compact height, and

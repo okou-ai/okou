@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.36.9](https://github.com/okou-ai/okou/compare/desktop-v1.36.8...desktop-v1.36.9) (2026-12-20)
+
+
+### Refactoring
+
+* retire legacy device access and simplify tunnel streams and skill parsing ([#57897](https://github.com/okou-ai/okou/issues/57897)) ([081268e](https://github.com/okou-ai/okou/commit/081268e6bde6a009acddcb6236840ca2085b319e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.36.8](https://github.com/okou-ai/okou/compare/desktop-v1.36.7...desktop-v1.36.8) (2026-12-20)
 
 ### Release Dependencies

@@ -72,6 +72,7 @@ export interface IrohNetworkStats {
 
 export interface IrohSessionStats extends IrohNetworkStats {
   readonly computerRelay: string | undefined;
+  readonly relayRegions: ReadonlyMap<string, string>;
 }
 
 export interface NodeTunnelSession {
@@ -225,11 +226,14 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private closeReason: string | null = null;
   private control!: StreamChannel;
 
-  constructor(private readonly link: NativeTunnelLink) {
+  constructor(
+    private readonly link: NativeTunnelLink,
+    relayRegions: ReadonlyMap<string, string>,
+  ) {
     if (link.networkStats) {
       const sample = link.networkStats.bind(link);
       this.networkStats = () => {
-        return { ...sample(), computerRelay: this.computerRelay };
+        return { ...sample(), computerRelay: this.computerRelay, relayRegions };
       };
     }
     void link.closed.then(
@@ -421,10 +425,14 @@ export async function startTunnelSession(
     readonly client: NodeTunnelClientInfo;
     readonly expectedNodeId: string;
     readonly expectedEndpointId: string;
+    readonly relayRegions?: Readonly<Record<string, string>>;
     readonly signal: AbortSignal;
   },
 ): Promise<NodeTunnelSession> {
-  const session = new TunnelSessionImpl(link);
+  const session = new TunnelSessionImpl(
+    link,
+    new Map(Object.entries(options.relayRegions ?? {})),
+  );
   const onAbort = () => {
     session.close("aborted", "abort");
   };

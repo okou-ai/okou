@@ -5401,9 +5401,11 @@
       "memoryUsage": "Utilizzo memoria",
       "memoryUsed": "Memoria utilizzata",
       "network": "Rete",
+      "relay": "Relay",
       "relayRegions": {
         "ap-cn2": "Asia Pacifico CN2",
         "apac": "Asia Pacifico",
+        "cn-beijing": "Pechino",
         "eeur": "Europa orientale",
         "enam": "Nord America orientale",
         "sam": "Sud America",

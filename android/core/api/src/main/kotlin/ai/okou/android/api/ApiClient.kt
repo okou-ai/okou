@@ -94,22 +94,6 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun runsQueue(): RunsQueue = read { runsQueue(it) }
 
-    suspend fun composerWorkflows() = read { composerWorkflows(it) }
-
-    suspend fun recentComposerWorkflows() = read {
-        recentComposerWorkflows(it)
-    }
-        .workflowIds
-        .orEmpty()
-
-    suspend fun recordComposerWorkflowUse(ids: List<String>) = write {
-        recordComposerWorkflowUse(
-            it,
-            ai.okou.android.api.generated.RecordComposerWorkflowUseRequest(ids),
-        )
-    }
-        .workflowIds
-
     suspend fun forYouUnreadCount() = read {
         forYouSummary(it, ForYouSummaryQuery(creditExpiry = ForYouSummaryQueryCreditExpiry.VALUE_1))
     }

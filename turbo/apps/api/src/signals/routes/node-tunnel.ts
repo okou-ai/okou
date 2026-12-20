@@ -326,6 +326,7 @@ const deviceRoutes$ = command(
     }
     return {
       relayUrls: [...(relay?.relayUrls ?? [])],
+      relayRegions: relay?.relayRegions,
       relayToken: relay?.relayToken,
       directAddrs,
     };

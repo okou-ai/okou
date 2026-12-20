@@ -1,6 +1,7 @@
 package ai.okou.android.preferences
 
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.rememberSystemTimeFormatRevision
 import android.icu.text.TimeZoneNames
 import android.icu.util.TimeZone
 import androidx.compose.runtime.Composable
@@ -67,9 +68,14 @@ private fun timezoneOption(
 @Composable
 fun timezoneLabel(id: String): String {
     val locale = LocalConfiguration.current.locales[0]
+    val revision = rememberSystemTimeFormatRevision()
     val names = remember(locale) { TimeZoneNames.getInstance(locale) }
     val utcName = stringResource(UiR.string.settings_timezone_utc)
-    return timezoneLabel(timezoneOption(id, names, utcName, System.currentTimeMillis()))
+    val option =
+        remember(id, names, utcName, revision) {
+            timezoneOption(id, names, utcName, System.currentTimeMillis())
+        }
+    return timezoneLabel(option)
 }
 
 @Composable

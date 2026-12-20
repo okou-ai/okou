@@ -15,4 +15,7 @@
     <string name="conversation_code_loading">Loading code…</string>
     <string name="conversation_code_expand">Expand code viewer</string>
     <string name="conversation_code_collapse">Collapse code viewer</string>
+    <string name="conversation_table">Table</string>
+    <string name="conversation_task_completed">Completed</string>
+    <string name="conversation_task_incomplete">Not completed</string>
 </resources>

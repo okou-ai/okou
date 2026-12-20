@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, resolve } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 
 import { build } from "esbuild";
+import { bundleWorker } from "./worker-modules.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
-import { lowerSchemas } from "./worker-schemas.mjs";
+import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
 const apiRoot = resolve(import.meta.dirname, "..");
 const { outputFiles } = await build({
@@ -73,6 +76,51 @@ test("Worker require interop initializes real Node builtins when import.meta.url
   assert.equal(observed, "worker-native-require");
 });
 
+test("Worker SDK imports load each real module on first synchronous use", async (t) => {
+  const { outputFiles: files } = await bundleWorker(apiRoot, [
+    {
+      name: "sdk-consumer",
+      setup(builder) {
+        builder.onLoad({ filter: /\/src\/worker\.ts$/ }, () => {
+          return {
+            resolveDir: apiRoot,
+            contents: `
+              import { WebClient } from "@slack/web-api";
+              import { ZipArchive } from "archiver";
+              export { emptyDraft } from "@okouai/core/realtime-draft";
+              export function slack() { return new WebClient(); }
+              export function zip() { return new ZipArchive(); }
+            `,
+          };
+        });
+      },
+    },
+  ]);
+  const dir = await mkdtemp(resolve(tmpdir(), "worker-sdk-"));
+  t.after(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  await writeFile(resolve(dir, "package.json"), '{"type":"module"}');
+  async function emit(name) {
+    const file = files.find((output) => {
+      return basename(output.path) === name;
+    });
+    const path = resolve(dir, name);
+    await writeFile(path, file.contents);
+    return path;
+  }
+  // No SDK file is available until the corresponding first call.
+  const worker = runtimeRequire(await emit("worker.js"));
+  await emit("slack.js");
+  const slack = worker.slack();
+  assert.equal(typeof slack.chat.postMessage, "function");
+  assert.equal(worker.slack().constructor, slack.constructor);
+  await emit("archiver.js");
+  assert.equal(typeof worker.zip().append, "function");
+  await emit("yjs.js");
+  assert.ok(worker.emptyDraft() instanceof Uint8Array);
+});
+
 test("Worker pg shim preserves real JS client initialization without connecting", () => {
   const { pg } = load();
   const client = new pg.Client();
@@ -97,6 +145,58 @@ test("optional React renderer initializes safely and never fabricates email HTML
   assert.throws(() => {
     return email.render();
   }, /Supply pre-rendered html\/text to Resend/);
+});
+
+test("Worker MCP shims keep validation and defer each SDK's wire schemas", async () => {
+  const result = await build({
+    stdin: {
+      contents: `
+        export { preloadSchemas as client } from "@modelcontextprotocol/client";
+        export { preloadSchemas as server } from "@modelcontextprotocol/server";
+        export { CORS_IS_POSSIBLE, DefaultJsonSchemaValidator } from "@modelcontextprotocol/client/_shims";
+        export { process as serverProcess } from "@modelcontextprotocol/server/_shims";
+      `,
+      resolveDir: apiRoot,
+    },
+    platform: "node",
+    format: "cjs",
+    conditions: ["workerd", "worker", "module"],
+    plugins: [workerSchemas],
+    external: ["zod/v4"],
+    bundle: true,
+    write: false,
+  });
+  let objects = 0;
+  const zod = runtimeRequire("zod/v4");
+  const observed = {
+    ...zod,
+    object(...args) {
+      objects++;
+      return zod.object(...args);
+    },
+  };
+  const mod = { exports: {} };
+  new Function("require", "module", result.outputFiles[0].text)((name) => {
+    return name === "zod/v4" ? observed : runtimeRequire(name);
+  }, mod);
+  const sdk = mod.exports;
+  assert.equal(sdk.CORS_IS_POSSIBLE, false);
+  assert.throws(() => {
+    return sdk.serverProcess.stdin;
+  }, /not supported/);
+  const validate = new sdk.DefaultJsonSchemaValidator().getValidator({
+    type: "string",
+  });
+  assert.equal(validate("ok").valid, true);
+  assert.equal(validate(42).valid, false);
+  for (const preload of [sdk.client, sdk.server]) {
+    const before = objects;
+    preload();
+    assert.ok(objects > before);
+    const warmed = objects;
+    preload();
+    assert.equal(objects, warmed);
+  }
 });
 
 async function loadContracts(source) {

@@ -167,17 +167,17 @@ data class RemoteDeviceItem(
             connections.any { it.displayName.contains(trimmed, ignoreCase = true) }
     }
 
-    fun activeExpiries(now: Instant): List<Instant> = buildList {
+    fun timedExpiries(): List<Instant> = buildList {
         services?.forEach { policy ->
             if (policy.action == RemoteDevicePolicyAction.ALLOW) {
-                parseRemoteDeviceInstant(policy.expiresAt)?.takeIf { it > now }?.let(::add)
+                parseRemoteDeviceInstant(policy.expiresAt)?.let(::add)
             }
         }
         if (resourcePolicy?.action == RemoteDevicePolicyAction.ALLOW) {
-            parseRemoteDeviceInstant(resourcePolicy.expiresAt)?.takeIf { it > now }?.let(::add)
+            parseRemoteDeviceInstant(resourcePolicy.expiresAt)?.let(::add)
         }
         if (services == null && accessAllowed) {
-            parseRemoteDeviceInstant(accessExpiresAt)?.takeIf { it > now }?.let(::add)
+            parseRemoteDeviceInstant(accessExpiresAt)?.let(::add)
         }
     }
 }

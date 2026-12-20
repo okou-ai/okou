@@ -4,8 +4,8 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsSheet
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ComposerWorkflows
-import ai.okou.android.api.generated.ComposerWorkflowsItem
+import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowService
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -105,7 +105,7 @@ class ComposerWorkflowPresentationTest {
     @Test
     fun firstResponsePopulatesLoadingWithoutAnotherKeystroke() {
         Picker(emptyList()).use { picker ->
-            val response = CompletableDeferred<ComposerWorkflows>()
+            val response = CompletableDeferred<List<ComposerWorkflow>>()
             picker.read = { response.await() }
             picker.mount()
             compose.onNodeWithText("Loading workflows").assertIsDisplayed()
@@ -138,7 +138,7 @@ class ComposerWorkflowPresentationTest {
             picker.mount()
             picker.awaitIdle()
             compose.onNodeWithText("/deploy-alpha").assertIsDisplayed()
-            val response = CompletableDeferred<ComposerWorkflows>()
+            val response = CompletableDeferred<List<ComposerWorkflow>>()
             compose.runOnIdle {
                 picker.read = { response.await() }
                 picker.catalog.refresh()
@@ -196,15 +196,15 @@ class ComposerWorkflowPresentationTest {
         }
     }
 
-    private inner class Picker(initial: ComposerWorkflows) : AutoCloseable {
+    private inner class Picker(initial: List<ComposerWorkflow>) : AutoCloseable {
         private val job = SupervisorJob()
         private val scope = CoroutineScope(job + Dispatchers.Main.immediate)
         var rows = initial
         var recent = emptyList<String>()
-        var read: suspend () -> ComposerWorkflows = { rows }
+        var read: suspend () -> List<ComposerWorkflow> = { rows }
         var visible by mutableStateOf(true)
         var catalog by mutableStateOf(newCatalog())
-        var selected: ComposerWorkflowsItem? = null
+        var selected: ComposerWorkflow? = null
 
         fun newCatalog() =
             ComposerWorkflowCatalog(
@@ -237,7 +237,7 @@ class ComposerWorkflowPresentationTest {
             }
         }
 
-        fun refresh(updated: ComposerWorkflows, recentIds: List<String>) {
+        fun refresh(updated: List<ComposerWorkflow>, recentIds: List<String>) {
             compose.runOnIdle {
                 rows = updated
                 recent = recentIds
@@ -264,5 +264,5 @@ class ComposerWorkflowPresentationTest {
         override fun close() = scope.cancel()
     }
 
-    private fun item(id: String) = ComposerWorkflowsItem(id, "deploy-$id", null, null)
+    private fun item(id: String) = ComposerWorkflow(id, "deploy-$id", null, null)
 }

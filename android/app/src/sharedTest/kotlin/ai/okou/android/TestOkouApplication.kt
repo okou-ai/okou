@@ -106,6 +106,7 @@ open class TestOkouApplication : OkouApplication() {
         // Robolectric recreates applications within a JVM; Coil's singleton is process-global.
         SingletonImageLoader.reset()
         super.onCreate()
+        prepareTestApplicationPermissions(this)
         if (!isIsolatedProcess()) attachTestFileProviders()
     }
 

@@ -560,6 +560,9 @@ describe("selected Kotlin wire generation", () => {
     expect(workflowsApi).toContain("interface WorkflowsApi {");
     expect(workflowsApi).toContain('@GET("/api/connectors/connected")');
     expect(workflowsApi).toContain('@GET("/api/workflows")');
+    expect(workflowsApi).toContain('@GET("/api/workflows/for-composer")');
+    expect(workflowsApi).toContain('@GET("/api/workflows/recent")');
+    expect(workflowsApi).toContain('@POST("/api/workflows/recent/use")');
     expect(workflowsApi).toContain('@PATCH("/api/workflows/{workflowId}")');
     expect(workflowsApi).toContain('@GET("/api/workflow-automations")');
     expect(workflowsApi).toContain(
@@ -591,6 +594,14 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(workflowsModels).toContain("data class ConnectedConnectors(");
     expect(workflowsModels).toContain("data class WorkflowSummary(");
+    expect(workflowsModels).toContain("typealias ComposerWorkflows =");
+    expect(workflowsModels).toContain("data class RecentComposerWorkflows(");
+    expect(workflowsModels).toContain(
+      "data class RecordComposerWorkflowUseRequest(",
+    );
+    expect(workflowsModels).toContain(
+      "data class RecordedComposerWorkflowUse(",
+    );
     expect(workflowsModels).toContain("sealed interface WorkflowAutomation");
     expect(workflowsModels).toContain("data class WorkflowDetail(");
     expect(workflowsModels).not.toContain("data object CanonicalTrue");
@@ -598,9 +609,6 @@ describe("selected Kotlin wire generation", () => {
       "sealed interface CanonicalOptional<out T>",
     );
 
-    expect(coreApi).toContain('@GET("/api/workflows/for-composer")');
-    expect(coreApi).toContain('@GET("/api/workflows/recent")');
-    expect(coreApi).toContain('@POST("/api/workflows/recent/use")');
     expect(coreApi).toContain('@GET("/api/web/file-url")');
     expect(coreApi).toContain('@POST("/api/wallet/connect/status")');
     expect(coreApi).toContain('@POST("/api/wallet/spend/status")');
@@ -621,8 +629,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/usage/subscription-tokens");
     expect(coreApi).not.toContain("/api/me/model-provider-accounts");
     expect(coreApi).not.toContain("/api/connectors/connected");
-    expect(coreApi).not.toContain('@GET("/api/workflows")');
-    expect(coreApi).not.toContain("/api/workflows/{workflowId}");
+    expect(coreApi).not.toContain("/api/workflows");
     expect(coreApi).not.toContain("/api/workflow-automations");
     expect(coreApi).not.toContain("/api/artifacts/catalog");
     expect(coreApi).not.toContain("/api/artifacts/{artifactId}/visibility");
@@ -641,7 +648,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/android-notifications/reconcile");
     expect(coreApi).not.toContain("/api/remote-devices");
     expect(coreApi).not.toContain("/remote-connection-approval");
-    expect(coreModels).toContain("typealias ComposerWorkflows =");
+    expect(coreModels).not.toContain("ComposerWorkflow");
     expect(coreModels).toContain("data class ChatUploadedFile(");
     expect(coreModels).not.toContain("data class ConnectedConnectors(");
     expect(coreModels).not.toContain("data class WorkflowSummary(");

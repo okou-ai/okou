@@ -52,6 +52,7 @@ import ai.okou.android.preferences.toUiColorPalette
 import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
+import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.ConversationDebugVisibility
 import ai.okou.android.settings.DefaultModelSetting
@@ -256,7 +257,9 @@ internal fun SessionRoot(
                     val confirmedTimezone =
                         preferences?.confirmed?.timezone
                             ?: state.cachedPreferences?.timezone
-                            ?: java.util.TimeZone.getDefault().id
+                            ?: remember(rememberSystemTimeFormatRevision()) {
+                                java.util.TimeZone.getDefault().id
+                            }
                     val switches =
                         settingsModel?.conversationSwitches?.collectAsStateWithLifecycle()?.value
                     val pendingNotification = notificationTaps?.let { inbox ->

@@ -15,4 +15,7 @@
     <string name="conversation_code_loading">Code wird geladen…</string>
     <string name="conversation_code_expand">Codeansicht erweitern</string>
     <string name="conversation_code_collapse">Codeansicht verkleinern</string>
+    <string name="conversation_table">Tabelle</string>
+    <string name="conversation_task_completed">Abgeschlossen</string>
+    <string name="conversation_task_incomplete">Nicht abgeschlossen</string>
 </resources>

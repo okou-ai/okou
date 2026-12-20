@@ -54,22 +54,6 @@ interface CanonicalApi {
         @Body body: UpdateConversationShareVisibilityRequest,
     ): Response<ConversationShareVisibility>
 
-    @GET("/api/workflows/for-composer")
-    suspend fun `composerWorkflows`(
-        @Header("Authorization") token: String,
-    ): Response<ComposerWorkflows>
-
-    @GET("/api/workflows/recent")
-    suspend fun `recentComposerWorkflows`(
-        @Header("Authorization") token: String,
-    ): Response<RecentComposerWorkflows>
-
-    @POST("/api/workflows/recent/use")
-    suspend fun `recordComposerWorkflowUse`(
-        @Header("Authorization") token: String,
-        @Body body: RecordComposerWorkflowUseRequest,
-    ): Response<RecordedComposerWorkflowUse>
-
     @GET("/api/chat/search")
     suspend fun `searchChatMessages`(
         @Header("Authorization") token: String,

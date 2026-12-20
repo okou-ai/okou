@@ -40,6 +40,7 @@ import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.retainLivePageContent
@@ -100,7 +101,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.time.TimeMark
 
@@ -161,12 +161,8 @@ fun ComputerDetailHost(
         val topPadding = workspaceDetailTopPadding(wide)
         val scroll = rememberScrollState()
         val dates = rememberLocalActivityDates()
-        val expiries =
-            remember(device) {
-                val anchor = Clock.System.now()
-                device?.activeExpiries(anchor).orEmpty()
-            }
-        val now = rememberRemoteDeviceExpiryClock(expiries)
+        val expiries = remember(device) { device?.timedExpiries().orEmpty() }
+        val now = rememberExpiryClock(expiries)
 
         var sharingOpen by remember { mutableStateOf(false) }
         var renameOpen by remember { mutableStateOf(false) }

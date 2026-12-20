@@ -6,9 +6,8 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
-import android.icu.text.MeasureFormat
-import android.icu.util.Measure
-import android.icu.util.MeasureUnit
+import ai.okou.android.formatRemainingDuration
+import ai.okou.android.rememberExpiryClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -19,9 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import java.util.Locale
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 @Composable
@@ -45,7 +42,7 @@ fun ConnectorAccountPolicyRow(
             else ->
                 stringResource(
                     R.string.connector_access_timed,
-                    formatConnectorPolicyDuration(LocalConfiguration.current.locales[0], remaining),
+                    formatRemainingDuration(LocalConfiguration.current.locales[0], remaining),
                 )
         }
 
@@ -116,31 +113,8 @@ fun ConnectorPolicyMenuRow(
 private fun policyRemaining(expiration: Instant): Duration =
     key(expiration) {
         val expiries = remember(expiration) { listOf(expiration) }
-        expiration - rememberConnectorExpiryClock(expiries)
+        expiration - rememberExpiryClock(expiries)
     }
-
-fun formatConnectorPolicyDuration(locale: Locale, remaining: Duration): String {
-    val wholeMinutes = remaining.inWholeMinutes
-    val minutes = wholeMinutes + if (remaining > wholeMinutes.minutes) 1 else 0
-    val hours = minutes / 60
-    val days = hours / 24
-    val measures =
-        when {
-            days > 0 ->
-                listOfNotNull(
-                    Measure(days, MeasureUnit.DAY),
-                    (hours % 24).takeIf { it > 0 }?.let { Measure(it, MeasureUnit.HOUR) },
-                )
-            hours > 0 ->
-                listOfNotNull(
-                    Measure(hours, MeasureUnit.HOUR),
-                    (minutes % 60).takeIf { it > 0 }?.let { Measure(it, MeasureUnit.MINUTE) },
-                )
-            else -> listOf(Measure(minutes, MeasureUnit.MINUTE))
-        }
-    return MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE)
-        .formatMeasures(*measures.toTypedArray())
-}
 
 private val policyChoices =
     listOf(

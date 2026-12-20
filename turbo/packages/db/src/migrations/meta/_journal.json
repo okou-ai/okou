@@ -5118,6 +5118,13 @@
       "when": 1797743317990,
       "tag": "1809_iroh_public_ipv4",
       "breakpoints": true
+    },
+    {
+      "idx": 1810,
+      "version": "7",
+      "when": 1797754247201,
+      "tag": "1810_iroh_relay_regions",
+      "breakpoints": true
     }
   ]
 }

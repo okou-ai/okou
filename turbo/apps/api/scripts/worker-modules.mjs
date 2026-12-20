@@ -8,11 +8,24 @@ const modules = new Map([
   ["archiver", ["archiver.js", "{ ZipArchive }"]],
 ]);
 
-// Keep stack-capturing SDK initializers in smaller scripts. These are static
-// imports in the same isolate, including during startup. Resolve from each
-// actual importer (in particular, core owns the yjs dependency).
+// esbuild keeps named and namespace imports live when it wraps these
+// CommonJS getters. Require the sibling ESM only on first property access.
+// This preserves synchronous Slack client construction and draft editing.
+function lazyExports(name, keys) {
+  return `
+    let sdk;
+    for (const key of ${JSON.stringify(keys)}) {
+      Object.defineProperty(exports, key, {
+        enumerable: true,
+        get() { return (sdk ??= require("./${name}"))[key]; },
+      });
+    }
+  `;
+}
+
 export async function bundleWorker(apiRoot, plugins = []) {
   const entries = new Map();
+  const parts = new Map();
   const options = {
     absWorkingDir: apiRoot,
     ...workerBuildOptions(apiRoot),
@@ -29,7 +42,7 @@ export async function bundleWorker(apiRoot, plugins = []) {
           if (args.pluginData === sdk) {
             return;
           }
-          const [name] = modules.get(args.path);
+          // Resolve from the actual importer. Core owns the yjs dependency.
           const { path, errors } = await builder.resolve(args.path, {
             kind: args.kind,
             resolveDir: args.resolveDir,
@@ -40,12 +53,41 @@ export async function bundleWorker(apiRoot, plugins = []) {
           }
           if (
             args.kind !== "import-statement" ||
-            (entries.has(name) && entries.get(name) !== path)
+            (entries.has(args.path) && entries.get(args.path) !== path)
           ) {
             throw new Error(`Expected one static resolution for ${args.path}`);
           }
-          entries.set(name, path);
-          return { path: "./" + name, external: true };
+          entries.set(args.path, path);
+          return { path: args.path, namespace: "worker-sdk" };
+        },
+      );
+      builder.onResolve(
+        { filter: /^\.\//, namespace: "worker-sdk" },
+        ({ path }) => {
+          return { path, external: true };
+        },
+      );
+      builder.onLoad(
+        { filter: /.*/, namespace: "worker-sdk" },
+        async ({ path: id }) => {
+          const path = entries.get(id);
+          const [name, bindings] = modules.get(id);
+          const specifier =
+            "./" + relative(apiRoot, path).replaceAll("\\", "/");
+          const outfile = "dist-worker/" + name;
+          const part = await build({
+            ...options,
+            stdin: {
+              sourcefile: "entry-" + name,
+              resolveDir: apiRoot,
+              contents: `export ${bindings} from ${JSON.stringify(specifier)};`,
+            },
+            outfile,
+          });
+          parts.set(name, part);
+          return {
+            contents: lazyExports(name, part.metafile.outputs[outfile].exports),
+          };
         },
       );
     },
@@ -56,21 +98,11 @@ export async function bundleWorker(apiRoot, plugins = []) {
     outfile: "dist-worker/worker.js",
     plugins: [...options.plugins, ...plugins, sdk],
   });
-  for (const [name, bindings] of modules.values()) {
-    const path = entries.get(name);
-    if (!path) {
+  for (const [name] of modules.values()) {
+    const part = parts.get(name);
+    if (!part) {
       throw new Error(`Missing Worker import for ${name}`);
     }
-    const specifier = "./" + relative(apiRoot, path).replaceAll("\\", "/");
-    const part = await build({
-      ...options,
-      stdin: {
-        sourcefile: "entry-" + name,
-        resolveDir: apiRoot,
-        contents: `export ${bindings} from ${JSON.stringify(specifier)};`,
-      },
-      outfile: "dist-worker/" + name,
-    });
     main.outputFiles.push(...part.outputFiles);
     Object.assign(main.metafile.inputs, part.metafile.inputs);
     Object.assign(main.metafile.outputs, part.metafile.outputs);

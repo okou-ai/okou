@@ -13,6 +13,7 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import kotlin.time.TimeSource
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -26,6 +27,37 @@ class WorkflowServiceTest {
     private val workflowId = "a1111111-1111-4111-8111-111111111111"
     private val officialId = "a2222222-2222-4222-8222-222222222222"
     private val ruleId = "b1111111-1111-4111-8111-111111111111"
+
+    @Test
+    fun composerLoadsSuggestionsAndKeepsServerOrderAfterRecordingUse() =
+        withService(
+            jsonResponse(
+                """[{"id":"$workflowId","name":"review","displayName":null,"description":"Review changes"}]""",
+            ),
+            jsonResponse("""{"workflowIds":null}"""),
+            jsonResponse("""{"workflowIds":["$officialId","$workflowId"]}"""),
+        ) { server, service ->
+            val composer = service.composer
+            assertEquals(
+                listOf(ComposerWorkflow(workflowId, "review", null, "Review changes")),
+                composer.composerWorkflows(),
+            )
+            assertEquals(emptyList<String>(), composer.recentComposerWorkflows())
+            assertEquals(
+                listOf(officialId, workflowId),
+                composer.recordComposerWorkflowUse(listOf(workflowId)),
+            )
+            server.assertRequest("GET", "/api/workflows/for-composer")
+            server.assertRequest("GET", "/api/workflows/recent")
+            val request = server.requireRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/workflows/recent/use", request.path)
+            assertEquals("Bearer workspace-token", request.getHeader("Authorization"))
+            assertEquals(
+                Json.parseToJsonElement("""{"workflowIds":["$workflowId"]}"""),
+                Json.parseToJsonElement(request.body.readUtf8()),
+            )
+        }
 
     @Test
     fun enableAutomationIfDisabledEnablesPausedRuleAndSkipsAlreadyEnabledRule() =

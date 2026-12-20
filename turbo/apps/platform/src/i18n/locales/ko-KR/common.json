@@ -5310,9 +5310,11 @@
       "memoryUsage": "메모리 사용률",
       "memoryUsed": "메모리 사용량",
       "network": "네트워크",
+      "relay": "릴레이",
       "relayRegions": {
         "ap-cn2": "아시아 태평양 CN2",
         "apac": "아시아 태평양",
+        "cn-beijing": "베이징",
         "eeur": "동유럽",
         "enam": "북미 동부",
         "sam": "남미",

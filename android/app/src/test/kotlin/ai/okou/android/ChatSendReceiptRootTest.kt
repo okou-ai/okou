@@ -421,7 +421,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         bubble.assertIsDisplayed()
         assertMissing(compose.onNode(stop), queue)
         rows.add(promptEvent(5, steer, claimedId, UUID.randomUUID().toString(), steerId))
-        compose.runOnIdle { readyChats().history.refresh() }
+        compose.runOnIdle { readyChats().history.invalidate(CHAT_PERSONAL) }
         waitExists(hasTestTag("message_$claimedId"))
         assertDisplayed(messageText(claimedId, steer), compose.onNode(working))
         compose.onAllNodes(hasText(steer), useUnmergedTree = true).assertCountEquals(1)

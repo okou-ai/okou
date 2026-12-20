@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.3](https://github.com/okou-ai/okou/compare/okou-node-v1.33.2...okou-node-v1.33.3) (2026-12-20)
+
+
+### Refactoring
+
+* retire legacy device access and simplify tunnel streams and skill parsing ([#57897](https://github.com/okou-ai/okou/issues/57897)) ([081268e](https://github.com/okou-ai/okou/commit/081268e6bde6a009acddcb6236840ca2085b319e))
+
 ## [1.33.2](https://github.com/okou-ai/okou/compare/okou-node-v1.33.1...okou-node-v1.33.2) (2026-12-20)
 
 

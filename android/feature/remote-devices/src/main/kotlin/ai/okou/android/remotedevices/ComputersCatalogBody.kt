@@ -27,6 +27,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -99,7 +100,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlin.time.Clock
 import kotlin.time.Instant
 
 const val CloudComputersItemKey = "cloud-computers"
@@ -225,12 +225,8 @@ fun ComputersCatalogBody(
         remember(sections) {
             if (sections == null) emptyList() else sections.mine + sections.shared
         }
-    val expiries =
-        remember(visibleDevices) {
-            val anchor = Clock.System.now()
-            visibleDevices.flatMap { it.activeExpiries(anchor) }
-        }
-    val now = rememberRemoteDeviceExpiryClock(expiries)
+    val expiries = remember(visibleDevices) { visibleDevices.flatMap { it.timedExpiries() } }
+    val now = rememberExpiryClock(expiries)
     val dates = rememberLocalActivityDates()
 
     val showDirectorySkeleton =

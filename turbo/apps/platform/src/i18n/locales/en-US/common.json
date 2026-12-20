@@ -5339,9 +5339,11 @@
       "memoryUsage": "Memory usage",
       "memoryUsed": "Memory used",
       "network": "Network",
+      "relay": "Relay",
       "relayRegions": {
         "ap-cn2": "Asia Pacific CN2",
         "apac": "Asia Pacific",
+        "cn-beijing": "Beijing",
         "eeur": "Eastern Europe",
         "enam": "Eastern North America",
         "sam": "South America",

@@ -373,6 +373,12 @@ internal abstract class WorkflowModelTestFixture {
             rulesRead = { listOf(automationItem(rule)) }
         }
 
+        override suspend fun composerWorkflows() = error("unused")
+
+        override suspend fun recentComposerWorkflows() = error("unused")
+
+        override suspend fun recordComposerWorkflowUse(ids: List<String>) = error("unused")
+
         override suspend fun workflows(): List<WorkflowSummary> {
             catalogReads++
             return catalogRead()
