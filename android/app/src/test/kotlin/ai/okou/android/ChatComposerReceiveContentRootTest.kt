@@ -584,6 +584,14 @@ internal class ChatComposerReceiveContentLockTest {
                 PendingComposerEntry("entry-locked", PendingComposerEntryKind.TakePhoto),
             )
 
+        fun awaitIdle(condition: () -> Boolean) =
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    condition()
+                }
+            }
+
         withComposer { model ->
             compose.setContent {
                 OkouTheme(false) {
@@ -600,14 +608,14 @@ internal class ChatComposerReceiveContentLockTest {
                                 if (pending?.id == id) pending = null
                             },
                         )
-                        WorkspaceFeedbackHost(snackbar, Modifier)
+                        WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
                     }
                 }
             }
 
             // Locked composer (!editingEnabled) consumes the entry without showing
             // cameraUnavailable.
-            compose.waitUntil(5_000) { "entry-locked" in handled }
+            awaitIdle { "entry-locked" in handled }
             compose.waitForIdle()
             assertNull(snackbar.currentSnackbarData)
 
@@ -617,7 +625,7 @@ internal class ChatComposerReceiveContentLockTest {
                 pending =
                     PendingComposerEntry("entry-no-picker", PendingComposerEntryKind.TakePhoto)
             }
-            compose.waitUntil(5_000) { "entry-no-picker" in handled }
+            awaitIdle { "entry-no-picker" in handled }
             compose.waitForIdle()
             assertNull(snackbar.currentSnackbarData)
             compose.onNodeWithTag("message_input").assertIsFocused()
@@ -634,12 +642,10 @@ internal class ChatComposerReceiveContentLockTest {
                 pending =
                     PendingComposerEntry("entry-no-camera", PendingComposerEntryKind.TakePhoto)
             }
-            compose.waitUntil(5_000) { "entry-no-camera" in handled }
+            awaitIdle { "entry-no-camera" in handled }
             val unavailable =
                 compose.activity.getString(R.string.chat_attachment_camera_unavailable)
-            compose.waitUntil(5_000) {
-                snackbar.currentSnackbarData?.visuals?.message == unavailable
-            }
+            awaitIdle { snackbar.currentSnackbarData?.visuals?.message == unavailable }
             compose.onNodeWithText(unavailable).assertIsDisplayed()
         }
     }

@@ -8,6 +8,7 @@ import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import android.content.Intent
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -532,8 +533,13 @@ internal class PackageOpenConfirmationTest {
 
             // Closing the preview sheet deletes MailPartPreview's temp file; the staged copy stays
             // readable.
-            compose.runOnIdle { visible.value = false }
-            compose.waitUntil(5_000) { downloadedFile?.exists() == false }
+            compose.onNodeWithText(str(UiR.string.updates_close)).performClick()
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    downloadedFile?.exists() == false
+                }
+            }
             val bytes =
                 checkNotNull(compose.activity.contentResolver.openInputStream(uri)).use {
                     it.readBytes()
