@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 import java.io.IOException
 import java.util.Locale
 import kotlin.time.Clock
@@ -819,7 +820,7 @@ internal abstract class RemoteDeviceActionFixture {
             deviceId: String,
             target: RemoteDeviceAccessTarget,
             threadId: String,
-            duration: String,
+            duration: RemoteDeviceDuration,
             batch: ai.okou.android.chat.RemoteDeviceRequest?,
         ) {
             serviceGrants += Triple(deviceId, target, threadId)

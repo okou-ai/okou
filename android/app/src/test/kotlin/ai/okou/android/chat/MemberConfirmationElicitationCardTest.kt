@@ -192,14 +192,23 @@ class MemberConfirmationElicitationCardTest {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose
             .onNode(
-                hasText("Couldn’t submit your response. Try again.") and inCard,
+                hasText("Couldn’t send the follow-up.") and inCard,
                 useUnmergedTree = true,
             )
             .assertTextColor(colors.error)
+        compose.onNodeWithText("Couldn’t submit your response. Try again.").assertDoesNotExist()
         compose.onNodeWithText("Decline to answer").assertDoesNotExist()
 
-        composer.send = {}
+        val retryGate = CompletableDeferred<Unit>()
+        composer.send = { retryGate.await() }
         compose.onNodeWithText("Send saved approval to chat").performClick()
+        try {
+            await("Sending…")
+            compose.onNodeWithText("Sending…").assertIsNotEnabled()
+            compose.onNodeWithText("Submitting…").assertDoesNotExist()
+        } finally {
+            retryGate.complete(Unit)
+        }
         await("Response submitted")
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)

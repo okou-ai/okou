@@ -49,6 +49,11 @@ enum class RemoteDeviceDuration(val wireValue: String) {
 
     companion object {
         val defaultChoices: List<RemoteDeviceDuration> = listOf(HOUR_1, HOURS_24, DAYS_7, ALWAYS)
+
+        fun availableFor(accessDurations: List<String>?): List<RemoteDeviceDuration> {
+            val allowed = accessDurations ?: return defaultChoices
+            return entries.filter { it.wireValue in allowed }
+        }
     }
 }
 
@@ -105,10 +110,7 @@ data class RemoteDeviceItem(
             else RemoteDeviceAccessTarget.CONTROL
 
     val availableDurations: List<RemoteDeviceDuration>
-        get() {
-            val allowed = accessDurations ?: return RemoteDeviceDuration.defaultChoices
-            return RemoteDeviceDuration.entries.filter { it.wireValue in allowed }
-        }
+        get() = RemoteDeviceDuration.availableFor(accessDurations)
 
     val latestConnectionSeenAt: String?
         get() = latestRemoteDeviceTimestamp(connections.map { it.lastSeenAt })

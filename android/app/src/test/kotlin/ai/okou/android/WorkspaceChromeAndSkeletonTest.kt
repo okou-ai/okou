@@ -32,6 +32,7 @@ import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.projectHistory
 import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
+import ai.okou.android.connectors.ConnectorDirectorySkeleton
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -49,7 +50,6 @@ import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberChatSearchHost
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
-import ai.okou.android.workflows.WorkflowPaneLayout
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -105,11 +105,14 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -357,7 +360,7 @@ class WorkspaceChromeAndSkeletonTest {
                         )
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        WorkflowPaneLayout(
+                        WorkspaceFormPaneLayout(
                             feedback = {},
                             minimumBodyHeight = 48.dp,
                             body = { Box(Modifier.fillMaxWidth().testTag("workflow_cap")) },
@@ -389,6 +392,46 @@ class WorkspaceChromeAndSkeletonTest {
         assertEquals(columnLeft, workflowBounds.left)
         assertEquals(workflowBounds.left, actionBounds.left)
         assertEquals(workflowBounds.right, actionBounds.right)
+    }
+
+    @Test
+    fun connectorDirectorySkeletonUsesZeroTopOffsetUnderCatalogHeader() {
+        compose.setContent {
+            OkouTheme(false) {
+                Column(Modifier.fillMaxWidth()) {
+                    Box(Modifier.fillMaxWidth().testTag("skeleton_with_header")) {
+                        ConnectorDirectorySkeleton(recommended = true, hasCatalogHeader = true)
+                    }
+                    Box(Modifier.fillMaxWidth().testTag("skeleton_plain")) {
+                        ConnectorDirectorySkeleton(recommended = false, hasCatalogHeader = false)
+                    }
+                }
+            }
+        }
+
+        val withHeaderContainer =
+            compose.onNodeWithTag("skeleton_with_header").getUnclippedBoundsInRoot()
+        val withHeaderFirstRow =
+            compose
+                .onAllNodes(
+                    hasTestTag("connector-directory-skeleton-row") and
+                        hasAnyAncestor(hasTestTag("skeleton_with_header")),
+                )
+                .onFirst()
+                .getUnclippedBoundsInRoot()
+        assertEquals(0f, (withHeaderFirstRow.top - withHeaderContainer.top).value, 0.5f)
+        compose.onNodeWithText("Recommended").assertDoesNotExist()
+
+        val plainContainer = compose.onNodeWithTag("skeleton_plain").getUnclippedBoundsInRoot()
+        val plainFirstRow =
+            compose
+                .onAllNodes(
+                    hasTestTag("connector-directory-skeleton-row") and
+                        hasAnyAncestor(hasTestTag("skeleton_plain")),
+                )
+                .onFirst()
+                .getUnclippedBoundsInRoot()
+        assertEquals(8f, (plainFirstRow.top - plainContainer.top).value, 0.5f)
     }
 
     @Test

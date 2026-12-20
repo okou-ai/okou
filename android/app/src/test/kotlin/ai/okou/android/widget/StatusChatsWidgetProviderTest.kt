@@ -25,6 +25,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.time.Instant
 import java.util.TimeZone
 import kotlin.math.roundToInt
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -473,6 +474,47 @@ class StatusChatsWidgetProviderTest {
         assertNotNull(shadowManager.getViewFor(widgetId))
 
         StatusChatsWidgetProvider.refreshAll(app, null)
+        assertNotNull(shadowManager.getViewFor(widgetId))
+    }
+
+    @Test
+    fun launchUncachedUpdateReadsOnApplicationScopeUpdatesWidgetAndFinishes() = runBlocking {
+        val snapshot = sampleSnapshot()
+        var reads = 0
+        val store =
+            object : WidgetSnapshotStore {
+                override val hasCachedValue: Boolean = false
+
+                override fun peekCached(): StatusChatsWidgetSnapshot? = null
+
+                override suspend fun read(): StatusChatsWidgetSnapshot {
+                    reads++
+                    return snapshot
+                }
+
+                override suspend fun write(snapshot: StatusChatsWidgetSnapshot) = Unit
+
+                override suspend fun clear() = Unit
+            }
+        val manager = AppWidgetManager.getInstance(app)
+        val shadowManager = shadowOf(manager)
+        val widgetId =
+            shadowManager.createWidget(
+                StatusChatsWidgetProvider::class.java,
+                R.layout.widget_status_chats_signed_out,
+            )
+        var finished = false
+        StatusChatsWidgetProvider.launchUncachedUpdate(
+                app = app,
+                context = app,
+                appWidgetManager = manager,
+                appWidgetIds = intArrayOf(widgetId),
+                store = store,
+                onFinish = { finished = true },
+            )
+            .join()
+        assertEquals(1, reads)
+        assertTrue(finished)
         assertNotNull(shadowManager.getViewFor(widgetId))
     }
 

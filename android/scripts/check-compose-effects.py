@@ -125,6 +125,22 @@ SWITCH_ALLOWED = frozenset(
     }
 )
 
+# Audited owners that explicitly own and cancel (or process-scope) a structured CoroutineScope.
+COROUTINE_SCOPE_OWNER_ALLOWED = frozenset(
+    {
+        Path("app/src/main/kotlin/ai/okou/android/OkouApplication.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ChatComposerOwner.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ComposerJournalStore.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReadSession.kt"),
+        Path("core/auth/src/main/kotlin/ai/okou/android/auth/ClerkAuthentication.kt"),
+        Path("core/media/src/main/kotlin/ai/okou/android/artifacts/PinnedDiskFiles.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAuthorizationRunner.kt"),
+        Path("feature/settings/src/main/kotlin/ai/okou/android/instructions/PersonalInstructionsDraftStore.kt"),
+        Path("feature/settings/src/main/kotlin/ai/okou/android/instructions/PersonalInstructionsOwner.kt"),
+        Path("feature/updates/src/main/kotlin/ai/okou/android/updates/AppUpdates.kt"),
+    }
+)
+
 LINEAR_PROGRESS_CALL = re.compile(r"\bLinearProgressIndicator\s*\(")
 LINEAR_PROGRESS_ALIAS = re.compile(
     r"\bimport\s+androidx\s*\.\s*compose\s*\.\s*material3\s*\.\s*LinearProgressIndicator\s+as\b"
@@ -208,6 +224,11 @@ RULES = (
         ),
         frozenset(),
         "use a structured owner scope (such as OkouApplication.applicationScope, ArtifactMediaHost, viewModelScope, or rememberCoroutineScope) instead of GlobalScope or an ad-hoc CoroutineScope",
+    ),
+    (
+        re.compile(r"\bCoroutineScope\s*\("),
+        COROUTINE_SCOPE_OWNER_ALLOWED,
+        "use an existing structured owner scope (such as OkouApplication.applicationScope, viewModelScope, or rememberCoroutineScope) or audit a cancellable owner in COROUTINE_SCOPE_OWNER_ALLOWED",
     ),
     (
         re.compile(r"\b(?:OutlinedTextField|OutlinedSecureTextField)\b"),

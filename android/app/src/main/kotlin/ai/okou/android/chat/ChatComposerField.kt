@@ -1099,17 +1099,22 @@ internal fun ChatComposerField(
             }
             PendingComposerEntryKind.TakePhoto -> {
                 val picker = attachmentPicker
-                if (editingEnabled && picker != null && picker.canTakePhoto) {
-                    picker.takePhoto(draftKey, target.key) {
-                        conversationSnackbar?.let { snackbar ->
-                            feedbackScope.launch {
-                                snackbar.showFeedbackFailure(cameraUnavailable)
+                when {
+                    editingEnabled && picker != null && picker.canTakePhoto ->
+                        picker.takePhoto(draftKey, target.key) {
+                            conversationSnackbar?.let { snackbar ->
+                                feedbackScope.launch {
+                                    snackbar.showFeedbackFailure(cameraUnavailable)
+                                }
                             }
                         }
-                    }
-                } else {
-                    conversationSnackbar?.let { snackbar ->
-                        feedbackScope.launch { snackbar.showFeedbackFailure(cameraUnavailable) }
+                    editingEnabled && picker != null ->
+                        conversationSnackbar?.let { snackbar ->
+                            feedbackScope.launch { snackbar.showFeedbackFailure(cameraUnavailable) }
+                        }
+                    editAvailable -> {
+                        latestActiveFocus.requestFocus()
+                        keyboard?.show()
                     }
                 }
             }

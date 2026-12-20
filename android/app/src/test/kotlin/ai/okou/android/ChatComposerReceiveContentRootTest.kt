@@ -10,6 +10,7 @@ import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerField
@@ -24,6 +25,8 @@ import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.entry.PendingComposerEntry
+import ai.okou.android.entry.PendingComposerEntryKind
 import ai.okou.android.state.JournalEditor
 import android.content.ClipData
 import android.content.ClipDescription
@@ -50,6 +53,8 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputContentInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -59,6 +64,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
@@ -90,6 +96,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -561,6 +568,78 @@ internal class ChatComposerReceiveContentLockTest {
                 model.uiState.value.attachments(target).singleOrNull()?.reference != null
             }
             assertEquals("unlocked.png", model.uiState.value.attachments(target).single().filename)
+        }
+    }
+
+    @Test
+    fun takePhotoPendingEntrySkipsCameraUnavailableWhenLockedOrPickerMissing() {
+        val target = ComposerTarget()
+        val snackbar = SnackbarHostState()
+        val handled = mutableListOf<String>()
+        var editable by mutableStateOf(false)
+        var picker by mutableStateOf<ChatAttachmentPicker?>(null)
+        var pending by
+            mutableStateOf<PendingComposerEntry?>(
+                PendingComposerEntry("entry-locked", PendingComposerEntryKind.TakePhoto),
+            )
+
+        withComposer { model ->
+            compose.setContent {
+                OkouTheme(false) {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        ChatComposerField(
+                            model = model,
+                            target = target,
+                            editAvailable = editable,
+                            attachmentPicker = picker,
+                            conversationSnackbar = snackbar,
+                            pendingEntry = pending,
+                            onPendingEntryHandled = { id ->
+                                handled += id
+                                if (pending?.id == id) pending = null
+                            },
+                        )
+                        WorkspaceFeedbackHost(snackbar)
+                    }
+                }
+            }
+
+            // Locked composer (!editingEnabled) consumes the entry without showing
+            // cameraUnavailable.
+            compose.waitUntil(5_000) { "entry-locked" in handled }
+            compose.waitForIdle()
+            assertNull(snackbar.currentSnackbarData)
+
+            // Editable composer with no attachmentPicker matches PickPhotos/PickFiles fallback.
+            compose.runOnIdle {
+                editable = true
+                pending =
+                    PendingComposerEntry("entry-no-picker", PendingComposerEntryKind.TakePhoto)
+            }
+            compose.waitUntil(5_000) { "entry-no-picker" in handled }
+            compose.waitForIdle()
+            assertNull(snackbar.currentSnackbarData)
+            compose.onNodeWithTag("message_input").assertIsFocused()
+
+            // Editable composer whose picker reports no camera hardware shows cameraUnavailable.
+            compose.runOnIdle {
+                picker =
+                    ChatAttachmentPicker(
+                        active = false,
+                        canTakePhoto = false,
+                        pick = { _, _, _, _ -> },
+                        takePhoto = { _, _, _ -> },
+                    )
+                pending =
+                    PendingComposerEntry("entry-no-camera", PendingComposerEntryKind.TakePhoto)
+            }
+            compose.waitUntil(5_000) { "entry-no-camera" in handled }
+            val unavailable =
+                compose.activity.getString(R.string.chat_attachment_camera_unavailable)
+            compose.waitUntil(5_000) {
+                snackbar.currentSnackbarData?.visuals?.message == unavailable
+            }
+            compose.onNodeWithText(unavailable).assertIsDisplayed()
         }
     }
 

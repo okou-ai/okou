@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -382,7 +383,7 @@ class RemoteDeviceActionLayoutTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun serviceScopedApprovalShowsServiceLabelDuringLoadAndApprovesService() {
-        val durations = mutableListOf<String>()
+        val durations = mutableListOf<RemoteDeviceDuration>()
         val reading = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
         val serviceGrants = mutableListOf<Triple<String, RemoteDeviceAccessTarget, String>>()
         var execAction = RemoteDevicePolicyAction.ASK
@@ -453,7 +454,7 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Access allowed").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Run commands").performScrollTo().assertIsDisplayed()
         cancel.assertDoesNotExist()
-        assertEquals(listOf("24h"), durations)
+        assertEquals(listOf(RemoteDeviceDuration.HOURS_24), durations)
         assertEquals(
             listOf(Triple(deviceId, RemoteDeviceAccessTarget.EXEC, threadId)),
             serviceGrants,
@@ -865,7 +866,7 @@ class RemoteDeviceActionLayoutTest {
         approveConnection: suspend (String, String) -> ApprovedRemoteDevice = { _, _ ->
             error("Unexpected connection approval")
         },
-        recordDuration: (String) -> Unit = {},
+        recordDuration: (RemoteDeviceDuration) -> Unit = {},
         approveService: suspend (String, RemoteDeviceAccessTarget, String) -> Unit = { _, _, _ ->
             error("Unexpected service approval")
         },
@@ -883,7 +884,7 @@ class RemoteDeviceActionLayoutTest {
                 deviceId: String,
                 target: RemoteDeviceAccessTarget,
                 threadId: String,
-                duration: String,
+                duration: RemoteDeviceDuration,
                 batch: ai.okou.android.chat.RemoteDeviceRequest?,
             ) {
                 recordDuration(duration)

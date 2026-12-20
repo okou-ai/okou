@@ -47,6 +47,7 @@ object TrustedPlatformUrls {
             "/browser/actions/",
             "/browser/authorize/",
             "/browsers/",
+            "/remote/",
             ElicitationPath,
             OptionsPath,
             "/computer-use/",

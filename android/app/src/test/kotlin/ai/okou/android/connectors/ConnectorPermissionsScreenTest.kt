@@ -118,6 +118,13 @@ class ConnectorPermissionsScreenTest {
     fun categoryBatchDoesNotChangeOtherEndpointsAndSearchMatchesDescription() =
         withEditor { fixture, model ->
             await("Calendar")
+            val backBounds = desc("Back").bounds()
+            val searchBounds = desc("Search permissions").bounds()
+            val topBarBottom = backBounds.bottom + 9.dp
+            assertTrue(
+                "Expected 12dp top padding above permissions search bar, got ${searchBounds.top - topBarBottom}",
+                searchBounds.top - topBarBottom in 11.5.dp..12.5.dp,
+            )
             absent(CAL_READ)
             desc("Change policies for Calendar").performClick()
             click("Allow for 1 hour")

@@ -90,7 +90,7 @@ open class OkouApplication :
 
     protected open fun applicationDispatcher(): CoroutineDispatcher = Dispatchers.IO
 
-    private val applicationScope by lazy {
+    internal val applicationScope by lazy {
         CoroutineScope(SupervisorJob() + applicationDispatcher())
     }
     private val homeScreenSyncLazy = lazy {

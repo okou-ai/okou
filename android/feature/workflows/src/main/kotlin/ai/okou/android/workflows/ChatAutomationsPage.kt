@@ -15,6 +15,7 @@ import ai.okou.android.PaneFeedbackResult
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceSearchGroupHeading
@@ -106,7 +107,7 @@ fun ChatAutomationsPage(
             backModifier = Modifier.focusRequester(backFocus),
         )
         BoxWithConstraints(
-            Modifier.widthIn(max = WorkflowPaneMaxContentWidth).weight(1f).fillMaxSize(),
+            Modifier.widthIn(max = WorkspaceDetailMaxContentWidth).weight(1f).fillMaxSize(),
             contentAlignment = Alignment.TopCenter,
         ) {
             when {

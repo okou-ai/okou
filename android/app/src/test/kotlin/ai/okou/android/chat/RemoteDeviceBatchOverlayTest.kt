@@ -7,6 +7,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
@@ -119,7 +120,7 @@ class RemoteDeviceBatchOverlayTest {
         val firstSendGate = CompletableDeferred<Unit>()
         val retrySendGate = CompletableDeferred<Unit>()
         var execAction = RemoteDevicePolicyAction.ASK
-        val recordedDurations = mutableListOf<String>()
+        val recordedDurations = mutableListOf<RemoteDeviceDuration>()
         var failFirstSend = true
         try {
             compose.activityRule.scenario.recreate()
@@ -192,7 +193,7 @@ class RemoteDeviceBatchOverlayTest {
                 compose.onAllNodesWithText("Follow-up sent").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("remote_device_batch_sheet").assertDoesNotExist()
-            assertEquals(listOf("24h"), recordedDurations)
+            assertEquals(listOf(RemoteDeviceDuration.HOURS_24), recordedDurations)
         } finally {
             approveGate.complete(Unit)
             firstSendGate.complete(Unit)
@@ -394,7 +395,8 @@ class RemoteDeviceBatchOverlayTest {
 
     private fun remoteDeviceService(
         directory: suspend () -> RemoteDeviceDirectorySnapshot,
-        approveService: suspend (String, RemoteDeviceAccessTarget, String, String) -> Unit =
+        approveService:
+            suspend (String, RemoteDeviceAccessTarget, String, RemoteDeviceDuration) -> Unit =
             { _, _, _, _ ->
                 error("Unexpected approval")
             },
@@ -409,7 +411,7 @@ class RemoteDeviceBatchOverlayTest {
                 deviceId: String,
                 target: RemoteDeviceAccessTarget,
                 threadId: String,
-                duration: String,
+                duration: RemoteDeviceDuration,
                 batch: RemoteDeviceRequest?,
             ) {
                 approveService(deviceId, target, threadId, duration)
