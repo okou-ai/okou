@@ -14,6 +14,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -172,6 +173,12 @@ fun rememberSystemTimeFormatRevisionState(): IntState {
         }
     }
     return revision
+}
+
+@Composable
+fun ProvideSystemTimeFormatRevision(content: @Composable () -> Unit) {
+    val revision = LocalSystemTimeFormatRevision.current ?: rememberSystemTimeFormatRevisionState()
+    CompositionLocalProvider(LocalSystemTimeFormatRevision provides revision, content = content)
 }
 
 @Composable

@@ -254,13 +254,12 @@ internal fun SessionRoot(
                     val settingsModel = ready?.settings ?: entries?.settings
                     val preferences =
                         ready?.preferences?.uiState?.collectAsStateWithLifecycle()?.value
-                    val timeFormatRevision = rememberSystemTimeFormatRevision()
-                    val deviceTimezone =
-                        remember(timeFormatRevision) { java.util.TimeZone.getDefault().id }
                     val confirmedTimezone =
                         preferences?.confirmed?.timezone
                             ?: state.cachedPreferences?.timezone
-                            ?: deviceTimezone
+                            ?: remember(rememberSystemTimeFormatRevision()) {
+                                java.util.TimeZone.getDefault().id
+                            }
                     val switches =
                         settingsModel?.conversationSwitches?.collectAsStateWithLifecycle()?.value
                     val pendingNotification = notificationTaps?.let { inbox ->

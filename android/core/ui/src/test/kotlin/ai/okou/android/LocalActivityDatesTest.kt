@@ -226,7 +226,7 @@ class LocalActivityDatesTest {
     }
 
     @Test
-    fun okouThemeProvidesRootSystemTimeFormatRevisionAndRespectsOuterOverride() {
+    fun provideSystemTimeFormatRevisionSharesOneProviderAndRespectsOuterOverride() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val setting = Settings.System.TIME_12_24
         val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
@@ -243,7 +243,7 @@ class LocalActivityDatesTest {
                     CompositionLocalProvider(
                         LocalSystemTimeFormatRevision provides overrideRevision,
                     ) {
-                        OkouTheme(dark = false) {
+                        ProvideSystemTimeFormatRevision {
                             Column {
                                 Text(rememberShortDateTime(firstInstant))
                                 Text(rememberShortDateTime(secondInstant))
@@ -251,7 +251,7 @@ class LocalActivityDatesTest {
                         }
                     }
                 } else {
-                    OkouTheme(dark = false) {
+                    ProvideSystemTimeFormatRevision {
                         Column {
                             Text(rememberShortDateTime(firstInstant))
                             Text(rememberShortDateTime(secondInstant))
@@ -262,7 +262,7 @@ class LocalActivityDatesTest {
             compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
             compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
 
-            // Without an outer override, OkouTheme's root provider refreshes all descendants.
+            // Without an outer override, the root provider refreshes all descendants.
             compose.runOnIdle {
                 TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
                 context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
@@ -276,7 +276,7 @@ class LocalActivityDatesTest {
                     .getOrDefault(false)
             }
 
-            // With an outer override, OkouTheme reuses it instead of registering a second receiver.
+            // With an outer override, nested root providers reuse it instead of registering again.
             compose.runOnIdle {
                 TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
                 useOverride.value = true

@@ -164,8 +164,11 @@ internal fun OkouApp(
         latestPendingAppEntry?.cancel()
     }
 
-    val timeFormatRevision = rememberSystemTimeFormatRevision()
-    val defaultWorkflowTimezone = remember(timeFormatRevision) { TimeZone.getDefault().id }
+    val timeFormatRevision =
+        LocalSystemTimeFormatRevision.current ?: rememberSystemTimeFormatRevisionState()
+    val workflowTimezone =
+        config.workflowTimezone
+            ?: remember(timeFormatRevision.intValue) { TimeZone.getDefault().id }
     val workspaceModels =
         WorkspaceModels(
             dependencies = models,
@@ -177,7 +180,7 @@ internal fun OkouApp(
             forYouState = forYouState,
             snackbar = snackbar,
             feedbackInOverlay = config.feedbackInOverlay,
-            workflowTimezone = config.workflowTimezone ?: defaultWorkflowTimezone,
+            workflowTimezone = workflowTimezone,
             debugRunLinksEnabled = config.debugRunLinksEnabled,
             htmlPreviewEnabled = config.htmlPreviewEnabled,
             actionOrgId = config.actionOrgId,
@@ -221,7 +224,10 @@ internal fun OkouApp(
                 }
             else null
         }
-    CompositionLocalProvider(LocalVoicePlayback provides voicePlayback) {
+    CompositionLocalProvider(
+        LocalVoicePlayback provides voicePlayback,
+        LocalSystemTimeFormatRevision provides timeFormatRevision,
+    ) {
         WorkspaceDerivedStateHost(state) {
             WorkspaceContentHost(
                 state = state,
