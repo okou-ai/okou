@@ -2321,8 +2321,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
     let refused = pending_tcp
         .finish_open()
         .await
-        .err()
-        .expect("closed TCP port must return refused");
+        .expect_err("closed TCP port must return refused");
     assert!(refused.contains("refused"), "{refused}");
 
     // 3. draining: keep one active stream open so the session stays in draining mode
@@ -2364,8 +2363,7 @@ async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
             thread_title: None,
         })
         .await
-        .err()
-        .expect("draining session must reject new streams");
+        .expect_err("draining session must reject new streams");
     assert!(draining.contains("draining"), "{draining}");
     drop(active_tcp);
     network.close();
