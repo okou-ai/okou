@@ -176,7 +176,7 @@ directional navigation). For vector bundling and license rules, see
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | Filter, Search, Settings, More                                                 | `filter_list`, `search`, `settings`, `more_horiz`                                            |
 | Insert, Photo/video, Take photo, File, Remove                                  | `add`, `image`, `photo_camera`, `folder`, `close`                                            |
-| Back, New chat, Send, Latest, Source chat                                      | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`               |
+| Back, New chat, Send, Latest, Table sort, Source chat                          | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`               |
 | Archive/Unarchive, Pin/Unpin, Mute/Unmute, Mark all read                       | `archive`, `unarchive`, `keep`, `keep_off`, `notifications_off`, `notifications`, `done_all` |
 | Read and unread actions                                                        | `mark_chat_read`, `mark_chat_unread`                                                         |
 | Inbox, Unread, Archived, Muted filters                                         | `inbox`, `mail`, `archive`, `notifications_off`                                              |

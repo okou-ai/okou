@@ -154,4 +154,10 @@
     <string name="artifact_sqlite_truncated_columns_exportable">पहले %1$s कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
     <string name="artifact_sqlite_truncated_rows_and_columns">पहली %1$s पंक्तियाँ और %2$s कॉलम दिखाए जा रहे हैं।</string>
     <string name="artifact_sqlite_truncated_rows_and_columns_exportable">पहली %1$s पंक्तियाँ और %2$s कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_table_sort_ascending">आरोही क्रम में क्रमबद्ध करें</string>
+    <string name="artifact_table_sort_descending">अवरोही क्रम में क्रमबद्ध करें</string>
+    <string name="artifact_table_sort_clear">क्रमबद्धता साफ़ करें</string>
+    <string name="artifact_table_sorted_ascending">आरोही क्रम में क्रमबद्ध</string>
+    <string name="artifact_table_sorted_descending">अवरोही क्रम में क्रमबद्ध</string>
+    <string name="artifact_table_not_sorted">क्रमबद्ध नहीं</string>
 </resources>

@@ -117,7 +117,11 @@ fun ArtifactStructuredTextPreview(
     }
 }
 
-private data class TableFilterState(val query: String, val rows: List<List<String>>)
+private data class TableDisplayState(
+    val query: String,
+    val sort: TableSortState?,
+    val rows: List<List<String>>,
+)
 
 private data class CodeTextFindState(val query: String, val matches: TextFindMatches)
 
@@ -134,6 +138,7 @@ private fun ArtifactTablePreview(
     val colors = MaterialTheme.colorScheme
     val interactiveActive = active && LocalDestinationInteractive.current
     val totalDataRows = (rows.size - 1).coerceAtLeast(0)
+    val hasSortableRows = totalDataRows > 1
     BindPreviewFindMode(
         find = find,
         enabled = active && find != null && totalDataRows > 0,
@@ -142,22 +147,32 @@ private fun ArtifactTablePreview(
     val activeFind = find?.takeIf { active && it.isOpen }
     val filterQuery = activeFind?.debouncedQuery.orEmpty()
     val allDataRows = remember(rows) { rows.drop(1) }
-    var filterState by remember(rows) { mutableStateOf(TableFilterState("", allDataRows)) }
-    LaunchedEffect(rows, allDataRows, activeFind, filterQuery, totalDataRows) {
-        if (activeFind == null || filterQuery.isBlank()) {
-            filterState = TableFilterState("", allDataRows)
+    var sortState by remember(rows) { mutableStateOf<TableSortState?>(null) }
+    var displayState by remember(rows) { mutableStateOf(TableDisplayState("", null, allDataRows)) }
+    LaunchedEffect(rows, allDataRows, activeFind, filterQuery, sortState, totalDataRows) {
+        val hasQuery = activeFind != null && filterQuery.isNotBlank()
+        if (!hasQuery && sortState == null) {
+            displayState = TableDisplayState("", null, allDataRows)
             activeFind?.updateStatus(PreviewFindStatus.Idle)
             return@LaunchedEffect
         }
-        val filtered = withContext(Dispatchers.Default) { filterTableDataRows(rows, filterQuery) }
-        filterState = TableFilterState(filterQuery, filtered)
-        activeFind.updateStatus(
-            PreviewFindStatus.Filtered(matched = filtered.size, total = totalDataRows),
-        )
+        val effectiveQuery = if (hasQuery) filterQuery else ""
+        val processed =
+            withContext(Dispatchers.Default) {
+                filterAndSortCsvTableRows(rows, effectiveQuery, sortState)
+            }
+        displayState = TableDisplayState(effectiveQuery, sortState, processed)
+        if (hasQuery) {
+            activeFind.updateStatus(
+                PreviewFindStatus.Filtered(matched = processed.size, total = totalDataRows),
+            )
+        } else {
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+        }
     }
-    val filteredDataRows = filterState.rows
+    val displayedDataRows = displayState.rows
     val activeHighlightQuery =
-        if (activeFind != null && filterState.query == filterQuery) filterQuery else ""
+        if (activeFind != null && displayState.query == filterQuery) filterQuery else ""
     val copy =
         rememberStructuredCopyAction(
             text = { table.toClipboardTsv() },
@@ -167,13 +182,18 @@ private fun ArtifactTablePreview(
         )
     val horizontalScroll = rememberScrollState()
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val widths = structuredTableColumnWidths(rows = rows, available = maxWidth)
+        val widths =
+            structuredTableColumnWidths(
+                rows = rows,
+                available = maxWidth,
+                headerExtraWidth = if (hasSortableRows) TableHeaderSortIndicatorWidth else 0.dp,
+            )
         val gridWidth = widths.fold(0.dp, Dp::plus)
         val headerRow = rows.first()
         val emptyFilter =
             filterQuery.isNotBlank() &&
-                filterState.query == filterQuery &&
-                filteredDataRows.isEmpty()
+                displayState.query == filterQuery &&
+                displayedDataRows.isEmpty()
         Surface(
             modifier = Modifier.width(minOf(gridWidth, maxWidth)).testTag("artifact_csv_table"),
             shape = RoundedCornerShape(12.dp),
@@ -195,19 +215,28 @@ private fun ArtifactTablePreview(
                         .testTag("artifact_csv_table_grid"),
                 ) {
                     val bodyStyle = MaterialTheme.typography.bodyMedium
+                    val numberStyle = bodyStyle.copy(fontFeatureSettings = "tnum")
                     val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.background(colors.surfaceContainerHigh)) {
-                        for ((column, value) in headerRow.withIndex()) {
-                            Text(
-                                text = value,
-                                modifier =
-                                    Modifier.width(widths[column])
-                                        .padding(StructuredTableCellPadding),
-                                style = headerStyle,
-                            )
+                    DisableSelection {
+                        Row(
+                            Modifier.background(colors.surfaceContainerHigh)
+                                .testTag("artifact_csv_table_header"),
+                        ) {
+                            for ((column, value) in headerRow.withIndex()) {
+                                TableColumnHeaderCell(
+                                    title = value,
+                                    width = widths[column],
+                                    sortDirection = sortState.directionFor(column),
+                                    hasSortableRows = hasSortableRows,
+                                    interactive = interactiveActive,
+                                    style = headerStyle,
+                                    onToggleSort = { sortState = sortState.toggleColumn(column) },
+                                    testTag = "artifact_csv_header_$column",
+                                )
+                            }
                         }
                     }
-                    for ((dataIndex, row) in filteredDataRows.withIndex()) {
+                    for ((dataIndex, row) in displayedDataRows.withIndex()) {
                         HorizontalDivider(color = colors.outlineVariant)
                         Row(
                             if (dataIndex % 2 == 1) Modifier.background(colors.surfaceContainerLow)
@@ -217,8 +246,10 @@ private fun ArtifactTablePreview(
                                 val cellModifier =
                                     Modifier.width(widths[column])
                                         .padding(StructuredTableCellPadding)
+                                val cellStyle =
+                                    if (isNumericTableCell(value)) numberStyle else bodyStyle
                                 if (activeHighlightQuery.isBlank()) {
-                                    Text(text = value, modifier = cellModifier, style = bodyStyle)
+                                    Text(text = value, modifier = cellModifier, style = cellStyle)
                                 } else {
                                     val highlightedCell =
                                         remember(
@@ -237,7 +268,7 @@ private fun ArtifactTablePreview(
                                     Text(
                                         text = highlightedCell,
                                         modifier = cellModifier,
-                                        style = bodyStyle,
+                                        style = cellStyle,
                                     )
                                 }
                             }
@@ -463,11 +494,15 @@ internal fun rememberStructuredCopyAction(
 }
 
 @Composable
-internal fun structuredTableColumnWidths(rows: List<List<String>>, available: Dp): List<Dp> {
+internal fun structuredTableColumnWidths(
+    rows: List<List<String>>,
+    available: Dp,
+    headerExtraWidth: Dp = 0.dp,
+): List<Dp> {
     val measurer = rememberTextMeasurer()
     val body = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current
-    return remember(rows, measurer, body, density, available) {
+    return remember(rows, measurer, body, density, available, headerExtraWidth) {
         with(density) {
             val headerStyle = body.copy(fontWeight = FontWeight.SemiBold)
             // Modifier.padding rounds each side separately.
@@ -475,11 +510,11 @@ internal fun structuredTableColumnWidths(rows: List<List<String>>, available: Dp
             val maxTextPx =
                 (StructuredTableMaximumColumnWidth.roundToPx() - padding).coerceAtLeast(1)
             val constraints = Constraints(maxWidth = maxTextPx)
-            fun measureCell(text: String, style: TextStyle): Dp {
-                if (text.isEmpty()) return 0.dp
+            fun measureCell(text: String, style: TextStyle, extraWidth: Dp = 0.dp): Dp {
+                if (text.isEmpty()) return extraWidth
                 if (text.length > 96) return StructuredTableMaximumColumnWidth
                 val textWidth = measurer.measure(text, style, constraints = constraints).size.width
-                return (textWidth + padding).toDp()
+                return (textWidth + padding).toDp() + extraWidth
             }
             // Bound extra text layout to the header and one body sample per column.
             val preferred =
@@ -489,7 +524,10 @@ internal fun structuredTableColumnWidths(rows: List<List<String>>, available: Dp
                         val candidate = rows[index][column]
                         if (candidate.length > longest.length) longest = candidate
                     }
-                    maxOf(measureCell(header, headerStyle), measureCell(longest, body))
+                    maxOf(
+                            measureCell(header, headerStyle, headerExtraWidth),
+                            measureCell(longest, body),
+                        )
                         .coerceIn(
                             StructuredTableMinimumColumnWidth,
                             StructuredTableMaximumColumnWidth,

@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
@@ -179,5 +181,55 @@ class ArtifactSqlitePreviewUiTest {
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_table_header"), 5_000)
         compose.onNodeWithText("From archive").assertIsDisplayed()
+    }
+
+    @Test
+    fun localFileViewerSqliteTableDetailFiltersAndSortsRows() {
+        val db =
+            createSqliteFile(
+                "sortable.sqlite",
+                "CREATE TABLE metrics (name TEXT, value INTEGER)",
+                "INSERT INTO metrics VALUES ('Gamma', 30)",
+                "INSERT INTO metrics VALUES ('Alpha', 5)",
+                "INSERT INTO metrics VALUES ('Beta', 12)",
+            )
+        val item =
+            LocalFilePreviewItem(
+                accessKey = "local-sql-sort-1",
+                kind = LocalFilePreviewKind.Database,
+                filename = db.name,
+                contentType = "application/vnd.sqlite3",
+                size = db.length(),
+                file = LocalFileState.Ready(db),
+            )
+
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    LocalFileViewer(item = item, wide = false, onBack = {})
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_object_metrics"), 5_000)
+        compose.onNodeWithTag("artifact_sqlite_object_metrics").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
+
+        // Sort ascending by value (Alpha 5 < Beta 12 < Gamma 30).
+        compose.onNodeWithTag("artifact_sqlite_header_1").performClick()
+        compose.waitUntil(5_000) {
+            val alphaTop = compose.onNodeWithText("Alpha").getUnclippedBoundsInRoot().top
+            val betaTop = compose.onNodeWithText("Beta").getUnclippedBoundsInRoot().top
+            val gammaTop = compose.onNodeWithText("Gamma").getUnclippedBoundsInRoot().top
+            alphaTop < betaTop && betaTop < gammaTop
+        }
+
+        // Open Find and filter for "al" (matches Alpha; Beta and Gamma hidden).
+        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("al")
+        compose.waitUntilExactlyOneExists(hasText("1 / 3"), 5_000)
+        compose.onNodeWithText("Alpha").assertIsDisplayed()
+        compose.onNodeWithText("Beta").assertDoesNotExist()
     }
 }

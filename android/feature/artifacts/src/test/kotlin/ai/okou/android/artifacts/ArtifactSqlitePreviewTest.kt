@@ -2,20 +2,30 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
@@ -29,6 +39,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
@@ -62,6 +73,7 @@ class ArtifactSqlitePreviewTest {
         file: File,
         schemaObject: SqliteSchemaObject,
         canExport: Boolean = true,
+        initiallyExpanded: Boolean = false,
     ): SqliteTableOverlay =
         SqliteTableOverlay(
             openerArtifactId = "artifact-1",
@@ -69,6 +81,7 @@ class ArtifactSqlitePreviewTest {
             databaseFile = file,
             schemaObject = schemaObject,
             canExport = canExport,
+            initiallyExpanded = initiallyExpanded,
         )
 
     @Test
@@ -418,6 +431,7 @@ class ArtifactSqlitePreviewTest {
             .onNodeWithText(compose.activity.getString(R.string.artifact_sqlite_table_empty))
             .assertIsDisplayed()
         compose.onNodeWithTag("artifact_sqlite_copy_button").assertIsNotEnabled()
+        compose.onNodeWithTag("artifact_sqlite_find_button").assertDoesNotExist()
     }
 
     @Test
@@ -446,6 +460,230 @@ class ArtifactSqlitePreviewTest {
             .onNodeWithText(compose.activity.getString(R.string.artifact_sqlite_table_load_failed))
             .assertIsDisplayed()
         compose.onNodeWithTag("artifact_sqlite_copy_button").assertIsNotEnabled()
+        compose.onNodeWithTag("artifact_sqlite_find_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun tableDetailFiltersRowsHighlightsMatchesShowsEmptyStateAndPreservesFullCopy() {
+        val schemaObject =
+            SqliteSchemaObject(
+                name = "events",
+                kind = SqliteObjectKind.Table,
+                columns =
+                    listOf(
+                        SqliteColumn("id", "INTEGER", true),
+                        SqliteColumn("label", "TEXT", false),
+                    ),
+            )
+        val page =
+            SqliteTablePage(
+                columns = schemaObject.columns,
+                rows =
+                    listOf(
+                        listOf(SqliteCellValue.Number("1"), SqliteCellValue.Text("Alpha")),
+                        listOf(SqliteCellValue.Number("2"), SqliteCellValue.Text("Beta")),
+                        listOf(SqliteCellValue.Number("3"), SqliteCellValue.Null),
+                    ),
+                truncatedRows = false,
+                truncatedColumns = false,
+            )
+
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme(dark = false) {
+                    SqliteTableDetailScreen(
+                        overlay = sampleOverlay(temporary.newFile("find.sqlite"), schemaObject),
+                        wide = false,
+                        onBack = {},
+                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
+        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
+
+        compose.onNodeWithTag("artifact_find_input").performTextInput("beta")
+        compose.waitUntilExactlyOneExists(hasText("1 / 3"), 5_000)
+        compose.onNodeWithText("Beta").assertIsDisplayed()
+        compose.onNodeWithText("Alpha").assertDoesNotExist()
+
+        compose.onNodeWithTag("artifact_find_input").performTextReplacement("missing")
+        compose.waitUntilExactlyOneExists(hasText("0 / 3"), 5_000)
+        compose.onNodeWithTag("artifact_sqlite_table_header").assertIsDisplayed()
+        compose.onNodeWithTag("artifact_sqlite_empty_filter").assertIsDisplayed()
+
+        // Close Find, restore rows, and verify Copy table still exports the full previewed table.
+        compose
+            .onNodeWithContentDescription(
+                compose.activity.getString(R.string.artifact_find_close),
+            )
+            .performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_copy_button"), 5_000)
+        compose.onNodeWithText("Alpha").assertIsDisplayed()
+        compose.onNodeWithTag("artifact_sqlite_copy_button").performClick()
+        compose.waitUntil(5_000) { clipboard() != null }
+        assertEquals("id\tlabel\n1\tAlpha\n2\tBeta\n3\tNULL", clipboard())
+    }
+
+    @Test
+    fun tableDetailSortsColumnsKeepsNullLastAndComposesWithRowFilter() {
+        val schemaObject =
+            SqliteSchemaObject(
+                name = "scores",
+                kind = SqliteObjectKind.Table,
+                columns =
+                    listOf(
+                        SqliteColumn("owner", "TEXT", false),
+                        SqliteColumn("score", "REAL", false),
+                    ),
+            )
+        val page =
+            SqliteTablePage(
+                columns = schemaObject.columns,
+                rows =
+                    listOf(
+                        listOf(SqliteCellValue.Text("Cara"), SqliteCellValue.Number("10")),
+                        listOf(SqliteCellValue.Text("Dan"), SqliteCellValue.Null),
+                        listOf(SqliteCellValue.Text("Ada"), SqliteCellValue.Number("2")),
+                        listOf(SqliteCellValue.Text("Bob"), SqliteCellValue.Number("-5")),
+                    ),
+                truncatedRows = false,
+                truncatedColumns = false,
+            )
+
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme(dark = false) {
+                    SqliteTableDetailScreen(
+                        overlay = sampleOverlay(temporary.newFile("sort.sqlite"), schemaObject),
+                        wide = false,
+                        onBack = {},
+                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_header_1"), 5_000)
+        val scoreHeader = compose.onNodeWithTag("artifact_sqlite_header_1")
+
+        // Ascending: Bob (-5), Ada (2), Cara (10), Dan (NULL last).
+        scoreHeader.performClick()
+        compose.waitUntil(5_000) {
+            val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
+            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
+            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
+            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
+            bobTop < adaTop && adaTop < caraTop && caraTop < danTop
+        }
+        scoreHeader.assert(
+            hasStateDescription(
+                compose.activity.getString(R.string.artifact_table_sorted_ascending),
+            ),
+        )
+
+        // Descending: Cara (10), Ada (2), Bob (-5), Dan (NULL still last).
+        scoreHeader.performClick()
+        compose.waitUntil(5_000) {
+            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
+            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
+            val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
+            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
+            caraTop < adaTop && adaTop < bobTop && bobTop < danTop
+        }
+
+        // Compose with Find ("a" matches Cara, Dan, Ada — ordered Cara, Ada, Dan descending).
+        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+        compose.onNodeWithTag("artifact_find_input").performTextInput("a")
+        compose.waitUntilExactlyOneExists(hasText("3 / 4"), 5_000)
+        compose.onNodeWithText("Bob").assertDoesNotExist()
+        assertTrue(
+            compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top <
+                compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top,
+        )
+        assertTrue(
+            compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top <
+                compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top,
+        )
+    }
+
+    @Test
+    fun tableDetailBackPrecedenceClosesFindBeforeWideFullscreenAndExit() {
+        val schemaObject =
+            SqliteSchemaObject(
+                name = "wide_find",
+                kind = SqliteObjectKind.Table,
+                columns = listOf(SqliteColumn("name", "TEXT", false)),
+            )
+        val page =
+            SqliteTablePage(
+                columns = schemaObject.columns,
+                rows =
+                    listOf(
+                        listOf(SqliteCellValue.Text("Alpha")),
+                        listOf(SqliteCellValue.Text("Beta")),
+                    ),
+                truncatedRows = false,
+                truncatedColumns = false,
+            )
+        var exitCount = 0
+
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme(dark = false) {
+                    SqliteTableDetailScreen(
+                        overlay =
+                            sampleOverlay(
+                                temporary.newFile("wide_back.sqlite"),
+                                schemaObject,
+                                initiallyExpanded = true,
+                            ),
+                        wide = true,
+                        onBack = { exitCount += 1 },
+                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
+        compose
+            .onNodeWithContentDescription(
+                compose.activity.getString(MediaR.string.artifact_preview_collapse),
+            )
+            .assertIsDisplayed()
+
+        compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
+
+        // First Back closes Find, leaving wide fullscreen expanded.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_table_toolbar"), 5_000)
+        compose
+            .onNodeWithContentDescription(
+                compose.activity.getString(MediaR.string.artifact_preview_collapse),
+            )
+            .assertIsDisplayed()
+        assertEquals(0, exitCount)
+
+        // Second Back exits wide fullscreen without popping the overlay.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(5_000) {
+            runCatching {
+                    compose
+                        .onNodeWithContentDescription(
+                            compose.activity.getString(MediaR.string.artifact_preview_expand),
+                        )
+                        .assertIsDisplayed()
+                    true
+                }
+                .getOrDefault(false)
+        }
+        assertEquals(0, exitCount)
     }
 
     @Test

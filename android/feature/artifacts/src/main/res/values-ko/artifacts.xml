@@ -146,4 +146,10 @@
     <string name="artifact_sqlite_truncated_columns_exportable">처음 %1$s열만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns">처음 %1$s행 및 %2$s열만 표시 중입니다.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns_exportable">처음 %1$s행 및 %2$s열만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
+    <string name="artifact_table_sort_ascending">오름차순 정렬</string>
+    <string name="artifact_table_sort_descending">내림차순 정렬</string>
+    <string name="artifact_table_sort_clear">정렬 해제</string>
+    <string name="artifact_table_sorted_ascending">오름차순 정렬됨</string>
+    <string name="artifact_table_sorted_descending">내림차순 정렬됨</string>
+    <string name="artifact_table_not_sorted">정렬 안 됨</string>
 </resources>

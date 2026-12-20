@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,12 +81,15 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.text.NumberFormat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun sqliteDatabaseSummaryText(index: SqliteDatabaseIndex): String {
@@ -455,9 +459,18 @@ private fun SqliteTableDetailContent(
             },
         )
 
+    val find = rememberPreviewFindController(pageKey = overlay.overlayId)
+    val totalDataRows = readyPage?.rows?.size ?: 0
+    BindPreviewFindMode(
+        find = find,
+        enabled = totalDataRows > 0,
+        mode = PreviewFindMode.FilterRows,
+    )
+
     var showSchema by remember(overlay.overlayId) { mutableStateOf(false) }
     var restoreSchemaFocus by remember(overlay.overlayId) { mutableStateOf(false) }
     val backFocus = remember { FocusRequester() }
+    val findFocus = remember { FocusRequester() }
     val schemaFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
     var expansionFocused by remember { mutableStateOf(false) }
@@ -476,6 +489,14 @@ private fun SqliteTableDetailContent(
             schemaFocus.requestFocus()
         }
     }
+    val restoreFindFocus = find.pendingRestoreTriggerFocus && !find.isOpen
+    LaunchedWhenInteractive(restoreFindFocus, find.canFind) {
+        if (restoreFindFocus) {
+            val restored =
+                if (find.canFind) findFocus.requestFocus() else backFocus.requestFocus()
+            if (restored) find.consumeRestoreTriggerFocus()
+        }
+    }
 
     val subtitle = sqliteTableDetailSubtitle(overlay.schemaObject, readyPage)
     Surface(
@@ -483,59 +504,79 @@ private fun SqliteTableDetailContent(
         color = colors.surface,
     ) {
         Column {
-            WorkspaceDetailTopBar(
-                title = overlay.schemaObject.name,
-                modifier = Modifier.testTag("artifact_sqlite_table_toolbar"),
-                subtitle =
-                    subtitle
-                        .takeIf { it.isNotEmpty() }
-                        ?.let { text ->
-                            {
-                                Text(
-                                    text,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+            PreviewFindToolbarHost(
+                find = find,
+                wide = wide,
+                expanded = expanded,
+                wideDetailInset = false,
+                resetKey = overlay.overlayId,
+            ) { onFind ->
+                WorkspaceDetailTopBar(
+                    title = overlay.schemaObject.name,
+                    modifier = Modifier.testTag("artifact_sqlite_table_toolbar"),
+                    subtitle =
+                        subtitle
+                            .takeIf { it.isNotEmpty() }
+                            ?.let { text ->
+                                {
+                                    Text(
+                                        text,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            },
+                    onBack = onBack,
+                    backLabel = stringResource(R.string.artifact_sqlite_back),
+                    backModifier =
+                        Modifier.focusRequester(backFocus).onFocusChanged {
+                            if (it.isFocused) expansionFocused = false
                         },
-                onBack = onBack,
-                backLabel = stringResource(R.string.artifact_sqlite_back),
-                backModifier =
-                    Modifier.focusRequester(backFocus).onFocusChanged {
-                        if (it.isFocused) expansionFocused = false
-                    },
-                containerColor = colors.surface,
-                actions = {
-                    if (wide) {
+                    containerColor = colors.surface,
+                    actions = {
+                        if (wide) {
+                            CodeIconButton(
+                                if (expanded) UiR.drawable.okou_ic_fullscreen_exit
+                                else UiR.drawable.okou_ic_fullscreen,
+                                if (expanded) MediaR.string.artifact_preview_collapse
+                                else MediaR.string.artifact_preview_expand,
+                                onExpand,
+                                Modifier.onFocusChanged {
+                                    if (it.isFocused) expansionFocused = true
+                                },
+                            )
+                        }
+                        if (onFind != null) {
+                            CodeIconButton(
+                                UiR.drawable.okou_ic_search,
+                                MediaR.string.artifact_find,
+                                onFind,
+                                Modifier.focusRequester(findFocus)
+                                    .onFocusChanged { if (it.isFocused) expansionFocused = false }
+                                    .testTag("artifact_sqlite_find_button"),
+                            )
+                        }
                         CodeIconButton(
-                            if (expanded) UiR.drawable.okou_ic_fullscreen_exit
-                            else UiR.drawable.okou_ic_fullscreen,
-                            if (expanded) MediaR.string.artifact_preview_collapse
-                            else MediaR.string.artifact_preview_expand,
-                            onExpand,
-                            Modifier.onFocusChanged { if (it.isFocused) expansionFocused = true },
+                            R.drawable.ic_info,
+                            R.string.artifact_sqlite_schema_action,
+                            { showSchema = true },
+                            Modifier.focusRequester(schemaFocus)
+                                .onFocusChanged { if (it.isFocused) expansionFocused = false }
+                                .testTag("artifact_sqlite_schema_button"),
                         )
-                    }
-                    CodeIconButton(
-                        R.drawable.ic_info,
-                        R.string.artifact_sqlite_schema_action,
-                        { showSchema = true },
-                        Modifier.focusRequester(schemaFocus)
-                            .onFocusChanged { if (it.isFocused) expansionFocused = false }
-                            .testTag("artifact_sqlite_schema_button"),
-                    )
-                    CodeIconButton(
-                        UiR.drawable.okou_ic_content_copy,
-                        UiR.string.conversation_table_copy,
-                        copy,
-                        Modifier.onFocusChanged { if (it.isFocused) expansionFocused = false }
-                            .testTag("artifact_sqlite_copy_button"),
-                        enabled = readyPage != null && readyPage.rows.isNotEmpty(),
-                    )
-                },
-            )
+                        CodeIconButton(
+                            UiR.drawable.okou_ic_content_copy,
+                            UiR.string.conversation_table_copy,
+                            copy,
+                            Modifier.onFocusChanged { if (it.isFocused) expansionFocused = false }
+                                .testTag("artifact_sqlite_copy_button"),
+                            enabled = readyPage != null && readyPage.rows.isNotEmpty(),
+                        )
+                    },
+                )
+            }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when (val state = loadState) {
                     SqliteTableLoadState.Loading -> SqliteTableLoadingSkeleton()
@@ -553,6 +594,7 @@ private fun SqliteTableDetailContent(
                                 page = state.page,
                                 textRows = checkNotNull(textRows),
                                 canExport = canExport,
+                                find = find,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -578,22 +620,94 @@ private fun SqliteTableDetailContent(
     }
 }
 
+private data class SqliteTableDisplayState(
+    val query: String,
+    val sort: TableSortState?,
+    val rows: List<SqliteDisplayedRow>,
+)
+
 @Composable
 private fun SqliteFullScreenTableBody(
     page: SqliteTablePage,
     textRows: List<List<String>>,
     canExport: Boolean,
+    find: PreviewFindController,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    val nullLabel = stringResource(R.string.artifact_sqlite_null_cell)
+    val interactive = LocalDestinationInteractive.current
     val horizontalScroll = rememberScrollState()
     val verticalScroll = rememberLazyListState()
     val bodyStyle = MaterialTheme.typography.bodyMedium
     val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
     val nullStyle = bodyStyle.copy(fontStyle = FontStyle.Italic)
     val numberStyle = bodyStyle.copy(fontFeatureSettings = "tnum")
+
+    val totalDataRows = page.rows.size
+    val hasSortableRows = totalDataRows > 1
+    val formattedDataRows = remember(textRows) { textRows.drop(1) }
+    val allDisplayedRows =
+        remember(page, formattedDataRows) {
+            filterAndSortSqliteRows(page.rows, formattedDataRows, "", null)
+        }
+    val activeFind = find.takeIf { it.isOpen }
+    val filterQuery = activeFind?.debouncedQuery.orEmpty()
+    var sortState by remember(page) { mutableStateOf<TableSortState?>(null) }
+    var displayState by
+        remember(page, allDisplayedRows) {
+            mutableStateOf(SqliteTableDisplayState("", null, allDisplayedRows))
+        }
+    LaunchedEffect(
+        page,
+        formattedDataRows,
+        allDisplayedRows,
+        activeFind,
+        filterQuery,
+        sortState,
+        totalDataRows,
+    ) {
+        val hasQuery = activeFind != null && filterQuery.isNotBlank()
+        if (!hasQuery && sortState == null) {
+            displayState = SqliteTableDisplayState("", null, allDisplayedRows)
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
+        }
+        val effectiveQuery = if (hasQuery) filterQuery else ""
+        val processed =
+            withContext(Dispatchers.Default) {
+                filterAndSortSqliteRows(page.rows, formattedDataRows, effectiveQuery, sortState)
+            }
+        displayState = SqliteTableDisplayState(effectiveQuery, sortState, processed)
+        if (hasQuery) {
+            activeFind.updateStatus(
+                PreviewFindStatus.Filtered(matched = processed.size, total = totalDataRows),
+            )
+        } else {
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+        }
+    }
+    var lastTransformKey by
+        remember(page) { mutableStateOf<Pair<String, TableSortState?>>("" to null) }
+    val currentTransformKey = displayState.query to displayState.sort
+    LaunchedEffect(currentTransformKey) {
+        if (lastTransformKey != currentTransformKey) {
+            lastTransformKey = currentTransformKey
+            if (
+                verticalScroll.firstVisibleItemIndex > 0 ||
+                    verticalScroll.firstVisibleItemScrollOffset > 0
+            ) {
+                verticalScroll.scrollToItem(0)
+            }
+        }
+    }
+
+    val displayedRows = displayState.rows
+    val activeHighlightQuery =
+        if (activeFind != null && displayState.query == filterQuery) filterQuery else ""
+    val emptyFilter =
+        filterQuery.isNotBlank() &&
+            displayState.query == filterQuery &&
+            displayedRows.isEmpty()
 
     Column(modifier) {
         if (page.truncatedRows || page.truncatedColumns) {
@@ -609,94 +723,147 @@ private fun SqliteFullScreenTableBody(
             HorizontalDivider(color = colors.outlineVariant)
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val widths = structuredTableColumnWidths(rows = textRows, available = maxWidth)
+            val widths =
+                structuredTableColumnWidths(
+                    rows = textRows,
+                    available = maxWidth,
+                    headerExtraWidth =
+                        if (hasSortableRows) TableHeaderSortIndicatorWidth else 0.dp,
+                )
             val contentWidth = widths.fold(0.dp, Dp::plus)
             val tableWidth = maxOf(contentWidth, maxWidth)
-            SelectionContainer(Modifier.fillMaxSize()) {
-                Column(
-                    Modifier.fillMaxSize()
-                        .horizontalScroll(horizontalScroll)
-                        .testTag("artifact_sqlite_table_grid"),
-                ) {
-                    Row(
-                        Modifier.width(tableWidth)
-                            .background(colors.surfaceContainerHigh)
-                            .testTag("artifact_sqlite_table_header"),
+            val gridModifier = if (emptyFilter) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
+            Column(Modifier.fillMaxSize()) {
+                SelectionContainer(gridModifier) {
+                    Column(
+                        gridModifier
+                            .horizontalScroll(horizontalScroll)
+                            .testTag("artifact_sqlite_table_grid"),
                     ) {
-                        for ((columnIndex, column) in page.columns.withIndex()) {
-                            Text(
-                                text = column.name,
-                                modifier =
-                                    Modifier.width(widths[columnIndex])
-                                        .padding(StructuredTableCellPadding),
-                                style = headerStyle,
-                                color = colors.onSurface,
-                            )
-                        }
-                    }
-                    HorizontalDivider(Modifier.width(tableWidth), color = colors.outlineVariant)
-                    LazyColumn(
-                        modifier = Modifier.width(tableWidth).weight(1f),
-                        state = verticalScroll,
-                    ) {
-                        itemsIndexed(page.rows) { rowIndex, row ->
-                            if (rowIndex != 0) {
-                                HorizontalDivider(
-                                    Modifier.width(tableWidth),
-                                    color = colors.outlineVariant,
-                                )
-                            }
+                        DisableSelection {
                             Row(
                                 Modifier.width(tableWidth)
-                                    .background(
-                                        if (rowIndex % 2 == 1) colors.surfaceContainerLow
-                                        else colors.background,
-                                    ),
+                                    .background(colors.surfaceContainerHigh)
+                                    .testTag("artifact_sqlite_table_header"),
                             ) {
-                                for ((columnIndex, cell) in row.withIndex()) {
-                                    val cellModifier =
-                                        Modifier.width(widths[columnIndex])
-                                            .padding(StructuredTableCellPadding)
-                                    when (cell) {
-                                        SqliteCellValue.Null ->
-                                            Text(
-                                                text = nullLabel,
-                                                modifier = cellModifier,
-                                                style = nullStyle,
-                                                color = colors.onSurfaceVariant,
-                                            )
-                                        is SqliteCellValue.Blob ->
-                                            Text(
-                                                text =
-                                                    stringResource(
-                                                        R.string.artifact_sqlite_blob_cell,
-                                                        Formatter.formatShortFileSize(
-                                                            context,
-                                                            cell.byteLength,
-                                                        ),
-                                                    ),
-                                                modifier = cellModifier,
-                                                style = bodyStyle,
-                                                color = colors.onSurfaceVariant,
-                                            )
-                                        is SqliteCellValue.Number ->
-                                            Text(
-                                                text = cell.value,
-                                                modifier = cellModifier,
-                                                style = numberStyle,
-                                                color = colors.onSurface,
-                                            )
-                                        is SqliteCellValue.Text ->
-                                            Text(
-                                                text = cell.value,
-                                                modifier = cellModifier,
-                                                style = bodyStyle,
-                                                color = colors.onSurface,
-                                            )
+                                for ((columnIndex, column) in page.columns.withIndex()) {
+                                    TableColumnHeaderCell(
+                                        title = column.name,
+                                        width = widths[columnIndex],
+                                        sortDirection = sortState.directionFor(columnIndex),
+                                        hasSortableRows = hasSortableRows,
+                                        interactive = interactive,
+                                        style = headerStyle,
+                                        onToggleSort = {
+                                            sortState = sortState.toggleColumn(columnIndex)
+                                        },
+                                        testTag = "artifact_sqlite_header_$columnIndex",
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(
+                            Modifier.width(tableWidth),
+                            color = colors.outlineVariant,
+                        )
+                        if (!emptyFilter) {
+                            LazyColumn(
+                                modifier = Modifier.width(tableWidth).weight(1f),
+                                state = verticalScroll,
+                            ) {
+                                itemsIndexed(
+                                    items = displayedRows,
+                                    key = { _, row -> row.originalIndex },
+                                ) { rowIndex, row ->
+                                    if (rowIndex != 0) {
+                                        HorizontalDivider(
+                                            Modifier.width(tableWidth),
+                                            color = colors.outlineVariant,
+                                        )
+                                    }
+                                    Row(
+                                        Modifier.width(tableWidth)
+                                            .background(
+                                                if (rowIndex % 2 == 1) colors.surfaceContainerLow
+                                                else colors.background,
+                                            ),
+                                    ) {
+                                        for ((columnIndex, cell) in row.cells.withIndex()) {
+                                            val cellModifier =
+                                                Modifier.width(widths[columnIndex])
+                                                    .padding(StructuredTableCellPadding)
+                                            val cellText =
+                                                row.formattedCells.getOrElse(columnIndex) { "" }
+                                            val cellColor =
+                                                when (cell) {
+                                                    SqliteCellValue.Null,
+                                                    is SqliteCellValue.Blob ->
+                                                        colors.onSurfaceVariant
+                                                    is SqliteCellValue.Number,
+                                                    is SqliteCellValue.Text -> colors.onSurface
+                                                }
+                                            val cellStyle =
+                                                when (cell) {
+                                                    SqliteCellValue.Null -> nullStyle
+                                                    is SqliteCellValue.Number -> numberStyle
+                                                    is SqliteCellValue.Blob,
+                                                    is SqliteCellValue.Text -> bodyStyle
+                                                }
+                                            if (activeHighlightQuery.isBlank()) {
+                                                Text(
+                                                    text = cellText,
+                                                    modifier = cellModifier,
+                                                    style = cellStyle,
+                                                    color = cellColor,
+                                                )
+                                            } else {
+                                                val highlightedCell =
+                                                    remember(
+                                                        cellText,
+                                                        activeHighlightQuery,
+                                                        colors.secondaryContainer,
+                                                        colors.onSecondaryContainer,
+                                                    ) {
+                                                        highlightInlineMatches(
+                                                            cellText,
+                                                            activeHighlightQuery,
+                                                            colors.secondaryContainer,
+                                                            colors.onSecondaryContainer,
+                                                        )
+                                                    }
+                                                Text(
+                                                    text = highlightedCell,
+                                                    modifier = cellModifier,
+                                                    style = cellStyle,
+                                                    color = cellColor,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
+                    }
+                }
+                if (emptyFilter) {
+                    DisableSelection {
+                        Text(
+                            text = stringResource(R.string.artifact_find_no_matching_rows),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 20.dp)
+                                    .then(
+                                        if (interactive) {
+                                            Modifier.semantics {
+                                                liveRegion = LiveRegionMode.Polite
+                                            }
+                                        } else Modifier,
+                                    )
+                                    .testTag("artifact_sqlite_empty_filter"),
+                            style = bodyStyle,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
             }

@@ -93,21 +93,26 @@ list shifted).
 ## Find and filter in previews
 
 Provide a unified in-preview Find and filter bar across remote artifact
-previews, local draft and Mail attachment previews, and nested archive entry
-previews whenever the active page has ready searchable or filterable content:
-PDFs (when text search is supported by the device), archives, CSV/TSV tables
-with data rows, formatted JSON, syntax-highlighted code and configuration files,
-and non-empty plain text and logs. Hide `Find` on images, audio, video, hosted
-presentations, websites, Markdown documents, loading states, errors, encrypted
-or unsupported files, and PDFs on devices without platform PDF search support.
+previews, local draft and Mail attachment previews, nested archive entry
+previews, and SQLite table and view detail overlays whenever the active page
+has ready searchable or filterable content: PDFs (when text search is supported
+by the device), archives, CSV/TSV tables and SQLite tables/views with loaded
+data rows, formatted JSON, syntax-highlighted code and configuration files, and
+non-empty plain text and logs. Hide `Find` on images, audio, video, hosted
+presentations, websites, Markdown documents, SQLite database overviews, loading
+states, empty tables, errors, encrypted or unsupported files, and PDFs on
+devices without platform PDF search support.
 
 - **Entry & toolbar replacement:** Place `Find` (`search` icon) first in the
-  viewer overflow menu (`more_vert`). Choosing `Find` replaces the `64dp`
-  viewer toolbar in place (`150ms` in-place fade, instant at reduced motion)
-  with a docked search top bar (`Surface` container, `1dp` `OutlineVariant`
-  bottom divider, `768dp` maximum content width on wide windows):
+  viewer overflow menu (`more_vert`) on standard previews, and directly in the
+  SQLite table/view detail top bar when rows are loaded. Choosing `Find`
+  replaces the `64dp` toolbar in place (`150ms` in-place fade, instant at
+  reduced motion) with a docked search top bar (`Surface` container, `1dp`
+  `OutlineVariant` bottom divider, `768dp` maximum content width on wide
+  windows):
   - Leading `arrow_back` `IconButton` (`Close find`) dismisses Find, clears
-    highlights/filters, and restores focus to `more_vert` when keyboard-invoked.
+    highlights/filters, and restores focus to the `Find` trigger (`more_vert`
+    or the SQLite `Find` button) when keyboard-invoked.
   - Shared Material 3 pill search input (`SurfaceContainerHigh`, `Primary`
     cursor, trailing `20dp` `close` `Clear search` button when non-empty,
     placeholder `Find in preview`, `Filter files`, or `Filter rows`), updating
@@ -140,11 +145,14 @@ or unsupported files, and PDFs on devices without platform PDF search support.
     match against filename or relative path, hide empty directory groups,
     emphasize matched characters, show `No matching files` when none match, and
     open the exact underlying archive entry regardless of filtering.
-  - *CSV & TSV:* Keep the header row intact and keep column widths computed from
-    all previewed rows so columns stay steady while typing; filter data rows by
-    case-insensitive substring match across cells, emphasize matched text, show
-    `No matching rows` beneath the header when none match, keep any truncation
-    notice visible, and keep `Copy table` copying the full previewed table.
+  - *CSV, TSV, & SQLite tables:* Keep the header row intact and keep column
+    widths computed from all previewed rows (including reserved sort-indicator
+    space) so columns stay steady while typing or sorting; filter loaded data
+    rows by case-insensitive substring match across displayed cell text,
+    compose filtering with any active column sort, emphasize matched text, show
+    `No matching rows` beneath the header (centered in the viewport on wide
+    SQLite tables) when none match, keep any truncation notice visible, and
+    keep `Copy table` copying the full previewed table.
   - *Code, formatted JSON, & plain text:* Match case-insensitively off the main
     thread, highlight up to `1,000` matches (`SecondaryContainer` /
     `OnSecondaryContainer` for matches, `Primary` / `OnPrimary` for the active
@@ -224,9 +232,20 @@ only when original export is authorized (omitting export guidance when
 `Open with` actions remain unaffected on truncated previews.
 
 - **CSV & TSV:** Render bounded valid tables natively (`12dp` rounded card,
-  fixed `CSV`/`TSV` + `Copy table` header, content-aware `64–240dp` columns,
-  `SurfaceContainerHigh` SemiBold header, alternating `SurfaceContainerLow`
-  rows, text selection, boundary gesture handoff). When byte-truncated, discard
+  fixed `CSV`/`TSV` + `Copy table` header, content-aware `64–240dp` columns
+  reserving `20dp` for the sort indicator when sortable, `SurfaceContainerHigh`
+  SemiBold header, alternating `SurfaceContainerLow` rows, tabular numerals
+  (`tnum`) on numeric cells, body text selection, boundary gesture handoff).
+  When a table has more than one data row, tapping a column header (excluded
+  from body text selection, `>= 48dp` row height, keyboard focus outline,
+  localized TalkBack sort state and action labels) cycles in-memory sorting on
+  the loaded rows: `Unsorted → Ascending → Descending → Unsorted` (tapping a
+  different column starts at `Ascending`), displaying a `16dp` `Primary`
+  `arrow_upward`/`arrow_downward` indicator beside the active header text.
+  Numeric values sort numerically with exact 64-bit integer precision, text
+  sorts case-insensitively, blank cells always sort last in both directions,
+  ties preserve original row order, and sorting composes cleanly with active
+  row filtering. When byte-truncated, discard
   any incomplete trailing record at EOF (preventing partially cut cells in the
   final column) and require at least two complete rows; stop cleanly once
   complete rows reach the `500`-row or `4,000`-cell budget and show a
@@ -319,19 +338,32 @@ queries during schema discovery.
 - **Table and view detail:** Tapping a table or view opens a full-bleed (`0dp`
   stage padding) 2D scrolling data-table overlay using the detail top bar (table
   or view name, column/row subtitle, wide-pane `fullscreen`/`fullscreen_exit`,
-  `info` `Table schema` action, and `content_copy` `Copy table` TSV action with
-  bottom Snackbar confirmation). Tapping `Table schema` opens the shared
-  adaptive panel titled `Schema` listing columns (`TYPE · Primary key` when
-  present) and restores focus to the `Table schema` button on dismiss. Cap
-  rendered pages at `64` columns, up to `500` rows within a `4,000`-cell budget,
-  and `1,024`-character cell text previews, displaying a concise inline
-  `bodyMedium` `OnSurfaceVariant` truncation notice above the grid when bounded
-  (omitting save/open guidance when export is not permitted). Pin the
-  `SurfaceContainerHigh` SemiBold column header row above vertically scrolling
-  alternating `Background`/`SurfaceContainerLow` rows with `1dp`
-  `OutlineVariant` dividers, synchronized horizontal scrolling, selectable text,
-  italic `OnSurfaceVariant` `NULL`, `[BLOB, <size>]`, and tabular numerals.
-  Restore focus and scroll position to the tapped overview row on Back.
+  `search` `Find` when rows are loaded, `info` `Table schema` action, and
+  `content_copy` `Copy table` TSV action with bottom Snackbar confirmation).
+  Choosing `Find` replaces the top bar in place with the shared `Filter rows`
+  bar (matching displayed cell text case-insensitively, highlighting matches
+  inline while preserving `NULL`/`BLOB`/numeric styles, centering `No matching
+  rows` in the viewport beneath the pinned header when empty, keeping `Copy
+  table` copying the full previewed table, and following Back precedence:
+  Schema sheet → close Find → exit wide fullscreen → pop table overlay).
+  Tapping `Table schema` opens the shared adaptive panel titled `Schema`
+  listing columns (`TYPE · Primary key` when present) and restores focus to the
+  `Table schema` button on dismiss. Cap rendered pages at `64` columns, up to
+  `500` rows within a `4,000`-cell budget, and `1,024`-character cell text
+  previews, displaying a concise inline `bodyMedium` `OnSurfaceVariant`
+  truncation notice above the grid when bounded (omitting save/open guidance
+  when export is not permitted). Pin the `SurfaceContainerHigh` SemiBold column
+  header row (excluded from body text selection, `>= 48dp` interactive height
+  when `> 1` row) above vertically scrolling alternating
+  `Background`/`SurfaceContainerLow` rows with `1dp` `OutlineVariant` dividers,
+  synchronized horizontal scrolling, selectable body text, italic
+  `OnSurfaceVariant` `NULL`, `[BLOB, <size>]`, and tabular numerals. Tapping a
+  pinned column header cycles in-memory sorting on the loaded rows
+  (`Unsorted → Ascending → Descending → Unsorted`, `16dp` `Primary`
+  `arrow_upward`/`arrow_downward` indicator, ordering `Number < Text < Blob`
+  with `NULL` always last and stable tie order), composes with active row
+  filtering, and returns vertical scroll to the top when sort or filter
+  changes. Restore focus and scroll position to the tapped overview row on Back.
 
 ## Media viewers
 
@@ -463,10 +495,14 @@ presentation).
   two-row vs. `320dp`/`200%` control-bar reflow, PDF password/link confirmation,
   presentation isolation, and pulsing vs. reduced-motion media skeletons.
 - Verify in-preview Find across PDF (when search-capable), archives, CSV/TSV,
-  formatted JSON, code, and plain text (and hidden on images, media, sites,
-  presentations, Markdown, loading/error/encrypted states, and unsupported
-  PDFs): overflow first-item entry, toolbar replacement and `320dp`/`200%`
-  two-row reflow, LIFO Back precedence (Find → wide fullscreen → exit),
-  page-switch reset, archive filter preservation across entry drill-down, CSV
-  stable column widths and full-table copy, `1,000`-match highlight cap, and
-  white-paper PDF highlight persistence across light/dark theme switches.
+  SQLite tables/views, formatted JSON, code, and plain text (and hidden on
+  images, media, sites, presentations, Markdown, SQLite overviews, empty
+  tables, loading/error/encrypted states, and unsupported PDFs): overflow
+  first-item entry (and SQLite top-bar entry), toolbar replacement and
+  `320dp`/`200%` two-row reflow, LIFO Back precedence (Schema sheet → Find →
+  wide fullscreen → exit), page-switch reset, archive filter preservation
+  across entry drill-down, CSV/TSV and SQLite column sorting (`Asc → Desc →
+  Unsorted`, numeric precision, blank/`NULL` always last, filter+sort
+  composition, `tnum` on CSV/TSV numeric cells, steady column widths, and
+  full-table copy), `1,000`-match highlight cap, and white-paper PDF highlight
+  persistence across light/dark theme switches.
