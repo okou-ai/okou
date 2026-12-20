@@ -183,10 +183,9 @@ private class ChatHtmlPreviewImageResolver(
             } ?: return null
         if (!awaitReady()) return null
         val image =
-            images
-                .observe(InlineImageRequest(threadId, managed, 800))
-                .filterNotNull()
-                .first { it.status != InlineImageStatus.Loading }
+            images.observe(InlineImageRequest(threadId, managed, 800)).filterNotNull().first {
+                it.status != InlineImageStatus.Loading
+            }
         return image.bitmap
     }
 }
@@ -553,8 +552,7 @@ private fun HistoryMarkdownBlocks(
     val showCards = artifacts != null && !compactReply
     val showInlineImages = artifacts?.images != null
     val mermaidPreview = artifacts?.toMermaidPreviewActions()
-    val htmlImages =
-        artifacts?.images?.let { ChatHtmlPreviewImageResolver(it, artifacts.threadId) }
+    val htmlImages = artifacts?.images?.let { ChatHtmlPreviewImageResolver(it, artifacts.threadId) }
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     Column(modifier) {
