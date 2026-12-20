@@ -74,6 +74,7 @@ class CaptureScenario {
     private val nav = CaptureNavigation(instrumentation)
     private val device = UiDevice.getInstance(instrumentation)
     private val shortcuts = CompletableDeferred<Unit>()
+    private val returned = CompletableDeferred<Unit>()
     private val terminalClosed = CompletableDeferred<Unit>()
     private val desktopKeys = CompletableDeferred<Unit>()
     private val moved = CompletableDeferred<Unit>()
@@ -276,13 +277,23 @@ class CaptureScenario {
                                     scenario.onActivity { narrow.value = false }
                                     instrumentation.waitForIdleSync()
                                     nav.await(By.text("Remote terminal")).click()
+                                    nav.await(By.text("Ctrl"))
                                     nav.await(By.text("Esc")).click()
                                     nav.await(By.text("←")).click()
                                     withTimeout(10_000) { shortcuts.await() }
                                     nav.await(By.desc("Terminal sessions")).click()
                                     nav.await(By.text("build"))
                                     check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+                                    check(
+                                        device.wait(
+                                            androidx.test.uiautomator.Until.gone(By.text("build")),
+                                            10_000,
+                                        ),
+                                    )
                                     nav.await(By.text("Ctrl"))
+                                    nav.await(By.text("Esc")).click()
+                                    withTimeout(10_000) { returned.await() }
+                                    check(!terminalClosed.isCompleted)
                                     scenario.moveToState(Lifecycle.State.CREATED)
                                     withTimeout(10_000) { terminalClosed.await() }
                                     scenario.moveToState(Lifecycle.State.RESUMED)
@@ -319,81 +330,97 @@ class CaptureScenario {
 
     private suspend fun serve(endpoint: Endpoint, peer: String, mode: String) {
         endpoint.acceptNext()!!.accept().connect().use { connection ->
-            val control = Peer(connection.acceptBi())
-            check(control.receive().getString("ticket") == "fixture")
-            control.send(
-                """{"type":"welcome","version":3,"services":["svc:control"],"kind":"standalone","nodeId":"$host","endpointId":"$peer","sessionId":"$host","streamGrants":true,"screenFeatures":["pixelScroll"]}""",
-            )
-            val operation = Peer(connection.acceptBi())
-            val request = operation.receive()
-            check(
-                request.getString("operation") == mode &&
-                    request.getJSONObject("authorization").getString("ticket") == "operation",
-            )
-            operation.send("""{"type":"opened"}""")
-            if (mode == "terminal") {
-                operation.list()
-                check(operation.receive().getString("type") == "attach")
-                operation.send("""{"type":"snapshot","id":"$shell","cols":80,"rows":24}""")
-                val output =
-                    Base64.getEncoder().encodeToString("build $ \u001b[?1h".encodeToByteArray())
-                operation.send("""{"type":"output","data":"$output"}""")
-                operation.send("""{"type":"control","control":true}""")
-                val expected = ArrayDeque(listOf("\u001b", "\u001bOD"))
-                while (expected.isNotEmpty()) {
-                    val action = operation.receive()
-                    when (action.getString("type")) {
-                        "list" -> operation.replyList()
-                        "input" ->
-                            check(action.getString("data") == expected.removeFirst()) {
-                                "Shortcut mismatch $action"
-                            }
-                    }
-                }
-                shortcuts.complete(Unit)
-            } else {
-                operation.write("OKS2".encodeToByteArray())
-                check(operation.read(1)[0].toInt() and 1 != 0)
-                operation.write(byteArrayOf(1, 64, 0, -76, 1, 0))
-                check(operation.read(4).contentEquals(ByteArray(4)))
-                operation.write(ByteArray(5))
-                check(operation.read(1)[0].toInt() == 0)
-                // Synthetic 320x180 solid color Annex B IDR with SPS and PPS.
-                val key =
-                    Base64.getDecoder()
-                        .decode(
-                            "AAAAAWdCwAvaBQZ+fARAAAADAEAAAAMAo8UKqAAAAAFozg/IAAABZYiEOhGKAAIQMcADHAAEDOTk5OTk5OTk5OTk5OTk5OTk5OTrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrwAAABZQPIiEOhGKAAIQMcADHAAEDOTk5OTk5OTk5OTk5OTk5OTk5OTrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrw==",
-                        )
-                operation.write(
-                    ByteBuffer.allocate(key.size + 5).put(1).putInt(key.size).put(key).array(),
+            Peer(connection.acceptBi()).use { control ->
+                check(control.receive().getString("ticket") == "fixture")
+                control.send(
+                    """{"type":"welcome","version":3,"services":["svc:control"],"kind":"standalone","nodeId":"$host","endpointId":"$peer","sessionId":"$host","streamGrants":true,"screenFeatures":["pixelScroll"]}""",
                 )
-                check(operation.read(1)[0].toInt() == 0)
-                verifyTouchpad(operation)
-                for (keySym in listOf(0x01004e2d, 0xff0d)) {
-                    val packet = operation.read(12)
-                    val expected =
-                        ByteBuffer.allocate(12)
-                            .put(2)
-                            .put(1)
-                            .putInt(keySym)
-                            .put(2)
-                            .put(0)
-                            .putInt(keySym)
-                            .array()
-                    check(packet.contentEquals(expected)) {
-                        "Wrong desktop input " + packet.toHexString()
+                Peer(connection.acceptBi()).use { operation ->
+                    val request = operation.receive()
+                    check(
+                        request.getString("operation") == mode &&
+                            request.getJSONObject("authorization").getString("ticket") ==
+                                "operation",
+                    )
+                    operation.send("""{"type":"opened"}""")
+                    if (mode == "terminal") {
+                        operation.list()
+                        check(operation.receive().getString("type") == "attach")
+                        operation.send("""{"type":"snapshot","id":"$shell","cols":80,"rows":24}""")
+                        val output =
+                            Base64.getEncoder()
+                                .encodeToString("build $ \u001b[?1h".encodeToByteArray())
+                        operation.send("""{"type":"output","data":"$output"}""")
+                        operation.send("""{"type":"control","control":true}""")
+                        val expected = ArrayDeque(listOf("\u001b", "\u001bOD", "\u001b"))
+                        while (expected.isNotEmpty()) {
+                            val action = operation.receive()
+                            when (action.getString("type")) {
+                                "list" -> operation.replyList()
+                                "input" -> {
+                                    check(action.getString("data") == expected.removeFirst()) {
+                                        "Shortcut mismatch $action"
+                                    }
+                                    if (expected.size == 1) shortcuts.complete(Unit)
+                                }
+                            }
+                        }
+                        returned.complete(Unit)
+                    } else {
+                        operation.write("OKS2".encodeToByteArray())
+                        check(operation.read(1)[0].toInt() and 1 != 0)
+                        operation.write(byteArrayOf(1, 64, 0, -76, 1, 0))
+                        check(operation.read(4).contentEquals(ByteArray(4)))
+                        operation.write(ByteArray(5))
+                        check(operation.read(1)[0].toInt() == 0)
+                        // Synthetic 320x180 solid color Annex B IDR with SPS and PPS.
+                        val key =
+                            Base64.getDecoder()
+                                .decode(
+                                    "AAAAAWdCwAvaBQZ+fARAAAADAEAAAAMAo8UKqAAAAAFozg/IAAABZYiEOhGKAAIQMcADHAAEDOTk5OTk5OTk5OTk5OTk5OTk5OTrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrwAAABZQPIiEOhGKAAIQMcADHAAEDOTk5OTk5OTk5OTk5OTk5OTk5OTrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrw==",
+                                )
+                        operation.write(
+                            ByteBuffer.allocate(key.size + 5)
+                                .put(1)
+                                .putInt(key.size)
+                                .put(key)
+                                .array(),
+                        )
+                        check(operation.read(1)[0].toInt() == 0)
+                        verifyTouchpad(operation)
+                        for (keySym in listOf(0x01004e2d, 0xff0d)) {
+                            val packet = operation.read(12)
+                            val expected =
+                                ByteBuffer.allocate(12)
+                                    .put(2)
+                                    .put(1)
+                                    .putInt(keySym)
+                                    .put(2)
+                                    .put(0)
+                                    .putInt(keySym)
+                                    .array()
+                            check(packet.contentEquals(expected)) {
+                                "Wrong desktop input " + packet.toHexString()
+                            }
+                        }
+                        desktopKeys.complete(Unit)
                     }
+                    connection.closed()
                 }
-                desktopKeys.complete(Unit)
             }
-            connection.closed()
         }
     }
 }
 
-private class Peer(bi: BiStream) {
+private class Peer(private val bi: BiStream) : AutoCloseable {
     private val incoming = bi.recv()
     private val outgoing = bi.send()
+
+    override fun close() {
+        outgoing.close()
+        incoming.close()
+        bi.close()
+    }
 
     suspend fun read(size: Int) = incoming.readExact(size.toUInt())
 
