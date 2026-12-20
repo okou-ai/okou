@@ -66,10 +66,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
             updateSaved(content = content, version = saved.version + "-next")
         }
 
-        fun updateSaved(
-            content: String = saved.content,
-            version: String = saved.version,
-        ): PersonalInstructions =
+        fun updateSaved(content: String, version: String): PersonalInstructions =
             saved.copy(content = content, version = version).also {
                 saved = it
             }

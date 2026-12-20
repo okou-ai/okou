@@ -53,6 +53,7 @@ class ConnectorsSavedStateTest {
             assertEquals(ConnectorTarget.Custom(customId), directory.target)
             assertNull(directory.category)
             assertEquals(ConnectorDirectoryScope.Custom, directory.scope)
+            directory.category = "Developer"
             directory.reset()
         }
 

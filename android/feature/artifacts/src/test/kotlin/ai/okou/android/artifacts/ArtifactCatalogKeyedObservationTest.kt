@@ -356,8 +356,6 @@ class ArtifactCatalogKeyedObservationTest {
         )
     }
 
-    private fun singleCatalog(id: String) = singleArtifactCatalogJson(id)
-
     private fun ArtifactCatalogState.itemIds() = page?.items?.map { it.id }
 
     private fun ArtifactPreviewState?.textContent() = (this?.content as? ArtifactContent.Text)?.text
@@ -573,7 +571,8 @@ class ArtifactCatalogKeyedObservationTest {
             routes = { _, path ->
                 val bytesUrl = server.url("/artifact-bytes/$checklistId").toString()
                 when (path) {
-                    "/api/artifacts/catalog" -> artifactJsonResponse(singleCatalog(checklistId))
+                    "/api/artifacts/catalog" ->
+                        artifactJsonResponse(singleArtifactCatalogJson(checklistId))
                     "/api/artifacts/catalog/$checklistId" ->
                         fileDetailResponse(
                             checklistId,
@@ -642,7 +641,8 @@ class ArtifactCatalogKeyedObservationTest {
             defaultBytes = "content",
             routes = { _, path ->
                 when (path) {
-                    "/api/artifacts/catalog" -> artifactJsonResponse(singleCatalog("seq-3"))
+                    "/api/artifacts/catalog" ->
+                        artifactJsonResponse(singleArtifactCatalogJson("seq-3"))
                     "/api/artifacts/catalog/art-fail" -> MockResponse().setResponseCode(400)
                     else -> null
                 }
@@ -1138,7 +1138,7 @@ class ArtifactCatalogKeyedObservationTest {
             routes = { _, path ->
                 when {
                     path == "/api/artifacts/catalog" ->
-                        artifactJsonResponse(singleCatalog("art-hidden-file"))
+                        artifactJsonResponse(singleArtifactCatalogJson("art-hidden-file"))
                     path == "/api/artifacts/catalog/art-hidden-file" ->
                         fileDetailResponse("art-hidden-file", "Hidden File", chatA)
                     path == "/api/artifacts/catalog/$siteId" ->
