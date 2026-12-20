@@ -472,6 +472,9 @@ test("native deployment binds preconfigured exports without requiring an Axiom d
       assert.equal(fs.statSync(generatedPath).mode & 0o777, 0o600);
       const config = JSON.parse(fs.readFileSync(generatedPath, "utf8"));
       assert.equal(config.placement, undefined);
+      assert.ok(
+        config.compatibility_flags.includes("global_fetch_strictly_public"),
+      );
       for (const kind of ["logs", "traces"]) {
         assert.equal(config.observability[kind].head_sampling_rate, 1);
         assert.deepEqual(config.observability[kind].destinations, [
@@ -701,6 +704,9 @@ for (const existing of [false, true]) {
         );
         assert.equal(config.name, "okou-api-production");
         assert.deepEqual(config.placement, { region: "aws:us-west-2" });
+        assert.ok(
+          config.compatibility_flags.includes("global_fetch_strictly_public"),
+        );
         assert.equal(config.workers_dev, true);
         assert.deepEqual(config.routes, []);
         assert.deepEqual(config.triggers.crons, []);
