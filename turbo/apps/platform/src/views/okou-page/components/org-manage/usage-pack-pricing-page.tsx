@@ -2871,28 +2871,16 @@ function PackageConfigurationStep({
   const dataReady = useUsagePackDataReady();
   const numberFormat = useGet(numberFormat$);
   const usdWholeFormat = useGet(usdWholeFormat$);
-  const activeMembers = allMembers?.filter((member) => {
-    return !member.isPending;
-  });
+  const members = management
+    ? allMembers?.filter((member) => {
+        return !member.isPending;
+      })
+    : allMembers;
   const paidPendingMembers = management
     ? allMembers?.filter((member) => {
         return member.isPending && member.usagePackUsd !== undefined;
       })
     : undefined;
-  const members = management
-    ? management.supportsMemberAdditions
-      ? activeMembers
-      : allMembers
-        ? management.allocations.flatMap(
-            (allocation): readonly MemberDisplay[] => {
-              const member = allMembers.find((candidate) => {
-                return candidate.id === allocation.memberId;
-              });
-              return member ? [member] : [];
-            },
-          )
-        : undefined
-    : allMembers;
   const defaultUsage = defaultMemberUsagePack(management === null);
   const totals = memberUsageTotals(
     members ?? [],

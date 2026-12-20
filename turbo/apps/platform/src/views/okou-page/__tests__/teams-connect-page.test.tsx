@@ -162,6 +162,10 @@ test("teams-connect-page-012 returning to Works during refresh discards the late
         pendingInstallation: false,
         isConnected: true,
         isAdmin: true,
+        tenantId: account.tenantId,
+        tenantName: null,
+        installUrl: null,
+        connectUrl: null,
         linkedAccounts: [account],
       });
     },
@@ -221,7 +225,7 @@ test("teams-connect-page-017 a linked member can open Teams without a bot instal
   mockTeams(context, {
     isConnected: true,
     isInstalled: false,
-    teamId: null,
+    tenantId: account.tenantId,
     linkedAccounts: [account],
   });
   await setupPage({

@@ -317,6 +317,10 @@ test("onboarding-chat-channels-009 resuming a pending Teams installation unlocks
       isAdmin: true,
       linkedAccounts: [],
       pendingInstallation: false,
+      tenantId: null,
+      tenantName: null,
+      installUrl: null,
+      connectUrl: null,
     });
   });
   expect(next).toBeDisabled();

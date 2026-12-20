@@ -2,9 +2,7 @@ import type { TeamsConnectStatus } from "@okouai/api-contracts/contracts/teams-c
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 
 /** Resolve the API-provided connect URL against the current page origin. */
-export function teamsConnectUrl(
-  value: string | null | undefined,
-): string | null {
+export function teamsConnectUrl(value: string | null): string | null {
   if (!value) {
     return null;
   }
