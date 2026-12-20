@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.47.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.3...guest-contracts-v0.47.4) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
 ## [0.47.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.2...guest-contracts-v0.47.3) (2026-12-19)
 
 ## [0.47.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.1...guest-contracts-v0.47.2) (2026-12-19)

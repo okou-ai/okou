@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.4](https://github.com/okou-ai/okou/compare/runner-network-v0.15.3...runner-network-v0.15.4) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** remove obsolete telemetry webhook schemas and error handling ([#57874](https://github.com/okou-ai/okou/issues/57874)) ([a62e1de](https://github.com/okou-ai/okou/commit/a62e1def5ef5754f6c42a7f239b5974106057896))
+
 ## [0.15.3](https://github.com/okou-ai/okou/compare/runner-network-v0.15.2...runner-network-v0.15.3) (2026-12-19)
 
 

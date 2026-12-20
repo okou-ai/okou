@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.3...runner-executor-v0.37.4) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
 ## [0.37.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.2...runner-executor-v0.37.3) (2026-12-19)
 
 ## [0.37.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.1...runner-executor-v0.37.2) (2026-12-19)

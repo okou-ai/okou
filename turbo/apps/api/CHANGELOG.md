@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.87.0](https://github.com/okou-ai/okou/compare/api-v3.86.0...api-v3.87.0) (2026-12-20)
+
+
+### Features
+
+* resolve iroh relay nodes by organization scope ([#57881](https://github.com/okou-ai/okou/issues/57881)) ([61553f2](https://github.com/okou-ai/okou/commit/61553f2bf4ac73070de93c80b5ffd3eb85c64bd2))
+
+
+### Refactoring
+
+* **runner:** remove obsolete telemetry webhook schemas and error handling ([#57874](https://github.com/okou-ai/okou/issues/57874)) ([a62e1de](https://github.com/okou-ai/okou/commit/a62e1def5ef5754f6c42a7f239b5974106057896))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.80.1
+    * @okouai/core bumped to 8.1005.1
+    * @okouai/db bumped to 3.43.0
+    * @okouai/pi-agent-runtime bumped to 1.59.7
+
 ## [3.86.0](https://github.com/okou-ai/okou/compare/api-v3.85.1...api-v3.86.0) (2026-12-19)
 
 

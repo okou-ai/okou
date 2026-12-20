@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.7...runner-supervisor-v0.35.8) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
 ## [0.35.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.35.6...runner-supervisor-v0.35.7) (2026-12-19)
 
 

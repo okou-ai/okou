@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.6](https://github.com/okou-ai/okou/compare/runner-types-v0.26.5...runner-types-v0.26.6) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
 ## [0.26.5](https://github.com/okou-ai/okou/compare/runner-types-v0.26.4...runner-types-v0.26.5) (2026-12-19)
 
 
