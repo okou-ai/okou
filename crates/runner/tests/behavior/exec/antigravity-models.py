@@ -857,11 +857,11 @@ async def check_pruned_resume(server, endpoint):
                 "trajectory_meta": "trajectory_id cascade_id trajectory_type source",
                 "trajectory_metadata_blob": "id data",
             }, columns
-            for table in ("battle_mode_infos", "parent_references"):
-                assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
-            assert not db.execute(
-                "SELECT 1 FROM steps WHERE has_subtrajectory IS NOT 0"
-            ).fetchone()
+            assert db.execute(
+                "SELECT NOT EXISTS (SELECT 1 FROM battle_mode_infos) "
+                "AND NOT EXISTS (SELECT 1 FROM parent_references) "
+                "AND NOT EXISTS (SELECT 1 FROM steps WHERE has_subtrajectory IS NOT 0)"
+            ).fetchone() == (1,)
             db.executescript(
                 "PRAGMA journal_mode=DELETE;"
                 "DELETE FROM gen_metadata; DELETE FROM executor_metadata; VACUUM;"
