@@ -6,7 +6,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.banking.R as BankingR
 import ai.okou.android.openWebLink
-import android.text.format.DateUtils
+import ai.okou.android.rememberShortDateTime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -217,12 +217,7 @@ internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequ
         announced = true,
     )
     state.activeDeadline?.let { instant ->
-        val formatted =
-            DateUtils.formatDateTime(
-                LocalContext.current,
-                instant.toEpochMilliseconds(),
-                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-            )
+        val formatted = rememberShortDateTime(instant.toEpochMilliseconds())
         ConversationActionNote(
             stringResource(BankingR.string.banking_expires, formatted),
             announced = true,

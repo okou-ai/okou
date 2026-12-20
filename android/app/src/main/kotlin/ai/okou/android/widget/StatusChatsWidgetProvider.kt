@@ -1,5 +1,6 @@
 package ai.okou.android.widget
 
+import ai.okou.android.LocalActivityDates
 import ai.okou.android.OkouApplication
 import ai.okou.android.R
 import ai.okou.android.entry.AppEntryAction
@@ -18,10 +19,7 @@ import android.text.style.StyleSpan
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
-import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,18 +41,7 @@ internal fun formatWidgetClockTime(context: Context, millis: Long): String =
 
 internal fun formatWidgetRowTime(context: Context, sortAtMillis: Long, nowMillis: Long): String {
     if (sortAtMillis <= 0L) return ""
-    val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-    val rowCal = Calendar.getInstance().apply { timeInMillis = sortAtMillis }
-    val sameYear = nowCal.get(Calendar.YEAR) == rowCal.get(Calendar.YEAR)
-    val sameDay = sameYear && nowCal.get(Calendar.DAY_OF_YEAR) == rowCal.get(Calendar.DAY_OF_YEAR)
-    if (sameDay) {
-        return formatWidgetClockTime(context, sortAtMillis)
-    }
-    val locale =
-        context.resources.configuration.locales.takeIf { !it.isEmpty }?.get(0)
-            ?: Locale.getDefault()
-    val pattern = DateFormat.getBestDateTimePattern(locale, if (sameYear) "MMMd" else "yMMMd")
-    return SimpleDateFormat(pattern, locale).format(Date(sortAtMillis))
+    return LocalActivityDates.forContext(context, nowMillis).compactTimestamp(sortAtMillis)
 }
 
 internal fun formatWidgetBusySummary(

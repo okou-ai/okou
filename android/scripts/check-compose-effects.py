@@ -34,7 +34,6 @@ STARTED_LIFECYCLE_ALLOWED = frozenset(
         Path("core/realtime/src/main/kotlin/ai/okou/android/chat/WorkspaceRealtimeLifecycle.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
-        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt"),
     }
 )
 

@@ -8,11 +8,11 @@ import ai.okou.android.R
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.rememberShortDateTime
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.SubscriptionResetOutcome
 import ai.okou.android.settings.modelAccountQuotaLabel
 import ai.okou.android.settings.quotas
-import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,7 +34,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -504,15 +503,8 @@ internal fun CodexResetInformation(account: ModelAccountSubscription) {
 
 @Composable
 private fun recoveryDate(value: String?): String? {
-    val context = LocalContext.current
     val time = remember(value) { value?.let { runCatching { chatTime(it) }.getOrNull() } }
-    return time?.let {
-        DateUtils.formatDateTime(
-            context,
-            it,
-            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-        )
-    }
+    return time?.let { rememberShortDateTime(it) }
 }
 
 @Composable

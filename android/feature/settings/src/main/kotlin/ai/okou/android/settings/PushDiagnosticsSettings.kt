@@ -11,9 +11,9 @@ import ai.okou.android.push.PushDiagnostics
 import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.push.PushRegistrationOutcome
 import ai.okou.android.push.isPlayServicesAvailable
+import ai.okou.android.rememberShortDateTime
 import ai.okou.android.settingsDetailsStacked
 import android.app.NotificationManager
-import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -126,13 +126,7 @@ internal fun PushDiagnosticsContent(device: DevicePushStatus?, events: PushDiagn
 private fun DiagnosticEventRow(title: String, timeMillis: Long?, label: Int?) {
     val typography = MaterialTheme.typography
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val time = timeMillis?.let {
-        DateUtils.formatDateTime(
-            LocalContext.current,
-            it,
-            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-        )
-    }
+    val time = timeMillis?.let { rememberShortDateTime(it) }
     val stacked = settingsDetailsStacked()
     Column(
         Modifier.fillMaxWidth()

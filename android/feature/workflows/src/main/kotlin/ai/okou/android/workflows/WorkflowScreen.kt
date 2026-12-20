@@ -8,7 +8,6 @@ import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
@@ -34,7 +33,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.rememberSystemTimeFormatRevisionState
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -77,7 +75,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -1175,103 +1172,96 @@ private fun WorkflowDetailPane(
             val tabs: @Composable () -> Unit = {
                 WorkflowTabs(tab, onTab, Modifier.onSizeChanged { tabsHeight = it.height })
             }
-            val timeFormatRevision = rememberSystemTimeFormatRevisionState()
-            CompositionLocalProvider(LocalSystemTimeFormatRevision provides timeFormatRevision) {
-                LazyColumn(
-                    Modifier.fillMaxSize().onSizeChanged { listHeight = it.height },
-                    state = position,
-                    contentPadding = listPadding,
-                ) {
-                    item(key = "header") { WorkflowDetailHeader(detail) }
-                    // Keep an action clear of the tabs even when the detail viewport is short.
-                    if (pinTabs) stickyHeader(key = "tabs") { tabs() }
-                    else item(key = "tabs") { tabs() }
-                    when (tab) {
-                        WorkflowTab.Instructions ->
-                            item(key = "workflow_instructions_section") {
-                                Column(bodyFade) {
-                                    WorkflowSectionHeader(R.string.workflow_instructions_heading) {
-                                        if (detail.canManage) {
-                                            WorkflowEditorAction(
-                                                R.string.workflow_edit_instructions,
-                                                enabled = editEnabled,
-                                                restoreFocus =
-                                                    sectionRevealed && restoreSectionAction,
-                                                onFocusRestored = onEditorFocusRestored,
-                                            ) { focused ->
-                                                onEdit(detail.editableInstructions(), focused)
-                                            }
+            LazyColumn(
+                Modifier.fillMaxSize().onSizeChanged { listHeight = it.height },
+                state = position,
+                contentPadding = listPadding,
+            ) {
+                item(key = "header") { WorkflowDetailHeader(detail) }
+                // Keep an action clear of the tabs even when the detail viewport is short.
+                if (pinTabs) stickyHeader(key = "tabs") { tabs() }
+                else item(key = "tabs") { tabs() }
+                when (tab) {
+                    WorkflowTab.Instructions ->
+                        item(key = "workflow_instructions_section") {
+                            Column(bodyFade) {
+                                WorkflowSectionHeader(R.string.workflow_instructions_heading) {
+                                    if (detail.canManage) {
+                                        WorkflowEditorAction(
+                                            R.string.workflow_edit_instructions,
+                                            enabled = editEnabled,
+                                            restoreFocus = sectionRevealed && restoreSectionAction,
+                                            onFocusRestored = onEditorFocusRestored,
+                                        ) { focused ->
+                                            onEdit(detail.editableInstructions(), focused)
                                         }
                                     }
-                                    Text(
-                                        detail.instruction?.takeIf { it.isNotBlank() }
-                                            ?: stringResource(R.string.workflow_no_instructions),
-                                        style = workflowBodyStyle(),
-                                    )
                                 }
+                                Text(
+                                    detail.instruction?.takeIf { it.isNotBlank() }
+                                        ?: stringResource(R.string.workflow_no_instructions),
+                                    style = workflowBodyStyle(),
+                                )
                             }
-                        WorkflowTab.Automations -> {
-                            item(key = "workflow_trigger_rules_heading") {
-                                Column(bodyFade) {
-                                    WorkflowSectionHeader(R.string.workflow_trigger_rules) {
-                                        if (detail.canAddAutomation) {
-                                            WorkflowEditorAction(
-                                                R.string.workflow_add_automation,
-                                                enabled = editEnabled,
-                                                restoreFocus =
-                                                    sectionRevealed && restoreSectionAction,
-                                                onFocusRestored = onEditorFocusRestored,
-                                            ) { focused ->
-                                                onEdit(
-                                                    WorkflowEdit.Rule(
-                                                        null,
-                                                        RuleFields(timezone = timezone),
-                                                    ),
-                                                    focused,
-                                                )
-                                            }
+                        }
+                    WorkflowTab.Automations -> {
+                        item(key = "workflow_trigger_rules_heading") {
+                            Column(bodyFade) {
+                                WorkflowSectionHeader(R.string.workflow_trigger_rules) {
+                                    if (detail.canAddAutomation) {
+                                        WorkflowEditorAction(
+                                            R.string.workflow_add_automation,
+                                            enabled = editEnabled,
+                                            restoreFocus = sectionRevealed && restoreSectionAction,
+                                            onFocusRestored = onEditorFocusRestored,
+                                        ) { focused ->
+                                            onEdit(
+                                                WorkflowEdit.Rule(
+                                                    null,
+                                                    RuleFields(timezone = timezone),
+                                                ),
+                                                focused,
+                                            )
                                         }
                                     }
                                 }
                             }
-                            if (connectionFeedback != null)
-                                item(key = "workflow_connections_read_feedback") {
-                                    Box(bodyFade) {
-                                        WorkflowNotice(
-                                            connectionFeedback,
-                                            PaddingValues(bottom = 12.dp),
-                                        )
-                                    }
-                                }
-                            if (detail.automations.isEmpty())
-                                item(key = "workflow_no_rules") {
-                                    Box(bodyFade) {
-                                        WorkflowSecondary(
-                                            stringResource(R.string.workflow_no_rules),
-                                        )
-                                    }
-                                }
-                            items(detail.automations, key = { it.id }) { rule ->
-                                Column(bodyFade) {
-                                    WorkflowRuleRow(
-                                        rule = rule,
-                                        namedSource = namedSources[rule.id],
-                                        state = state,
-                                        actionsEnabled = actionsEnabled && !handoffPending,
-                                        timezone = timezone,
-                                        onEdit = onEdit,
-                                        restoreEditorFocus =
-                                            ruleRevealed && targetRuleId == rule.id,
-                                        onEditorFocusRestored = onEditorFocusRestored,
-                                        onToggle = onToggle,
-                                        onViewConnection = onViewConnection,
-                                        restoreConnectionFocus =
-                                            connectionReturn?.ruleId == rule.id,
-                                        onConnectionFocusRestored = onConnectionFocusRestored,
+                        }
+                        if (connectionFeedback != null)
+                            item(key = "workflow_connections_read_feedback") {
+                                Box(bodyFade) {
+                                    WorkflowNotice(
+                                        connectionFeedback,
+                                        PaddingValues(bottom = 12.dp),
                                     )
-                                    if (detail.automations.lastOrNull()?.id != rule.id)
-                                        HorizontalDivider()
                                 }
+                            }
+                        if (detail.automations.isEmpty())
+                            item(key = "workflow_no_rules") {
+                                Box(bodyFade) {
+                                    WorkflowSecondary(
+                                        stringResource(R.string.workflow_no_rules),
+                                    )
+                                }
+                            }
+                        items(detail.automations, key = { it.id }) { rule ->
+                            Column(bodyFade) {
+                                WorkflowRuleRow(
+                                    rule = rule,
+                                    namedSource = namedSources[rule.id],
+                                    state = state,
+                                    actionsEnabled = actionsEnabled && !handoffPending,
+                                    timezone = timezone,
+                                    onEdit = onEdit,
+                                    restoreEditorFocus = ruleRevealed && targetRuleId == rule.id,
+                                    onEditorFocusRestored = onEditorFocusRestored,
+                                    onToggle = onToggle,
+                                    onViewConnection = onViewConnection,
+                                    restoreConnectionFocus = connectionReturn?.ruleId == rule.id,
+                                    onConnectionFocusRestored = onConnectionFocusRestored,
+                                )
+                                if (detail.automations.lastOrNull()?.id != rule.id)
+                                    HorizontalDivider()
                             }
                         }
                     }

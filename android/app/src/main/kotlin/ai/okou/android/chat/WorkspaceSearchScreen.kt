@@ -35,9 +35,9 @@ import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
-import ai.okou.android.remotedevices.rememberRemoteDeviceExpiryClock
 import ai.okou.android.remotedevices.remoteDeviceSummaryText
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
@@ -883,13 +883,9 @@ private fun SearchResults(
     val computerExpiries =
         remember(computers) {
             if (computers.isEmpty()) emptyList()
-            else {
-                val anchor = kotlin.time.Clock.System.now()
-                computers.flatMap { it.device.activeExpiries(anchor) }
-            }
+            else computers.flatMap { it.device.timedExpiries() }
         }
-    val computerNow =
-        if (computers.isNotEmpty()) rememberRemoteDeviceExpiryClock(computerExpiries) else null
+    val computerNow = if (computers.isNotEmpty()) rememberExpiryClock(computerExpiries) else null
     val topMatches =
         remember(grouped, keyword, workflows, connectors, computers) {
             if (grouped) topSearchMatches(keyword, workflows, connectors, computers)
