@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.182.0](https://github.com/okou-ai/okou/compare/android-v0.181.0...android-v0.182.0) (2026-12-20)
+
+
+### Features
+
+* **android:** render saved workflow recaps in conversations ([#57958](https://github.com/okou-ai/okou/issues/57958)) ([12221fc](https://github.com/okou-ai/okou/commit/12221fcfed85e1f091b0968aab543d0b8bf0c4fd))
+
+
+### Refactoring
+
+* **android:** move the chat resources screen into :feature:artifacts ([#58005](https://github.com/okou-ai/okou/issues/58005)) ([eb047bf](https://github.com/okou-ai/okou/commit/eb047bf838417f8d70c901652169f7cc7c25ddcb))
+* **android:** resolve conversation artifact links in the catalog model ([#58013](https://github.com/okou-ai/okou/issues/58013)) ([9877e64](https://github.com/okou-ai/okou/commit/9877e647407b210c32031759fa325cf613b34a40))
+* **android:** reuse shared strict uuid helper in push destination ([#58017](https://github.com/okou-ai/okou/issues/58017)) ([deab94b](https://github.com/okou-ai/okou/commit/deab94bc8e8c071edeb70339404f7900682b1432))
+* **android:** share monogram avatars and simplify credit settings layouts ([#57995](https://github.com/okou-ai/okou/issues/57995)) ([8e79f24](https://github.com/okou-ai/okou/commit/8e79f2487d98bfb8edbd9201261fd5907f20edea))
+* **android:** share settings read lifecycle and derive balance notices from visible data ([#57997](https://github.com/okou-ai/okou/issues/57997)) ([cbfc491](https://github.com/okou-ai/okou/commit/cbfc49109ab267f6f930bd3eadda7fb593d35e18))
+* **android:** tighten gradle abis, centralize build defaults, and clean up helpers ([#58009](https://github.com/okou-ai/okou/issues/58009)) ([921ca92](https://github.com/okou-ai/okou/commit/921ca92862c205f94d56901e42d30ace0e80bf66))
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
 ## [0.181.0](https://github.com/okou-ai/okou/compare/android-v0.180.0...android-v0.181.0) (2026-12-20)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.115.1](https://github.com/okou-ai/okou/compare/ios-v0.115.0...ios-v0.115.1) (2026-12-20)
+
+
+### Refactoring
+
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
 ## [0.115.0](https://github.com/okou-ai/okou/compare/ios-v0.114.3...ios-v0.115.0) (2026-12-20)
 
 

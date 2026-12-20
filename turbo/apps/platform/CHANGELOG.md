@@ -14,6 +14,35 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1334.0](https://github.com/okou-ai/okou/compare/app-v0.1333.1...app-v0.1334.0) (2026-12-20)
+
+
+### Features
+
+* **app:** give template pages one two-line header with search, title type tabs and motion ([#58007](https://github.com/okou-ai/okou/issues/58007)) ([afd2c17](https://github.com/okou-ai/okou/commit/afd2c17547883a868ac5d3c0842588faac8a7abf))
+* connect sandbox services through run-owned thread nodes ([#58002](https://github.com/okou-ai/okou/issues/58002)) ([99e338e](https://github.com/okou-ai/okou/commit/99e338ebcffa77a1daaa6a29f7ff26d1d6743abe))
+
+
+### Bug Fixes
+
+* **app:** isolate draft saves by page and simplify browser cancellation ([#58001](https://github.com/okou-ai/okou/issues/58001)) ([7e608ac](https://github.com/okou-ai/okou/commit/7e608acdf4c910e6fa6dab44a9ab25c16b4997a1))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#58030](https://github.com/okou-ai/okou/issues/58030)) ([2b97965](https://github.com/okou-ai/okou/commit/2b979651514a06376aaba25140e7d3ba3c044046))
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.86.0
+    * @okouai/browser-extension-client bumped to 0.4.7
+    * @okouai/core bumped to 8.1011.0
+    * @okouai/ui bumped to 1.33.0
+
 ## [0.1333.1](https://github.com/okou-ai/okou/compare/app-v0.1333.0...app-v0.1333.1) (2026-12-20)
 
 

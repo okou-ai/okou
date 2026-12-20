@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.141.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.140.1...guest-agent-v0.141.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
 ## [0.140.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.140.0...guest-agent-v0.140.1) (2026-12-20)
 
 ## [0.140.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.139.0...guest-agent-v0.140.0) (2026-12-20)

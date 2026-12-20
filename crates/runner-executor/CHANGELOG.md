@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.8...runner-executor-v0.38.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
 ## [0.37.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.7...runner-executor-v0.37.8) (2026-12-20)
 
 ## [0.37.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.6...runner-executor-v0.37.7) (2026-12-20)
