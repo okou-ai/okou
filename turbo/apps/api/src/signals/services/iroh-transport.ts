@@ -8,9 +8,10 @@ import {
   type KeyObject,
 } from "node:crypto";
 
-import type {
-  IrohHostTransport,
-  IrohSandboxTransport,
+import {
+  MAX_IROH_RELAY_URLS,
+  type IrohHostTransport,
+  type IrohSandboxTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 
 import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
@@ -42,8 +43,6 @@ const BLOCKED_RELAY_SUFFIXES = [
   "n0.network",
 ] as const;
 
-// Both host and sandbox registrations accept at most eight URLs.
-const MAX_RELAY_URLS = 8;
 export const IROH_RELAY_TOKEN_PREFIX = "okr1";
 export const IROH_RELAY_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 const RAW_ED25519_BASE64URL_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
@@ -238,7 +237,7 @@ export const resolveIrohRelaySession$ = command(
         // Keep the cutoff stable across database locales.
         sql`${nodes.hostname} COLLATE "C"`,
       )
-      .limit(MAX_RELAY_URLS);
+      .limit(MAX_IROH_RELAY_URLS);
     signal?.throwIfAborted();
     if (selected.length === 0) {
       return null;

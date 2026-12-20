@@ -58,6 +58,7 @@
     },
     "./public-destination-policy": {
       "import": "./src/public-destination-policy.ts",
+      "require": "./src/public-destination-policy.ts",
       "types": "./src/public-destination-policy.ts"
     },
     "./firewall-metadata/credential-placeholder": {

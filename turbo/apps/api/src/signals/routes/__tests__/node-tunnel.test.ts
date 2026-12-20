@@ -984,10 +984,35 @@ describe("node tunnel routes", () => {
       verifyRelayToken(granted.irohRelayToken ?? "", publicKeyBase64Url).scopes,
     ).toStrictEqual(["cn2-ap", "standard"]);
 
+    // A ninth, IP-addressed relay must not evict any of the eight existing routes.
+    await plan.update("active", {
+      relayScopes: "cn-beijing,cn2-ap,cn2-us",
+    });
+    const expanded = await computerUse.syncComputerUseHostState(
+      host.connection,
+      runtime,
+    );
+    const relays = [
+      "https://49.233.36.41",
+      "https://ap-cn2.relay.okou.site",
+      "https://us-cn2.relay.okou.site",
+      ...standardRelayUrls,
+    ].sort();
+    expect(expanded.irohRelays).toStrictEqual(relays);
+    expect(
+      verifyRelayToken(expanded.irohRelayToken ?? "", publicKeyBase64Url)
+        .scopes,
+    ).toStrictEqual(["cn-beijing", "cn2-ap", "cn2-us", "standard"]);
+
+    // A host may still report the full list when it loses the grant.
     await plan.update("active");
     const revoked = await computerUse.syncComputerUseHostState(
       host.connection,
-      runtime,
+      {
+        ...runtime,
+        irohTransport: makeIrohTransport(installationId, { relayUrls: relays })
+          .transport,
+      },
     );
     expect(revoked.irohRelays).toStrictEqual(standardRelayUrls);
     expect(
