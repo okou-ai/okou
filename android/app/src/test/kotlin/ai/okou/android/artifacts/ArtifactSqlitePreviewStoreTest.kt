@@ -164,6 +164,48 @@ class ArtifactSqlitePreviewStoreTest {
     }
 
     @Test
+    fun opensTheCurrentSchemaWhenTheDatabaseChangesBeforeATap() {
+        val id = sqliteId(10)
+        val original =
+            createSqliteBytes(
+                "CREATE TABLE users (name TEXT)",
+                "CREATE VIEW names AS SELECT name FROM users",
+            )
+        val updated =
+            createSqliteBytes(
+                "CREATE TABLE users (full_name TEXT)",
+                "INSERT INTO users VALUES ('Bob')",
+            )
+        lateinit var routes: SqliteRoutes
+        withSqliteCatalog(
+            setup = {
+                routes = this
+                database(id, "original.sqlite", original, "sqlrev0001.sqlite")
+            },
+        ) { model ->
+            model.select(id)
+            val displayed =
+                model.await<ArtifactContent.Sqlite>(id).content as ArtifactContent.Sqlite
+            model.pause()
+            routes.database(id, "updated.sqlite", updated, "sqlrev0001.sqlite")
+            model.resume()
+            model.observePreview(id).first {
+                it?.access?.name == "updated.sqlite" && it.content is ArtifactContent.Sqlite
+            }
+
+            val store = model.previewStore
+            assertFalse(store.openRootSqliteTableOverlay(id, displayed.index.views.single()))
+            assertTrue(store.openRootSqliteTableOverlay(id, displayed.index.tables.single()))
+            val overlay = checkNotNull(store.overlays.sqliteTableOverlay)
+            val result =
+                SqliteDatabaseReader.readTablePage(overlay.databaseFile, overlay.schemaObject)
+            val page = (result as SqliteTableReadResult.Ready).page
+            assertEquals("full_name", page.columns.single().name)
+            assertEquals(SqliteCellValue.Text("Bob"), page.rows.single().single())
+        }
+    }
+
+    @Test
     fun demotesNonSqliteDbFileToGenericFileAndUnsupportedWhilePreservingSave() {
         val id = sqliteId(2)
         val fakeDbBytes = "not a sqlite header".encodeToByteArray()
