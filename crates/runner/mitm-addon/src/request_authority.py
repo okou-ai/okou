@@ -30,7 +30,6 @@ from host_normalization import normalize_hostname
 
 _FORBIDDEN_HOST_CHARS = frozenset("#%*,/<>?@[\\]^|{}")
 _DEFAULT_HTTPS_PORT = 443
-_BEIJING_RELAY: Final = ("49.233.36.41", _DEFAULT_HTTPS_PORT)
 _RAW_HOST_HEADER_NAME: Final = b"host"
 _HOST_HEADER_FOLD_SEPARATOR_BYTES: Final = len(b", ")
 _MAX_HOST_HEADER_BYTES: Final = 4096
@@ -40,8 +39,8 @@ _MAX_HOST_HEADER_BYTES: Final = 4096
 class TrustedAuthority:
     """Authority components trusted by firewall/auth decisions.
 
-    For HTTPS, ``host`` is the verified request authority (normalized SNI or
-    the pinned relay IP). HTTP uses the transparent destination unless a flow-owned custom
+    For HTTPS, ``host`` is the normalized TLS SNI after HTTP request authority
+    validation. HTTP uses the transparent destination unless a flow-owned custom
     API binding independently pins its asserted domain to a public destination.
     ``url`` is the reconstructed URL used by firewall matching and injection.
     """
@@ -151,8 +150,8 @@ class AuthorityValidationError(Exception):
     - ``missing_authority``: the request had no required Host/``:authority``.
     - ``invalid_authority``: an asserted HTTP authority was ambiguous or failed
       parsing or normalization.
-    - ``authority_mismatch``: asserted authorities conflicted, disagreed with the
-      HTTPS destination, or failed the custom HTTP public-destination binding.
+    - ``authority_mismatch``: asserted authorities conflicted, disagreed with TLS
+      SNI, or failed the custom HTTP public-destination binding.
     - ``authority_port_mismatch``: an asserted authority port did not match the
       destination port.
     """
@@ -293,20 +292,6 @@ def get_http_authority_assertion(flow: http.HTTPFlow) -> TrustedAuthority:
     )
 
 
-def _is_beijing_relay_destination(flow: http.HTTPFlow) -> bool:
-    # IP-literal TLS clients omit SNI (RFC 6066). Pin the transparent destination
-    # independently of Host, including the actual peer once a socket is open.
-    server = flow.server_conn
-    return (
-        (flow.request.host, flow.request.port) == _BEIJING_RELAY
-        and connection_endpoints.server_address(server) == _BEIJING_RELAY
-        and (
-            (server.peername is None and not server.connected)
-            or connection_endpoints.server_peername(server) == _BEIJING_RELAY
-        )
-    )
-
-
 def get_trusted_authority(flow: http.HTTPFlow) -> TrustedAuthority:
     """Resolve the authority trusted for firewall/auth decisions.
 
@@ -314,10 +299,10 @@ def get_trusted_authority(flow: http.HTTPFlow) -> TrustedAuthority:
     destination. For HTTPS, the TLS SNI is the domain authority used for
     upstream TLS, while Host, HTTP/1 request-target authority, and HTTP/2/3
     ``:authority`` values are only client assertions. Require every HTTP
-    authority to agree with SNI or the pinned Beijing relay destination
-    before firewall matching or credential injection. HTTP uses the transparent
-    destination unless custom API preparation established a still-current
-    public-IP binding. Host assertions alone never change authority.
+    authority to agree with SNI before using the URL for firewall matching or
+    credential injection. HTTP has no SNI: use its transparent destination unless
+    custom API preparation established a still-current public-IP binding. Host
+    assertions alone never change authority.
 
     HTTPS validation and custom HTTP binding failures raise
     ``AuthorityValidationError`` with a documented ``AuthorityValidationReason``.
@@ -374,25 +359,23 @@ def get_trusted_authority(flow: http.HTTPFlow) -> TrustedAuthority:
             fallback_url=fallback_url,
         )
 
-    if sni:
-        try:
-            trusted_host = normalize_hostname(sni)
-        except UnicodeError, ValueError:
-            raise _authority_validation_error(
-                "invalid_sni",
-                message="Request blocked: HTTPS request has invalid TLS SNI",
-                fallback_url=_build_url(scheme, request_host, port, path),
-            ) from None
-    elif raw_sni is None and _is_beijing_relay_destination(flow):
-        trusted_host = request_host
-    else:
+    if not sni:
         raise _authority_validation_error(
             "missing_sni",
             message="Request blocked: HTTPS request is missing TLS SNI",
             fallback_url=_build_url(scheme, request_host, port, path),
         )
 
-    trusted_url = _build_url(scheme, trusted_host, port, path)
+    try:
+        normalized_sni = normalize_hostname(sni)
+    except UnicodeError, ValueError:
+        raise _authority_validation_error(
+            "invalid_sni",
+            message="Request blocked: HTTPS request has invalid TLS SNI",
+            fallback_url=_build_url(scheme, request_host, port, path),
+        ) from None
+
+    trusted_url = _build_url(scheme, normalized_sni, port, path)
     if not host_headers_within_budget:
         raise _authority_validation_error(
             "invalid_authority",
@@ -436,14 +419,10 @@ def get_trusted_authority(flow: http.HTTPFlow) -> TrustedAuthority:
                 fallback_url=trusted_url,
             ) from None
 
-        if normalized_authority_host != trusted_host:
+        if normalized_authority_host != normalized_sni:
             raise _authority_validation_error(
                 "authority_mismatch",
-                message=(
-                    "Request blocked: Host authority does not match TLS SNI"
-                    if sni
-                    else "Request blocked: Host authority does not match relay IP"
-                ),
+                message="Request blocked: Host authority does not match TLS SNI",
                 fallback_url=trusted_url,
             )
 
@@ -455,7 +434,7 @@ def get_trusted_authority(flow: http.HTTPFlow) -> TrustedAuthority:
                 fallback_url=trusted_url,
             )
 
-    return TrustedAuthority(host=trusted_host, port=port, url=trusted_url)
+    return TrustedAuthority(host=normalized_sni, port=port, url=trusted_url)
 
 
 def capture_firewall_request_identity(flow: http.HTTPFlow) -> FirewallRequestIdentity:
