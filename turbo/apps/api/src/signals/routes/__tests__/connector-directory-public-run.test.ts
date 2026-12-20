@@ -507,7 +507,7 @@ async function connectSkillFixtures(actor: ApiTestUser, kind: "http" | "mcp") {
 }
 
 test(
-  "switching on-demand connector skills off and on in the same Chat restores and then omits both connector skills",
+  "a new Chat honors disabled on-demand skills and follow-ups use the latest member switch",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     mockEnv("ENV", "production");
@@ -519,7 +519,7 @@ test(
     const names = [slug, getCustomConnectorSkillName(custom.slug, custom.id)];
     const fixture = createChatEventsFixture(context);
     let threadId: string | undefined;
-    for (const enabled of [true, false, true]) {
+    for (const enabled of [false, true, false]) {
       await connectors.updateFeatureSwitches(actor, {
         [FeatureSwitchKey.OnDemandConnectorSkills]: enabled,
       });

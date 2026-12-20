@@ -4,10 +4,7 @@ import { trace } from "@opentelemetry/api";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
-import {
-  availableIdlePoolConnections,
-  instrumentPgPool,
-} from "./lib/db-instrumentation";
+import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
 import {
@@ -165,9 +162,6 @@ function workerFetch(
           database = drizzle(pool);
         }
         return database;
-      },
-      idleDatabaseConnections() {
-        return pool && !closing ? availableIdlePoolConnections(pool) : 0;
       },
       waitUntil(work) {
         // Rejection remains visible to Cloudflare and the owning caller;
