@@ -2,13 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.banking.R as BankingR
 import ai.okou.android.openWebLink
 import android.text.format.DateUtils
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -103,7 +101,7 @@ fun BankingActionCard(
                                 onClick = { model.continueRequest(key, request) },
                                 enabled = ready,
                                 layoutLabels = listOf(continueLabel, sendingLabel),
-                                retainDisabledFocus = sending,
+                                pending = sending,
                             )
                         }
                         !state.hasManageableAccounts -> {
@@ -114,26 +112,25 @@ fun BankingActionCard(
                                 onClick = { model.startConnect(key) },
                                 enabled = ready,
                                 layoutLabels = listOf(connectLabel, connectingLabel),
-                                retainDisabledFocus = connectingThisCard,
+                                pending = connectingThisCard,
                             )
                         }
                         !matchesRequest ->
-                            Button(
+                            OkouActionButton(
+                                label = stringResource(BankingR.string.banking_review),
                                 onClick = review,
                                 modifier = Modifier.focusRequester(focus),
                                 enabled = ready,
-                            ) {
-                                Text(stringResource(BankingR.string.banking_review))
-                            }
+                            )
                     }
                     if (matchesRequest) {
-                        OutlinedButton(
+                        OkouActionButton(
+                            label = stringResource(BankingR.string.banking_manage),
                             onClick = review,
                             modifier = Modifier.focusRequester(focus),
                             enabled = ready,
-                        ) {
-                            Text(stringResource(BankingR.string.banking_manage))
-                        }
+                            treatment = OkouActionTreatment.Outline,
+                        )
                     }
                 }
             }

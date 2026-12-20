@@ -18,7 +18,6 @@ import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactPageHolder
-import ai.okou.android.workspaceSearchFocusOutline
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -330,8 +329,7 @@ fun ArtifactPreview(
                         modifier =
                             Modifier.focusRequester(browserFocusRequester)
                                 .focusProperties { canFocus = active }
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape),
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                     ) {
                         FlowRow(
@@ -917,7 +915,6 @@ fun PreviewStatus(
                         modifier =
                             Modifier.focusProperties { canFocus = openWithFocusable }
                                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape)
                                 .testTag("artifact_open_with_button"),
                         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                     ) {

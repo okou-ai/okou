@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -352,7 +351,7 @@ fun CompactPanelTopAppBar(
                 val focus = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
                 IconButton(
                     back,
-                    focus.size(48.dp).workspaceSearchFocusOutline(CircleShape),
+                    focus.size(48.dp),
                     enabled = backEnabled,
                 ) {
                     Icon(

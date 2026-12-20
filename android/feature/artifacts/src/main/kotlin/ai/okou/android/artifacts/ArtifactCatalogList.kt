@@ -7,6 +7,8 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceMenuItem
@@ -24,7 +26,6 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
-import ai.okou.android.workspaceSearchFocusOutline
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -44,13 +45,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -481,19 +480,16 @@ private fun ArtifactEmpty(
         if (!hasKeyword && !filtered) null
         else {
             {
-                TextButton(
-                    onClick = if (hasKeyword) onClear else onShowAll,
-                    modifier =
-                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .workspaceSearchFocusOutline(ButtonDefaults.textShape),
-                ) {
-                    Text(
+                OkouActionButton(
+                    label =
                         stringResource(
                             if (hasKeyword) R.string.artifact_clear_keyword
                             else R.string.artifact_show_all,
                         ),
-                    )
-                }
+                    onClick = if (hasKeyword) onClear else onShowAll,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                    treatment = OkouActionTreatment.Text,
+                )
             }
         }
     ContentEmpty(

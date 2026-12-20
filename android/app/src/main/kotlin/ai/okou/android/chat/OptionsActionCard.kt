@@ -178,7 +178,7 @@ internal fun OptionsActionCard(
                     modifier = Modifier.testTag("options-action-confirm"),
                     enabled = !state.controlsDisabled,
                     layoutLabels = listOf(confirmAction.label, confirmingLabel),
-                    retainDisabledFocus = state.isSubmitting,
+                    pending = state.isSubmitting,
                 )
                 if (prefillAction != null) {
                     OkouActionButton(

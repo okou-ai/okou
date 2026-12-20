@@ -156,8 +156,9 @@ fun OkouTheme(
             CompositionLocalProvider(
                 LocalOkouDarkMode provides dark,
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
-                content = content,
-            )
+            ) {
+                WithButtonFocusOutline(colors.onSurface, content = content)
+            }
         },
     )
 }

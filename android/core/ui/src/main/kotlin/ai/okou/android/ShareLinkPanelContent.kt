@@ -193,7 +193,7 @@ fun ShareLinkPanelActions(
                     modifier = Modifier.widthIn(min = 88.dp),
                     enabled = enabled,
                     layoutLabels = actionLabels.map { stringResource(it) },
-                    retainDisabledFocus = pending && !enabled,
+                    pending = pending && !enabled,
                 )
             }
         }

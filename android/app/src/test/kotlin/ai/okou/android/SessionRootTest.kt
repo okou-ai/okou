@@ -10,6 +10,7 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -32,6 +33,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -146,6 +148,10 @@ class SessionRootTest {
             compose.waitUntil(5_000) { requests.get() > 0 }
 
             check.assertIsFocused().assertIsNotEnabled()
+            assertFalse(
+                "Static-label Check workspace button must not attach a duplicate polite live region",
+                SemanticsProperties.LiveRegion in check.fetchSemanticsNode().config,
+            )
             assertEquals(bounds, check.getUnclippedBoundsInRoot())
             signOut.assertIsEnabled()
             text(R.string.auth_checking_workspace).assertExists()

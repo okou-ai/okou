@@ -142,7 +142,16 @@ class ConnectorPermissionsScreenTest {
                 await("Calendar")
                 desc("Search permissions").assertIsDisplayed()
                 tag(PERMS_LIST).performScrollToNode(hasText("Apply"))
-                text("Apply").assertIsDisplayed().assertIsNotEnabled()
+                val apply = text("Apply").assertIsDisplayed().assertIsNotEnabled()
+                val applyConfig = apply.fetchSemanticsNode().config
+                assertFalse(
+                    "Idle disabled Apply must not advertise a pending live region",
+                    SemanticsProperties.LiveRegion in applyConfig,
+                )
+                assertFalse(
+                    "Idle disabled Apply must not remain focusable as a pending control",
+                    SemanticsActions.RequestFocus in applyConfig,
+                )
                 desc("More actions").performClick()
                 text("Reset to defaults").assertIsDisplayed().assertIsNotEnabled()
             }

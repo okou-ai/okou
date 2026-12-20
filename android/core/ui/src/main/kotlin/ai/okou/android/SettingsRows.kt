@@ -420,6 +420,7 @@ fun SettingsMenuTrigger(
     awaitFallbackFocus: Boolean = false,
     keepOpenWhenHidden: Boolean = false,
     dismissToken: Int = 0,
+    holdFocusReturn: Boolean = false,
     menu: @Composable (expanded: Boolean, dismiss: () -> Unit) -> Unit,
     trigger: @Composable (Modifier, open: () -> Unit) -> Unit,
 ) {
@@ -427,6 +428,7 @@ fun SettingsMenuTrigger(
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSettingsFlag()
     val pendingFallback = remember { PendingFallbackFocus() }
+    val restoreInputMode = remember { PendingFallbackFocus() }
     val focus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current.inputMode
     LaunchedEffect(dismissToken) {
@@ -434,6 +436,7 @@ fun SettingsMenuTrigger(
             open = false
             restoreFocus = false
             pendingFallback.inputMode = null
+            restoreInputMode.inputMode = null
         }
     }
     val showContent = open && enabled && (visible || keepOpenWhenHidden)
@@ -459,6 +462,7 @@ fun SettingsMenuTrigger(
         trigger(Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused }) {
             if (enabled) {
                 restoreFocus = focused
+                restoreInputMode.inputMode = if (focused) inputMode else null
                 open = true
             }
         }
@@ -474,10 +478,12 @@ fun SettingsMenuTrigger(
         awaitFallbackFocus,
         inputMode,
         restoreFocus,
+        holdFocusReturn,
     ) {
         if (triggerUnavailable && !showContent) {
             open = false
             restoreFocus = false
+            restoreInputMode.inputMode = null
             val waitingMode = pendingFallback.inputMode ?: inputMode.takeIf { triggerHadFocus }
             if (waitingMode == null) return@LaunchedWhenInteractive
             if (waitingMode != inputMode) {
@@ -495,11 +501,19 @@ fun SettingsMenuTrigger(
             val resumeOrigin = pendingFallback.inputMode == inputMode
             pendingFallback.inputMode = null
             val shouldRestore = restoreFocus || resumeOrigin
-            if (!open && enabled && shouldRestore) {
+            if (holdFocusReturn) {
+                if (resumeOrigin) {
+                    restoreFocus = true
+                    restoreInputMode.inputMode = inputMode
+                }
+            } else if (!open && enabled && shouldRestore) {
+                val expectedMode = restoreInputMode.inputMode
                 restoreFocus = false
-                focus.requestFocus()
+                restoreInputMode.inputMode = null
+                if (expectedMode == null || expectedMode == inputMode) focus.requestFocus()
             } else if (resumeOrigin) {
                 restoreFocus = true
+                restoreInputMode.inputMode = inputMode
             }
         }
     }
@@ -581,7 +595,8 @@ val settingsRowRipple = ripple(enableFocusIndication = false)
 @Composable
 fun Modifier.settingsRowClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
     val shape = RoundedCornerShape(12.dp)
-    return updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
+    return clip(shape)
+        .updateFocusOutline(shape, MaterialTheme.colorScheme.onSurface, keyboardOnly = true)
         .clickable(
             interactionSource = null,
             indication = settingsRowRipple,

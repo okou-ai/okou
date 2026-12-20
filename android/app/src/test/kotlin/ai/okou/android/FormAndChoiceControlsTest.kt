@@ -963,7 +963,7 @@ class FormAndChoiceControlsTest {
                         onClick = { calls++ },
                         enabled = enabled.value,
                         treatment = OkouActionTreatment.Outline,
-                        retainDisabledFocus = true,
+                        pending = !enabled.value,
                         destructive = true,
                     )
                 }

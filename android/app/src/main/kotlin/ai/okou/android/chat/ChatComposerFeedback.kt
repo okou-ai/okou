@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.JournalEditor
 import ai.okou.android.state.rememberJournalEditor
@@ -241,24 +240,22 @@ internal fun ChatComposerFeedbackBlocks(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            WithButtonFocusOutline(colors.onSurface) {
-                                IconButton(
-                                    onClick = { onRemoveFeedback(block.id) },
-                                    enabled = editingEnabled,
-                                    colors =
-                                        IconButtonDefaults.iconButtonColors(
-                                            contentColor = colors.onSurfaceVariant,
-                                        ),
-                                    modifier =
-                                        Modifier.size(48.dp)
-                                            .testTag("composer_quote_remove_${block.id}"),
-                                ) {
-                                    Icon(
-                                        painter = painterResource(UiR.drawable.okou_ic_close),
-                                        contentDescription = removeLabel,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
+                            IconButton(
+                                onClick = { onRemoveFeedback(block.id) },
+                                enabled = editingEnabled,
+                                colors =
+                                    IconButtonDefaults.iconButtonColors(
+                                        contentColor = colors.onSurfaceVariant,
+                                    ),
+                                modifier =
+                                    Modifier.size(48.dp)
+                                        .testTag("composer_quote_remove_${block.id}"),
+                            ) {
+                                Icon(
+                                    painter = painterResource(UiR.drawable.okou_ic_close),
+                                    contentDescription = removeLabel,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                         BlockTextField(
