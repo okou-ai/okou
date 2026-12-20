@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -26,6 +28,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -164,6 +170,75 @@ class CreditUsageLayoutTest {
         }
         compose.onNodeWithText("Credit usage in “Acme”").assertIsDisplayed()
         compose.onNodeWithText("Today").assertIsSelected()
+    }
+
+    @Test
+    fun exitingCreditUsagePageRetainsLoadedRowsWhenLeaveSettingsResetsModel() {
+        val samplePage = checkNotNull(sampleMineState(loadMoreFailed = false).myData.value)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val service =
+            object : CreditUsageService {
+                override suspend fun usageRecord(
+                    range: ModelUsageRange,
+                    timezone: String,
+                    page: Int,
+                    pageSize: Int,
+                ): CreditUsageRecordPage = samplePage
+
+                override suspend fun usageMembers(
+                    range: ModelUsageRange,
+                    timezone: String,
+                ): TeamUsageSnapshot = TeamUsageSnapshot(period = null, members = emptyList())
+            }
+        val model =
+            CreditUsageSettings(
+                scope = scope,
+                service = service,
+                authorized = { true },
+                onSessionFailure = {},
+                onAdminAccessRevoked = {},
+            )
+        val interactive = mutableStateOf(true)
+        try {
+            compose.setContent {
+                OkouTheme {
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides interactive.value,
+                    ) {
+                        val scroll = rememberScrollState()
+                        Column(Modifier.verticalScroll(scroll).padding(24.dp)) {
+                            CreditUsagePage(
+                                workspaceName = "Acme",
+                                model = model,
+                                timezone = "UTC",
+                                showTeamTab = false,
+                                orgMembers = emptyList(),
+                                scroll = scroll,
+                                onOpenChat = {},
+                            )
+                        }
+                    }
+                }
+            }
+            compose.waitUntilExactlyOneExists(
+                hasText("Quarterly forecast", substring = true),
+                5_000,
+            )
+
+            // Begin pop exit (interactive=false) and reset settings state as Open chat leaves
+            // Settings; the exiting CreditUsagePage must retain its loaded rows until disposal.
+            compose.runOnIdle {
+                interactive.value = false
+                model.leaveSettings()
+            }
+            compose.waitForIdle()
+            compose
+                .onNodeWithText("Quarterly forecast", substring = true)
+                .performScrollTo()
+                .assertIsDisplayed()
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test
