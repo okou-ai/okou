@@ -146,7 +146,22 @@ describe("Chat template validation and personal subscription admission", () => {
             },
           },
         ],
-        expectedMessage: "Social image templates are unavailable",
+        expectedMessage: "Categorized image templates are unavailable",
+      },
+      {
+        parts: [
+          {
+            type: "template",
+            titleSnapshot: "Software · Folio",
+            template: {
+              type: "illustration",
+              selection: {
+                illustrationStyleId: "brand-guide:folio",
+              },
+            },
+          },
+        ],
+        expectedMessage: "Categorized image templates are unavailable",
       },
     ];
 

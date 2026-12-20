@@ -1,3 +1,4 @@
+import { findBrandGuide } from "@okouai/core/brand-guide-templates";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { findSocialImage } from "@okouai/core/social-image-templates";
@@ -2494,8 +2495,10 @@ const prepareNormalSendAuthorization$ = command(
         args.templates.some((template) => {
           return (
             template.type === "illustration" &&
-            findSocialImage(template.selection.illustrationStyleId) !==
-              undefined
+            (findSocialImage(template.selection.illustrationStyleId) !==
+              undefined ||
+              findBrandGuide(template.selection.illustrationStyleId) !==
+                undefined)
           );
         })
       ) {
@@ -2504,7 +2507,9 @@ const prepareNormalSendAuthorization$ = command(
         if (
           !isFeatureEnabled(FeatureSwitchKey.ComposerImageCategories, features)
         ) {
-          return badRequestMessage("Social image templates are unavailable");
+          return badRequestMessage(
+            "Categorized image templates are unavailable",
+          );
         }
       }
       if (attachmentRecords?.voiceIds.length) {
