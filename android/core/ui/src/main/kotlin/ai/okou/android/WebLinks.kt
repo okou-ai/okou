@@ -1,11 +1,13 @@
 package ai.okou.android
 
+import ai.okou.android.web.AuthenticatedWebOpener
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 fun openWebLink(context: Context, url: HttpUrl): Boolean = openWebLink(context, url.toString())
 
@@ -14,10 +16,32 @@ fun openWebLink(context: Context, url: String): Boolean = tryLaunchLink {
     CustomTabsIntent.Builder().build().launchUrl(context, url.toUri())
 }
 
-fun openInSystemBrowser(context: Context, url: HttpUrl): Boolean = tryLaunchLink {
-    context.startActivity(
-        Intent(Intent.ACTION_VIEW, url.toString().toUri()).addCategory(Intent.CATEGORY_BROWSABLE),
-    )
+fun openWebLink(
+    context: Context,
+    url: HttpUrl,
+    authenticatedWebOpener: AuthenticatedWebOpener?,
+    title: String = "",
+): Boolean {
+    if (authenticatedWebOpener != null && authenticatedWebOpener.canOpen(url)) {
+        authenticatedWebOpener.open(url, title)
+        return true
+    }
+    return openWebLink(context, url)
+}
+
+fun openWebLink(
+    context: Context,
+    url: String,
+    authenticatedWebOpener: AuthenticatedWebOpener?,
+    title: String = "",
+): Boolean {
+    val opener = authenticatedWebOpener
+    val parsed = if (opener != null) url.toHttpUrlOrNull() else null
+    if (opener != null && parsed != null && opener.canOpen(parsed)) {
+        opener.open(parsed, title)
+        return true
+    }
+    return openWebLink(context, url)
 }
 
 fun openMailLink(context: Context, uri: String): Boolean = tryLaunchLink {

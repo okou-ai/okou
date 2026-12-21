@@ -21,6 +21,7 @@ import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactPageHolder
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -237,6 +238,7 @@ fun ArtifactPreview(
     val preview = source.preview
     val dates = rememberLocalActivityDates()
     val context = LocalContext.current
+    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val sourceFocus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     val titleFocus = remember { FocusRequester() }
@@ -347,7 +349,15 @@ fun ArtifactPreview(
                 {
                     OutlinedButton(
                         onClick = {
-                            if (active) browserFocus.launch(context, url, onBrowserLaunchFailure)
+                            if (active) {
+                                browserFocus.launch(
+                                    context,
+                                    url,
+                                    onBrowserLaunchFailure,
+                                    authenticatedWebOpener,
+                                    preview?.item?.title.orEmpty(),
+                                )
+                            }
                         },
                         modifier =
                             Modifier.focusRequester(browserFocusRequester)

@@ -1,11 +1,13 @@
 package ai.okou.android
 
 import ai.okou.android.preferences.timezoneOptions
+import ai.okou.android.web.AuthenticatedWebOpener
 import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.test.core.app.ApplicationProvider
 import java.time.Duration
 import java.util.Locale
@@ -14,6 +16,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,9 +46,50 @@ class WebLinksTest {
                     }
                 }
             assertFalse(openWebLink(context, url))
-            assertFalse(openInSystemBrowser(context, url))
             assertFalse(openMailLink(context, "mailto:team@example.org"))
         }
+    }
+
+    @Test
+    fun openWebLinkRoutesEligibleUrlsToAuthenticatedWebOpenerAndFallsBackToCustomTabs() {
+        val launchedIntents = mutableListOf<Intent>()
+        val context =
+            object : ContextWrapper(ApplicationProvider.getApplicationContext()) {
+                override fun startActivity(intent: Intent) {
+                    launchedIntents += intent
+                }
+
+                override fun startActivity(intent: Intent, options: Bundle?) {
+                    launchedIntents += intent
+                }
+            }
+        val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
+        val opener =
+            AuthenticatedWebOpener(
+                canOpen = { it.host == "app.okou.ai" },
+                open = { target, title -> openedInApp += target to title },
+            )
+
+        val firstPartyUrl = "https://app.okou.ai/?settings=preference".toHttpUrl()
+        assertTrue(openWebLink(context, firstPartyUrl, opener, "Manage account on Web"))
+        assertTrue(openWebLink(context, "https://app.okou.ai/computers", opener, "Cloud Computers"))
+        assertEquals(
+            listOf(
+                firstPartyUrl to "Manage account on Web",
+                "https://app.okou.ai/computers".toHttpUrl() to "Cloud Computers",
+            ),
+            openedInApp,
+        )
+        assertTrue(launchedIntents.isEmpty())
+
+        val externalUrl = "https://pv-secret.okou.app/deck?slide=2".toHttpUrl()
+        assertTrue(openWebLink(context, externalUrl, opener, "Deck"))
+        assertTrue(openWebLink(context, "https://example.com/docs", null))
+        assertEquals(2, launchedIntents.size)
+        assertEquals(externalUrl.toString(), launchedIntents[0].dataString)
+        assertTrue(launchedIntents[0].hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        assertEquals("https://example.com/docs", launchedIntents[1].dataString)
+        assertTrue(launchedIntents[1].hasExtra(CustomTabsIntent.EXTRA_SESSION))
     }
 
     @Test

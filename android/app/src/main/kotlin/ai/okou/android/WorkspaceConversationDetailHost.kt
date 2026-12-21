@@ -51,7 +51,6 @@ import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberConversationQueueFlag
-import ai.okou.android.web.LocalAuthenticatedWebOpener
 import ai.okou.android.workflows.ChatAutomationsPage
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -415,7 +414,6 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
     val platform = state.platform
     val actions = state.actions
     val actionableThread = session.actionableThread
-    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val browserTitle = stringResource(BrowserR.string.conversation_browser_session_title)
     val queueCount = queue.countState?.value ?: 0
     if (queueCount > 0) {
@@ -479,9 +477,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
             actionableThread
                 ?.id
                 ?.takeIf { frame.workspaceReady }
-                ?.let { id ->
-                    { actions.openConversationBrowser(id, authenticatedWebOpener, browserTitle) }
-                },
+                ?.let { id -> { actions.openConversationBrowser(id, browserTitle) } },
         actionsFocus = chrome.resourcesFocus,
         onFind =
             actionableThread?.let { selected ->

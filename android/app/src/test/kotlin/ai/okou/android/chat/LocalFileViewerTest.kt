@@ -29,6 +29,8 @@ import ai.okou.android.waitDesc
 import ai.okou.android.waitExists
 import ai.okou.android.waitIdle
 import ai.okou.android.waitTag
+import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
@@ -36,6 +38,7 @@ import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
@@ -65,6 +68,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -893,6 +898,8 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
             tempTextFile(
                 "links.md",
                 """
+                [Billing](https://app.okou.ai/settings/workspace)
+
                 [Docs](https://example.com/guide)
 
                 [Email](mailto:hi@example.com)
@@ -905,7 +912,13 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
                 """
                     .trimIndent(),
             )
-        setViewerContent {
+        val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
+        val opener =
+            AuthenticatedWebOpener(
+                canOpen = { it.host == "app.okou.ai" },
+                open = { target, title -> openedInApp += target to title },
+            )
+        setViewerContent(LocalAuthenticatedWebOpener provides opener) {
             LocalFileViewer(
                 item =
                     docItem(
@@ -921,10 +934,18 @@ internal class LocalFileViewerTest : ComposeRuleFixture {
 
         waitText("Docs")
 
+        text("Billing").performFirstLinkClick()
+        assertEquals(
+            listOf("https://app.okou.ai/settings/workspace".toHttpUrl() to ""),
+            openedInApp,
+        )
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+
         text("Docs").performFirstLinkClick()
         val webIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, webIntent.action)
         assertEquals("https://example.com/guide", webIntent.dataString)
+        assertTrue(webIntent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
 
         text("Email").performFirstLinkClick()
         val mailIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
