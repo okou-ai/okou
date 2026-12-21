@@ -878,25 +878,16 @@
     },
     "concurrency": {
       "activeUntil": "Attivo fino al {{date}}",
-      "addSlots": "Aggiungi computer cloud",
       "billedMonthly": "Fatturazione mensile",
       "buyAmount": "Acquista {{amount}}",
-      "buyButton": "Aggiungi computer cloud",
-      "buyTitle": "Aggiungi computer cloud",
       "cancelDescription": "Ciò interrompe il rinnovo alla fine del periodo di fatturazione corrente. I computer cloud esistenti rimarranno attivi fino ad allora.",
       "cancelEntireOption": "Annulla l'intero abbonamento",
       "cancellationScheduled": "Cancellazione prevista",
       "changeButton": "Modifica",
       "changeQuantityOptionDescription": "Gli aumenti si applicano subito. Le riduzioni iniziano alla prossima data di fatturazione.",
-      "changeTitle": "Gestisci computer cloud",
-      "concurrentRun_one": "{{value}} computer cloud",
-      "concurrentRun_many": "{{value}} computer cloud",
-      "concurrentRun_other": "{{value}} computer cloud",
       "decreaseAria": "Riduci il numero di computer cloud",
       "dueNow": "Da pagare ora",
       "dueToday": "Da pagare oggi",
-      "emptyDescription": "Aggiungi computer cloud a questo spazio di lavoro con fatturazione mensile.",
-      "emptyTitle": "Nessun abbonamento ai computer cloud",
       "includedWithPlan": "inclusi nel tuo piano",
       "increaseAria": "Aumenta il numero di computer cloud",
       "monthlyTotal": "Totale mensile",
@@ -915,11 +906,7 @@
       "scheduleChange": "Pianifica modifica",
       "scheduledChange": "Passa a {{quantity}} il {{date}}",
       "scheduledReviewDescription": "I computer cloud attuali restano attivi per questo periodo di fatturazione. La quantità inferiore inizia al rinnovo, senza rimborso né credito sull'account.",
-      "slot_one": "{{value}} computer cloud",
-      "slot_many": "{{value}} computer cloud",
-      "slot_other": "{{value}} computer cloud",
       "slots": "Computer cloud",
-      "title": "Computer cloud",
       "updateSlots": "Aggiorna computer cloud"
     },
     "credits": {
@@ -1003,10 +990,8 @@
         "name": "Gratuito"
       },
       "highlights": {
-        "addOnConcurrency": "Aggiungi computer cloud",
         "advancedTools": "Decine di strumenti avanzati integrati",
         "browserAndComputer": "Uso del browser e del computer",
-        "cloudComputers": "{{slots}} computer cloud per te",
         "connectedAutomations": "Automazioni delle app e programmate",
         "connectedComputers": "Fino a {{limit}} computer connessi per membro",
         "create": "Presentazioni, documenti, immagini, siti e grafici · Download ed esportazione",
@@ -1018,7 +1003,6 @@
         "research": "Ricerca di persone e informazioni",
         "sharedWorkflows": "Workflow di team e webhook",
         "supportPriority": "Assistenza prioritaria",
-        "teamCloudComputers": "{{slots}} computer cloud",
         "teamCompliance": "SOC 2 Type II in corso · Conforme a GDPR e CCPA/CPRA",
         "templates": "Modelli pronti o personalizzati",
         "voiceInput": "Voce: {{requests}} richieste, {{minutes}} min/giorno"
@@ -1742,7 +1726,6 @@
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "Cerca chat, progetti e artefatti…",
       "mentionComputersHint": "Cerca chat, progetti e computer…",
-      "mentionHint": "Cerca chat e progetti…",
       "message": "Messaggio",
       "modelForThisChat": "Modello per questa chat",
       "presentationFormat": {
@@ -1759,8 +1742,6 @@
         "actions": "Azioni",
         "archive": "Archivia chat",
         "back": "Indietro",
-        "connect": "Collega uno strumento",
-        "connectHint": "Gmail, Slack, Notion e altro",
         "effort": "Impegno",
         "effortHint": "Quanto riflette prima di rispondere",
         "model": "Modello",
@@ -1799,21 +1780,8 @@
     },
     "computerUse": {
       "checkingCompatibility": "Verifica compatibilità",
-      "connectMyComputer": "Collega il mio computer",
       "downloadMacos": "Scarica per macOS",
-      "macosRequirement": "Richiede un Mac Apple Silicon con macOS 14 o successivo. I Mac Intel non sono supportati.",
-      "setupSteps": {
-        "chatDescription": "Apri i connettori nella casella dei messaggi, poi consenti l’accesso al computer in Dispositivi remoti.",
-        "chatTitle": "Attiva nella chat",
-        "done": "Fine",
-        "installDescription": "Installa e apri {{desktopProductName}}. Usa lo stesso account e spazio di lavoro dell’app web.",
-        "installTitle": "Installa e accedi",
-        "permissionsDescription": "Consenti Accessibilità e Registrazione schermo e mantieni l’app desktop online.",
-        "permissionsTitle": "Consenti l’accesso e resta online",
-        "thisMac": "Questo Mac"
-      },
-      "unsupportedIntelMac": "Richiede un Mac Apple Silicon",
-      "yourComputer": "Il tuo computer"
+      "unsupportedIntelMac": "Richiede un Mac Apple Silicon"
     },
     "connectorAccountApproval": {
       "accountFallback": "Account del connettore",
@@ -1831,39 +1799,10 @@
       "unavailableTitle": "Account non disponibile"
     },
     "connectors": {
-      "addConnectors": "Aggiungi connettori",
-      "back": "Indietro",
       "directory": {
-        "allCategories": "Tutti",
         "askAdmin": "Chiedi a un amministratore di abilitarlo",
-        "configure": "Configura",
-        "connected": "Connesso",
-        "createCustom": "Crea personalizzato",
-        "customBadge": "Personalizzato",
-        "detailAccounts": "Account",
-        "detailCategory": "Categoria",
-        "detailConnection": "Connessione",
-        "detailMethod": "Metodo",
-        "detailPermissions": "Autorizzazioni",
-        "emptyCustomBody": "Creane uno da qualsiasi API HTTP o server MCP e Okou potrà usarlo come ogni altro connettore.",
-        "emptyCustomTitle": "Nessun connettore personalizzato",
-        "matchCount_one": "{{count}} risultato",
-        "matchCount_many": "{{count}} risultati",
-        "matchCount_other": "{{count}} risultati",
-        "nextCategories": "Categorie successive",
-        "noResultsBody": "Prova con il nome di un prodotto oppure creane uno da un'API o da un server MCP.",
-        "noResultsTitle": "Nessun connettore corrisponde a «{{query}}»",
-        "openDetailAria": "Apri i dettagli di {{connector}}",
-        "otherCategory": "Altro",
-        "permissionCount_one": "{{count}} autorizzazione",
-        "permissionCount_many": "{{count}} autorizzazioni",
-        "permissionCount_other": "{{count}} autorizzazioni",
-        "previousCategories": "Categorie precedenti",
-        "tabCustom": "Personalizzati",
-        "tabDiscover": "Scopri"
-      },
-      "find": "Trova connettori...",
-      "title": "Connettori"
+        "openDetailAria": "Apri i dettagli di {{connector}}"
+      }
     },
     "documentTitle": "Chat",
     "elicitation": {
@@ -2426,7 +2365,6 @@
       "keepGoing": "Continua così",
       "keepGoingAt": "Continua · {{timestamp}}",
       "modelChangedTo": "Modello cambiato in {{model}}",
-      "queueEllipsis": "in coda...",
       "relatedArtifactCount_one": "{{formattedCount}} artefatto",
       "relatedArtifactCount_many": "{{formattedCount}} artefatti",
       "relatedArtifactCount_other": "{{formattedCount}} artefatti",
@@ -2438,7 +2376,6 @@
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
       "viewLogs": "Visualizza i registri di esecuzione",
-      "waitingIn": "In attesa",
       "workedFor": "Ha lavorato per {{duration}}",
       "workingFor": "In lavorazione da {{duration}}"
     },
@@ -3080,12 +3017,10 @@
   },
   "connectorChatAccess": {
     "accountAccess": "Accesso di {{account}}",
-    "manageAccounts": "Gestisci account",
     "memberPolicyLoadFailed": "Impossibile caricare l’accesso agli account.",
     "memberSettingsDescription": "Scegli quali account {{connector}} Okou può usare nelle tue chat.",
     "permissions": "Autorizzazioni",
-    "permissionsDescription": "Queste regole si applicano a questo connettore in tutte le tue chat e account.",
-    "totalAccounts": "{{value}} account"
+    "permissionsDescription": "Queste regole si applicano a questo connettore in tutte le tue chat e account."
   },
   "connectors": {
     "accounts": {
@@ -3278,7 +3213,6 @@
       "myOkouDescriptionWithCount": "Collega {{value}} servizi per il tuo Okou.",
       "noConnectorsAlt": "Nessun connettore",
       "otherCategory": "Altro",
-      "remoteAccess": "Accesso remoto",
       "scope": {
         "aria": "Ambito dei connettori",
         "connected": "Connesso",
@@ -3290,7 +3224,6 @@
       "search": "Trova connettori",
       "shelf": {
         "moreCategories": "Altre categorie",
-        "popular": "Popolari",
         "seeMore_one": "Vedi {{names}} e altro {{count}}",
         "seeMore_many": "Vedi {{names}} e altri {{count}}",
         "seeMore_other": "Vedi {{names}} e altri {{count}}",
@@ -5209,9 +5142,6 @@
     "fromChat": "Create a Project from this chat",
     "hidePath": "Nascondi percorso",
     "localFolder": "Cartella locale (facoltativa)",
-    "localFolderAccessActive": "Accesso attivo",
-    "localFolderNeedsAccess": "Accesso richiesto",
-    "localFolderUnavailable": "Computer non disponibile",
     "move": "Move to Project",
     "moveError": "Could not move chat",
     "moveTitle": "Move chat",
@@ -5225,7 +5155,6 @@
     "project": "Project",
     "projects": "Projects",
     "remove": "Remove from Project",
-    "removeFromNewChat": "Rimuovi {{name}}",
     "rename": "Rename",
     "renameProject": "Rename Project",
     "save": "Save",
@@ -5243,39 +5172,26 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} computer cloud",
-    "concurrentRuns_many": "{{count}} computer cloud",
-    "concurrentRuns_other": "{{count}} computer cloud",
-    "description": "La tua attività è in coda e inizierà automaticamente appena si libererà un computer cloud.",
     "perMonth": "/mese",
     "pricePerMonth": "{{price}}/mese",
     "purchase": {
       "addOn": "Componente aggiuntivo",
       "addsToLimit": "Aggiunge al tuo limite attuale",
       "appliedAfterCheckout": "Applicato dopo il completamento del checkout",
-      "buy": "Aggiungi · {{price}}/mese",
       "decreaseQuantity": "Riduci il numero di computer cloud",
-      "description": "Aggiungi computer cloud a questo spazio di lavoro con fatturazione mensile.",
       "increaseQuantity": "Aumenta il numero di computer cloud",
       "quantity": "Quantità",
-      "subscription_one": "{{count}} computer cloud con fatturazione mensile",
-      "subscription_many": "{{count}} computer cloud con fatturazione mensile",
-      "subscription_other": "{{count}} computer cloud con fatturazione mensile",
       "title": "Aggiungi computer cloud"
     },
     "redirecting": "Reindirizzamento...",
     "status": {
-      "availableNow": "Disponibili ora",
-      "inUse_one": "{{active}} su {{limit}} computer cloud in uso",
-      "inUse_many": "{{active}} su {{limit}} computer cloud in uso",
-      "inUse_other": "{{active}} su {{limit}} computer cloud in uso"
+      "availableNow": "Disponibili ora"
     },
     "tiers": {
       "free": "Gratuito",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "Tutti i computer cloud sono occupati",
     "upgrade": {
       "action": "Passa a {{plan}}",
       "features": {
@@ -5287,18 +5203,13 @@
       "proDescription": "Piano Pro con un pacchetto di utilizzo membro da {{price}}.",
       "recommended": "Consigliato",
       "teamDescription": "Esegui più attività in parallelo con Team."
-    },
-    "usageDescription": "Ogni computer cloud gestisce un’attività alla volta.",
-    "usageTitle": "Utilizzo dei computer cloud"
+    }
   },
   "remoteAccessGuide": {
     "bannerTitle": "Come usare l’accesso remoto"
   },
   "remoteControlSetup": {
-    "back": "Indietro",
-    "catalogDescription": "Collega le tue app e i tuoi dispositivi.",
     "computerUse": "Computer use",
-    "next": "Continua",
     "resourceUnavailable": "Questa configurazione non è disponibile o non hai più accesso."
   },
   "remoteDesktop": {
@@ -5352,7 +5263,6 @@
   "remoteDevices": {
     "accessImmediateHelp": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni attive possono restare aperte.",
     "accessOff": "Accesso disattivato",
-    "accessScope": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni attive possono restare aperte.",
     "accessStillActive": "Accesso ancora attivo",
     "accessUntil": "fino al {{time}}",
     "addNode": "Aggiungi nodo",
@@ -5364,7 +5274,6 @@
     "approvalTitle": "Consentire l’accesso a {{device}}?",
     "approved": "Accesso al dispositivo concesso",
     "ask": "Chiedi ogni volta",
-    "authorizedCount": "{{value}} con accesso",
     "batchDevices_one": "Dispositivi: {{count}}",
     "batchDevices_many": "Dispositivi: {{count}}",
     "batchDevices_other": "Dispositivi: {{count}}",
@@ -5390,7 +5299,6 @@
     "linux": "Linux",
     "loadFailed": "Impossibile caricare i dispositivi remoti.",
     "mac": "Mac",
-    "manage": "Gestisci dispositivi",
     "minutesLeft": "Ancora {{minutes}} min",
     "moreOptions": "Altre opzioni per {{name}}",
     "name": "Nome del dispositivo",
@@ -5401,7 +5309,6 @@
     "offline": "Offline",
     "online": "Online",
     "onlyMe": "Solo io",
-    "policy": "Accesso a {{device}}, {{status}}",
     "quickAccess": "Accesso agente",
     "removeReference": "Rimuovi riferimento",
     "rename": "Rinomina",

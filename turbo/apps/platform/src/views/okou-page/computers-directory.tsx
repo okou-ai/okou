@@ -311,7 +311,7 @@ export function ComputersDirectory() {
           </p>
         </div>
         <div className="@container mx-auto flex max-w-[900px] items-center justify-between gap-2 pt-6">
-          <ResourceControls computers />
+          <ResourceControls />
           <Link
             pathname="/"
             className={cn(

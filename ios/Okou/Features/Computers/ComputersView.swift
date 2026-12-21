@@ -6,27 +6,7 @@ func computerText(_ key: String.LocalizationValue) -> String {
   String(localized: key, table: "Computers")
 }
 
-struct ComputerDestination: View {
-  let resources: RemoteDeviceResources
-  let webURL: URL
-  @ResolvedValue private var enabled: Bool?
-
-  init(resources: RemoteDeviceResources, webURL: URL) {
-    self.resources = resources
-    self.webURL = webURL
-    _enabled = ResolvedValue(resources.computersEnabled)
-  }
-
-  var body: some View {
-    if enabled == true {
-      ComputersView(resources: resources)
-    } else {
-      RemoteDevicesView(resources: resources, webURL: webURL)
-    }
-  }
-}
-
-private struct ComputersView: View {
+struct ComputersView: View {
   let resources: RemoteDeviceResources
   @LoadableValue private var directory: Loadable<ChatComputerDirectory>
   @Environment(\.scenePhase) private var scenePhase

@@ -1,8 +1,7 @@
 import type { IrohNetworkStats } from "@okouai/core/node-tunnel/session";
 import { ByteStreamChannel } from "@okouai/core/node-tunnel/v3/mux";
 import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transport.ts";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   findFastControl,
@@ -347,7 +346,6 @@ test("capture preferences survive tab changes only until the computer sidebar cl
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   click(await findFastControl("link", "Desktop"));
   click(await screen.findByLabelText("Capture resolution"));
@@ -869,15 +867,27 @@ test("opening the active desktop from the folder again preserves watch-only mode
     threads: [thread],
     path: `/chats/${thread.id}`,
   });
-  click(await findFastControl("button", "build"));
-  click(await screen.findByText("Desktop"));
+  click(await findFastControl("button", /Build Mac.*build/));
+  click(
+    await findFastControl(
+      "button",
+      "Desktop",
+      await screen.findByRole("dialog"),
+    ),
+  );
   click(await screen.findByLabelText("Remote input"));
   expect(screen.getByLabelText("Remote input")).toHaveAttribute(
     "aria-pressed",
     "false",
   );
-  click(await findFastControl("button", "build"));
-  click(await screen.findByText("Desktop"));
+  click(await findFastControl("button", /Build Mac.*build/));
+  click(
+    await findFastControl(
+      "button",
+      "Desktop",
+      await screen.findByRole("dialog"),
+    ),
+  );
   await expect(screen.findByLabelText("Remote input")).resolves.toHaveAttribute(
     "aria-pressed",
     "false",
@@ -923,7 +933,6 @@ test("switching away from the desktop shortcut releases control without discardi
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
@@ -966,11 +975,6 @@ test.each(["project", "chat"])(
     mockDevice(connectionId);
     context.mocks.browser.secureContext();
     context.mocks.browser.visibilityState("visible");
-    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-      return respond(200, {
-        enabled: [FeatureSwitchKey.Computers],
-      });
-    });
     const requests: unknown[] = [];
     arrangeDesktop({ ids: [], requests });
     await projectEditor(context, [local], {
@@ -1005,9 +1009,6 @@ test.each([true, false])(
     await setupPage({
       context,
       path: "/connectors?scope=remote-control",
-      featureSwitches: {
-        [FeatureSwitchKey.Computers]: true,
-      },
     });
     await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
       "href",
@@ -1061,9 +1062,6 @@ test("when shells exit the sidebar follows the remaining session then returns to
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: {
-      [FeatureSwitchKey.Computers]: true,
-    },
   });
   click(await findFastControl("link", /Build Mac/));
   click(await findFastControl("tab", "Terminal"));

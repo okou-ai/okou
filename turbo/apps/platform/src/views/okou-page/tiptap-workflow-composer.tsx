@@ -9,7 +9,6 @@ import {
 import type { ReactNode } from "react";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { EditorSocialImages } from "./composer-social-image.tsx";
 import { EditorDeviceReferences } from "./device-reference.tsx";
 import { useEditorState } from "@tiptap/react";
@@ -1000,13 +999,10 @@ function ComposerSuggestionSession({
   };
   const setSlashHintMenuRef = useSet(composer.suggestion.setSlashHintMenuRef$);
   const artifactsActive = useGet(composer.suggestion.artifactMentionsActive$);
-  const computers = useLastResolved(computersEnabled$);
   const setMentionHintMenuRef = useSet(
     artifactsActive
       ? composer.suggestion.setArtifactMentionHintMenuRef$
-      : computers
-        ? composer.suggestion.setComputerMentionHintMenuRef$
-        : composer.suggestion.setMentionHintMenuRef$,
+      : composer.suggestion.setComputerMentionHintMenuRef$,
   );
 
   return (

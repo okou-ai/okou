@@ -88,12 +88,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.Computers]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Manage personal and shared computers, view active Okou Computers, open connections in the chat sidebar, and choose projects above the composer.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description:

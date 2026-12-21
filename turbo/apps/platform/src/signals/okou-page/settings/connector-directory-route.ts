@@ -119,10 +119,3 @@ export const focusCreatedDirectoryConnector$ = onRef(
     }
   }),
 );
-
-// Translated labels and account counts can still overflow a compact toolbar.
-export const revealRemoteScope$ = onRef(
-  command((_context, element: HTMLElement, _signal: AbortSignal) => {
-    element.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }),
-);

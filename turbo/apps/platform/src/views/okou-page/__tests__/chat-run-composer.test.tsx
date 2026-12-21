@@ -11,6 +11,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   createChatRunFixtures,
   findEnabledButton,
+  findButton,
   RUN_PATH,
   promptEvent,
   assistantEvent,
@@ -195,6 +196,7 @@ test("chat-run-composer-005 keeps the pending automation beside an accepted foll
     ],
   });
   await setupPage({ context, path: RUN_PATH });
+  click(await findButton("1 event waiting"));
   const pending = await screen.findByRole("listitem", {
     name: "Pending automation event",
   });

@@ -60,7 +60,6 @@ describe("isFeatureEnabled", () => {
 
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.Computers, "released"],
     [FeatureSwitchKey.MailBatchSend, "released"],
     [FeatureSwitchKey.MailBounceStatus, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {

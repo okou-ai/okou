@@ -917,12 +917,10 @@ function createCatalogPagingSignals({
 function createCatalogSelectionSignals({
   reloadVersion$,
   chatThreadId,
-  driveAccountRevision$,
   library,
 }: {
   reloadVersion$: State<number>;
   chatThreadId?: string;
-  driveAccountRevision$?: Computed<string>;
   library?: ReturnType<typeof createArtifactLibraryQuerySignals>;
 }): ArtifactCatalogSelection {
   const previews = createAttachmentPreviewRegistry();
@@ -950,9 +948,6 @@ function createCatalogSelectionSignals({
       get(reloadVersion$);
       get(artifactCatalogRevision$);
       get(internalDetailVersion$);
-      if (driveAccountRevision$) {
-        get(driveAccountRevision$);
-      }
       const artifactId = get(internalSelectedArtifactId$);
       if (!artifactId) {
         return null;
@@ -1082,7 +1077,6 @@ function createCatalogPagingView(source: CatalogSource) {
 function createCatalogView(
   source: CatalogSource & {
     chatThreadId: string;
-    driveAccountRevision$: Computed<string>;
   },
 ) {
   return {
@@ -1565,10 +1559,7 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
 }
 
 /** Each chat shares one unfiltered first page. Each view owns its cursor and selection. */
-export function createThreadArtifactCatalogs(
-  chatThreadId: string,
-  driveAccountRevision$: Computed<string>,
-): {
+export function createThreadArtifactCatalogs(chatThreadId: string): {
   readonly gallery: ArtifactCatalogViewSignals;
   readonly resources: ArtifactCatalogViewSignals;
 } {
@@ -1586,7 +1577,6 @@ export function createThreadArtifactCatalogs(
       }),
     ),
     chatThreadId,
-    driveAccountRevision$,
   };
   const { resetPages$: resetGallery$, ...gallery } = createCatalogView(source);
   const { resetPages$: resetResources$, ...resources } =

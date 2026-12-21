@@ -51,10 +51,10 @@ function featureSwitchResponseBody(params: {
       // remoteDevices to choose Remote Devices controls. Remove once iOS
       // client-version floors exclude pre-cutover builds (#55971).
       remoteDevices: true,
-      // Installed iOS apps refresh their approval cards from this response.
-      // Remove after supported builds all render batch requests directly.
+      // Installed iOS apps also refresh their effective settings from this response.
+      // Remove once supported builds show batch approvals and Computers directly.
       ...(params.clientType === CLIENT_TYPE_IOS
-        ? { remoteBatchApproval: true }
+        ? { remoteBatchApproval: true, computers: true }
         : {}),
     },
   };
@@ -100,6 +100,11 @@ const enabledFeatureSwitchesResponse$ = command(
     // replacement App is live and the Web floor refreshes all older tabs.
     if (clientType === CLIENT_TYPE_APP) {
       enabled.push("threadNodes", "accountSettingsDialog");
+    }
+    // Older Web tabs and iOS builds still gate the Computers destination.
+    // Remove both markers when their version floors exclude gated clients.
+    if (clientType === CLIENT_TYPE_APP || clientType === CLIENT_TYPE_IOS) {
+      enabled.push("computers");
     }
     // Keep the shared enabled list stable until the Web and mobile floors
     // exclude builds that still gate batch reviews on this entry.

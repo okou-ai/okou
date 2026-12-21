@@ -1,4 +1,3 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { useDeviceHost } from "../okou-page/remote-device-directory.tsx";
 import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
@@ -10,11 +9,9 @@ import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowUp,
-  CornerDownLeft,
   ChevronLeft,
   ChevronRight,
   Folder,
-  Laptop,
   Loader2,
   Pencil,
   X,
@@ -201,7 +198,6 @@ function DeviceListStep({
   readonly onSelectDevice: (option: DesktopDeviceOption) => void;
 }) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(computersEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const search = t(($) => {
     return $.chat.workspace.searchComputers;
@@ -218,7 +214,7 @@ function DeviceListStep({
     >
       <CommandInput autoFocus aria-label={search} placeholder={search} />
       <div
-        ref={sidebar ? monitor : undefined}
+        ref={monitor}
         className="-mx-3 flex h-68 flex-col border-t border-divider pt-2"
       >
         <CommandEmpty className="empty:py-0">
@@ -237,7 +233,7 @@ function DeviceListStep({
             className="h-full max-h-full overscroll-contain"
           >
             {(option: DesktopDeviceOption) => {
-              return sidebar ? (
+              return (
                 <FolderNode
                   key={option.connection.id}
                   option={option}
@@ -245,27 +241,6 @@ function DeviceListStep({
                     onSelectDevice(option);
                   }}
                 />
-              ) : (
-                <CommandItem
-                  key={option.connection.id}
-                  value={option}
-                  className={cn(MENU_ROW_HEIGHT_CLASS, "group gap-3 px-3")}
-                  onClick={() => {
-                    onSelectDevice(option);
-                  }}
-                >
-                  <Laptop
-                    size={16}
-                    className="shrink-0 text-muted-foreground"
-                  />
-                  <span className="min-w-0 flex-1 truncate">
-                    {option.device.displayName}
-                  </span>
-                  <CornerDownLeft
-                    size={14}
-                    className="invisible shrink-0 text-muted-foreground group-data-highlighted:visible"
-                  />
-                </CommandItem>
               );
             }}
           </CommandList>

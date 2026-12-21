@@ -44,7 +44,6 @@ export enum FeatureSwitchKey {
   AuditPermissions = "auditPermissions",
   AuditPermissionSearch = "auditPermissionSearch",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
-  Computers = "computers",
   ChatForms = "chatForms",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",

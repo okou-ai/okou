@@ -50,9 +50,6 @@ export const thinkingBrandMotionImg = pageAssetUrl(
 export const computerUseInstallIllustrationImg = pageAssetUrl(
   "assets/computer-use-install-sign-in-fc9dc6a4897f.webp",
 );
-export const computerUsePermissionsIllustrationImg = pageAssetUrl(
-  "assets/computer-use-permissions-online-adca1d72ee25.webp",
-);
 export const noConnectorImg = pageAssetUrl(
   "assets/empty-connector-scene-84a9bc8692bb.webp",
 );

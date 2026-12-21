@@ -1,4 +1,3 @@
-import { computersEnabled$ } from "../../signals/computers.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
 // The chat actions the slash menu offers when the slash-actions switch is on.
@@ -21,7 +20,6 @@ import {
   PencilLine,
   Pin,
   PinOff,
-  Plug,
   Share2,
   SquarePen,
   Sun,
@@ -364,28 +362,11 @@ function useComposerActions(
   leave: () => void,
 ): SlashAction[] {
   const { t } = useTranslation();
-  const openConnectors = useSet(composer.connector.openAddConnectorsDialog$);
+
   const insertText = useSet(composer.editor.insertText$);
-  const computers = useLastResolved(computersEnabled$);
   const actions = useModelActions(composer, leave);
   const schedule = useScheduleSubmenu(composer, leave);
-  if (computers === false) {
-    actions.push({
-      id: "connect",
-      Icon: Plug,
-      label: t(($) => {
-        return $.chat.composer.slashActions.connect;
-      }),
-      hint: t(($) => {
-        return $.chat.composer.slashActions.connectHint;
-      }),
-      keywords: ["connect", "connector", "integration"],
-      run: () => {
-        leave();
-        openConnectors();
-      },
-    });
-  }
+
   return [
     ...actions,
     {

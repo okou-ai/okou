@@ -24,14 +24,13 @@
           .padding(OkouSpace.xl)
           .sheet(isPresented: $settings) {
             NavigationStack {
-              ComputerDestination(resources: resources.remoteDevices, webURL: preview.origin)
+              ComputersView(resources: resources.remoteDevices)
             }
           }
           .onChange(of: resources.remoteDevices.viewer.floating?.id) { _, id in
             if id != nil { settings = false }
           }
           .modifier(ComputerViewerPrivacy(resources: resources.remoteDevices))
-          .task { _ = try? await resources.featureSnapshot.refresh() }
         }
       case .failure(let error):
         Text(verbatim: error.localizedDescription)
@@ -129,9 +128,7 @@
       let body: String
       let path = url.path
       let method = request.httpMethod
-      if method == "GET", path == "/api/feature-switches/enabled" {
-        body = #"{"enabled":["computers"]}"#
-      } else if method == "GET", path == "/api/org" {
+      if method == "GET", path == "/api/org" {
         body = #"{"computerLimit":1}"#
       } else if method == "GET", path == "/api/remote-devices/directory" {
         body = """

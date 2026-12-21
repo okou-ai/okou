@@ -322,30 +322,6 @@ export function matchesConnectorSearch(
   return !needle || matchesAnyText(needle, [connector.label, connector.slug]);
 }
 
-/**
- * Directory search. Widens `matchesConnectorSearch` to the description and the
- * catalog tags, so intent words ("email", "chat", "crm") reach the connectors
- * that serve them even when the product name shares no letters with the query.
- */
-export function matchesConnectorDirectorySearch(
-  search: string,
-  connector: Pick<
-    PlatformConnectorCatalogStatusItem,
-    "slug" | "label" | "description" | "tags"
-  >,
-): boolean {
-  const needle = search.trim().toLowerCase();
-  return (
-    !needle ||
-    matchesAnyText(needle, [
-      connector.label,
-      connector.slug,
-      connector.description,
-      ...connector.tags,
-    ])
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Search filter
 // ---------------------------------------------------------------------------

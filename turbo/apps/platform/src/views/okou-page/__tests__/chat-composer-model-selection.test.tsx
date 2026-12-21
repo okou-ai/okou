@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -218,7 +217,6 @@ test("chat-composer-model-selection-012 temporary model notice formats xhigh eff
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   const panel = await openModelPanel("GPT 5.6 Sol");
   click(await findModelOption("GPT 5.6 Luna", panel));
