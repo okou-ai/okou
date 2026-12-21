@@ -84,7 +84,6 @@ internal fun CreditBalance(
     state: CreditBalanceState,
     waitingForWorkspace: Boolean,
     onOpenMemberBalances: () -> Unit,
-    onOpenCreditUsage: () -> Unit,
     rowFocusModifier: (SettingsDestination) -> Modifier = { Modifier },
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
@@ -123,15 +122,6 @@ internal fun CreditBalance(
                     CreditReadState(state.workspaceCredits, waitingForWorkspace)
                 }
             }
-        }
-
-        SettingsGroup {
-            SettingsRow(
-                title = stringResource(R.string.settings_credit_usage),
-                leading = { SettingsIcon(UiR.drawable.okou_ic_history) },
-                modifier = rowFocusModifier(SettingsDestination.CreditUsage),
-                onClick = onOpenCreditUsage,
-            )
         }
     }
 }

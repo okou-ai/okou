@@ -119,8 +119,7 @@ Read-only child Settings page opened from the Workspace Settings group (with no
 Web handoff or purchase actions). Lead with `Okou credits in “<workspace>”`,
 then display separate **Personal usage pack** and authorized administrator
 **Workspace balance** Settings group cards (removing administrator cards on
-confirmed access loss), followed by a navigable `Credit usage` row (`history`
-icon).
+confirmed access loss).
 
 - **Balance cards & breakdown:** Each card opens with `headlineSmall` Medium
   tabular balance and `credits` unit, a proportional `8dp` segmented bar (`3dp`
@@ -168,9 +167,9 @@ icon).
 
 ## Credit usage
 
-Read-only child Settings page opened from the Workspace Settings group below
-`Credit balance` or from the `Credit usage` row at the bottom of `Credit
-balance` (Back returns to whichever parent opened it).
+Open this read-only page from the `Credit usage` row (`history` icon) directly
+below `Credit balance` in the Workspace group on Settings Overview. Back returns
+to Settings Overview.
 
 - **Scope, tabs & filters:** Lead with `Credit usage in “<workspace>”`. For
   administrators, show a Material 3 `PrimaryTabRow` switching between `My usage`
@@ -222,6 +221,9 @@ balance` (Back returns to whichever parent opened it).
   `Error` highlight, and idempotent reset confirmation.
 - Verify Model usage chart scrubbing/keyboard selection, `By model` highlight
   toggle, and empty billing-period/zero-usage states.
+- Verify Credit balance and Credit usage are sibling entries on Settings
+  Overview. Credit balance has no Credit usage row. Back from Credit usage
+  previews and returns to Settings Overview.
 - Verify Credit balance read-only presentation (no Web link), segmented bars,
   tier-specific `Team plan` / `Pro plan` breakdown, `Never expires` and
   overdraft notes, Auto-recharge `On` and `Paused` (`Error`) states, admin

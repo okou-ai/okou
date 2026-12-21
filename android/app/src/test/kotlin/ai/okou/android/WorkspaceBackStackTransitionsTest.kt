@@ -309,6 +309,9 @@ internal class WorkspaceBackStackTransitionsTest {
         val detail = WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenseDetail, 0)
         val licenses = WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenses, 0)
         val overview = WorkspaceScreen.Settings(SettingsDestination.Overview, 0)
+        val usage = WorkspaceScreen.Settings(SettingsDestination.CreditUsage, 0)
+        val balance = WorkspaceScreen.Settings(SettingsDestination.CreditBalance, 0)
+        val members = WorkspaceScreen.Settings(SettingsDestination.MemberCreditBalances, 0)
         val wfChat = WorkspaceScreen.Workspace(2)
 
         assertEquals(
@@ -318,6 +321,9 @@ internal class WorkspaceBackStackTransitionsTest {
         assertEquals(listOf(root, conn), outerBackStack(conn, wf, search = true))
         assertEquals(listOf(root, overview, licenses, detail), outerBackStack(detail))
         assertEquals(listOf(root, licenses, detail), outerBackStack(detail, direct = true))
+        assertEquals(listOf(root, overview, usage), outerBackStack(usage))
+        assertEquals(listOf(root, overview, balance, members), outerBackStack(members))
+        assertEquals(listOf(root, balance, members), outerBackStack(members, direct = true))
         assertEquals(
             listOf(WorkspaceScreen.DirectWorkflow(wf, 1), wfChat),
             outerBackStack(

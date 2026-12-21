@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -53,14 +54,12 @@ class CreditBalanceLayoutTest {
     @Config(qualifiers = "en-rUS-w400dp-h800dp-420dpi")
     fun creditBalanceRendersTierBreakdownNeverExpiresOverdraftAndPausedAutoRecharge() {
         var openedMemberBalances = false
-        var openedCreditUsage = false
         renderContent {
             CreditBalance(
                 workspace = "Acme",
                 state = sampleState(pausedAutoRecharge = true),
                 waitingForWorkspace = false,
                 onOpenMemberBalances = { openedMemberBalances = true },
-                onOpenCreditUsage = { openedCreditUsage = true },
                 nowMillis = { fixedNow },
             )
         }
@@ -68,7 +67,6 @@ class CreditBalanceLayoutTest {
         compose.onNodeWithText("Personal usage pack").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("860", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Bonus credits").assertTextEquals("Bonus credits", "60")
-        compose.onNodeWithText("Member balances").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Workspace balance").performScrollTo().assertIsDisplayed()
         assertTeamPlanRow(stacked = false)
         compose.onNodeWithText("Pro plan", substring = true).performScrollTo().assertIsDisplayed()
@@ -90,10 +88,13 @@ class CreditBalanceLayoutTest {
             .performScrollTo()
             .assertIsDisplayed()
 
-        compose.onNodeWithText("Member balances").performScrollTo().performClick()
+        compose
+            .onNode(hasClickAction())
+            .assertTextEquals("Member balances")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
         assertTrue(openedMemberBalances)
-        compose.onNodeWithText("Credit usage").performScrollTo().performClick()
-        assertTrue(openedCreditUsage)
     }
 
     @Test
@@ -191,7 +192,6 @@ class CreditBalanceLayoutTest {
                     state = sampleState(pausedAutoRecharge = false),
                     waitingForWorkspace = false,
                     onOpenMemberBalances = {},
-                    onOpenCreditUsage = {},
                     nowMillis = { fixedNow },
                 )
             }
@@ -235,7 +235,6 @@ class CreditBalanceLayoutTest {
                 state = sampleState(pausedAutoRecharge = false),
                 waitingForWorkspace = false,
                 onOpenMemberBalances = {},
-                onOpenCreditUsage = {},
                 nowMillis = { fixedNow },
             )
         }
@@ -244,7 +243,6 @@ class CreditBalanceLayoutTest {
             compose.runOnIdle { dark.value = isDark }
             assertTeamPlanRow(stacked = true, dark = isDark)
             assertNavigationTitleFits("Member balances")
-            assertNavigationTitleFits("Credit usage")
             for (text in listOf("Team plan", "Pro plan", "Auto-recharge")) {
                 for ((index, layout) in textLayouts(text).withIndex()) {
                     val detail =

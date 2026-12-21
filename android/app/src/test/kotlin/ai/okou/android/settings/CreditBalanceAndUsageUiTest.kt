@@ -76,7 +76,7 @@ class CreditBalanceAndUsageUiTest {
     }
 
     @Test
-    fun adminNavigatesCreditBalanceMemberBalancesAndCreditUsageWithParentAwareBack() {
+    fun creditBalanceAndUsageOpenFromOverviewAndMemberBalancesReturnsToBalance() {
         compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
         compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
@@ -98,21 +98,14 @@ class CreditBalanceAndUsageUiTest {
         compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
         compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
 
-        // Open Credit usage from Credit balance -> Back returns to Credit balance.
-        compose.onNodeWithText("Credit usage").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasText("Quarterly forecast", substring = true), 10_000)
-        compose.onNodeWithText("Team usage").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
-
-        // Back from Credit balance returns to Overview; opening Credit usage directly returns to
-        // Overview.
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
         compose.onNodeWithText("Credit usage").performClick()
         compose.waitUntilExactlyOneExists(hasText("Quarterly forecast", substring = true), 10_000)
+        compose.onNodeWithText("Team usage").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
+        compose.onNodeWithText("Credit usage").assertIsDisplayed()
     }
 
     @Test
@@ -129,12 +122,14 @@ class CreditBalanceAndUsageUiTest {
         compose.waitUntil(10_000) { app.orgMembersCompleted.get() >= 1 }
         compose.waitForIdle()
         compose.onNodeWithText("Member balances").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
 
         // Verify fail-closed feedback when Open chat targets a missing thread.
         app.fixture.creditUsageRecordResponse = { _, _, page, pageSize ->
             """{"period":null,"rows":[{"threadId":"missing-thread-id","title":"Deleted sprint","credits":42.0,"tokens":1000,"breakdown":[{"kind":"model","credits":42.0,"providers":[{"provider":"gpt-5","displayName":"GPT-5","credits":42.0,"usageKinds":[{"kind":"model","credits":42.0}]}]}],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"},{"threadId":"$CHAT_PERSONAL","title":"Quarterly forecast","credits":120.5,"tokens":45000,"breakdown":[{"kind":"model","credits":120.5,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":120.5,"usageKinds":[{"kind":"model","credits":120.5}]}]}],"member":null,"lastActivityAt":"2026-12-13T09:00:00Z"}],"totalCredits":162.5,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
         }
-        compose.onNodeWithText("Credit usage").performScrollTo().performClick()
+        compose.onNodeWithText("Credit usage").performClick()
         compose.waitUntilExactlyOneExists(hasText("Deleted sprint", substring = true), 10_000)
         compose.onNodeWithText("Deleted sprint", substring = true).performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasText("Open chat"), 10_000)
