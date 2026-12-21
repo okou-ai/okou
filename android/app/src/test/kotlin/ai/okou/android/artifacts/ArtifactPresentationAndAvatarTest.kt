@@ -1117,7 +1117,10 @@ class ArtifactPresentationAndAvatarTest {
 
     private fun clickOpenInBrowser(moreActions: SemanticsNodeInteraction): Intent {
         moreActions.performClick()
-        compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
+        // Link actions can appear before the preview grant supplies the browser URL.
+        val openInBrowser = hasText("Open in browser")
+        waitForNode(openInBrowser)
+        compose.onNode(openInBrowser).assertIsEnabled().performClick()
         return checkNotNull(shadowOf(compose.activity).nextStartedActivity).also {
             assertEquals(Intent.ACTION_VIEW, it.action)
         }
