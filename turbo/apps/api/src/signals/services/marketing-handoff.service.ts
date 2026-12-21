@@ -9,7 +9,7 @@ import {
   MARKETING_HANDOFF_MAX_FILE_BYTES,
   marketingHandoffManifestSchema,
   type MarketingHandoffManifest,
-  type MarketingHandoffFile,
+  type MarketingHandoffFile as HandoffFile,
 } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { env } from "../../lib/env";
 import { mapConcurrent } from "../../lib/map-concurrent";
@@ -188,7 +188,7 @@ function importedFileId(
 const ATTACHMENT_IMPORT_CONCURRENCY = 4;
 
 interface PendingImport {
-  readonly file: MarketingHandoffFile;
+  readonly file: HandoffFile;
   readonly location: Awaited<
     ReturnType<typeof allocatePrivateArtifactLocation$.write>
   >;
@@ -219,11 +219,6 @@ const reserveImportBatch$ = command(
         sizeBytes: null,
         origin: "system" as const,
       };
-    });
-    // Competing selections can overlap in a different order. Keep write order
-    // stable without changing the response order.
-    rows.sort((a, b) => {
-      return a.id.localeCompare(b.id);
     });
     const inserted = await db
       .insert(storedFiles)
@@ -338,7 +333,7 @@ export const importMarketingFiles$ = command(
       bucket: string;
       hash: string;
       files: readonly {
-        file: MarketingHandoffFile;
+        file: HandoffFile;
         index: number;
         key: string;
       }[];
@@ -356,7 +351,7 @@ export const importMarketingFiles$ = command(
       ATTACHMENT_IMPORT_CONCURRENCY,
       async ({ file, index, key }) => {
         if (file.size > MARKETING_HANDOFF_MAX_FILE_BYTES) {
-          throw new Error("Marketing file exceeds the attachment limit");
+          throw new Error("Source file exceeds the attachment limit");
         }
         const location = await set(
           allocatePrivateArtifactLocation$,
@@ -376,7 +371,15 @@ export const importMarketingFiles$ = command(
       },
     );
     signal.throwIfAborted();
-    const batch = { userId: args.userId, orgId: args.orgId, pending };
+    // Overlapping retries can select the same files in opposite orders. Feed
+    // both writes the same ID order and keep selection order for the response.
+    const batch = {
+      userId: args.userId,
+      orgId: args.orgId,
+      pending: [...pending].sort((a, b) => {
+        return a.location.id.localeCompare(b.location.id);
+      }),
+    };
     const created = await set(reserveImportBatch$, batch, signal);
 
     await mapConcurrent(

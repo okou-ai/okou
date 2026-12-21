@@ -342,7 +342,11 @@ const prefillReader$ = computed(() => {
   return prefillReader();
 });
 
-function marketingHandoffCredentials(): S3Credentials {
+function isHandoffBucket(bucket: string): boolean {
+  return bucket === env("R2_MARKETING_HANDOFF_BUCKET_NAME");
+}
+
+function handoffCredentials(): S3Credentials {
   const accessKeyId = env("R2_MARKETING_HANDOFF_ACCESS_KEY_ID");
   const secretAccessKey = env("R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY");
   if (!accessKeyId || !secretAccessKey) {
@@ -350,9 +354,7 @@ function marketingHandoffCredentials(): S3Credentials {
   }
   return { accessKeyId, secretAccessKey };
 }
-const marketingHandoffS3Client = createS3ClientGetter(
-  marketingHandoffCredentials,
-);
+const marketingHandoffS3Client = createS3ClientGetter(handoffCredentials);
 const marketingHandoffS3Client$ = computed(() => {
   return marketingHandoffS3Client();
 });
@@ -364,7 +366,7 @@ function s3ClientForBucket(
   if (bucket === env("R2_STATIC_BUCKET_NAME")) {
     return staticS3Client$;
   }
-  if (bucket === env("R2_MARKETING_HANDOFF_BUCKET_NAME")) {
+  if (isHandoffBucket(bucket)) {
     return marketingHandoffS3Client$;
   }
   if (bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")) {
@@ -464,57 +466,69 @@ export function listS3Objects(
   counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<readonly S3Object[]>> {
-  return listS3ObjectsWithClient(
-    s3ClientForBucket(bucket),
-    bucket,
-    prefix,
-    counts,
-    signal,
-  );
+  const client$ = s3ClientForBucket(bucket);
+  return computed(async (get) => {
+    return await listS3ObjectsWithClient(
+      get(client$),
+      bucket,
+      prefix,
+      counts,
+      signal,
+    );
+  });
 }
 
-function listS3ObjectsWithClient(
-  client$: Computed<S3Client>,
+export const listS3Objects$ = command(
+  async ({ get }, bucket: string, prefix: string, signal: AbortSignal) => {
+    return await listS3ObjectsWithClient(
+      get(s3ClientForBucket(bucket)),
+      bucket,
+      prefix,
+      undefined,
+      signal,
+    );
+  },
+);
+
+async function listS3ObjectsWithClient(
+  client: S3Client,
   bucket: string,
   prefix: string,
   counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
-): Computed<Promise<readonly S3Object[]>> {
-  return computed(async (get): Promise<readonly S3Object[]> => {
-    const client = get(client$);
-    const objects: S3Object[] = [];
-    let continuationToken: string | undefined;
+): Promise<readonly S3Object[]> {
+  const objects: S3Object[] = [];
+  let continuationToken: string | undefined;
 
-    do {
-      signal?.throwIfAborted();
-      if (counts) {
-        counts.list += 1;
+  do {
+    signal?.throwIfAborted();
+    if (counts) {
+      counts.list += 1;
+    }
+    const response = await client.send(
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+      }),
+      signal ? { abortSignal: signal } : undefined,
+    );
+    signal?.throwIfAborted();
+
+    for (const item of response.Contents ?? []) {
+      if (item.Key && item.Size !== undefined && item.LastModified) {
+        objects.push({
+          key: item.Key,
+          size: item.Size,
+          lastModified: item.LastModified,
+        });
       }
-      const response = await client.send(
-        new ListObjectsV2Command({
-          Bucket: bucket,
-          Prefix: prefix,
-          ContinuationToken: continuationToken,
-        }),
-        signal ? { abortSignal: signal } : undefined,
-      );
-      signal?.throwIfAborted();
+    }
 
-      for (const item of response.Contents ?? []) {
-        if (item.Key && item.Size !== undefined && item.LastModified) {
-          objects.push({
-            key: item.Key,
-            size: item.Size,
-            lastModified: item.LastModified,
-          });
-        }
-      }
+    continuationToken = response.NextContinuationToken;
+  } while (continuationToken);
 
-      continuationToken = response.NextContinuationToken;
-    } while (continuationToken);
-
-    return objects;
-  });
+  return objects;
 }
 
 /**
@@ -1739,7 +1753,7 @@ function streamingS3Client(credentials: () => S3Credentials) {
 }
 
 const prefillStreamReader$ = streamingS3Client(prefillReaderCredentials);
-const handoffStreamReader$ = streamingS3Client(marketingHandoffCredentials);
+const handoffStreamReader$ = streamingS3Client(handoffCredentials);
 const privateStreamWriter$ = streamingS3Client(privateArtifactsS3Credentials);
 
 interface AttachmentTransfer {
@@ -1796,7 +1810,7 @@ export const streamPrivateAttachment$ = command(
     const reader$ =
       sourceBucket === env("R2_PREFILL_BUCKET_NAME")
         ? prefillStreamReader$
-        : sourceBucket === env("R2_MARKETING_HANDOFF_BUCKET_NAME")
+        : isHandoffBucket(sourceBucket)
           ? handoffStreamReader$
           : undefined;
     if (
@@ -1826,7 +1840,7 @@ export const streamPrivateAttachment$ = command(
     signal.throwIfAborted();
     if (!source.Body || source.ContentLength !== args.size) {
       closeS3Body(source.Body);
-      throw new Error("Marketing file size mismatch");
+      throw new Error("Source attachment size mismatch");
     }
     // R2 validates the signed checksum before committing this single PUT.
     const written = await settle(
@@ -2207,48 +2221,60 @@ export function s3ObjectHead(
   counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<S3ObjectHead>> {
-  return s3ObjectHeadWithClient(
-    s3ClientForBucket(bucket),
-    bucket,
-    key,
-    counts,
-    signal,
-  );
+  const client$ = s3ClientForBucket(bucket);
+  return computed(async (get) => {
+    return await s3ObjectHeadWithClient(
+      get(client$),
+      bucket,
+      key,
+      counts,
+      signal,
+    );
+  });
 }
 
-function s3ObjectHeadWithClient(
-  client$: Computed<S3Client>,
+export const s3ObjectHead$ = command(
+  async ({ get }, bucket: string, key: string, signal: AbortSignal) => {
+    return await s3ObjectHeadWithClient(
+      get(s3ClientForBucket(bucket)),
+      bucket,
+      key,
+      undefined,
+      signal,
+    );
+  },
+);
+
+async function s3ObjectHeadWithClient(
+  client: S3Client,
   bucket: string,
   key: string,
   counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
-): Computed<Promise<S3ObjectHead>> {
-  return computed(async (get): Promise<S3ObjectHead> => {
-    const client = get(client$);
-    if (counts) {
-      counts.head += 1;
+): Promise<S3ObjectHead> {
+  if (counts) {
+    counts.head += 1;
+  }
+  const result = await settle(
+    client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
+      abortSignal: signal,
+    }),
+  );
+  if (!result.ok) {
+    if (isS3NotFoundError(result.error)) {
+      return { kind: "missing" };
     }
-    const result = await settle(
-      client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }), {
-        abortSignal: signal,
-      }),
-    );
-    if (!result.ok) {
-      if (isS3NotFoundError(result.error)) {
-        return { kind: "missing" };
-      }
-      throw result.error;
-    }
+    throw result.error;
+  }
 
-    return {
-      kind: "found",
-      contentLength: result.value.ContentLength,
-      contentType: result.value.ContentType,
-      lastModified: result.value.LastModified,
-      metadata: result.value.Metadata ?? {},
-      etag: result.value.ETag,
-    };
-  });
+  return {
+    kind: "found",
+    contentLength: result.value.ContentLength,
+    contentType: result.value.ContentType,
+    lastModified: result.value.LastModified,
+    metadata: result.value.Metadata ?? {},
+    etag: result.value.ETag,
+  };
 }
 
 export function s3ObjectExists(

@@ -248,8 +248,20 @@ describe("Private prefill attachments", () => {
       "note-4.txt",
       "note-0.txt",
     ]);
-    const retry = await accept(client.importFiles({ headers, body }), [200]);
+    const [retry, reversed] = await Promise.all([
+      accept(client.importFiles({ headers, body }), [200]),
+      accept(
+        client.importFiles({
+          headers,
+          body: { ...body, indices: [...body.indices].reverse() },
+        }),
+        [200],
+      ),
+    ]);
     expect(retry.body).toStrictEqual(imported.body);
+    expect(reversed.body.files).toStrictEqual(
+      [...imported.body.files].reverse(),
+    );
     const downloads = setupApp({ context, routes: webFileUrlRoutes })(
       webFilesContract,
     );
