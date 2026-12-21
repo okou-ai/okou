@@ -4520,7 +4520,7 @@ describe("invoice grant reconciliation", () => {
         planExpiresAt: ends,
       }),
     );
-    await runs.grantProEntitlement(purchased.admin, {
+    const paid = await runs.grantProEntitlement(purchased.admin, {
       stripeTransport: "http",
       customerId: purchased.customer,
     });
@@ -4538,6 +4538,40 @@ describe("invoice grant reconciliation", () => {
     });
 
     mockNow(Date.parse(ends) + 1000);
+    server.use(
+      http.get(
+        ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          const type = query.get("type");
+          return (
+            request.url.startsWith("https://api.stripe.com/v1/events?") &&
+            query.get("delivery_success") === "false" &&
+            (type === "checkout.session.completed" ||
+              type === "checkout.session.async_payment_succeeded" ||
+              type === "invoice.paid")
+          );
+        },
+        () => {
+          return HttpResponse.json({ data: [], has_more: false });
+        },
+      ),
+      http.get(
+        ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          return (
+            request.url.startsWith("https://api.stripe.com/v1/invoices?") &&
+            query.get("subscription") === paid.subscriptionId &&
+            query.get("status") === "paid"
+          );
+        },
+        () => {
+          return HttpResponse.json({
+            data: [{ ...paid.invoice, status: "paid" }],
+            has_more: false,
+          });
+        },
+      ),
+    );
     const response = await accept(
       cron.reconcile({ headers: { authorization: `Bearer ${secret}` } }),
       [200],
