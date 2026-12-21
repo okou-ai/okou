@@ -1,5 +1,6 @@
 import CCStateSwiftUI
 import ChatData
+import CoreText
 import SwiftUI
 import UIKit
 
@@ -12,6 +13,10 @@ final class ShareViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     guard preparation == nil, !closed else { return }
+    for name in ["Geist", "GeistMono"] {
+      let url = Bundle.main.bundleURL.appendingPathComponent(name + ".ttf")
+      CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    }
     show(SharePreparationView(cancel: { [weak self] in self?.cancel() }))
     let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
     let providers = items.flatMap { $0.attachments ?? [] }
