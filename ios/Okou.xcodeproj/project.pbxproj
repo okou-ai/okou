@@ -142,7 +142,10 @@
 				Features/ChatDetail/ShareAttachmentSelection.swift,
 				Features/ChatDetail/ShareChatStore.swift,
 				Resources/Assets.xcassets,
-				Resources/Fonts,
+				Resources/Fonts/Geist.ttf,
+				Resources/Fonts/GeistMono.ttf,
+				Resources/Fonts/Geist-LICENSE.txt,
+				Resources/Fonts/GeistMono-LICENSE.txt,
 				Resources/ShareChat.xcstrings,
 				Features/ChatDetail/ShareInbox.swift,
 			);
