@@ -31,13 +31,16 @@ or built-in file or network handler on this path.
    listener or direct addresses.
 2. Call `Host::start` with the same identity, registered node ID, presence channel,
    ticket keys, endpoint configuration and handlers. Set `relay_only` and supply
-   the authorized relays when direct traffic is unavailable.
+   the authorized relays when direct traffic is unavailable. Publish the bound
+   host's `registration(installation_id)` immediately. A stable address might
+   never trigger an `AddressChanged` event.
 3. Drive `next_event` while the host is running. Reply to `RealtimeToken` and
    `Access` with the JSON responses from `realtime-token` and `v3-access` for
    this registration. Drop the sender on a transient error. If the API rejects
    host authority or the registration generation, immediately call `shutdown`.
-   Publish updated transport hints from `registration` on address changes and
-   pass refreshed relay credentials to `configure_relays`.
+   Pass refreshed relay credentials to `configure_relays`. Republish the host's
+   registration when it returns `Ok(true)` or on `AddressChanged`. The configured
+   relay URLs alone do not establish connectivity.
 4. Keep polling after `Offline` so a temporary disconnect can recover. When
    `next_event` returns `None`, the subscription has ended. Await `shutdown`
    before starting another session. Use a new identity each time.

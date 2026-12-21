@@ -173,10 +173,14 @@ impl Host {
     }
 
     /// Return the current transport hints and a fresh proof for a state update.
+    /// Publish once after [Host::start], then on [Event::AddressChanged] and
+    /// whenever [Host::configure_relays] returns `Ok(true)`.
     pub async fn registration(&mut self, installation_id: &str) -> IrohTransportRegistration {
         self.transport.registration(installation_id).await
     }
 
+    /// Returns whether the relay configuration changed. The wait for a home
+    /// relay can time out even when this method returns `Ok(true)`.
     pub async fn configure_relays(
         &mut self,
         urls: &[String],

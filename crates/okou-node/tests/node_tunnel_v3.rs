@@ -222,8 +222,34 @@ async fn embedded_host_registers_before_binding_and_remains_relay_only_on_refres
     assert_eq!(updated.endpoint_id, proof.endpoint_id);
     assert_eq!(updated.relay_urls, [relay.url()]);
     assert!(updated.direct_addrs.is_empty());
+    // The registration lists configured relays even if they never connect.
+    // A V3 rejection proves the replacement listener answered before presence.
+    let addr = build_endpoint_addr(
+        updated.endpoint_id.parse().unwrap(),
+        &updated.relay_urls,
+        &updated.direct_addrs,
+    )
+    .unwrap();
+    let dialer = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_only: true,
+            relay_urls: updated.relay_urls,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(wait_relay_online(&dialer, wait).await);
+    let Err(reason) = IrohSession::connect(&dialer, addr, "invalid", "cli").await else {
+        panic!("accepted an invalid ticket");
+    };
+    assert!(reason.contains("ticket_invalid"), "{reason}");
+    let token = token.unwrap();
+    assert!(!token.is_closed());
     tokio::time::timeout(wait, host.shutdown()).await.unwrap();
-    assert!(token.unwrap().is_closed());
+    assert!(token.is_closed());
+    dialer.close().await;
     relay.shutdown().await;
 }
 
