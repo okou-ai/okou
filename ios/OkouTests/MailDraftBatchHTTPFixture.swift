@@ -123,7 +123,8 @@ final class MailDraftBatchHTTPFixture: Sendable {
           value.requests.append(request)
           return draft.readStatus == 200
             ? Self.response(id: id, draft: draft)
-            : Self.failure(draft.readStatus)
+            : Self.failure(
+              draft.readStatus, code: draft.readStatus == 409 ? "GMAIL_DRAFT_READ_TIMEOUT" : nil)
         }
         let reviewed = matchesChatRequest(
           request, method: "POST", path: Self.path(id) + "/send-reviewed")

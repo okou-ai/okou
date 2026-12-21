@@ -159,9 +159,7 @@ private struct MailDraftBatchCard: View {
   @State private var showsDetails = false
   @State private var filter = Filter.all
   @State private var visibleLimit = pageSize
-  @State private var selected = Set<String>()
-  @State private var touched = Set<String>()
-  @State private var restoring = Set<String>()
+  @State private var choices = MailDraftBatchSelection()
   @State private var expanded = Set<String>()
   @State private var confirmation: MailDraftBatchConfirmation?
 
@@ -185,6 +183,7 @@ private struct MailDraftBatchCard: View {
   private var isLoadingReview: Bool { reviewLoading.data ?? false }
   private var result: MailDraftBatchResult? { batchResult.data ?? nil }
   private var readyIDs: [String] { items.filter(\.isReady).map(\.id) }
+  private var selected: Set<String> { choices.ids }
   private var selectedIDs: [String] { readyIDs.filter { selected.contains($0) } }
 
   private var storedMembersByID: [String: ChatMailDraftBatch.Member] {
@@ -226,11 +225,7 @@ private struct MailDraftBatchCard: View {
   var body: some View {
     Button {
       visibleLimit = Self.pageSize
-      if let remaining = store.restoredSelection() {
-        restoring = remaining
-        selected = remaining
-        touched = Set(store.cards.map(\.id))
-      }
+      if let restored = store.restoredSelection() { choices = restored }
       showsDetails = true
     } label: {
       ChatCardSummary(
@@ -284,14 +279,11 @@ private struct MailDraftBatchCard: View {
       await store.refresh()
     }
     .onChange(of: readyIDs, initial: true) { _, newReady in
-      syncAutoSelection(ready: newReady)
+      choices.sync(ready: newReady)
     }
     .onChange(of: filter) { visibleLimit = Self.pageSize }
     .onChange(of: result?.deselected) { _, cleared in
-      if let cleared {
-        touched.formUnion(cleared)
-        selected.subtract(cleared)
-      }
+      if let cleared { choices.set(cleared, selected: false) }
     }
     .confirmationDialog(
       confirmationTitle,
@@ -346,18 +338,6 @@ private struct MailDraftBatchCard: View {
     return "Send selected (\(selectedIDs.count))"
   }
 
-  /// Auto-selects ready drafts as they stream in without overriding manual user toggles.
-  private func syncAutoSelection(ready: [String]) {
-    let readySet = Set(ready)
-    selected.formIntersection(readySet)
-    // A restored selection may arrive before its verified headers.
-    selected.formUnion(restoring.intersection(readySet))
-    restoring.subtract(readySet)
-    for id in ready where !touched.contains(id) {
-      selected.insert(id)
-    }
-  }
-
   private var confirmationTitle: String {
     switch confirmation {
     case .send(let ids):
@@ -378,12 +358,7 @@ private struct MailDraftBatchCard: View {
           get: { !filteredReadyIDs.isEmpty && filteredReadyIDs.isSubset(of: selected) },
           set: { value in
             store.clearResult()
-            touched.formUnion(filteredReadyIDs)
-            if value {
-              selected.formUnion(filteredReadyIDs)
-            } else {
-              selected.subtract(filteredReadyIDs)
-            }
+            choices.set(filteredReadyIDs, selected: value)
           })
       )
       .disabled(isWorking || filteredReadyIDs.isEmpty || confirmation != nil)
@@ -406,8 +381,7 @@ private struct MailDraftBatchCard: View {
       get: { item.isReady && selected.contains(item.id) },
       set: { value in
         store.clearResult()
-        touched.insert(item.id)
-        if value, item.isReady { selected.insert(item.id) } else { selected.remove(item.id) }
+        choices.set([item.id], selected: value && item.isReady)
       })
   }
 

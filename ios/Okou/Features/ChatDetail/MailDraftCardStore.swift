@@ -263,19 +263,19 @@ final class MailDraftCardStore {
   private func reconcileAttempt(
     withStatus status: ChatMailDraft.Status?, clearError: Bool = true
   ) {
-    let rejected = snapshot(of: attempt).sendWasRejected
-    // Observing an in-progress send supersedes even an earlier definite rejection.
-    if rejected, status == .sending {
-      update { $0.sendWasRejected = false }
+    let canRetry = snapshot(of: attempt).canRetryAfterRead
+    // Observing an in-progress send supersedes an earlier confirmed non-send.
+    if canRetry, status == .sending {
+      update { $0.canRetryAfterRead = false }
       return
     }
-    // A surviving draft releases only a known rejection, never an ambiguous send.
+    // A surviving draft releases only a known non-send, never an ambiguous send.
     guard
-      !requiresReadback || rejected || status == .sent || status == .queued || status == .deleted
+      !requiresReadback || canRetry || status == .sent || status == .queued || status == .deleted
     else { return }
     update {
       $0.requiresReadback = false
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
       if clearError { $0.error = nil }
     }
   }
@@ -322,7 +322,7 @@ final class MailDraftCardStore {
     update {
       $0.isWorking = true
       $0.error = nil
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
       $0.requiresReadback = true
     }
     return true
@@ -337,7 +337,7 @@ final class MailDraftCardStore {
     update {
       $0.isWorking = false
       $0.requiresReadback = transition.requiresReadback
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
       $0.error = transition.error
       if transition.incrementSent { $0.sentCount += 1 }
     }
@@ -348,7 +348,7 @@ final class MailDraftCardStore {
     update {
       $0.isWorking = false
       $0.requiresReadback = false
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
       $0.error = message
     }
   }
@@ -358,7 +358,7 @@ final class MailDraftCardStore {
     update {
       $0.isWorking = false
       $0.requiresReadback = true
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
       if let message { $0.error = message }
     }
   }
@@ -418,7 +418,7 @@ final class MailDraftCardStore {
   }
 
   func deactivate() {
-    if let review = snapshot(of: attempt).gmailReview, review.submitting == nil {
+    if reviewedSend?.awaitingApproval == true {
       update { $0.requiresReadback = false }
     }
     reviewedSend?.dismiss()
@@ -508,7 +508,7 @@ extension MailDraftCardStore {
     update {
       $0.isWorking = true
       $0.error = nil
-      $0.sendWasRejected = false
+      $0.canRetryAfterRead = false
     }
     let generation = generation
     let gmail =
@@ -564,15 +564,16 @@ extension MailDraftCardStore {
         onFailure?(error)
         let failure = MailDraftMutationFailure(
           error: error, sending: sending, reviewedGmail: gmail != nil)
+        let checkingApproval = gmail?.awaitingApproval == true
         update {
-          $0.error = failure.message
+          $0.error = checkingApproval ? ChatRequestFailure.message(for: error) : failure.message
           if failure.isRateLimited {
             // Confirmed not accepted by the provider; keep the draft ready for explicit retry
             // without triggering a GET readback storm while rate-limited.
             $0.requiresReadback = false
-            $0.sendWasRejected = false
+            $0.canRetryAfterRead = false
           } else {
-            $0.sendWasRejected = failure.sendWasRejected
+            $0.canRetryAfterRead = checkingApproval || failure.sendWasRejected
           }
         }
         didFail(error)

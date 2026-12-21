@@ -35,6 +35,8 @@ final class GmailReviewedSend {
   private var needsRead = false
   private var pendingAnswer: ChatGmailAnswer?
   private(set) var dismissed = false
+  // A tap can be queued behind a realtime GET. Only dispatch ends the 202 pause.
+  private(set) var awaitingApproval = false
 
   init(batchID: String?) {
     self.batchID = batchID
@@ -97,6 +99,7 @@ final class GmailReviewedSend {
     var answer: ChatGmailAnswer?
     while !dismissed && admitted() {
       try Task.checkCancellation()
+      awaitingApproval = false
       let response = try await client.sendReviewedMailDraft(id: id, draft: draft, answer: answer)
       try Task.checkCancellation()
       switch response {
@@ -104,6 +107,7 @@ final class GmailReviewedSend {
       case .declined: return .declined
       case .approval(let approval):
         guard !dismissed, admitted() else { return .declined }
+        awaitingApproval = true
         let review = GmailSendReview(
           draftID: id, batchID: batchID, draft: draft, approval: approval)
         present(review)

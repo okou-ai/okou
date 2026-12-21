@@ -470,12 +470,12 @@ final class MailDraftBatchStore {
 }
 
 extension MailDraftBatchStore {
-  func restoredSelection() -> Set<String>? {
+  func restoredSelection() -> MailDraftBatchSelection? {
     defer { checkpoint = nil }
     guard cards.first?.reviewsGmail == true, let checkpoint, checkpoint.expires > .now else {
       return nil
     }
-    return checkpoint.ids
+    return MailDraftBatchSelection(remaining: checkpoint.ids, members: cards.map(\.id))
   }
 
   func dismissReview() {

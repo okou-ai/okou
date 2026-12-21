@@ -441,11 +441,95 @@ extension MailDraftBatchTests {
     scope.batch.dismissReview()
     await send.value
     card.choose(challenge.approval.allow, for: challenge)
-    XCTAssertEqual(scope.batch.restoredSelection(), Set(Fixture.ids.dropFirst()))
+    XCTAssertEqual(scope.batch.restoredSelection()?.ids, Set(Fixture.ids.dropFirst()))
     XCTAssertEqual(scope.batch.lastResult?.notStarted, 2)
     XCTAssertEqual(fixture.postedIDs, Array(Fixture.ids.prefix(2)))
     XCTAssertFalse(card.requiresReadback)
     XCTAssertNil(try scope.graph.get(card.review).attempt.gmailReview)
+  }
+
+  func testReopeningReviewedBatchKeepsOnlyRemainingReadyChoicesAcrossHeaderRefresh()
+    async throws
+  {
+    let began = expectation(description: "Reopened sheet is checking the batch headers")
+    let gate = HTTPResponseGate()
+    let fixture = Fixture { request, _ in
+      if request.url?.path == Fixture.batchReviewPath(Fixture.batchID) {
+        began.fulfill()
+        await gate.wait()
+      }
+    }
+    let first = Fixture.ids[0]
+    let third = Fixture.ids[2]
+    fixture.state.withLock { $0.drafts[first]?.approvals = [Fixture.extraIDs[0]] }
+    let scope = try reviewedScope(fixture)
+    for id in Fixture.ids { await scope.batch.loadDetails(id: id) }
+    let send = Task { await scope.batch.send(ids: [first, third]) }
+    cleanUp(send, in: scope, gates: [gate])
+    _ = try await prompt(scope.batch.cards[0], requestID: Fixture.extraIDs[0])
+    scope.batch.dismissReview()
+    await send.value
+
+    var choices = try XCTUnwrap(scope.batch.restoredSelection())
+    choices.sync(ready: scope.batch.readyIDs)
+    fixture.state.withLock { $0.drafts[first]?.status = "sent" }
+    let refresh = Task { await scope.batch.refresh() }
+    cleanUp(refresh, in: scope, gates: [gate])
+    await fulfillment(of: [began], timeout: 3)
+    choices.sync(ready: scope.batch.readyIDs)
+    gate.open()
+    await refresh.value
+    choices.sync(ready: scope.batch.readyIDs)
+    XCTAssertEqual(choices.ids, [third])
+    XCTAssertEqual(fixture.postedIDs, [first])
+    await scope.batch.send(ids: Array(choices.ids))
+    XCTAssertEqual(fixture.postedIDs, [first, third])
+  }
+
+  func testTimeoutCheckingApprovalDropsQueuedAnswerButUnknownAnswerPostStaysLocked()
+    async throws
+  {
+    let began = expectation(description: "Checking the pending approval after a realtime notice")
+    let gate = HTTPResponseGate()
+    let fixture = Fixture { request, response in
+      if request.httpMethod == "GET", response.status == 409 {
+        began.fulfill()
+        await gate.wait()
+      }
+    }
+    let id = Fixture.ids[0]
+    let requestID = Fixture.extraIDs[0]
+    fixture.state.withLock { $0.drafts[id]?.approvals = [requestID, requestID] }
+    let scope = try reviewedScope(fixture)
+    let card = scope.registry.mailDraft(id)
+    await card.load()
+    let send = Task { await card.send() }
+    cleanUp(send, in: scope, gates: [gate])
+    let original = try await prompt(card, requestID: requestID)
+    fixture.state.withLock { $0.drafts[id]?.readStatus = 409 }
+    await scope.registry.refreshMailDrafts(ids: [id])
+    await fulfillment(of: [began], timeout: 3)
+    card.choose(original.approval.allow, for: original)
+    fixture.state.withLock { $0.drafts[id]?.readStatus = 200 }
+    gate.open()
+    await send.value
+    XCTAssertEqual(fixture.postedIDs, [id])
+    XCTAssertTrue(try scope.graph.get(card.review).isReady)
+
+    // The server restores the same challenge on an explicit review. Old taps stay retired.
+    let retry = Task { await card.send() }
+    cleanUp(retry, in: scope, gates: [])
+    let restored = try await prompt(card, requestID: requestID)
+    fixture.state.withLock { $0.drafts[id]?.sendErrorOnce = 502 }
+    card.choose(original.approval.deny, for: original)
+    card.choose(restored.approval.allow, for: restored)
+    await retry.value
+    await card.refresh()
+    await card.send()
+    XCTAssertTrue(card.requiresReadback)
+    XCTAssertEqual(
+      fixture.state.withLock { $0.reviewed.map(\.answer) },
+      [nil, nil, .init(requestId: requestID, choice: "ALLOW_ONCE")])
   }
 
   func testChangedVersionStopsBeforePostingAndUnknownWriteCannotBeRepeated() async throws {

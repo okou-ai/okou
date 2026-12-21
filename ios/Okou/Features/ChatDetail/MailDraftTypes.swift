@@ -11,8 +11,8 @@ struct MailDraftAttempt: Equatable {
   var sentCount = 0
   var isReviewingGmail = false
   var gmailReview: GmailSendReview?
-  // A definite non-send rejection still requires a fresh read before explicit retry.
-  var sendWasRejected = false
+  // A rejection or paused approval still requires a fresh read before explicit retry.
+  var canRetryAfterRead = false
 }
 
 /// Atomic review state updated by full reads, streamed batch headers, and local mutations.
@@ -93,6 +93,31 @@ struct MailDraftPresentation: Equatable {
   /// Counts activations. Each activation asks the row to load the draft again.
   var activation = 0
   var attempt = MailDraftAttempt()
+}
+
+/// Sheet selection follows verified rows unless the user has made an explicit choice.
+struct MailDraftBatchSelection {
+  private(set) var ids = Set<String>()
+  private var touched = Set<String>()
+
+  init() {}
+
+  init(remaining: Set<String>, members: [String]) {
+    ids = remaining
+    // Cached ready rows can disappear and return when the sheet refreshes its headers.
+    // Only the remaining IDs may be automatically selected when they become ready.
+    touched = Set(members).subtracting(remaining)
+  }
+
+  mutating func sync(ready: [String]) {
+    ids.formIntersection(ready)
+    ids.formUnion(ready.filter { !touched.contains($0) })
+  }
+
+  mutating func set(_ targets: Set<String>, selected: Bool) {
+    touched.formUnion(targets)
+    if selected { ids.formUnion(targets) } else { ids.subtract(targets) }
+  }
 }
 
 /// Aggregated summary of one server-side batch send operation, matching Web's `MailResult`.
