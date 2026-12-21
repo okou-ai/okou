@@ -7,6 +7,9 @@
 /* Privacy - Camera Usage Description */
 "NSCameraUsageDescription" = "Okou verwendet die Kamera, wenn Sie ein Foto aufnehmen oder ein Dokument scannen, um es an eine Nachricht anzuhängen.";
 
+/* Privacy - Local Network Usage Description */
+"NSLocalNetworkUsageDescription" = "Wenn du den Remote-Desktop öffnest, verbindet sich Okou über das lokale Netzwerk direkt mit deinem Computer.";
+
 /* Privacy - Microphone Usage Description */
 "NSMicrophoneUsageDescription" = "Okou verwendet das Mikrofon, wenn Sie eine Nachricht diktieren.";
 
