@@ -39,8 +39,7 @@ final class ShareAttachmentSelection: Sendable {
         let progress = Progress(totalUnitCount: 1)
         let file: File = try await withTaskCancellationHandler {
           try await withCheckedThrowingContinuation { continuation in
-            let load = provider.loadFileRepresentation(forTypeIdentifier: typeID) {
-              url, error in
+            let receive: @Sendable (URL?, Error?) -> Void = { url, error in
               do {
                 if let error { throw error }
                 if progress.isCancelled { throw CancellationError() }
@@ -58,6 +57,8 @@ final class ShareAttachmentSelection: Sendable {
                     size: size))
               } catch { continuation.resume(throwing: error) }
             }
+            let load = provider.loadFileRepresentation(
+              forTypeIdentifier: typeID, completionHandler: receive)
             progress.addChild(load, withPendingUnitCount: 1)
             if progress.isCancelled { load.cancel() }
           }
