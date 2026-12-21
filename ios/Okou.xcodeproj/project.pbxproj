@@ -137,6 +137,7 @@
 				DesignSystem/Components/Identity/OkouAvatarArtwork.swift,
 				DesignSystem/Components/Identity/OkouAvatarArtwork.generated.swift,
 				DesignSystem/Components/Identity/OkouAvatarRig.swift,
+				DesignSystem/Components/Identity/OkouSVGPath.swift,
 				DesignSystem/Components/SelectionAndInput/OkouSuggestionPanel.swift,
 				DesignSystem/Components/StatusAndFeedback/OkouEmptyState.swift,
 				DesignSystem/Components/StatusAndFeedback/OkouFeedback.swift,
