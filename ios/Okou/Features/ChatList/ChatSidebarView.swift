@@ -240,6 +240,12 @@ struct ChatSidebarView: View {
         "This will permanently delete this chat. Any task currently running in this chat will be stopped immediately. Any linked automations will be paused. This action cannot be undone."
       )
     }
+    .onChange(of: store.settingsResources.remoteDevices.viewer.floating?.id) { _, id in
+      if id != nil, showsSettings {
+        showsSettings = false
+        close()
+      }
+    }
     .onChange(of: newChatActivation) { _, _ in showsSettings = false }
     .sheet(
       isPresented: Binding(

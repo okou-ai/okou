@@ -5,6 +5,25 @@ import XCTest
 @testable import Okou
 
 final class AppAudioSessionTests: XCTestCase {
+  func testPictureInPictureKeepsItsOwnClaimAcrossRecordingAndPlayback() async throws {
+    let system = AudioSessionRecorder()
+    let session = AppAudioSession(system: system)
+    let picture = UUID()
+    let media = UUID()
+    let microphone = UUID()
+    try await session.acquire(.pictureInPicture, owner: picture)
+    XCTAssertEqual(system.state, .init(use: .pictureInPicture, active: true))
+    try await session.acquire(.playback, owner: media)
+    XCTAssertEqual(system.state, .init(use: .playback, active: true))
+    try await session.acquire(.recording, owner: microphone)
+    await session.release(owner: media)
+    XCTAssertEqual(system.state, .init(use: .recording, active: true))
+    await session.release(owner: microphone)
+    XCTAssertEqual(system.state, .init(use: .pictureInPicture, active: true))
+    await session.release(owner: picture)
+    XCTAssertFalse(system.state.active)
+  }
+
   func testAudioOwnershipSurvivesPlaybackFailureAndRetiringRecorders() async throws {
     let system = AudioSessionRecorder()
     let session = AppAudioSession(system: system)

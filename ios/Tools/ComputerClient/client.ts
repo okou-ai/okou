@@ -21,6 +21,11 @@ export type Command = {
 };
 
 declare global {
+  // WebKit exposes this since Safari 18.2, including the entire iOS target.
+  interface Uint8Array {
+    toBase64(): string;
+  }
+
   interface Window {
     webkit: {
       messageHandlers: {
@@ -130,7 +135,20 @@ async function run(config: Config) {
   signal.throwIfAborted();
   if (config.mode === "desktop") {
     await runDesktopClient(
-      { ...opened, watching: config.watching, resolution: 1080 },
+      {
+        ...opened,
+        watching: config.watching,
+        resolution: 1080,
+        async decodeFrame(data, codec, key) {
+          // Send compressed access units, never raw pixels. Await the native
+          // decoder before reading another frame from the existing stream.
+          await bridge.postMessage({
+            video: new Uint8Array(data).toBase64(),
+            codec,
+            key,
+          });
+        },
+      },
       viewport,
       { lifetime: signal, stop },
       (phase, client) => {

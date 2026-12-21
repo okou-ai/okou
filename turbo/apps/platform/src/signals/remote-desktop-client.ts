@@ -102,7 +102,7 @@ async function negotiate(channel: Channel, resolution: CaptureHeight) {
 
 async function receiveFrames(
   channel: Channel,
-  worker: Worker,
+  decode: (data: ArrayBuffer, key: boolean) => void | Promise<void>,
   input: ReturnType<typeof desktopInput>,
   send: ReturnType<typeof sender>,
   lifetime: AbortSignal,
@@ -117,7 +117,7 @@ async function receiveFrames(
       input.shape(await channel.read(size));
     } else if ((kind === 1 || kind === 2) && size && size <= 16 * 1024 * 1024) {
       const data = (await channel.read(size)).buffer;
-      worker.postMessage({ data, key: kind === 1 }, [data]);
+      await decode(data, kind === 1);
     } else {
       throw new Error("Invalid desktop packet");
     }
@@ -131,19 +131,42 @@ function createDisplay(width: number, height: number, lifetime: AbortSignal) {
   canvas.height = height;
   canvas.style.width = `min(100cqw, ${(100 * width) / height}cqh)`;
   canvas.style.aspectRatio = `${width}/${height}`;
+  lifetime.addEventListener(
+    "abort",
+    () => {
+      return canvas.remove();
+    },
+    { once: true },
+  );
+  return canvas;
+}
+
+function workerDecoder(
+  element: HTMLElement,
+  canvas: HTMLCanvasElement,
+  codec: number,
+  send: ReturnType<typeof sender>,
+  owner: { lifetime: AbortSignal; stop: () => void },
+) {
   const worker = new Worker(
     new URL("../lib/desktop/desktop-video-worker.ts", import.meta.url),
     { type: "module" },
   );
-  lifetime.addEventListener(
+  owner.lifetime.addEventListener(
     "abort",
     () => {
-      worker.terminate();
-      canvas.remove();
+      return worker.terminate();
     },
-    { once: true },
+    {
+      once: true,
+    },
   );
-  return { canvas, worker };
+  listenWorker(worker, element, send, owner.stop);
+  const surface = canvas.transferControlToOffscreen();
+  worker.postMessage({ surface, codec }, [surface]);
+  return (data: ArrayBuffer, key: boolean) => {
+    worker.postMessage({ data, key }, [data]);
+  };
 }
 
 function desktopTraffic(
@@ -190,6 +213,13 @@ interface DesktopOptions {
   readonly grantId: string;
   readonly resolution: CaptureHeight;
   readonly watching: boolean;
+  // A native viewer supplies its own display. Resolve only after decoding:
+  // OKS2 grants the host another frame for each acknowledgement.
+  readonly decodeFrame?: (
+    data: ArrayBuffer,
+    codec: number,
+    key: boolean,
+  ) => Promise<void>;
 }
 
 export async function runDesktopClient(
@@ -218,7 +248,7 @@ export async function runDesktopClient(
     // OKS2 selects the in-stream video channel with a zero-length offer.
     await channel.write(new Uint8Array(4));
     lifetime.throwIfAborted();
-    const { canvas, worker } = createDisplay(width, height, lifetime);
+    const canvas = createDisplay(width, height, lifetime);
     const input = desktopInput(
       canvas,
       localCursor && !window.matchMedia("(pointer: coarse)").matches,
@@ -266,16 +296,22 @@ export async function runDesktopClient(
         update(enabled ? "controlling" : "watching", client);
       },
     };
-    listenWorker(worker, element, send, stop);
     element.append(canvas);
-    const surface = canvas.transferControlToOffscreen();
-    worker.postMessage({ surface, codec }, [surface]);
+    const native = options.decodeFrame;
+    const decode = native
+      ? async (data: ArrayBuffer, key: boolean) => {
+          await native(data, codec, key);
+          if (!lifetime.aborted) {
+            send(Uint8Array.of(0));
+          }
+        }
+      : workerDecoder(element, canvas, codec, send, { lifetime, stop });
     // Connecting must not redirect typing from the chat. Only click or an
     // explicit switch to control focuses the remote desktop.
     input.control(!options.watching);
     failure = "disconnected";
     update(options.watching ? "watching" : "controlling", client);
-    await receiveFrames(channel, worker, input, send, lifetime);
+    await receiveFrames(channel, decode, input, send, lifetime);
   }
   await Promise.allSettled([run()]);
   stop();
