@@ -8,7 +8,17 @@ private const val MaxStructureNodes = 4_000
 internal const val MaxStructureDepth = 64
 internal const val StructurePageSize = 48
 
-/** Identity, not the path, distinguishes repeated keys and otherwise identical siblings. */
+/** Keep the matching value in a bounded window without splitting UTF-16 surrogate pairs. */
+internal fun structurePreviewRange(text: CharSequence, match: Int?): IntRange {
+    val limit = 256
+    if (text.length <= limit) return text.indices
+    val start = ((match ?: 0) - limit / 2).coerceIn(0, text.length - limit)
+    val end = start + limit
+    val first = if (text[start].isLowSurrogate()) start + 1 else start
+    return first until if (text[end - 1].isHighSurrogate()) end - 1 else end
+}
+
+/** Identical names and values may occur in distinct sibling nodes. */
 internal class DocumentNode(
     val parent: DocumentNode?,
     val label: String,

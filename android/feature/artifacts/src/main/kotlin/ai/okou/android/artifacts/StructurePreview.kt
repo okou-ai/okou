@@ -46,6 +46,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -165,12 +167,10 @@ internal fun StructureRows(
             key(node) {
                 val focus = remember { FocusRequester() }
                 val bring = remember { BringIntoViewRequester() }
-                if (node === target || (index == first && revealTop)) {
-                    LaunchedEffect(navigationKey, page, revealTop, interactive) {
-                        if (interactive && (if (revealTop) index == first else node === target)) {
-                            bring.bringIntoView()
-                            revealTop = false
-                        }
+                if (interactive && index == first && revealTop) {
+                    LaunchedEffect(page) {
+                        bring.bringIntoView()
+                        revealTop = false
                     }
                 }
                 val open = node in expanded
@@ -179,7 +179,8 @@ internal fun StructureRows(
                     open,
                     interactive,
                     text.subSequence(node.searchStart, node.searchEnd),
-                    if (node === target) match.first - node.searchStart else null,
+                    if (node === target && interactive) match.first - node.searchStart else null,
+                    navigationKey,
                     Modifier.bringIntoViewRequester(bring).focusRequester(focus),
                     inspect = { inspection = node to focus },
                     toggle = {
@@ -242,6 +243,7 @@ private fun StructureRow(
     interactive: Boolean,
     text: AnnotatedString,
     matchOffset: Int?,
+    navigationKey: Any,
     modifier: Modifier,
     inspect: () -> Unit,
     toggle: () -> Unit,
@@ -282,16 +284,33 @@ private fun StructureRow(
                 Modifier.size(24.dp),
             )
         } else Spacer(Modifier.size(24.dp))
-        val start = if (matchOffset == null || matchOffset <= 12) 0 else matchOffset - 6
+        val range = structurePreviewRange(text, matchOffset)
+        val preview =
+            if (range == text.indices) text
+            else
+                buildAnnotatedString {
+                    if (range.first > 0) append('…')
+                    append(text.subSequence(range.first, range.last + 1))
+                    if (range.last < text.lastIndex) append('…')
+                }
+        val layout = remember(preview) { mutableStateOf<TextLayoutResult?>(null) }
+        val target =
+            if (matchOffset != null) {
+                val bring = remember { BringIntoViewRequester() }
+                val offset = matchOffset - range.first + (if (range.first > 0) 1 else 0)
+                BringTextRangeIntoView(bring, layout.value, offset..offset, navigationKey)
+                Modifier.bringIntoViewRequester(bring)
+            } else Modifier
         Text(
-            text = text.subSequence(start, minOf(text.length, start + 256)),
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp),
+            text = preview,
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp).then(target),
+            onTextLayout = { if (matchOffset != null) layout.value = it },
             style =
                 MaterialTheme.typography.bodyMedium.copy(
                     fontFamily = FontFamily.Monospace,
                     textDirection = TextDirection.Ltr,
                 ),
-            maxLines = if (matchOffset != null) 8 else 3,
+            maxLines = if (matchOffset != null) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
         )
         if (node.isBranch) {

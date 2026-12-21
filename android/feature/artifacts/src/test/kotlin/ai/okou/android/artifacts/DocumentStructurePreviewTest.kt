@@ -51,7 +51,9 @@ class DocumentStructurePreviewTest {
     @Test
     fun structureFindRevealsCollapsedOffPageValuesThenRestoresExpansion() {
         val entries =
-            (0..60).joinToString { if (it == 0 || it == 60) "\"needle-$it\"" else it.toString() }
+            (0..60).joinToString {
+                if (it == 0 || it == 60) "\"release-needle-$it\"" else it.toString()
+            }
         val raw = """{"items":[$entries]}"""
         val json = checkNotNull(parseArtifactStructuredText(ArtifactDocumentFormat.Json, raw))
         lateinit var find: PreviewFindController
@@ -77,8 +79,8 @@ class DocumentStructurePreviewTest {
         compose.onNodeWithTag("artifact_json_source").assertIsDisplayed()
         compose.onNodeWithText("Structure").performClick()
         compose.onNodeWithContentDescription("Collapse all").performClick()
-        val first = compose.onNodeWithText("[0]: \"needle-0\"")
-        val last = compose.onNodeWithText("[60]: \"needle-60\"")
+        val first = compose.onNodeWithText("[0]: \"release-needle-0\"")
+        val last = compose.onNodeWithText("[60]: \"release-needle-60\"")
         first.assertDoesNotExist()
         compose.runOnIdle { find.open() }
         compose.onNodeWithTag("artifact_find_input").performTextInput("needle")
@@ -88,7 +90,7 @@ class DocumentStructurePreviewTest {
         )
         first.assertIsDisplayed()
         compose.onNodeWithTag("artifact_find_next").performClick()
-        compose.waitUntilExactlyOneExists(hasText("[60]: \"needle-60\""), 5_000)
+        compose.waitUntilExactlyOneExists(hasText("[60]: \"release-needle-60\""), 5_000)
         last.assertIsDisplayed()
         compose.runOnIdle { find.close() }
         first.assertDoesNotExist()

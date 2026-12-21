@@ -118,6 +118,19 @@ class DocumentStructureTest {
     }
 
     @Test
+    fun shortMatchesKeepTheirKeyAndLongPreviewsRespectUnicodeBoundaries() {
+        val short = "deploymentEnvironment: staging"
+        assertEquals(short.indices, structurePreviewRange(short, short.indexOf("staging")))
+        val long = "x" + "🚀".repeat(300)
+        for (offset in listOf(0, 257, 599)) {
+            val range = structurePreviewRange(long, offset)
+            assertTrue(offset in range)
+            assertFalse(long[range.first].isLowSurrogate())
+            assertFalse(long[range.last].isHighSurrogate())
+        }
+    }
+
+    @Test
     fun truncatedCompleteLookingPrefixesNeverOfferStructure() {
         val json = """{"a": 1}"""
         val prepared =
