@@ -671,8 +671,20 @@ assert 'if' not in history
 assert build_steps.index(shallow) < build_steps.index(history)
 assert 'detect' in android['ci-gate-android']['needs']
 assert android['ci-gate-android']['if'] == 'always()'
+assert android['node']['needs'] == 'detect'
+assert 'node' in android['ci-gate-android']['needs']
+assert set(android['node']['strategy']['matrix']['abi']) == {'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'}
 for native in validation_jobs:
-    assert android[native]['needs'] == 'detect'
+    if native in ('instrumentation', 'release-smoke'):
+        assert android[native]['needs'] == ['detect', 'node']
+        steps = android[native]['steps']
+        fetch, = (s for s in steps if s.get('with', {}).get('pattern') == 'node-jni-*')
+        build, = (s for s in steps if 'ORG_GRADLE_PROJECT_okouNodeJniDir' in s.get('env', {}))
+        assert steps.index(fetch) < steps.index(build)
+        assert fetch['with']['merge-multiple'] is True
+        assert fetch['with']['path'] == build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir']
+    else:
+        assert android[native]['needs'] == 'detect'
 for sharded in ['build-test', 'instrumentation']:
     assert android[sharded]['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
 jvm_steps = android['build-test']['steps']
@@ -1175,9 +1187,10 @@ print(os.environ['QUEUED_BRANCH'])
     assert failed.returncode != 0, failed.stderr
 
     gate_env = dict(IS_RELEASE='false', DETECT='success',
-                    NEEDED='true', BUILD='success', LINT='success', JVM='success',
+                    NEEDED='true', BUILD='success', LINT='success', JVM='success', NODE='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success')
-    skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
+    skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
+                   INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
     for values, passed in [
         ({}, True),
         (skipped | {'IS_RELEASE': 'true', 'NEEDED': ''}, True),
@@ -1189,6 +1202,8 @@ print(os.environ['QUEUED_BRANCH'])
         ({'BUILD': 'failure'}, False),
         ({'LINT': 'failure'}, False),
         ({'JVM': 'failure'}, False),
+        ({'NODE': 'failure'}, False),
+        ({'NODE': 'skipped'}, False),
         ({'INSTRUMENTATION': 'cancelled'}, False),
         ({'INSTRUMENTATION': 'skipped'}, False),
         ({'RELEASE_SMOKE': 'failure'}, False),

@@ -57,12 +57,8 @@ internal object NodeTransport {
         if (::networks.isInitialized) return
         val app = context.applicationContext
         val manager = checkNotNull(app.getSystemService(ConnectivityManager::class.java))
-        try {
-            System.loadLibrary("okou_node_android")
-            initialize(app)
-        } catch (error: LinkageError) {
-            throw IOException("Computer transport unavailable", error)
-        }
+        System.loadLibrary("okou_node_android")
+        initialize(app)
         networks = manager
     }
 
