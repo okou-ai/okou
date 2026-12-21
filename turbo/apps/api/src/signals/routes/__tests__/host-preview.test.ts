@@ -66,6 +66,7 @@ function storageError(name: string, status: number): Error {
 
 /** Browser requests and server-side S3 commands share the same objects. */
 function installStorage() {
+  let failedWrite: "reference" | "cover" | undefined;
   const objects = new Map<string, StoredObject>();
   const puts: StoragePut[] = [];
   const signed = new Map<
@@ -128,6 +129,15 @@ function installStorage() {
     const stored = objects.get(id(input.Bucket, input.Key));
     switch (constructor.name) {
       case "PutObjectCommand": {
+        if (
+          (failedWrite === "reference" &&
+            String(input.Key).startsWith("artifact-references/")) ||
+          (failedWrite === "cover" &&
+            input.Bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME"))
+        ) {
+          failedWrite = undefined;
+          return Promise.reject(storageError("ServiceUnavailable", 503));
+        }
         if (input.IfNoneMatch === "*" && stored) {
           return Promise.reject(storageError("PreconditionFailed", 412));
         }
@@ -200,6 +210,9 @@ function installStorage() {
 
   return {
     puts,
+    failNextWrite(kind: "reference" | "cover") {
+      failedWrite = kind;
+    },
     read(bucket: string, key: string) {
       return objects.get(id(bucket, key))?.body;
     },
@@ -564,6 +577,48 @@ describe("sandbox hosted previews", () => {
     expect(deleted.body).toStrictEqual({ available: false });
     expect(revoked.headers.get("location")).toBe(brand.headers.get("location"));
   });
+
+  it.each(["reference", "cover"] as const)(
+    "keeps a deployment pending when the %s write fails and completes it on retry",
+    async (kind) => {
+      const storage = installStorage();
+      const owner = bdd.user();
+      const prepared = await prepareWithCover(owner);
+      await uploadCover(prepared.preview.uploadUrl);
+      storage.failNextWrite(kind);
+
+      await accept(complete(owner, prepared.deploymentId), [500]);
+      const pending = await accept(
+        hostApi().deployments({
+          headers: signIn(owner),
+          params: { site: prepared.site },
+        }),
+        [200],
+      );
+      expect(pending.body.activeDeploymentId).toBeNull();
+      expect(pending.body.deployments[0]?.status).toBe("uploading");
+
+      const retried = await accept(
+        complete(owner, prepared.deploymentId),
+        [200],
+      );
+      expect(retried.body.previewImageUrl).toBeTruthy();
+      const resolved = await accept(
+        setupApp({ context, routes: artifactReferenceRoutes })(
+          artifactReferencesContract,
+        ).resolve({
+          headers: signIn(owner),
+          params: {
+            reference: referenceOf(retried.body.previewImageUrl ?? ""),
+          },
+          query: {},
+        }),
+        [200],
+      );
+      expect(resolved.body.filename).toBe(`preview-${sha256(COVER)}.png`);
+      expect(coverPuts(storage)).toHaveLength(1);
+    },
+  );
 
   it("host-preview-008 does not activate missing or mismatched covers and permits repair", async () => {
     const storage = installStorage();
