@@ -37,9 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,11 +52,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import computer.iroh.IrohAndroid
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 
 private val ComputerMode.label: Int
@@ -71,28 +65,6 @@ private val ComputerMode.icon: Int
     @DrawableRes
     get() =
         if (this == ComputerMode.Desktop) R.drawable.ic_desktop_windows else R.drawable.ic_terminal
-
-/** One connection attempt. The recovery screen replaces the desktop, including fullscreen. */
-internal class ComputerViewerState(private val dismiss: () -> Unit) {
-    var failure by mutableStateOf<ViewerFailure?>(null)
-        private set
-
-    var fullscreen by mutableStateOf(false)
-        private set
-
-    fun toggleFullscreen() {
-        fullscreen = !fullscreen
-    }
-
-    fun fail(reason: ViewerFailure) {
-        fullscreen = false
-        failure = reason
-    }
-
-    fun back() {
-        if (fullscreen) fullscreen = false else dismiss()
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -107,7 +79,8 @@ internal fun ComputerSessionActions(
     val switches by model.sessionSwitches.collectAsStateWithLifecycle()
     LaunchedWhenInteractive(model, device.id, enabled = enabled) { model.refreshSessionSwitches() }
     if (switches["computers"] != true) return
-    var selected by remember(model, device.id) { mutableStateOf<ComputerMode?>(null) }
+    val interactive = enabled && LocalDestinationInteractive.current
+    val viewer = remember(model, device.id, interactive) { ComputerViewerState() }
     val resumed = rememberDestinationResumed()
     FlowRow(
         Modifier.fillMaxWidth().padding(top = 16.dp),
@@ -121,45 +94,34 @@ internal fun ComputerSessionActions(
                 treatment =
                     if (index == 0) OkouActionTreatment.Primary else OkouActionTreatment.Outline,
                 leadingIcon = { Icon(painterResource(mode.icon), null, Modifier.size(18.dp)) },
-                onClick = { selected = mode },
+                onClick = { viewer.open(mode) },
             )
         }
     }
-    val mode = selected ?: return
-    if (!enabled || mode !in modes || !LocalDestinationInteractive.current) {
-        LaunchedEffect(mode) { selected = null }
+
+    val page = key(viewer) { viewer.page.collectAsStateWithLifecycle().value } ?: return
+    val mode = page.attempt.mode
+    if (mode !in modes) {
+        LaunchedEffect(viewer) { viewer.close() }
         return
     }
     val alternate = modes.firstOrNull { it != mode }
-    var lastTerminal by remember { mutableStateOf<String?>(null) }
-    var openedTerminal by remember { mutableStateOf(false) }
-    key(mode) {
-        var retry by remember { mutableStateOf(0) }
-        key(retry) {
-            val dismiss = { selected = null }
-            val viewer = remember { ComputerViewerState(dismiss) }
-            SettingsModal(
-                onDismiss = dismiss,
-                onBack = viewer::back,
-                fullScreen = true,
-                secure = true,
-            ) {
-                ComputerViewer(
-                    model,
-                    device,
-                    mode,
-                    resumed,
-                    resume = lastTerminal,
-                    firstOpen = !openedTerminal,
-                    onTerminal = { lastTerminal = it },
-                    onTerminalOpen = { openedTerminal = true },
-                    viewer = viewer,
-                    reconnect = { retry++ },
-                    alternate = alternate,
-                    canSwitch = alternate != null && state.sessionHost(device, alternate) != null,
-                    switch = { selected = alternate },
-                )
-            }
+    key(page.attempt) {
+        SettingsModal(
+            onDismiss = viewer::close,
+            onBack = viewer::back,
+            fullScreen = true,
+            secure = true,
+        ) {
+            ComputerViewer(
+                model,
+                device,
+                viewer,
+                page,
+                resumed,
+                alternate,
+                canSwitch = alternate != null && state.sessionHost(device, alternate) != null,
+            )
         }
     }
 }
@@ -169,66 +131,21 @@ internal fun ComputerSessionActions(
 private fun ComputerViewer(
     model: RemoteDeviceDirectoryModel,
     device: RemoteDeviceItem,
-    mode: ComputerMode,
-    resumed: Boolean,
-    resume: String?,
-    firstOpen: Boolean,
-    onTerminal: (String) -> Unit,
-    onTerminalOpen: () -> Unit,
     viewer: ComputerViewerState,
-    reconnect: () -> Unit,
+    page: ComputerViewerState.Page,
+    resumed: Boolean,
     alternate: ComputerMode?,
     canSwitch: Boolean,
-    switch: () -> Unit,
 ) {
-    val context = LocalContext.current.applicationContext
-    val terminal = remember {
-        if (mode == ComputerMode.Terminal) TerminalSession(resume, firstOpen) else null
-    }
-    val desktop = remember { if (mode == ComputerMode.Desktop) DesktopSession() else null }
-    var host by remember { mutableStateOf<String?>(null) }
-    var sessionJob by remember { mutableStateOf<Job?>(null) }
-    // Recomposition can be suspended while backgrounded or skip a quick pause/resume.
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-        sessionJob?.let { job ->
-            viewer.fail(ViewerFailure.Disconnected)
-            job.cancel()
-        }
-    }
-    val interrupted =
-        host != null && device.connections.none { it.id == host && mode.supportedBy(it) }
-    if (interrupted) {
-        LaunchedEffect(Unit) { viewer.fail(ViewerFailure.Disconnected) }
-    } else if (viewer.failure == null) {
-        LaunchedEffect(model, device.id, mode) {
-            try {
-                model.withSession(device.id, mode) { access, id, checkOwner ->
-                    // Workspace verification can open another activity before we own a stream.
-                    sessionJob = coroutineContext.job
-                    host = id
-                    withContext(Dispatchers.IO) { IrohAndroid.installAndroidContext(context) }
-                    access.run(id, mode, checkOwner) { stream, welcome ->
-                        if (terminal != null) {
-                            withContext(Dispatchers.Main.immediate) { onTerminalOpen() }
-                            terminal.run(stream)
-                        } else {
-                            checkNotNull(desktop).run(stream, welcome.pixelScroll)
-                        }
-                    }
-                }
-                viewer.fail(ViewerFailure.Disconnected)
-            } catch (cancelled: CancellationException) {
-                ensureActive()
-                // A dismissed workspace verification ends this attempt only.
-                viewer.fail(ViewerFailure.Access)
-            } catch (error: SessionException) {
-                viewer.fail(error.failure)
-            } catch (_: LinkageError) {
-                viewer.fail(ViewerFailure.Unsupported)
-            } finally {
-                sessionJob = null
-            }
-        }
+    val attempt = page.attempt
+    val mode = attempt.mode
+    val active = page as? ComputerViewerState.Active
+    // Pause can be followed by resume before another frame is drawn.
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewer.interrupt() }
+    if (
+        active != null && device.connections.none { it.id == active.host && mode.supportedBy(it) }
+    ) {
+        LaunchedEffect(attempt) { viewer.interrupt() }
     }
 
     val topBar: @Composable (String, @Composable RowScope.() -> Unit) -> Unit = { status, actions ->
@@ -253,20 +170,37 @@ private fun ComputerViewer(
             },
             actions = {
                 actions()
-                if (alternate != null) ViewerSwitch(alternate, canSwitch, switch)
+                if (alternate != null) ViewerSwitch(alternate, canSwitch) { viewer.open(alternate) }
             },
         )
     }
     Column(Modifier.fillMaxSize()) {
-        val error = viewer.failure
-        when {
-            error != null || interrupted -> {
-                topBar("") {}
-                ViewerError(error ?: ViewerFailure.Disconnected, resumed, reconnect)
+        if (page is ComputerViewerState.Recovery) {
+            topBar("") {}
+            ViewerError(page.reason, resumed) { viewer.open(mode) }
+            return@Column
+        }
+
+        val context = LocalContext.current.applicationContext
+        val session =
+            remember(attempt) {
+                when (mode) {
+                    ComputerMode.Terminal -> TerminalSession(attempt.history)
+                    ComputerMode.Desktop -> DesktopSession()
+                }
             }
-            terminal != null -> TerminalViewer(terminal, onTerminal, topBar)
-            desktop != null ->
-                DesktopViewer(desktop, viewer.fullscreen, viewer::toggleFullscreen, topBar)
+        LaunchedEffect(attempt) {
+            viewer.connect(attempt) { acquired ->
+                model.withSession(device.id, mode, session) { host ->
+                    acquired(host)
+                    withContext(Dispatchers.IO) { IrohAndroid.installAndroidContext(context) }
+                }
+            }
+        }
+        when (session) {
+            is TerminalSession -> TerminalViewer(session, topBar)
+            is DesktopSession ->
+                DesktopViewer(session, active?.fullscreen == true, viewer::toggleFullscreen, topBar)
         }
     }
 }

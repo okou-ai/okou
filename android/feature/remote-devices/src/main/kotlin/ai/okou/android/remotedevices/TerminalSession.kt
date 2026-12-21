@@ -32,6 +32,12 @@ internal data class TerminalSize(val rows: Int, val columns: Int) {
 
 internal data class Shell(val id: String, val title: String?)
 
+/** Only selection survives reconnect and mode changes within one viewer visit. */
+internal class TerminalHistory {
+    var lastShell: String? = null
+    var firstOpen = true
+}
+
 internal enum class TerminalRequest(val type: String) {
     Create("create"),
     Attach("attach"),
@@ -46,13 +52,24 @@ internal data class TerminalState(
     val control: Any? = null,
     val request: TerminalRequest? = null,
     val unavailable: Boolean = false,
+    val requestedSize: TerminalSize? = null,
 ) {
     val pending: Boolean
         get() = request != null
+
+    val choosing: Boolean
+        get() = screen == null && shells != null && !pending
+
+    // Block new input during a switch without invalidating earlier keys in the writer.
+    val inputOwner: Any?
+        get() = if (pending) null else control
+
+    fun inputOwnerFor(source: TerminalScreen): Any? = inputOwner.takeIf { screen === source }
 }
 
 /** UI actions and host state transitions run on Main. Only the writer touches the send stream. */
-internal class TerminalSession(private val resume: String?, private val firstOpen: Boolean) {
+internal class TerminalSession(private val history: TerminalHistory = TerminalHistory()) :
+    ComputerSession {
     private val mutable = MutableStateFlow(TerminalState())
     val state = mutable.asStateFlow()
     private var current: TerminalState
@@ -65,36 +82,36 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
 
     private val commands = Channel<Command>(64)
     private var listing = false
-    private var requestedSize: TerminalSize? = null
 
-    suspend fun run(stream: ComputerStream): Unit = coroutineScope {
-        launch {
-            while (isActive) writeNext(stream)
-        }
-        launch(Dispatchers.Main.immediate) {
-            while (isActive) {
-                refresh()
-                delay(3000)
+    override suspend fun run(stream: ComputerStream, welcome: ComputerWelcome): Unit =
+        coroutineScope {
+            launch {
+                while (isActive) writeNext(stream)
             }
-        }
-        try {
-            while (isActive) {
-                val event =
-                    if (state.value.screen == null) handshake { stream.readFrame() }
-                    else stream.readFrame()
-                if (event.string("type") == "output") {
-                    state.value.screen
-                        ?.output
-                        ?.send(Base64.getDecoder().decode(event.string("data")))
-                } else {
-                    withContext(Dispatchers.Main.immediate) { receive(event) }
+            launch(Dispatchers.Main.immediate) {
+                while (isActive) {
+                    refresh()
+                    delay(3000)
                 }
             }
-        } finally {
-            commands.cancel()
-            state.value.screen?.output?.close()
+            try {
+                while (isActive) {
+                    val event =
+                        if (state.value.screen == null) handshake { stream.readFrame() }
+                        else stream.readFrame()
+                    if (event.string("type") == "output") {
+                        state.value.screen
+                            ?.output
+                            ?.send(Base64.getDecoder().decode(event.string("data")))
+                    } else {
+                        withContext(Dispatchers.Main.immediate) { receive(event) }
+                    }
+                }
+            } finally {
+                commands.cancel()
+                state.value.screen?.output?.close()
+            }
         }
-    }
 
     private fun submit(frame: JsonObject, control: Any? = null) {
         // A lost keystroke can change a command. Stop the stream on saturation.
@@ -136,8 +153,7 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
     }
 
     fun input(screen: TerminalScreen, data: String) {
-        val control = current.control ?: return
-        if (screen !== current.screen || current.pending) return
+        val control = current.inputOwnerFor(screen) ?: return
         // Even if every character needs a six-byte JSON escape, the frame fits in 64 KiB.
         var start = 0
         while (start < data.length) {
@@ -156,13 +172,12 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
     }
 
     fun resize(screen: TerminalScreen, rows: Int, columns: Int) {
-        val control = current.control ?: return
-        if (screen !== current.screen || current.pending) return
+        val control = current.inputOwnerFor(screen) ?: return
         val size = TerminalSize(rows.coerceIn(2, 160), columns.coerceIn(2, 400))
         // Host size events can lag several local IME layouts, including a return to the
         // original size. Compare consecutive requests within the same control period.
-        if (requestedSize == size) return
-        requestedSize = size
+        if (current.requestedSize == size) return
+        current = current.copy(requestedSize = size)
         submit(
             buildJsonObject {
                 put("type", "resize")
@@ -197,18 +212,23 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
             "list" -> {
                 listing = false
                 val titles = event["titles"]?.jsonObject
-                val shells =
+                val ids =
                     event.getValue("ids").jsonArray.map {
                         val id = it.jsonPrimitive.content
                         require(it.jsonPrimitive.isString && id.isNotEmpty())
-                        Shell(
-                            id,
-                            titles?.get(id)?.jsonPrimitive?.content?.takeIf(String::isNotBlank),
-                        )
+                        id
                     }
-                val initial = current.shells == null
+                // Host UUID order is unrelated to creation order. Append newly discovered shells.
+                val previous = current.shells
+                val order = previous.orEmpty().map { it.id }.filter { it in ids } union ids
+                val shells = order.map { id ->
+                    Shell(id, titles?.get(id)?.jsonPrimitive?.content?.takeIf(String::isNotBlank))
+                }
                 current = current.copy(shells = shells)
-                if (initial) {
+                if (previous == null) {
+                    val resume = history.lastShell
+                    val firstOpen = history.firstOpen
+                    history.firstOpen = false
                     when {
                         resume != null && shells.any { it.id == resume } -> attach(resume)
                         shells.size == 1 && resume == null -> attach(shells.single().id)
@@ -218,22 +238,25 @@ internal class TerminalSession(private val resume: String?, private val firstOpe
             }
             "snapshot" -> {
                 current.screen?.output?.close()
+                val screen = TerminalScreen(event.string("id"))
                 current =
                     TerminalState(
                         shells = current.shells,
-                        screen = TerminalScreen(event.string("id")),
+                        screen = screen,
                         size = event.terminalSize(),
                     )
+                history.lastShell = screen.id
                 refresh()
             }
             "size" -> current = current.copy(size = event.terminalSize())
             "control" -> {
                 val held = event.getValue("control").jsonPrimitive.boolean
                 if (current.screen != null) {
-                    if (held && current.control == null) requestedSize = current.size
                     current =
                         current.copy(
                             control = if (held) current.control ?: Any() else null,
+                            requestedSize =
+                                if (held) current.requestedSize ?: current.size else null,
                             request = current.request.takeUnless { it == TerminalRequest.Take },
                         )
                 }

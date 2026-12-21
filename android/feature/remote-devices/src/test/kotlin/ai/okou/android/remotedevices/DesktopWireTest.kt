@@ -67,6 +67,23 @@ internal class DesktopWireTest {
     }
 
     @Test
+    fun viewOnlyCannotMoveThePointerOrReviveInputFromThePreviousControlPeriod() = runTest {
+        val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
+        val wire = WireFixture()
+        val firstOwner = checkNotNull(input.control.value)
+        input.key(65)
+        input.setControl(false)
+        assertEquals(null, input.control.value)
+        input.tap(12, 34, false)
+        input.move(10, 20)
+        input.setControl(true)
+        assertTrue(checkNotNull(input.control.value) !== firstOwner)
+        input.click(false)
+        repeat(2) { input.writeNext(wire) }
+        assertArrayEquals(byteArrayOf(3, 1, 0, -96, 0, 90, 3, 0, 0, -96, 0, 90), wire.sent)
+    }
+
+    @Test
     fun pasteBatchesCompleteKeyTransitionsAcrossMultiplePackets() = runTest {
         val input = DesktopInput(DisplaySpec(320, 180, Avc), false)
         val wire = WireFixture()

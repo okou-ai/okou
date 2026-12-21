@@ -4,14 +4,18 @@ import ai.okou.android.OkouTheme
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +26,36 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class DesktopSurfaceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun aLargerViewportClampsThePanWithoutResettingZoom() {
+        val zoom = DesktopZoom()
+        zoom.transform(IntSize(200, 100), 2f, pan = Offset(100f, 50f), factor = 2f)
+        assertEquals(Offset(100f, 50f), zoom.translation)
+        zoom.transform(IntSize(400, 100), 2f)
+        assertEquals(Offset(0f, 50f), zoom.translation)
+        assertEquals(2f, zoom.scale)
+        zoom.fit()
+        assertEquals(Offset.Zero, zoom.translation)
+        assertEquals(1f, zoom.scale)
+    }
+
+    @Test
+    fun committedTextPrecedesReturnEvenWhenTheObserverHasNotRun() = runTest {
+        val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
+        val keys = DesktopKeys(input)
+        val wire = WireFixture()
+        keys.field.setTextAndPlaceCursorAtEnd("中")
+        keys.send(0xff0d)
+        keys.flush()
+        input.acknowledge()
+        repeat(3) { input.writeNext(wire) }
+        assertArrayEquals(
+            byteArrayOf(2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45) +
+                byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13, 0),
+            wire.sent,
+        )
+    }
 
     @Test
     fun twoFingersLiftingBeforeZoomDoNotClickTheRemoteScreen() {

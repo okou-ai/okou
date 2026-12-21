@@ -84,6 +84,10 @@ internal data class ComputerWelcome(
     val pixelScroll: Boolean,
 )
 
+internal sealed interface ComputerSession {
+    suspend fun run(stream: ComputerStream, welcome: ComputerWelcome)
+}
+
 private suspend fun ComputerStream.expect(type: String): JsonObject {
     val response = readFrame()
     if (response["type"] == JsonPrimitive("error")) {

@@ -2,6 +2,8 @@ package ai.okou.android.remotedevices
 
 import java.nio.ByteBuffer
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 internal const val Avc = 1
 internal const val Hevc = 2
@@ -75,12 +77,14 @@ internal class DesktopInput(private val display: DisplaySpec, private val pixelS
 
     private val outgoing = Channel<Packet>(128)
     private var lastMotion: Packet? = null
-    @Volatile private var control: Any? = Any()
+    // A new control period must never authorize input queued by its predecessor.
+    private val mutableControl = MutableStateFlow<Any?>(Any())
+    val control = mutableControl.asStateFlow()
     private var x = display.width / 2
     private var y = display.height / 2
 
     fun setControl(enabled: Boolean) {
-        control = if (enabled) Any() else null
+        mutableControl.value = if (enabled) control.value ?: Any() else null
     }
 
     private fun offer(packet: Packet, motion: Boolean = false): Boolean =
@@ -99,7 +103,7 @@ internal class DesktopInput(private val display: DisplaySpec, private val pixelS
         }
 
     private fun submit(data: ByteArray, motion: Boolean = false) {
-        val owner = control ?: return
+        val owner = control.value ?: return
         if (!offer(Packet(data, owner), motion)) {
             outgoing.close(SessionException(ViewerFailure.Disconnected))
         }
@@ -116,10 +120,11 @@ internal class DesktopInput(private val display: DisplaySpec, private val pixelS
         synchronized(outgoing) {
             if (lastMotion === packet) lastMotion = null
         }
-        if (packet.control == null || packet.control === control) stream.write(packet.bytes)
+        if (packet.control == null || packet.control === control.value) stream.write(packet.bytes)
     }
 
     private fun position(px: Int, py: Int) {
+        if (control.value == null) return
         x = px.coerceIn(0, display.width - 1)
         y = py.coerceIn(0, display.height - 1)
     }

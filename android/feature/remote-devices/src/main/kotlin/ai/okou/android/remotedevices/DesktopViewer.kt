@@ -114,11 +114,12 @@ internal fun DesktopViewer(
     val input by session.input.collectAsStateWithLifecycle()
     val controls = input
     val zoom = remember { DesktopZoom() }
-    var controlling by remember { mutableStateOf(true) }
-    var keyboard by remember { mutableStateOf(false) }
+    val owner = controls?.control?.collectAsStateWithLifecycle()?.value
+    val controlling = owner != null
+    var keyboard by remember(owner) { mutableStateOf(false) }
     val keys =
         if (controls != null && controlling && keyboard) {
-            remember(controls) { DesktopKeys(controls) }
+            remember(owner) { DesktopKeys(controls) }
         } else null
     val status =
         when {
@@ -194,11 +195,7 @@ internal fun DesktopViewer(
                             if (controlling) R.string.computer_viewer_watching
                             else R.string.computer_viewer_take,
                         ),
-                    onClick = {
-                        keyboard = false
-                        controlling = !controlling
-                        controls.setControl(controlling)
-                    },
+                    onClick = { controls.setControl(!controlling) },
                     treatment =
                         if (controlling) OkouActionTreatment.Outline
                         else OkouActionTreatment.Primary,
@@ -336,7 +333,7 @@ private fun DesktopTouchpad(input: DesktopInput, modifier: Modifier) {
 // input.
 private const val EmptyInput = "\u200b"
 
-private class DesktopKeys(private val input: DesktopInput) {
+internal class DesktopKeys(private val input: DesktopInput) {
     val field = TextFieldState(EmptyInput)
 
     fun flush() {

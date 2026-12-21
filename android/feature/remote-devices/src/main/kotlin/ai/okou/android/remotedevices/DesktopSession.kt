@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-internal class DesktopSession {
+internal class DesktopSession : ComputerSession {
     private val surface = CompletableDeferred<Surface>()
     private val destroyed = CompletableDeferred<Unit>()
     private val spec = MutableStateFlow<DisplaySpec?>(null)
@@ -31,7 +31,7 @@ internal class DesktopSession {
         destroyed.complete(Unit)
     }
 
-    suspend fun run(stream: ComputerStream, pixelScroll: Boolean) {
+    override suspend fun run(stream: ComputerStream, welcome: ComputerWelcome) {
         val decoders = MediaCodecList(MediaCodecList.REGULAR_CODECS)
         val avc = decoders.decoder(MediaFormat.MIMETYPE_VIDEO_AVC)
         val hevc = decoders.decoder(MediaFormat.MIMETYPE_VIDEO_HEVC)
@@ -39,7 +39,7 @@ internal class DesktopSession {
         val display = stream.negotiateDesktop(flags)
         spec.value = display
         val output = handshake { surface.await() }
-        val input = DesktopInput(display, pixelScroll)
+        val input = DesktopInput(display, welcome.pixelScroll)
         val mime =
             if (display.codec == Hevc) MediaFormat.MIMETYPE_VIDEO_HEVC
             else MediaFormat.MIMETYPE_VIDEO_AVC

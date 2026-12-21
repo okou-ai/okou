@@ -253,7 +253,8 @@ class RemoteDeviceDirectoryModel(
     internal suspend fun withSession(
         deviceId: String,
         mode: ComputerMode,
-        run: suspend (ComputerSessionAccess, String, suspend () -> Unit) -> Unit,
+        session: ComputerSession,
+        onHost: suspend (String) -> Unit,
     ) {
         fun currentHost(): String {
             val state = uiState.value
@@ -278,7 +279,8 @@ class RemoteDeviceDirectoryModel(
                 }
             }
             checkOwner()
-            run(access, host, checkOwner)
+            onHost(host)
+            access.run(host, mode, checkOwner, session::run)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

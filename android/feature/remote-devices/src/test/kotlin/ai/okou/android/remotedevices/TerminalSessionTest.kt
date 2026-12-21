@@ -23,7 +23,8 @@ internal class TerminalSessionTest {
 
     @Test
     fun onlyFirstEntryCreatesWhenEmptyAndNeverReplaysUncertainCreate() = runTest {
-        val session = TerminalSession(null, true)
+        val history = TerminalHistory()
+        val session = TerminalSession(history)
         session.receive(empty)
         assertEquals("create", session.next()?.string("type"))
         session.receive(json("""{"type":"unavailable"}"""))
@@ -31,7 +32,7 @@ internal class TerminalSessionTest {
         session.receive(empty)
         assertFalse(session.state.value.pending)
         assertTrue(session.state.value.unavailable)
-        val reconnected = TerminalSession(null, false)
+        val reconnected = TerminalSession(history)
         reconnected.receive(empty)
         assertFalse(reconnected.state.value.pending)
         reconnected.receive(shells)
@@ -40,22 +41,57 @@ internal class TerminalSessionTest {
 
     @Test
     fun explicitSelectionForMultipleShellsAndReattachPreviousOnReconnect() = runTest {
-        val selection = TerminalSession(null, true)
+        val history = TerminalHistory()
+        val selection = TerminalSession(history)
         selection.receive(shells)
         assertFalse(selection.state.value.pending)
         selection.attach("first")
         assertEquals(json("""{"type":"attach","id":"first"}"""), selection.next())
-        val reconnect = TerminalSession("second", false)
+        selection.receive(json("""{"type":"snapshot","id":"first","cols":80,"rows":24}"""))
+        selection.receive(control)
+        selection.input(checkNotNull(selection.state.value.screen), "old input")
+        // Reconnect before a UI frame has observed the snapshot.
+        val reconnect = TerminalSession(history)
         reconnect.receive(shells)
-        assertEquals(json("""{"type":"attach","id":"second"}"""), reconnect.next())
-        val missing = TerminalSession("gone", false)
-        missing.receive(json("""{"type":"list","ids":["first"]}"""))
-        assertFalse(missing.state.value.pending)
+        assertEquals(json("""{"type":"attach","id":"first"}"""), reconnect.next())
+        assertNull(reconnect.state.value.inputOwner)
+        val missing = TerminalSession(history)
+        missing.receive(json("""{"type":"list","ids":["second"]}"""))
+        assertTrue(missing.state.value.choosing)
+    }
+
+    @Test
+    fun refreshKeepsExistingShellsInPlaceAndUpdatesTitlesAndMembership() = runTest {
+        val session = TerminalSession()
+        session.receive(shells)
+        session.attach("second")
+        assertEquals("attach", session.next()?.string("type"))
+        session.receive(snapshot)
+        assertEquals("list", session.next()?.string("type"))
+        session.receive(control)
+
+        // A newly created shell's UUID can sort before both existing shells.
+        session.receive(
+            json("""{"type":"list","ids":["added","first","second"],"titles":{"added":"logs"}}"""),
+        )
+        assertEquals(
+            listOf(Shell("first", null), Shell("second", null), Shell("added", "logs")),
+            session.state.value.shells,
+        )
+        session.receive(
+            json("""{"type":"list","ids":["added","second"],"titles":{"second":"deploy"}}"""),
+        )
+        assertEquals(
+            listOf(Shell("second", "deploy"), Shell("added", null)),
+            session.state.value.shells,
+        )
+        session.end(checkNotNull(session.state.value.screen).id)
+        assertEquals(json("""{"type":"end","id":"second"}"""), session.next())
     }
 
     @Test
     fun watcherCannotWriteAndQueuedInputExpiresWhenControlMoves() = runTest {
-        val session = TerminalSession(null, true)
+        val session = TerminalSession()
         session.receive(json("""{"type":"list","ids":["second"]}"""))
         assertEquals("attach", session.next()?.string("type"))
         session.receive(snapshot)
@@ -91,7 +127,7 @@ internal class TerminalSessionTest {
 
     @Test
     fun acceptedInputPrecedesSwitchButNewInputWaitsForControl() = runTest {
-        val session = TerminalSession(null, true)
+        val session = TerminalSession()
         session.receive(shells)
         session.attach("second")
         assertEquals("attach", session.next()?.string("type"))
@@ -104,6 +140,7 @@ internal class TerminalSessionTest {
         // The writer has not drained the last keystroke when the user picks another shell.
         session.input(screen, "\r")
         session.attach("first")
+        assertNull(session.state.value.inputOwner)
         session.input(screen, "late")
         assertEquals(json("""{"type":"input","id":"second","data":"\r"}"""), session.next())
         assertEquals(json("""{"type":"attach","id":"first"}"""), session.next())
@@ -114,7 +151,7 @@ internal class TerminalSessionTest {
     @Test
     fun previousShellExitingDoesNotCancelAnAttachOrCreateInFlight() = runTest {
         for (action in listOf("attach", "create")) {
-            val session = TerminalSession(null, true)
+            val session = TerminalSession()
             session.receive(snapshot)
             assertEquals("list", session.next()?.string("type"))
             session.receive(shells)
@@ -138,7 +175,7 @@ internal class TerminalSessionTest {
 
     @Test
     fun keyboardDismissalRestoresOriginalGridBeforeTheFirstResizeIsAcknowledged() = runTest {
-        val session = TerminalSession(null, true)
+        val session = TerminalSession()
         session.receive(snapshot)
         assertEquals("list", session.next()?.string("type"))
         session.receive(control)
@@ -172,7 +209,7 @@ internal class TerminalSessionTest {
 
     @Test
     fun sizeBoundsAndLargeUnicodePastePreserveCommandAndFrameBoundaries() = runTest {
-        val session = TerminalSession(null, true)
+        val session = TerminalSession()
         session.receive(snapshot)
         assertEquals("list", session.next()?.string("type"))
         session.receive(control)

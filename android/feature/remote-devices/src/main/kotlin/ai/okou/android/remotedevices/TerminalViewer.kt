@@ -49,21 +49,17 @@ import org.connectbot.terminal.VTermKey
 @Composable
 internal fun ColumnScope.TerminalViewer(
     session: TerminalSession,
-    onTerminal: (String) -> Unit,
     topBar: @Composable (String, @Composable RowScope.() -> Unit) -> Unit,
 ) {
     val state by session.state.collectAsStateWithLifecycle()
     val screen = state.screen
     val shells = state.shells
-    val controlling = state.control != null && !state.pending
+    val controlling = state.inputOwner != null
     var panel by remember { mutableStateOf(false) }
     var confirmEnd by remember(screen) { mutableStateOf(false) }
-    var keyboard by remember(state.control) { mutableStateOf(false) }
-    val choosing = screen == null && shells != null && !state.pending
-    LaunchedEffect(screen, choosing) {
-        if (screen != null) onTerminal(screen.id)
-        if (choosing) panel = true
-    }
+    var keyboard by remember(state.inputOwner) { mutableStateOf(false) }
+    val choosing = state.choosing
+    LaunchedEffect(choosing) { if (choosing) panel = true }
     val status =
         when {
             state.unavailable -> R.string.computer_viewer_missing
@@ -133,9 +129,7 @@ internal fun ColumnScope.TerminalViewer(
             shells.orEmpty().forEachIndexed { index, shell ->
                 key(shell.id) {
                     SettingsChoiceRow(
-                        label =
-                            shell.title
-                                ?: stringResource(R.string.computer_viewer_shell, index + 1),
+                        label = shell.label(index),
                         selected = screen?.id == shell.id,
                         enabled = !state.pending,
                         onClick = {
@@ -179,9 +173,8 @@ internal fun ColumnScope.TerminalViewer(
     if (confirmEnd && screen != null) {
         val index = shells.orEmpty().indexOfFirst { it.id == screen.id }
         val name =
-            shells?.getOrNull(index)?.title
-                ?: if (index >= 0) stringResource(R.string.computer_viewer_shell, index + 1)
-                else stringResource(R.string.computer_viewer_terminal)
+            shells?.getOrNull(index)?.label(index)
+                ?: stringResource(R.string.computer_viewer_terminal)
         OkouConfirmationDialog(
             title = stringResource(R.string.computer_viewer_end_title, name),
             confirm = stringResource(R.string.computer_viewer_end),
@@ -197,6 +190,10 @@ internal fun ColumnScope.TerminalViewer(
         }
     }
 }
+
+@Composable
+private fun Shell.label(index: Int): String =
+    title ?: stringResource(R.string.computer_viewer_shell, index + 1)
 
 // libvterm's VTERM_MOD_CTRL bit for TerminalEmulator.dispatchKey.
 private const val VTermCtrl = 4

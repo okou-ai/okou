@@ -133,7 +133,10 @@ the screen private in system previews.
   remote input while preserving local zoom. `Take control` enables input.
 - **Remote terminal.** Create when no shell exists on first entry, attach
   the only shell or present the shared adaptive `Terminal sessions` panel
-  for multiple choices. Prefer the last selected shell on reconnect. Expose
+  for multiple choices. On refresh, keep the relative order of surviving
+  shells, update their titles and append new shells. Use the same name or
+  numbered fallback in the picker and the end confirmation. Prefer the last
+  shell confirmed by the host on reconnect. Expose
   switch, `New terminal` and `End terminal` here. Use the shared confirmation
   dialog before ending a specific terminal and explain that running commands
   stop for everyone. Back only closes the viewer. Show `View only` until the
