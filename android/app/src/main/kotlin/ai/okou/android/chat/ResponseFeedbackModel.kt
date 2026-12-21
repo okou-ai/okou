@@ -61,13 +61,13 @@ internal data class FeedbackDraft(
 internal data class ResponseFeedbackState(
     val threadId: String? = null,
     val ratings: Map<String, Rating> = emptyMap(),
-    val loaded: Boolean = false,
+    val readPhase: ChatReadPhase = ChatReadPhase.Idle,
     val pending: Pair<String, Rating>? = null,
     val draft: FeedbackDraft? = null,
     val failure: FeedbackReceipt<Int>? = null,
 ) {
     val canRate: Boolean
-        get() = loaded && pending == null
+        get() = readPhase == ChatReadPhase.Ready && pending == null
 }
 
 /** Selected history owns feedback. Lazy rows and display turns can change under an open editor. */
@@ -98,23 +98,29 @@ internal class ResponseFeedbackModel(
     fun load(threadId: String) {
         if (mutable.value.threadId != threadId || runs.isEmpty() || read != null || !authorized())
             return
+        mutable.value = mutable.value.copy(readPhase = ChatReadPhase.Loading)
         read = scope.launch {
             writes[threadId]?.join()
             try {
                 val ratings = readWithBoundedRetry(authorized) { service.ratings(threadId) }
                 ensureActive()
                 if (authorized())
-                    mutable.value = mutable.value.copy(ratings = ratings, loaded = true)
+                    mutable.value =
+                        mutable.value.copy(ratings = ratings, readPhase = ChatReadPhase.Ready)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (!isActive || !authorized()) return@launch
                 onFailure(error)
-                val failure = FeedbackReceipt(R.string.response_feedback_load_failed)
-                mutable.value =
+                val current =
                     if (error is ApiFailure && error.targetUnavailable())
-                        ResponseFeedbackState(threadId = threadId, failure = failure)
-                    else mutable.value.copy(failure = failure)
+                        ResponseFeedbackState(threadId = threadId)
+                    else mutable.value
+                mutable.value =
+                    current.copy(
+                        readPhase = ChatReadPhase.Failed,
+                        failure = FeedbackReceipt(R.string.response_feedback_load_failed),
+                    )
             }
         }
     }
@@ -122,7 +128,7 @@ internal class ResponseFeedbackModel(
     fun endVisit() {
         read?.cancel()
         read = null
-        mutable.value = mutable.value.copy(loaded = false, failure = null)
+        mutable.value = mutable.value.copy(readPhase = ChatReadPhase.Idle, failure = null)
     }
 
     fun rate(runId: String, rating: Rating) {
@@ -210,7 +216,7 @@ internal class ResponseFeedbackModel(
                         pending = null,
                         draft = latest.draft?.copy(failed = true),
                         failure =
-                            if (latest.loaded && latest.draft == null)
+                            if (latest.readPhase == ChatReadPhase.Ready && latest.draft == null)
                                 FeedbackReceipt(R.string.response_feedback_save_failed)
                             else null,
                     )

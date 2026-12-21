@@ -121,8 +121,13 @@ internal class ResponseFeedbackModelTest {
         assertNull(owner.state.value.draft)
         assertEquals(service.saved, owner.state.value.ratings)
         assertFalse(owner.state.value.canRate)
-        assertEquals(R.string.response_feedback_load_failed, owner.state.value.failure?.value)
+        val message = checkNotNull(owner.state.value.failure)
+        assertEquals(R.string.response_feedback_load_failed, message.value)
         assertEquals(listOf(error), failures)
+        owner.dismissFailure(message)
+        assertNull(owner.state.value.failure)
+        assertEquals(ChatReadPhase.Failed, owner.state.value.readPhase)
+        assertFalse(owner.state.value.canRate)
 
         owner.endVisit()
         service.read = { emptyMap() }

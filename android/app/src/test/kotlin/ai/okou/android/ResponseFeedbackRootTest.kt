@@ -29,6 +29,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -135,6 +136,43 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun reopeningPreservesBothRatingColorsUntilTheRefreshFails() {
+        app.fixture.interceptCommandPath(path, "GET") {
+            jsonResponse(
+                """{"feedback":[{"runId":"$HISTORY_RUN","rating":"up","reasons":[],"comment":""}]}""",
+            )
+        }
+        open()
+        compose.waitUntilExactlyOneExists(good and isOn() and isEnabled(), 10_000)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        fun assertRatingColors() {
+            val up = compose.onNode(good and isOn()).captureToImage().toPixelMap()
+            val down = compose.onNode(bad and isOff()).captureToImage().toPixelMap()
+            assertTrue(up.containsColor(colors.secondaryContainer))
+            assertTrue(up.containsColor(colors.onSecondaryContainer))
+            assertTrue(down.containsColor(colors.onSurfaceVariant))
+        }
+        assertRatingColors()
+        back()
+        val row = hasTestTag("chat_$CHAT_PERSONAL")
+        compose.waitUntilExactlyOneExists(row, 10_000)
+        val read = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        failPath(path, 400, latch = release) { read.countDown() }
+        releaseLatches(release) {
+            compose.onNode(row).performClick()
+            waitUntilMainIdle { read.count == 0L }
+            compose.onNode(good).assertIsNotEnabled()
+            compose.onNode(bad).assertIsNotEnabled()
+            assertRatingColors()
+        }
+        awaitText("Couldn’t load feedback.")
+        val up = compose.onNode(good and isOn()).assertIsNotEnabled().captureToImage().toPixelMap()
+        assertTrue(up.containsColor(colors.secondaryContainer))
+        assertFalse(up.containsColor(colors.onSecondaryContainer))
+    }
+
+    @Test
     fun reopeningTheSameChatDoesNotRepeatAnEarlierRatingFailure() {
         open(rejectFirst = true)
         compose.waitUntilExactlyOneExists(good and isOff() and isEnabled(), 10_000)
@@ -172,7 +210,12 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             open(rejectFirst = true)
             waitUntilMainIdle { read.count == 0L }
             compose.onNodeWithText(USAGE_REPLY).assertIsDisplayed()
-            compose.onNode(good).assertIsNotEnabled()
+            val up = compose.onNode(good).assertIsNotEnabled().captureToImage().toPixelMap()
+            assertTrue(
+                up.containsColor(
+                    resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
+                ),
+            )
         }
         compose.waitUntilExactlyOneExists(good and isOn(), 10_000)
         openForm()

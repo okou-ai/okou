@@ -70,6 +70,7 @@ internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
         restore = active && editing && inputMode.inputMode == InputMode.Keyboard
     }
     val colors = MaterialTheme.colorScheme
+    val dimmed = state.readPhase == ChatReadPhase.Failed || state.pending != null
     Row {
         for (rating in Rating.entries) {
             val up = rating == Rating.UP
@@ -102,6 +103,12 @@ internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
                         contentColor = colors.onSurfaceVariant,
                         disabledContainerColor =
                             if (checked) colors.secondaryContainer else Color.Unspecified,
+                        disabledContentColor =
+                            when {
+                                dimmed -> Color.Unspecified
+                                checked -> colors.onSecondaryContainer
+                                else -> colors.onSurfaceVariant
+                            },
                         checkedContainerColor = colors.secondaryContainer,
                         checkedContentColor = colors.onSecondaryContainer,
                     ),

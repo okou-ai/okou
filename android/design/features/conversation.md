@@ -374,10 +374,11 @@ changing the rating or closing an open form. A status alone does not move
 them. Keep feedback private and outside shared conversations.
 
 Read ratings together once per visit when the conversation has a saved reply.
-Keep the controls in place and any confirmed selections visible. Disable both
-toggles on every reply, including new arrivals, and disable form submission
-until this visit's read succeeds. Reading ratings never blocks the conversation.
-If the read fails, show `Couldn’t load feedback.` in a Snackbar.
+Keep the controls in place and preserve the [toolbar colors](../shared/foundations.md#color-exceptions)
+and any confirmed selections while waiting. Disable both toggles on every reply,
+including new arrivals, and disable form submission until this visit's read
+succeeds. Reading ratings never blocks the conversation. If the read fails,
+dim the icons and show `Couldn’t load feedback.` in a Snackbar.
 
 Leaving ends the read and dismisses feedback Snackbars. Reopening the chat
 starts a fresh read after any pending save or removal for that chat settles.
@@ -498,8 +499,9 @@ state when no rules deliver here.
 
 - Verify rating placement through live replies and additional instructions,
   cancellation, replacement, removal, failed saves, and share selection.
-  Reopen the same chat during a read and during a write. Check that only
-  the new visit's read enables feedback, including on newly arrived replies.
+  Reopen the same chat during a read and during a write. Check that unchanged
+  ratings keep their colors as the chat opens and only the new visit's read
+  enables feedback, including on newly arrived replies.
   Check that reasons and actions remain reachable with the keyboard and large text.
 
 - Check that a paused, never-run rule appears in Automations without any
