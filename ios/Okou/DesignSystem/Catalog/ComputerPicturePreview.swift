@@ -7,7 +7,7 @@
   /// device without signing in, enrolling a computer or sending real input.
   struct ComputerPicturePreview: View {
     static let enabled = ProcessInfo.processInfo.arguments.contains("--computer-pip")
-    // Keep authentication, chat, workspace ownership and feature gates live. Only
+    // Keep authentication, chat and workspace ownership live. Only
     // the device service uses the local transport in this opt-in regression run.
     static let workspaceClient: APIClient? =
       ProcessInfo.processInfo.arguments.contains("--computer-pip-workspace")

@@ -163,6 +163,28 @@ final class ComputerDesktopTests: XCTestCase {
     }
   }
 
+  func testKeyboardPreservesTouchMappingUntilItWouldCoverTheDesktop() {
+    let display = CGSize(width: 320, height: 180)
+    let bounds = CGRect(x: 0, y: 0, width: 320, height: 460)
+    let center = CGPoint(x: 0.5, y: 0.5)
+    func desktop(visibleHeight: CGFloat) -> DesktopGeometry {
+      let visible = CGRect(x: 0, y: 0, width: bounds.width, height: visibleHeight)
+      return DesktopGeometry(
+        fitted: DesktopGeometry.fit(display, in: bounds, visible: visible),
+        scale: 1, anchor: center)
+    }
+
+    let original = CGPoint(x: 160, y: 230)
+    XCTAssertEqual(desktop(visibleHeight: 460).point(original), center)
+    XCTAssertEqual(desktop(visibleHeight: 340).point(original), center)
+    let shifted = desktop(visibleHeight: 210)
+    XCTAssertEqual(shifted.point(CGPoint(x: 160, y: 120)), center)
+    XCTAssertNil(shifted.point(original))
+    let reduced = desktop(visibleHeight: 135)
+    XCTAssertEqual(reduced.point(CGPoint(x: 160, y: 67.5)), center)
+    XCTAssertNil(reduced.point(CGPoint(x: 30, y: 60)))
+  }
+
   func testScrollUsesNegotiatedPixelOrWheelEvents() async {
     let mac = DesktopPeer()
     let linux = DesktopPeer()

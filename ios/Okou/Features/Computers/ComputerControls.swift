@@ -171,6 +171,7 @@ struct ComputerKeyboard: UIViewRepresentable {
       super.init(frame: .zero)
       bar.autoresizingMask = .flexibleWidth
       bar.overrideUserInterfaceStyle = .dark
+      bar.backgroundColor = UIColor(OkouColor.background)
       let content = UIHostingConfiguration {
         ComputerKeys(keys: keys) { [weak self] in _ = self?.resignFirstResponder() }
       }

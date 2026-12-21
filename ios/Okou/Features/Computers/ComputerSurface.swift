@@ -108,22 +108,7 @@ struct ComputerSurface: UIViewRepresentable {
   func makeCoordinator() -> ComputerStream { stream }
 
   func makeUIView(context: Context) -> UIView {
-    let surface = stream.attach(orientation: orientation)
-    guard stream.mode == .desktop else { return surface }
-    // Constrain the disposable mount, never the video source. The source must
-    // retain its size while AVKit plays it outside the original view hierarchy.
-    let container = UIView()
-    surface.translatesAutoresizingMaskIntoConstraints = false
-    container.addSubview(surface)
-    let keyboard = container.keyboardLayoutGuide
-    keyboard.usesBottomSafeArea = false
-    NSLayoutConstraint.activate([
-      surface.topAnchor.constraint(equalTo: container.topAnchor),
-      surface.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-      surface.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-      surface.bottomAnchor.constraint(equalTo: keyboard.topAnchor)
-    ])
-    return container
+    stream.attach(orientation: orientation)
   }
 
   func updateUIView(_ view: UIView, context: Context) {}
@@ -190,7 +175,7 @@ final class ComputerStream: Identifiable {
   }
 
   func detach(_ container: UIView) {
-    guard let view = input.view, view.isDescendant(of: container) else { return }
+    guard let view = input.view, view.superview === container else { return }
     input.orientation?.release(view)
     view.removeFromSuperview()
     if !pip.retainsViewer { close() }

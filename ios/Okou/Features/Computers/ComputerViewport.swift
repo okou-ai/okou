@@ -8,6 +8,17 @@ struct DesktopGeometry {
   let scale: CGFloat
   let anchor: CGPoint
 
+  /// Leave the picture in place if the keyboard covers only the bottom margin.
+  /// Otherwise shift it up and shrink it only when the full height no longer fits.
+  static func fit(_ size: CGSize, in bounds: CGRect, visible: CGRect) -> CGRect {
+    guard size != .zero, !bounds.isEmpty else { return .zero }
+    let full = AVMakeRect(aspectRatio: size, insideRect: bounds)
+    guard !visible.isEmpty, full.maxY > visible.maxY else { return full }
+    var fitted = AVMakeRect(aspectRatio: size, insideRect: visible)
+    fitted.origin.y = visible.maxY - fitted.height
+    return fitted
+  }
+
   var video: CGRect {
     let extra = CGSize(width: fitted.width * (scale - 1), height: fitted.height * (scale - 1))
     return CGRect(
@@ -29,6 +40,7 @@ final class ComputerViewport: UIView {
   let layerForVideo = AVSampleBufferDisplayLayer()
   weak var input: ComputerDesktopInput?
   private weak var stream: ComputerStream?
+  private let unobscured = UILayoutGuide()
   private var dimensions = CGSize.zero
   private var latest: ComputerVideoDecoder.Picture?
   private var waiting = false
@@ -41,6 +53,16 @@ final class ComputerViewport: UIView {
     self.stream = stream
     super.init(frame: .zero)
     clipsToBounds = true
+    // Only constrain a guide. Constraining the PiP source itself can zero
+    // its size when the original presentation is dismissed.
+    addLayoutGuide(unobscured)
+    keyboardLayoutGuide.usesBottomSafeArea = false
+    NSLayoutConstraint.activate([
+      unobscured.topAnchor.constraint(equalTo: topAnchor),
+      unobscured.leadingAnchor.constraint(equalTo: leadingAnchor),
+      unobscured.trailingAnchor.constraint(equalTo: trailingAnchor),
+      unobscured.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+    ])
     layerForVideo.videoGravity = .resizeAspect
     layer.addSublayer(layerForVideo)
     addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
@@ -65,7 +87,7 @@ final class ComputerViewport: UIView {
   }
 
   private var geometry: DesktopGeometry {
-    let rect = dimensions == .zero ? .zero : AVMakeRect(aspectRatio: dimensions, insideRect: bounds)
+    let rect = DesktopGeometry.fit(dimensions, in: bounds, visible: unobscured.layoutFrame)
     return DesktopGeometry(fitted: rect, scale: scale, anchor: anchor)
   }
 
