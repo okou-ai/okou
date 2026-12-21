@@ -230,7 +230,10 @@ class AndroidUpdateClient(
         val installed = context.packageManager.getPackageInfo(context.packageName, flags)
         val archive =
             context.packageManager.getPackageArchiveInfo(file.path, flags)
-                ?: throw UpdateException(UpdateProblem.Identity)
+                // An open stream can finish hashing even if the cache path was evicted.
+                ?: throw UpdateException(
+                    if (file.isFile) UpdateProblem.Identity else UpdateProblem.Storage,
+                )
         if (
             archive.packageName != context.packageName ||
                 archive.versionName != release.version ||

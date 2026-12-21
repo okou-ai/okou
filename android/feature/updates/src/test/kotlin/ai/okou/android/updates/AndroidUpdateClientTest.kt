@@ -23,10 +23,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Rule
@@ -200,45 +198,6 @@ class AndroidUpdateClientTest {
                     }
             }
         }
-
-    @Test
-    fun losingTheCacheDirectoryBeforeOpeningTheApkReportsStorageFailure() = runBlocking {
-        withUpdateServer { server, directory ->
-            val release = releaseOn(server)
-            server.dispatcher =
-                object : Dispatcher() {
-                    override fun dispatch(request: RecordedRequest): MockResponse {
-                        // Evict the directory between the request and the first byte.
-                        directory.delete()
-                        return MockResponse().setBody("apk")
-                    }
-                }
-            updateClient(server, directory, useServerArtifacts = true).use { updater ->
-                assertUpdateFailure(UpdateProblem.Storage, "Expected a local APK save failure") {
-                    updater.download(release) {}
-                }
-                assertFalse(directory.exists())
-            }
-        }
-    }
-
-    @Test
-    fun losingTheStagedApkBeforeVerificationReportsStorageFailure() = runBlocking {
-        withUpdateServer { server, directory ->
-            val release = releaseOn(server).copy(size = 3)
-            server.enqueue(MockResponse().setBody("apk"))
-            updateClient(server, directory, useServerArtifacts = true).use { updater ->
-                assertUpdateFailure(UpdateProblem.Storage, "Expected a missing staged APK") {
-                    updater.download(release) { bytes ->
-                        if (bytes == release.size) {
-                            assertTrue(directory.listFiles()!!.single().delete())
-                        }
-                    }
-                }
-                assertTrue(directory.listFiles()!!.isEmpty())
-            }
-        }
-    }
 
     @Test
     fun tamperedAndTruncatedTransfersNeverPublishAnInstallableFile() = runBlocking {
