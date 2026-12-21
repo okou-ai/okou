@@ -157,6 +157,18 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "186aee7350710bec269e8f4b876e0ecd9d8b037d52d213e49a6fda083c6dcfe5",
   "carbon-fiber":
     "01a417601701c05298f8c881e77ac4a66631862bfd572be9e967f118b3136fbf",
+  "natural-wood":
+    "6a763e1ebb3919eec8bf1a697466989901273a1f6383ac507f663432ef4e59d1",
+  "grained-leather":
+    "f00447c918fd1b8d3d0b1bd180526bf5a5a9f485fb7c761ed41f81bb72a9d1f6",
+  "frosted-glass":
+    "29f101301cf33c5371986107c2da2a6e32d07f5e75e0c40b666737e60f9e5216",
+  "silk-satin":
+    "e6c6cfe6375b9fd8591c62c22c1e8153c9b78c5bab28ab83b06448206fadc722",
+  "pearlescent-finish":
+    "11e8bbd973f9343364ceee8a14d1027856cade63695d65c499e4b3e30c4a8614",
+  "embossed-paper":
+    "a0f77829404237d4202b7533ac167688a4baf049dd0655e7497c158681832870",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3322,6 +3334,54 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     description:
       "Carbon fiber composite product visuals with perspective-wrapped twill tows, directional fiber sheen and a smooth glossy clear coat.",
     source: imageStyleSource("carbon-fiber"),
+  },
+  {
+    id: "image-style:natural-wood",
+    kind: "image-style",
+    name: "Natural Wood",
+    description:
+      "Product imagery of natural timber and wood veneer with cut-aware grain, visible elongated pores and oiled or clear-coated finishes.",
+    source: imageStyleSource("natural-wood"),
+  },
+  {
+    id: "image-style:grained-leather",
+    kind: "image-style",
+    name: "Grained Leather",
+    description:
+      "Detailed product imagery of grained or pebbled leather with irregular tactile valleys, stretch-aware relief and supple studio reflections.",
+    source: imageStyleSource("grained-leather"),
+  },
+  {
+    id: "image-style:frosted-glass",
+    kind: "image-style",
+    name: "Frosted Glass",
+    description:
+      "Physical frosted and etched glass product photography with soft blurred transmission, wall thickness cues and fine satin microtexture.",
+    source: imageStyleSource("frosted-glass"),
+  },
+  {
+    id: "image-style:silk-satin",
+    kind: "image-style",
+    name: "Silk Satin",
+    description:
+      "Silk satin product imagery with directional anisotropic luster, fluid woven fabric folds and smooth continuous thread sheen.",
+    source: imageStyleSource("silk-satin"),
+  },
+  {
+    id: "image-style:pearlescent-finish",
+    kind: "image-style",
+    name: "Pearlescent Finish",
+    description:
+      "Product imagery with pearlescent paint and interference pigment under a clear coat, showing broad angle-dependent sheen and crisp highlights.",
+    source: imageStyleSource("pearlescent-finish"),
+  },
+  {
+    id: "image-style:embossed-paper",
+    kind: "image-style",
+    name: "Embossed Paper",
+    description:
+      "Tactile embossed paper goods and packaging with blind-pressed or debossed relief, raking edge shadows and visible natural paper fibers.",
+    source: imageStyleSource("embossed-paper"),
   },
 ];
 
