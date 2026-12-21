@@ -10,14 +10,14 @@ fun normalizeExportMediaType(contentType: String, filename: String): String =
 fun sanitizeAttachmentFilename(filename: String): String =
     sanitizeExternalFilename(filename, fallback = "attachment")
 
-data class PreviewFileExport(
+internal data class PreviewFileExport(
     val filename: String,
     val mediaType: String,
     val openType: String?,
 )
 
 @Composable
-fun rememberPreviewFileExport(
+internal fun rememberPreviewFileExport(
     contentType: String,
     filename: String,
     inspection: ArtifactContent.FilePreview?,

@@ -10,6 +10,8 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WideDetailExpandHost
 import ai.okou.android.artifacts.FakePdfDocumentHandle
+import ai.okou.android.artifacts.LocalFilePreviewItem
+import ai.okou.android.artifacts.LocalFilePreviewKind
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
 import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
@@ -208,50 +210,6 @@ internal fun DraftAttachmentPreviewHost(
 internal class LocalFileViewerTest : ComposeRuleFixture {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
-
-    @Test
-    fun localFilePreviewKindClassifiesSupportedTypesAndExcludesUnpreviewableFiles() {
-        val supported =
-            listOf(
-                LocalFilePreviewKind.Image to ("image/png" to "photo.png"),
-                LocalFilePreviewKind.Image to ("application/octet-stream" to "photo.webp"),
-                LocalFilePreviewKind.Pdf to ("application/pdf" to "deck.pdf"),
-                LocalFilePreviewKind.Pdf to ("application/octet-stream" to "deck.pdf"),
-                LocalFilePreviewKind.Video to ("video/mp4" to "clip.mp4"),
-                LocalFilePreviewKind.Video to ("application/octet-stream" to "clip.webm"),
-                LocalFilePreviewKind.Audio to ("audio/mpeg" to "voice.mp3"),
-                LocalFilePreviewKind.Audio to ("application/octet-stream" to "voice.m4a"),
-                LocalFilePreviewKind.Zip to ("application/zip" to "archive.zip"),
-                LocalFilePreviewKind.Zip to ("application/octet-stream" to "archive.zip"),
-                LocalFilePreviewKind.Document to ("text/plain; charset=utf-8" to "notes.txt"),
-                LocalFilePreviewKind.Document to ("text/markdown" to "README.md"),
-                LocalFilePreviewKind.Document to ("application/octet-stream" to "README.md"),
-                LocalFilePreviewKind.Document to ("" to "README.md"),
-                LocalFilePreviewKind.Document to ("application/json" to "payload.json"),
-                LocalFilePreviewKind.Document to ("text/csv" to "table.csv"),
-                LocalFilePreviewKind.Document to ("text/comma-separated-values" to "table.csv"),
-                LocalFilePreviewKind.Document to ("text/tab-separated-values" to "table.tsv"),
-                LocalFilePreviewKind.Document to ("application/octet-stream" to "trace.log"),
-                LocalFilePreviewKind.Document to ("application/xml" to "config.xml"),
-                LocalFilePreviewKind.Document to ("text/yaml" to "deploy.yaml"),
-                LocalFilePreviewKind.Document to ("application/octet-stream" to "Main.kt"),
-                LocalFilePreviewKind.Document to ("application/octet-stream" to "app.ts"),
-                LocalFilePreviewKind.Document to ("application/octet-stream" to "Dockerfile"),
-            )
-        supported.forEach { (expected, input) ->
-            assertEquals(expected, localFilePreviewKind(input.first, input.second))
-        }
-
-        // Unpreviewable ephemeral files stay in SettingsSheet.
-        val unsupported =
-            listOf(
-                "text/html" to "index.html",
-                "application/octet-stream" to "blob.bin",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to
-                    "report.docx",
-            )
-        unsupported.forEach { (mime, name) -> assertNull(localFilePreviewKind(mime, name)) }
-    }
 
     @Test
     fun stagedDraftVideoOpensFullScreenPlayerAndReleasesPlayerWhenRemoved() =

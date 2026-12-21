@@ -4,9 +4,7 @@ import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.isAttachmentSqlite
-import ai.okou.android.chat.localFilePreviewKind
 import ai.okou.android.chat.normalizeAttachmentFilename
 import ai.okou.android.jsonResponse
 import androidx.lifecycle.ViewModelStore
