@@ -21,7 +21,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 REPO = "okou-ai/okou"
 ORIGIN = f"https://github.com/{REPO}.git"
-MAX_PREDECESSORS = 2
+MAX_PREDECESSORS = 3
 ACTIONS_BOT_ID = 41898282
 ACTIONS_APP_ID = 15368
 RELEASE_MANIFEST = ".release-please-manifest.json"
@@ -281,11 +281,9 @@ def trusted_pr(entry, team, token, *, preceding=False):
     return pr
 
 
-def allowed_path(path, *, native, preceding=False):
+def allowed_path(path, *, native):
     # The worker checkout may use a case-insensitive volume.
     path = path.casefold()
-    if preceding and (path == "ios" or path.startswith("ios/")):
-        return False
     # The installed guard runs before checkout. Keep the shared CI inputs from
     # ci-changed.sh and archive-promotion.py in this trusted copy of the policy.
     if path in {
@@ -357,7 +355,7 @@ def release_metadata(path):
     )
 
 
-def native_paths(pr, token, preceding):
+def native_paths(pr, token):
     # GitHub caps this endpoint at 3,000 files. Never infer safety from a prefix.
     count = pr["changed_files"]
     if not 0 < count <= 3000:
@@ -388,7 +386,7 @@ def native_paths(pr, token, preceding):
                 paths.add(file["previous_filename"])
     if release and RELEASE_MANIFEST not in paths:
         return None
-    if all(allowed_path(p, native=True, preceding=preceding) for p in paths):
+    if all(allowed_path(p, native=True) for p in paths):
         return paths
     return None
 
@@ -399,9 +397,8 @@ def native_chain(entry, main, team, token):
     while entry:
         if any(previous.number == entry.number for previous, _, _ in chain):
             return None
-        preceding = bool(chain)
-        pr = trusted_pr(entry, team, token, preceding=preceding)
-        if not pr or not (paths := native_paths(pr, token, preceding)):
+        pr = trusted_pr(entry, team, token, preceding=bool(chain))
+        if not pr or not (paths := native_paths(pr, token)):
             return None
         chain.append((entry, pr["head"]["sha"], paths))
         if entry.base == main:

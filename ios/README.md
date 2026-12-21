@@ -398,9 +398,10 @@ locked resolution before compilation.
 
 With `IOS_MINI_NATIVE=true` the same trusted worker runs SwiftLint alongside
 the App build and simulator tests, package tests and unsigned Release archive.
-Linux and the Mac independently verify the full Git tree
-for the PR and up to two preceding PRs outside `ios/`. Earlier authors must
-be team members, with one exception for verified release-please metadata.
+Linux and the Mac independently verify the full Git tree for the target PR
+and up to three preceding PRs. The same iOS source and test changes qualify
+at any position. Earlier authors must be team members, with one exception
+for verified non-iOS release-please metadata.
 Unrelated CI files can accompany the change.
 The [queue policy](../ops/ios-simulator-runner/README.md#queue-verification)
 keeps iOS build controls and runner changes on GitHub for every entry.

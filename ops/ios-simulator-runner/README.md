@@ -57,10 +57,11 @@ before activation. The labels alone do not enforce access control.
 
 Simulator-only mode still requires a single PR directly on live main with
 fewer than 100 files and exact matching file records. Full native mode can
-include up to two earlier squashes between main and the target. Each earlier
-squash must match a unique iOS merge group run for that SHA and stay outside
-`ios/`. The team, review and protected path checks apply to every PR,
-including both sides of renames.
+include up to three earlier squashes between main and the target. Each earlier
+squash must match a unique iOS merge group run for that SHA. Team PRs can
+change iOS source and tests at any position in the queue. The same team,
+review and protected path checks apply to every PR, including both sides
+of renames.
 
 Only an earlier PR can use the release-please author exception. Both checks
 verify the GitHub Actions bot identity, the same-repository

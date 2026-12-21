@@ -290,7 +290,8 @@ class SelectionTests(unittest.TestCase):
         self.data[MAIN]["object"]["sha"] = self.job["head_sha"] = main
         self.data[WORKER.replace(BASE, main)] = self.data[WORKER]
 
-        for number, change in enumerate(prior_paths, 30):
+        for index, change in enumerate(prior_paths):
+            number = 30 - index  # Keep the target PR number (33) distinct.
             self.git("checkout", "-q", "--detach", main)
             files = []
             for path in change if isinstance(change, tuple) else (change,):
@@ -350,7 +351,7 @@ class SelectionTests(unittest.TestCase):
         self.data[FILES + "&page=2"] = files[100:]
         # Upstream and the PR changed different lines of the same file.
         self.git("checkout", "-q", "--detach", base)
-        self.git("checkout", tip, "--", "ios/", *extra_paths)
+        self.git("checkout", tip, "--", self.item["filename"], *sources, *extra_paths)
         app.write_text(
             "upstream\n1\n2\n3\n4\n" + ("tampered" if tamper else "new") + "\n"
         )
@@ -368,8 +369,8 @@ class SelectionTests(unittest.TestCase):
         self.grant["workflow_run"]["head_sha"] = head
         self.data[CONFIG.replace(HEAD, head)] = self.data[CONFIG]
 
-    def test_two_verified_predecessors_and_a_paginated_clean_merge(self):
-        self.queue("turbo/api.ts", "android/App.kt", size=155)
+    def test_three_verified_predecessors_and_a_paginated_clean_merge(self):
+        self.queue("turbo/api.ts", "android/App.kt", "ios/Extra.swift", size=155)
         self.assertEqual(self.evaluate(), "child=76\n")
         self.assertEqual(self.evaluate(guard=True), "")
         self.assertIn(FILES + "&page=2", self.requests)
@@ -581,12 +582,20 @@ class SelectionTests(unittest.TestCase):
         self.queue(extra_paths=("ios/Tools/SwiftLint/Tests/new_cases.py",))
         self.assert_hosted_and_guard_rejected()
 
-    def test_rejects_a_third_predecessor(self):
-        self.queue("turbo/a", "android/b", "turbo/c")
+    def test_rejects_a_fourth_predecessor(self):
+        self.queue("turbo/a", "android/b", "turbo/c", "android/d")
         self.assert_hosted_and_guard_rejected()
 
-    def test_rejects_an_ios_predecessor(self):
-        self.queue("ios/Extra.swift")
+    def test_in_progress_ios_predecessor_can_change_sources_and_tests(self):
+        self.queue(("ios/Okou/Chat.swift", "ios/OkouTests/ChatTests.swift"))
+        self.data[self.lookup]["workflow_runs"][0].update(
+            status="in_progress", conclusion=None
+        )
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+
+    def test_protected_ios_file_in_the_earliest_predecessor_stays_hosted(self):
+        self.queue("ios/scripts/ci-test.sh", "ios/Chat.swift", "ios/Settings.swift")
         self.assert_hosted_and_guard_rejected()
 
     def test_rejects_different_contents_even_with_the_expected_paths(self):

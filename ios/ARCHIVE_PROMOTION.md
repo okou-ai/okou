@@ -28,7 +28,7 @@ GitHub normally runs Swift package tests, simulator validation and device
 compilation in separate parallel jobs. Eligible team PRs on main may
 dispatch the [Mac worker](../ops/ios-simulator-runner/README.md).
 The default offloads only simulator tests for a single PR. Full native mode
-also accepts up to two verified predecessors under the
+also accepts up to three verified predecessors under the
 [queue policy](../ops/ios-simulator-runner/README.md#queue-verification).
 The worker runs SwiftLint, builds test products, runs both packages and
 creates the unsigned archive for the exact queue commit.
