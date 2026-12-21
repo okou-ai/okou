@@ -1470,7 +1470,7 @@ impl HomeImageLease {
         &self.working_dir
     }
 
-    /// Only opted-in publishers need a terminal Guest observation.
+    /// Capture a native Session identity only for a publishable Home with a writer.
     pub fn tracks_session_source(&self) -> bool {
         self.cache.session_backup.is_some() && self.promotion_target().is_some()
     }

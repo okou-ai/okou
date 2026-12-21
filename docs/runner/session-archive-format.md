@@ -157,7 +157,7 @@ for rollout and rollback.
 
 ## 7. Pressure eviction
 
-An opted-in Runner reads at most 4 KiB of Guest observation data with a
+Each official Runner reads at most 4 KiB of Guest observation data with a
 250 ms deadline before parking or destroying a Sandbox. It checks the Run ID
 and validates the native identity, including Pi's canonical file. Only the
 optional `sessionSource` hint enters local v4 `metadata.json`. Older readers
@@ -198,4 +198,4 @@ foreground allocation that cannot wait for network I/O permits only the
 deletions needed to preserve the reserve and the immediate allocation.
 Each such unprotected eviction emits an error. See
 [Runner operations](../../crates/runner/README.md#session-backup-operations)
-for canary checks and rollback.
+for deployment checks and rollback.

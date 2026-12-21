@@ -85,9 +85,6 @@ pub(crate) const DIAGNOSTIC_CONFIG_MAX_BYTES: u64 = 1024 * 1024;
 /// are resolved against the YAML file's parent directory during [`load`].
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunnerConfig {
-    /// Allow this API Runner to protect pressure-selected Homes with conditional Session uploads.
-    #[serde(default)]
-    pub session_backup_uploads: bool,
     /// Configured host identity for diagnostic attribution and advisory locality.
     /// Preserve the raw value; authorization, process ownership, actual capacity
     /// and validated cache checkout remain independent of this placement hint.

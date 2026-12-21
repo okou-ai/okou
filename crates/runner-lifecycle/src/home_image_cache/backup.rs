@@ -31,7 +31,7 @@ pub(super) struct BackupPolicy {
 }
 
 impl HomeImageCache {
-    /// Opt in only for a process that can obtain official collector grants.
+    /// Attach the API Runner's collector to its shared Home cache.
     #[must_use]
     pub fn with_session_backup(mut self, writer: SessionBackupWriter) -> Self {
         self.session_backup = Some(Arc::new(BackupPolicy {

@@ -729,6 +729,11 @@ async fn run_start_observed(
                 )
             })
     };
+    let mut home_cache =
+        HomeImageCache::shared(paths.clone(), &home, &group).with_promotion_host_cpus(host_cpus);
+    if let Some(telemetry) = &host_telemetry {
+        home_cache = home_cache.with_telemetry(telemetry.reporter());
+    }
     let (provider, group_name, connector_runtime_sync, session_backup_reader): (
         Arc<dyn JobProvider>,
         String,
@@ -760,6 +765,7 @@ async fn run_start_observed(
         );
         let connector_runtime_sync = provider.connector_runtime_sync_handle();
         let reader = provider.session_backup_reader(runner_identity);
+        home_cache = home_cache.with_session_backup(reader.writer()?);
         (
             provider,
             group_name,
@@ -772,20 +778,6 @@ async fn run_start_observed(
         Some(sync) => runtime.with_connector_runtime_sync(sync.clone()),
         None => runtime,
     });
-    let mut home_cache = HomeImageCache::shared(paths.clone(), &home, &group_name)
-        .with_promotion_host_cpus(host_cpus);
-    if runner_config.session_backup_uploads
-        && let Some(reader) = &session_backup_reader
-    {
-        home_cache = home_cache.with_session_backup(
-            reader
-                .writer()
-                .map_err(|e| RunnerError::Internal(e.to_string()))?,
-        );
-    }
-    if let Some(telemetry) = &host_telemetry {
-        home_cache = home_cache.with_telemetry(telemetry.reporter());
-    }
     let reuse_state_notify = Arc::new(tokio::sync::Notify::new());
     let active_runs = ActiveRuns::new(Arc::clone(&reuse_state_notify));
     let exec_config = Arc::new(ExecutorConfig {

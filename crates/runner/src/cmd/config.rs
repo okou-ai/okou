@@ -132,7 +132,6 @@ async fn run_config_with_home(args: ConfigArgs, paths: HomePaths) -> RunnerResul
 
     let runner_dir = paths.runners_dir().join(&args.runner_dirname);
     let runner_config = RunnerConfig {
-        session_backup_uploads: false,
         hostname: args.hostname,
         group: args.group,
         base_dir: runner_dir.clone(),
