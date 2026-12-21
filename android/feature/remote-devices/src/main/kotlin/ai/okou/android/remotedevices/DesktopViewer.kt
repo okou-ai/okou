@@ -111,9 +111,9 @@ internal fun DesktopViewer(
     topBar: @Composable (String, @Composable RowScope.() -> Unit) -> Unit,
 ) {
     val display by session.display.collectAsStateWithLifecycle()
-    val input by session.input.collectAsStateWithLifecycle()
-    val controls = input
-    val catalog by session.targets.catalog.collectAsStateWithLifecycle()
+    val target by session.targets.state.collectAsStateWithLifecycle()
+    val controls = target.input
+    val catalog = target.catalog
     val zoom = remember(catalog?.epoch) { DesktopZoom() }
     val owner = controls?.control?.collectAsStateWithLifecycle()?.value
     val controlling = owner != null
@@ -152,7 +152,7 @@ internal fun DesktopViewer(
                             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (catalog?.active == 0) {
+                            if (target.selected == 0) {
                                 Text(
                                     stringResource(
                                         if (catalog?.showChoices == true)
@@ -172,9 +172,8 @@ internal fun DesktopViewer(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                catalog
-                                    ?.takeIf { it.showChoices }
-                                    ?.let { FullscreenDisplays(it, session.targets) }
+                                if (catalog?.showChoices == true)
+                                    FullscreenDisplays(target, session.targets)
                                 ViewerIcon(
                                     UiR.drawable.okou_ic_fullscreen_exit,
                                     R.string.computer_viewer_exit_fullscreen,

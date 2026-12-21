@@ -1,4 +1,3 @@
-import type { DesktopDisplays } from "../lib/desktop/displays.ts";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
 import type {
   ClipboardOperation,
@@ -15,6 +14,7 @@ import {
   type CaptureHeight,
   type DesktopClient,
   type DesktopPhase,
+  type DisplayMenu,
 } from "./remote-desktop-client.ts";
 import type { DesktopStats } from "./remote-desktop-stats.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
@@ -39,10 +39,6 @@ export const closeRemotePanel$ = command(({ get, set }) => {
 
 export function desktopHref(id: string) {
   return "/connectors?scope=remote-control&desktop=" + encodeURIComponent(id);
-}
-
-interface DisplayMenu extends DesktopDisplays {
-  readonly pending?: number;
 }
 
 interface CapturePreference {
@@ -261,15 +257,8 @@ export function createDesktopSignals() {
     displays$: computed((get) => {
       return get(displays$);
     }),
-    selectDisplay$: command(({ get, set }, id: number) => {
-      const catalog = get(displays$);
-      if (
-        catalog &&
-        id !== (catalog.pending ?? catalog.active) &&
-        get(current$)?.selectDisplay(id)
-      ) {
-        set(displays$, { ...catalog, pending: id });
-      }
+    selectDisplay$: command(({ get }, id: number) => {
+      get(current$)?.selectDisplay(id);
     }),
     ...clipboard,
     monitor$,

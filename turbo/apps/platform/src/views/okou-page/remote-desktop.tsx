@@ -144,7 +144,7 @@ function DisplayChoices({
   const { t } = useTranslation();
   const catalog = useGet(signals.displays$);
   const select = useSet(signals.selectDisplay$);
-  if (!catalog || catalog.displays.length < (catalog.active ? 2 : 1)) {
+  if (!catalog || catalog.displays.length < (catalog.selected ? 2 : 1)) {
     return null;
   }
   const label = t(($) => {
@@ -152,7 +152,7 @@ function DisplayChoices({
   });
   const choices = (
     <DropdownMenuRadioGroup
-      value={String(catalog.pending ?? catalog.active)}
+      value={String(catalog.selected)}
       onValueChange={(id: string) => {
         select(Number(id));
       }}
@@ -562,30 +562,21 @@ export function RemoteDesktop({
             !connected && "invisible",
           )}
         />
-        {connected && catalog?.pending !== undefined && (
+        {connected && catalog && !catalog.ready && (
           <div
             role="status"
-            className="absolute inset-0 grid place-items-center text-sm text-white"
+            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white"
           >
             {t(($) => {
-              return $.remoteDesktop.connecting;
+              if (catalog.selected) {
+                return $.remoteDesktop.connecting;
+              }
+              return catalog.displays.length
+                ? $.remoteDesktop.displayRemoved
+                : $.remoteDesktop.waitingForDisplay;
             })}
           </div>
         )}
-        {connected &&
-          catalog?.active === 0 &&
-          catalog.pending === undefined && (
-            <div
-              role="status"
-              className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white"
-            >
-              {t(($) => {
-                return catalog.displays.length
-                  ? $.remoteDesktop.displayRemoved
-                  : $.remoteDesktop.waitingForDisplay;
-              })}
-            </div>
-          )}
         {phase === "controlling" && <ClipboardBar signals={signals} />}
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">

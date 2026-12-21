@@ -47,11 +47,11 @@ internal fun ViewerMenu(
     session: DesktopSession?,
     onResolution: (CaptureLimit) -> Unit,
 ) {
-    val input = session?.input?.collectAsStateWithLifecycle()?.value
+    val target = session?.targets?.state?.collectAsStateWithLifecycle()?.value
+    val input = target?.input
     val owner = input?.control?.collectAsStateWithLifecycle()?.value
     val clipboard = session?.clipboard?.exchange?.collectAsStateWithLifecycle()?.value
-    val catalog = session?.targets?.catalog?.collectAsStateWithLifecycle()?.value
-    val displays = catalog?.takeIf { it.showChoices }
+    val displays = target?.takeIf { it.catalog?.showChoices == true }
     val available = input != null || displays != null
     if (switch == null && !available) return
     var panel by remember(session) { mutableStateOf<DesktopTool?>(null) }
@@ -138,14 +138,14 @@ internal fun ViewerMenu(
 }
 
 @Composable
-internal fun FullscreenDisplays(catalog: DisplayCatalog, targets: DesktopTargets) {
+internal fun FullscreenDisplays(target: DesktopTarget, targets: DesktopTargets) {
     var open by remember { mutableStateOf(false) }
     ViewerIcon(R.drawable.ic_desktop_windows, R.string.computer_viewer_displays, { open = true })
-    if (open) DisplaySheet(catalog, targets) { open = false }
+    if (open) DisplaySheet(target, targets) { open = false }
 }
 
 @Composable
-private fun DisplaySheet(catalog: DisplayCatalog, targets: DesktopTargets, dismiss: () -> Unit) {
+private fun DisplaySheet(target: DesktopTarget, targets: DesktopTargets, dismiss: () -> Unit) {
     SettingsSheet(
         title = stringResource(R.string.computer_viewer_displays),
         onDismiss = dismiss,
@@ -153,7 +153,7 @@ private fun DisplaySheet(catalog: DisplayCatalog, targets: DesktopTargets, dismi
         actions = { MetricActions(dismiss) },
     ) {
         Column(Modifier.selectableGroup()) {
-            for (display in catalog.displays) {
+            for (display in target.catalog?.displays.orEmpty()) {
                 val label =
                     stringResource(
                         if (display.primary) R.string.computer_viewer_display_primary
@@ -162,7 +162,7 @@ private fun DisplaySheet(catalog: DisplayCatalog, targets: DesktopTargets, dismi
                         display.width,
                         display.height,
                     )
-                OkouFieldRadio(label, display.id == catalog.active, true) {
+                OkouFieldRadio(label, display.id == target.selected, true) {
                     dismiss()
                     targets.select(display.id)
                 }

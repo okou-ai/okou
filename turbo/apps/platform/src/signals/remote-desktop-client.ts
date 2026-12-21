@@ -31,11 +31,17 @@ export type DesktopPhase =
 export const captureHeights = [0, 1080, 1440, 2160] as const;
 export type CaptureHeight = (typeof captureHeights)[number];
 
+export interface DisplayMenu {
+  readonly displays: DesktopDisplays["displays"];
+  readonly selected: number;
+  readonly ready: boolean;
+}
+
 export interface DesktopClient {
   readonly resolution: CaptureHeight;
   clipboard(signal: AbortSignal, events: ClipboardEvents): void;
   control(enabled: boolean): void;
-  selectDisplay(id: number): boolean;
+  selectDisplay(id: number): void;
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
 
@@ -242,7 +248,7 @@ interface DesktopOptions {
   readonly resolution: CaptureHeight;
   readonly watching: boolean;
   resetSurface(): AbortSignal;
-  displays(catalog: DesktopDisplays): void;
+  displays(menu: DisplayMenu): void;
 }
 
 interface SurfaceOptions {
@@ -348,6 +354,54 @@ function desktopServices(
   };
 }
 
+// Each stream owns one selection sequence. The menu follows the last request
+// while capture and input wait for the matching host reply and a new picture.
+function desktopTargets(update: DesktopOptions["displays"]) {
+  let catalog: DesktopDisplays | undefined;
+  let pending: number | undefined;
+  let selection = 0;
+  return {
+    get awaitingSelection() {
+      return pending !== undefined;
+    },
+    select(id: number) {
+      if (
+        !catalog ||
+        id === (pending ?? catalog.active) ||
+        !catalog.displays.some((display) => {
+          return display.id === id;
+        })
+      ) {
+        return false;
+      }
+      pending = id;
+      selection += 1;
+      return true;
+    },
+    configure(next: DesktopDisplays) {
+      if (next.selection < selection) {
+        return false;
+      }
+      if (next.selection > selection) {
+        throw new Error("Unexpected desktop selection");
+      }
+      const changed = next.epoch !== catalog?.epoch;
+      pending = undefined;
+      catalog = next;
+      return changed;
+    },
+    publish(surface: ReturnType<typeof startSurface> | undefined) {
+      if (catalog) {
+        update({
+          displays: catalog.displays,
+          selected: pending ?? catalog.active,
+          ready: surface?.ready ?? false,
+        });
+      }
+    },
+  };
+}
+
 async function streamDesktop(
   options: DesktopOptions,
   settings: SurfaceOptions,
@@ -359,26 +413,17 @@ async function streamDesktop(
   let signal = options.resetSurface();
   const traffic = desktopTraffic(channel, { width, height, codec });
   let controlling = !options.watching;
-  let catalog: DesktopDisplays | undefined;
-  let selection = 0;
+  const targets = desktopTargets(options.displays);
   let restoreFocus = false;
   let surface: ReturnType<typeof startSurface> | undefined;
   const client: DesktopClient = {
     resolution: options.resolution,
     selectDisplay(id) {
-      if (
-        !catalog ||
-        (catalog.active === id && catalog.selection === selection) ||
-        !catalog.displays.some((display) => {
-          return display.id === id;
-        })
-      ) {
-        return false;
+      if (targets.select(id)) {
+        retireSurface();
+        send(displayCommand(4, id));
+        targets.publish(surface);
       }
-      selection += 1;
-      retireSurface();
-      send(displayCommand(4, id));
-      return true;
     },
     ...desktopServices(options, settings, traffic, lifetime, () => {
       return surface;
@@ -421,20 +466,15 @@ async function streamDesktop(
       canvas.focus({ preventScroll: true });
     }
     restoreFocus = false;
+    targets.publish(surface);
     publish();
   }
   function configure(next: DesktopDisplays) {
-    const changed = next.epoch !== catalog?.epoch;
+    const changed = targets.configure(next);
     if (changed) {
       retireSurface();
     }
-    catalog = next;
-    if (next.selection < selection) {
-      return;
-    }
-    options.displays(next);
-    lifetime.throwIfAborted();
-    if (changed && next.active && next.selection === selection) {
+    if (changed && next.active) {
       traffic.width = next.width;
       traffic.height = next.height;
       surface = startSurface(
@@ -446,6 +486,7 @@ async function streamDesktop(
       );
       send(displayCommand(6, next.epoch));
     }
+    targets.publish(surface);
   }
   if (!switching) {
     surface = startSurface(settings, width, height, signal, onReady);
@@ -463,7 +504,7 @@ async function streamDesktop(
         if (surface) {
           return surface.picture(data, key);
         }
-        if (catalog && selection > catalog.selection) {
+        if (targets.awaitingSelection) {
           // Retire pictures already in flight before our SELECT arrived.
           send(Uint8Array.of(0));
           return;

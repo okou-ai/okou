@@ -3,68 +3,74 @@ package ai.okou.android.remotedevices
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Serializes user selection, host changes and the first rendered picture of each decoder. */
+internal data class DesktopTarget(
+    val catalog: DisplayCatalog? = null,
+    val pending: Int? = null,
+    val input: DesktopInput? = null,
+) {
+    val selected: Int?
+        get() = pending ?: catalog?.active
+
+    val waitingForHost: Boolean
+        get() = pending != null || catalog?.active == 0
+}
+
+/** A request retires input immediately. Only a picture from the confirmed target restores it. */
 internal class DesktopTargets(private val preferences: DesktopPreferences) {
-    private val current = MutableStateFlow<DisplayCatalog?>(null)
-    private val ready = MutableStateFlow<DesktopInput?>(null)
+    private val current = MutableStateFlow(DesktopTarget())
+    val state = current.asStateFlow()
     private var sender: DesktopInput? = null
     private var selection = 0
-    val catalog = current.asStateFlow()
-    val input = ready.asStateFlow()
 
-    // A control change can arrive between retiring one picture and presenting the next.
     @Synchronized
     fun setControl(enabled: Boolean) {
         preferences.control = enabled
-        ready.value?.setControl(enabled)
+        current.value.input?.setControl(enabled)
     }
 
     @Synchronized
     fun select(id: Int) {
-        val displays = current.value ?: return
-        if (displays.active == id && displays.selection == selection) return
-        if (displays.displays.none { it.id == id }) return
-        pause()
+        val target = current.value
+        val catalog = target.catalog ?: return
+        if (target.selected == id || catalog.displays.none { it.id == id }) return
+        target.input?.retire()
+        current.value = DesktopTarget(catalog, pending = id)
         selection++
         sender?.selectDisplay(id)
     }
 
     @Synchronized
-    fun configure(next: DisplayCatalog, output: DesktopInput): Boolean {
-        val previous = current.value
-        if (previous?.epoch != next.epoch) pause()
-        else
+    fun configure(next: DisplayCatalog, output: DesktopInput) {
+        require(next.selection <= selection)
+        if (next.selection < selection) return
+        val target = current.value
+        val previous = target.catalog
+        sender = output
+        if (previous?.epoch == next.epoch) {
             require(
                 previous.active == next.active &&
                     previous.width == next.width &&
-                    previous.height == next.height,
+                    previous.height == next.height &&
+                    previous.selection == next.selection,
             )
-        sender = output
-        current.value = next
-        return next.active != 0 && next.selection == selection
-    }
-
-    @Synchronized
-    fun present(output: DesktopInput, spec: DisplaySpec, source: DisplayCatalog?) {
-        if (
-            source != null &&
-                (source.epoch != current.value?.epoch || source.selection != selection)
-        )
-            return
-        ready.value = output.forDisplay(spec, preferences.control)
-    }
-
-    private fun pause() {
-        ready.value?.let {
-            it.retire()
-            ready.value = null
+            current.value = target.copy(catalog = next)
+        } else {
+            target.input?.retire()
+            current.value = DesktopTarget(next)
         }
     }
 
     @Synchronized
+    fun present(output: DesktopInput, spec: DisplaySpec, source: DisplayCatalog?) {
+        val target = current.value
+        if (target.waitingForHost || source?.epoch != target.catalog?.epoch) return
+        current.value = target.copy(input = output.forDisplay(spec, preferences.control))
+    }
+
+    @Synchronized
     fun close() {
-        pause()
-        current.value = null
+        current.value.input?.retire()
+        current.value = DesktopTarget()
         sender = null
     }
 }

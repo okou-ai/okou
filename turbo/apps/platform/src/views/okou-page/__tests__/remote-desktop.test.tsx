@@ -17,7 +17,11 @@ import {
 } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 
@@ -376,14 +380,20 @@ async function switchingDesktop(shared: boolean) {
       ),
     );
   }
-  async function draw(epoch: number) {
+  async function ready(epoch: number) {
     await expect(receive()).resolves.toStrictEqual(
       Buffer.of(6, 0, 0, 0, epoch),
     );
+  }
+  async function paint() {
     await send(Buffer.of(1, 0, 0, 0, 4, 0, 0, 1, 101));
     await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
   }
-  return { receive, catalog, draw };
+  async function draw(epoch: number) {
+    await ready(epoch);
+    await paint();
+  }
+  return { receive, send, catalog, ready, paint, draw };
 }
 
 async function controlledCanvas() {
@@ -404,6 +414,53 @@ function mockPointerTarget(display: HTMLElement) {
     configurable: true,
   });
 }
+
+test("the latest display stays selected and waits for paint before accepting input", async () => {
+  const { receive, send, catalog, ready, paint, draw } =
+    await switchingDesktop(false);
+  await catalog(1, 0, 1, true);
+  await draw(1);
+  await controlledCanvas();
+
+  const picker = () => {
+    click(screen.getByLabelText("Capture resolution"));
+    return screen.findByRole("menu");
+  };
+  click(within(await picker()).getByText("Display 2"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 2));
+  click(within(await picker()).getByText("Display 2"));
+  click(within(await picker()).getByText("Display 1"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 1));
+
+  await catalog(2, 1, 2, true);
+  // A probe on the same stream confirms that the intermediate reply was processed.
+  await send(Buffer.alloc(5));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
+  const menu = await picker();
+  const first = queryAllByRoleFast("menuitemradio", menu).find((row) => {
+    return row.textContent.includes("Display 1");
+  });
+  expect(first).toBeChecked();
+  fireEvent.keyDown(menu, { key: "Escape" });
+  await catalog(3, 2, 1, true);
+  await ready(3);
+  const canvas = await screen.findByRole("application");
+  expect(screen.getByText("Connecting to the desktop…")).toBeVisible();
+  expect(canvas).not.toHaveAttribute("tabindex", "0");
+  mockPointerTarget(canvas);
+  fireEvent.pointerDown(canvas, {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+    buttons: 1,
+    clientX: 2,
+    clientY: 3,
+  });
+  // The next packet must be the picture ACK, without a preceding pointer command.
+  await paint();
+  await expect(controlledCanvas()).resolves.toBe(canvas);
+  expect(screen.queryByText("Connecting to the desktop…")).toBeNull();
+});
 
 test("moving a display releases held input and ignores the old drag and key repeats", async () => {
   const { receive, catalog, draw } = await switchingDesktop(false);

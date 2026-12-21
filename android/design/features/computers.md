@@ -202,7 +202,10 @@ the screen private in system previews.
     displays on the same stream, including in view-only mode. Show this tool
     when more than one is available. In fullscreen, open the same panel from
     a display icon beside Exit fullscreen. Use single-choice rows with the
-    display number, primary marker and logical size. Check the active display.
+    display number, primary marker and logical size. Check the latest choice
+    while switching. Ignore repeated taps on that choice and allow the member
+    to change it before the host replies. Keep the progress indicator until
+    the new picture arrives.
     Refresh choices as displays change. Keep the current view when only
     another display changes. If the active display is the only one left,
     close the picker. Reconnecting a display does not reopen it.

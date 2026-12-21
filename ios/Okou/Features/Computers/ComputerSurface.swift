@@ -128,8 +128,9 @@ final class ComputerStream: Identifiable {
   private(set) weak var resources: RemoteDeviceResources?
   private(set) var frame = ComputerFrame()
   private(set) var viewport: ComputerViewport?
-  private(set) var hasVideo = false
-  private(set) var displays: ComputerDisplays?
+  var hasVideo: Bool { desktop?.hasVideo == true }
+  var displays: ComputerDisplays? { desktop?.displays }
+  var selectedDisplay: ComputerDisplays.Monitor? { desktop?.selected }
   var zoomed = false
   private var decoder = ComputerVideoDecoder()
   private let resume: String
@@ -287,9 +288,8 @@ final class ComputerStream: Identifiable {
   func didEnqueuePicture() {
     guard !hasVideo, let desktop, let viewport else { return }
     let control = frame.phase == "connecting" ? !watching : frame.canType
-    desktop.control(control)
+    guard desktop.present(control: control) else { return }
     viewport.input = desktop
-    hasVideo = true
     update(ComputerFrame(phase: control ? "controlling" : "watching"))
   }
 
@@ -309,20 +309,17 @@ final class ComputerStream: Identifiable {
     guard !closed, let viewport, isActive(viewport), !pip.starting, !pip.retainsViewer,
       desktop?.select(id) == true
     else { return }
-    hasVideo = false
     viewport.resetDisplay()
   }
 
-  private func configure(_ next: ComputerDisplays) throws -> Bool {
+  private func configure(_ next: ComputerDisplays) throws -> ComputerDesktopInput.DisplayChange {
     guard !closed, let desktop else { throw CancellationError() }
-    let ready = try desktop.configure(next)
-    if displays?.epoch != next.epoch {
-      hasVideo = false
+    let change = try desktop.configure(next)
+    if change != .unchanged {
       viewport?.resetDisplay()
       decoder = ComputerVideoDecoder()
     }
-    displays = next
-    return ready
+    return change
   }
 
   #if DEBUG || STAGING
@@ -331,7 +328,9 @@ final class ComputerStream: Identifiable {
       while !closed {
         for frame in ComputerPicturePreview.frames {
           try Task.checkCancellation()
-          guard let bytes = Data(base64Encoded: frame) else { throw ComputerConnectionFailure.invalidVideo }
+          guard let bytes = Data(base64Encoded: frame) else {
+            throw ComputerConnectionFailure.invalidVideo
+          }
           if desktop == nil { _ = try enable(format, write: { _ in }) }
           try await display(format, data: bytes, key: true)
           try await Task.sleep(for: .milliseconds(700))

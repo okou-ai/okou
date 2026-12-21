@@ -180,6 +180,7 @@ struct ComputerSessionView: View {
     if mode == .desktop, sessionState.failure == nil, let catalog = stream.displays,
       catalog.showChoices
     {
+      let selected = stream.selectedDisplay
       Menu {
         ForEach(catalog.displays) { display in
           Button {
@@ -189,13 +190,13 @@ struct ComputerSessionView: View {
             Label {
               Text(verbatim: display.label)
             } icon: {
-              if display.id == catalog.active { OkouIcon("check", size: OkouIconSize.menu) }
+              if display.id == selected?.id { OkouIcon("check", size: OkouIconSize.menu) }
             }
           }
         }
       } label: {
         HStack(spacing: OkouSpace.xs) {
-          Text(verbatim: catalog.current?.title ?? computerText("Displays")).lineLimit(1)
+          Text(verbatim: selected?.title ?? computerText("Displays")).lineLimit(1)
           OkouIcon("chevron-down", size: OkouIconSize.inline)
         }
         .font(.okou(.subheadline))
@@ -203,7 +204,7 @@ struct ComputerSessionView: View {
         .padding(.horizontal, OkouSpace.xs)
       }
       .accessibilityLabel(computerText("Displays"))
-      .accessibilityValue(catalog.current?.label ?? "")
+      .accessibilityValue(selected?.label ?? "")
       .accessibilityIdentifier("computer-display-menu")
     }
   }
@@ -244,7 +245,7 @@ struct ComputerSessionView: View {
             .buttonStyle(OkouButtonStyle(isPrimary: true))
         }
         .padding(OkouSpace.xl)
-      } else if let catalog = stream.displays, catalog.active == 0 {
+      } else if let catalog = stream.displays, stream.selectedDisplay == nil {
         Text(
           catalog.displays.isEmpty
             ? computerText("Waiting for a display…")

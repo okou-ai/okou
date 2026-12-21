@@ -18,6 +18,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -37,7 +39,6 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
     private val spec = MutableStateFlow<DisplaySpec?>(null)
     val targets = DesktopTargets(preferences)
     val display = spec.asStateFlow()
-    val input = targets.input
 
     fun attach(value: Surface) {
         surface.complete(value)
@@ -68,27 +69,32 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
                 launch { while (isActive) sender.writeNext(meter) }
                 if (welcome.clipboard && welcome.desktopLink != null) {
                     launch {
-                        input.collectLatest { current ->
-                            if (current != null) clipboard.run(welcome.desktopLink, current.control)
-                        }
+                        targets.state
+                            .map { it.input }
+                            .distinctUntilChanged()
+                            .collectLatest { current ->
+                                if (current != null)
+                                    clipboard.run(welcome.desktopLink, current.control)
+                            }
                     }
                 }
                 suspend fun nextCatalog() =
                     meter.readDesktopPacket(true, sender::acknowledge) as DisplayCatalog
-                var catalog = if (welcome.displaySwitch) handshake { nextCatalog() } else null
+                if (welcome.displaySwitch) targets.configure(handshake { nextCatalog() }, sender)
                 while (isActive) {
-                    val current = catalog
-                    if (current != null && !targets.configure(current, sender)) {
-                        // Wait without a picture timeout while unplugged or superseded.
-                        catalog = nextCatalog()
+                    val target = targets.state.value
+                    if (target.waitingForHost) {
+                        // No picture timeout while unplugged or waiting for the latest selection.
+                        targets.configure(nextCatalog(), sender)
                         continue
                     }
+                    val current = target.catalog
                     val display =
                         if (current == null) initial
                         else DisplaySpec(current.width, current.height, initial.codec)
                     require(display.width <= limit.width && display.height <= limit.height)
                     spec.value = display
-                    catalog = decode(meter, welcome, sender, output, decoders, display, current)
+                    decode(meter, welcome, sender, output, decoders, display, current)
                 }
             }
         } finally {
@@ -105,7 +111,7 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
         decoders: MediaCodecList,
         display: DisplaySpec,
         catalog: DisplayCatalog?,
-    ): DisplayCatalog {
+    ) {
         val mime =
             if (display.codec == Hevc) MediaFormat.MIMETYPE_VIDEO_HEVC
             else MediaFormat.MIMETYPE_VIDEO_AVC
@@ -126,7 +132,7 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
             codec.configure(format, output, null, 0)
             codec.start()
             if (catalog != null) sender.ready(catalog.epoch)
-            return coroutineScope {
+            coroutineScope {
                 val statisticsJob = launch {
                     stats.subscriptionCount.collectLatest { readers ->
                         if (readers == 0) return@collectLatest
@@ -170,8 +176,7 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
                     }
                 }
                 var first = true
-                var next: DisplayCatalog? = null
-                while (next == null) {
+                while (isActive) {
                     when (
                         val packet = meter.readDesktopPacket(catalog != null, sender::acknowledge)
                     ) {
@@ -182,7 +187,7 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
                         }
                         is DisplayCatalog -> {
                             targets.configure(packet, sender)
-                            if (packet.epoch != catalog?.epoch) next = packet
+                            if (packet.epoch != catalog?.epoch) break
                         }
                     }
                 }
@@ -190,7 +195,6 @@ internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferenc
                 statisticsJob.cancel()
                 timeout.cancel()
                 drain.cancelAndJoin()
-                next
             }
         } finally {
             codec.release()
