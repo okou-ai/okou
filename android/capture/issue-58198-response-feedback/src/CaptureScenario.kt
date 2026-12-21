@@ -69,12 +69,19 @@ class CaptureScenario {
             val saving = app.getString(UiR.string.settings_saving)
             try {
                 nav.await(up) { it.isEnabled && it.isChecked }.click()
-                nav.await(up) {
-                    val node = it.accessibilityNodeInfo
-                    !it.isEnabled &&
-                        it.isChecked &&
-                        node.stateDescription?.toString() == saving &&
-                        node.liveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE
+                val label =
+                    nav.await(up) {
+                        // Compose can expose the label as a child while the indicator is present.
+                        val toggle = if (it.isCheckable) it else it.parent ?: return@await false
+                        toggle.isCheckable && !toggle.isEnabled && toggle.isChecked
+                    }
+                val toggle = if (label.isCheckable) label else checkNotNull(label.parent)
+                val node = toggle.accessibilityNodeInfo
+                check(node.stateDescription?.toString() == saving) {
+                    "Expected saving status, got ${node.stateDescription}"
+                }
+                check(node.liveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE) {
+                    "Expected polite live region, got ${node.liveRegion}"
                 }
                 ScreenCapture.takeScreenshot("pending.png")
             } finally {
