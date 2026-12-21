@@ -119,7 +119,6 @@ internal fun WorkflowOwnerActions(
             else -> Audience.Viewers
         }
     var sharing by remember(detail.id) { mutableStateOf(false) }
-    var draft by remember(detail.id, sharing) { mutableStateOf<Audience?>(null) }
     var deleting by remember(detail.id) { mutableStateOf(false) }
     WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, name)) { dismiss ->
         listOf(
@@ -139,8 +138,10 @@ internal fun WorkflowOwnerActions(
             },
         )
     }
-    if (sharing && current != null) {
+    if (sharing) {
+        var draft by remember(detail.id) { mutableStateOf<Audience?>(null) }
         val selected = draft ?: current
+        val canChange = enabled && current != null
         LaunchedEffect(current) {
             if (draft == current) draft = null
         }
@@ -148,8 +149,8 @@ internal fun WorkflowOwnerActions(
             state,
             stringResource(R.string.workflow_sharing),
             { sharing = false },
-            { model.share(detail.id, selected.request()) },
-            enabled = enabled && selected != current,
+            { selected?.let { model.share(detail.id, it.request()) } },
+            enabled = canChange && selected != current,
             destructive = false,
         ) {
             Text(name)
@@ -158,7 +159,7 @@ internal fun WorkflowOwnerActions(
                     OkouFieldRadio(
                         label = stringResource(option.label),
                         selected = selected == option,
-                        enabled = enabled,
+                        enabled = canChange,
                     ) {
                         draft = option.takeUnless { it == current }
                     }
@@ -171,6 +172,8 @@ internal fun WorkflowOwnerActions(
                     else R.string.workflow_sharing_note,
                 ),
             )
+            if (current == null && state.detailFailure != null)
+                WorkflowNotice(R.string.workflow_refresh_failed)
         }
     }
     if (deleting)

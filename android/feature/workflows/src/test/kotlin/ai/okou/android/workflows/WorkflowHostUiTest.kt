@@ -275,7 +275,11 @@ class WorkflowHostUiTest {
         save.assertIsNotEnabled()
         val editors = compose.onNodeWithText("Workspace members can edit")
         editors.performClick()
-        compose.runOnIdle { state.value = state.value.copy(detail = shared, access = viewers) }
+        // The refreshed workflow can be shared before the separate role read completes.
+        compose.runOnIdle { state.value = state.value.copy(detail = shared) }
+        editors.assertIsSelected().assertIsNotEnabled()
+        save.assertIsNotEnabled()
+        compose.runOnIdle { state.value = state.value.copy(access = viewers) }
         editors.assertIsSelected()
         save.assertIsEnabled()
         compose.runOnIdle {

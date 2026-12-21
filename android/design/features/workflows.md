@@ -43,6 +43,7 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 - Use the detail overflow for owner-only `Sharing` and `Delete workflow`.
   Show the current audience and workspace role as one editable choice
   (`Only me`, workspace viewers or workspace editors). Confirm with Save.
+  Keep the dialog open and disable changes while a new workspace role loads.
   Keep an unsaved choice across refreshes until it matches the confirmed role.
   Explain that members lose access when sharing ends. Editors can change
   content. Viewers can read it and use the workflow. Only offer member
