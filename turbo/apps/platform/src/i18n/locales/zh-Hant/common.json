@@ -1840,8 +1840,10 @@
     },
     "documentTitle": "聊天",
     "elicitation": {
+      "addAnswer": "也可以補充其他答案",
       "allowAndContinue": "允許並繼續",
       "cancelRequest": "取消請求",
+      "clear": "清空本題",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒絕",
       "declineAnswer": "拒絕回答",
@@ -1857,6 +1859,8 @@
       "grantTitle": "允許 {{slug}} 使用 {{toolName}}？",
       "loadFailed": "無法載入此請求。",
       "loading": "正在載入要求…",
+      "more": "更多選項",
+      "multi": "可複選",
       "nextQuestion": "下一題",
       "no": "否",
       "notifyApproval": "將已儲存的同意決定傳送至對話",
@@ -1864,10 +1868,11 @@
       "openConversation": "開啟對話",
       "previous": "上一題",
       "selectPlaceholder": "請選擇一項",
-      "skip": "略過",
-      "skipForm": "略過整份表單",
+      "skip": "略過本題",
+      "skipForm": "全部略過",
       "skipped": "已略過",
       "submit": "提交",
+      "submitAnswers": "送出已填項目",
       "submitFailed": "無法提交你的回覆，請重試。",
       "submitted": "已提交回覆",
       "submitting": "正在提交…",
@@ -1889,6 +1894,7 @@
         "required": "此欄位為必填",
         "selectAtLeastOne": "請至少選擇一項"
       },
+      "writeIn": "或直接輸入其他答案",
       "yes": "是"
     },
     "errors": {

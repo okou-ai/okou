@@ -701,6 +701,17 @@ describe("run-lifecycle-chat-events.bdd", () => {
             { ...item, id: "regular", text: "Regular message", delivery: null },
             {
               ...item,
+              id: "single-choice",
+              text: "Apply this change?\n- Apply\n- Investigate only",
+              questions: [
+                {
+                  title: "Apply this change?",
+                  options: ["Apply", "Investigate only"],
+                },
+              ],
+            },
+            {
+              ...item,
               id: "single-free-text",
               text: "Which port did you plug in?",
               questions: [
@@ -720,7 +731,10 @@ describe("run-lifecycle-chat-events.bdd", () => {
               ...item,
               id: "invalid",
               text: "Original question",
-              questions: [{ title: "Pick one", options: ["A", "A"] }],
+              questions: [
+                { title: "Pick one", options: ["A", "A"] },
+                { title: "Deadline?" },
+              ],
             },
             {
               ...item,
@@ -733,6 +747,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
                     return String(i) + "x".repeat(230);
                   }),
                 },
+                { title: "Deadline?" },
               ],
             },
           ];
@@ -765,6 +780,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
           ).toStrictEqual([
             "Progress",
             "Regular message",
+            "Apply this change?\n- Apply\n- Investigate only",
             "Which port did you plug in?",
             "What device are you using?\nWhat do you see?",
             "Original question",
@@ -794,7 +810,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
               },
               q2: { type: "string", title: "Deadline?" },
             },
-            required: ["q1", "q2"],
           });
         });
       },
