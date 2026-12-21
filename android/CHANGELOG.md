@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.187.1](https://github.com/okou-ai/okou/compare/android-v0.187.0...android-v0.187.1) (2026-12-21)
+
+
+### Refactoring
+
+* **android:** project history order and run controls in core chat ([#58168](https://github.com/okou-ai/okou/issues/58168)) ([cdc9e22](https://github.com/okou-ai/okou/commit/cdc9e221a5e44786d4b9fd21b7267656e164be08))
+
 ## [0.187.0](https://github.com/okou-ai/okou/compare/android-v0.186.0...android-v0.187.0) (2026-12-21)
 
 
