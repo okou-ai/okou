@@ -3,16 +3,17 @@ import ChatDomain
 
 /// Groups a member's chats by Project and keeps ungrouped chats in the inbox.
 struct ChatListContents {
-  struct ProjectGroup: Identifiable {
+  struct ProjectGroup {
     let project: ChatProject
-    let threads: [ChatThread]
+    var indices: [Int] = []
     /// The inbox leaves out archived chats this Project holds.
-    let hasHiddenArchivedThreads: Bool
-    var id: String { project.id }
+    var hasHiddenArchivedThreads = false
   }
 
-  let projects: [ProjectGroup]
+  /// All indices refer to this immutable, already ordered snapshot.
   let threads: [ChatThread]
+  let projects: [ProjectGroup]
+  let outside: [Int]
   /// The inbox leaves out archived chats outside Projects.
   let hasHiddenArchivedThreads: Bool
 
@@ -24,7 +25,7 @@ struct ChatListContents {
     }
   }
 
-  private static func isUnread(_ thread: ChatThread) -> Bool {
+  static func isUnread(_ thread: ChatThread) -> Bool {
     !thread.isMuted && thread.indicator == .unread
   }
 
@@ -38,40 +39,47 @@ struct ChatListContents {
     projects: [ChatProject], threads: [ChatThread],
     filter: ChatListFilter
   ) {
-    let knownIDs = Set(projects.map(\.id))
-    let matches: (ChatThread) -> Bool = { thread in
+    self.threads = threads
+    let ordered = projects.sorted(by: ChatProject.isOrderedBefore)
+    let byID = Dictionary(uniqueKeysWithValues: ordered.indices.map { (ordered[$0].id, $0) })
+    var groups = ordered.map { ProjectGroup(project: $0) }
+    var outside: [Int] = []
+    var hasHiddenArchives = filter == .recent && projects.contains(where: \.isArchived)
+
+    for (index, thread) in threads.enumerated() {
+      // Keep authorized chats outside groups until their Project metadata arrives.
+      let groupIndex = thread.projectId.flatMap { byID[$0] }
+      let project = groupIndex.map { ordered[$0] }
       switch filter {
-      case .unread: return Self.isUnread(thread)
-      case .muted: return thread.isMuted
-      case .recent: return !thread.isArchived
-      case .archived: return thread.isArchived
+      case .recent:
+        if project?.isArchived == true { continue }
+        if thread.isArchived {
+          if let groupIndex {
+            groups[groupIndex].hasHiddenArchivedThreads = true
+          } else {
+            hasHiddenArchives = true
+          }
+          continue
+        }
+      case .unread:
+        guard Self.isUnread(thread), Self.projectAllowsUnread(thread, project) else { continue }
+      case .muted:
+        guard thread.isMuted else { continue }
+      case .archived:
+        guard thread.isArchived || project?.isArchived == true else { continue }
+      }
+      if let groupIndex {
+        groups[groupIndex].indices.append(index)
+      } else {
+        outside.append(index)
       }
     }
-    // Only the inbox leaves archived chats out, so only it offers them.
-    let inbox = filter == .recent
-    let ordered = projects.sorted(by: ChatProject.isOrderedBefore)
-    self.projects = ordered.compactMap { project in
-      let held = threads.filter { $0.projectId == project.id }
-      if project.isArchived && (inbox || filter == .unread) { return nil }
-      let showWholeProject = filter == .archived && project.isArchived
-      let members =
-        showWholeProject
-        ? held
-        : held.filter { thread in
-          matches(thread) && (filter != .unread || Self.projectAllowsUnread(thread, project))
-        }
-      if members.isEmpty && !inbox && !showWholeProject { return nil }
-      return ProjectGroup(
-        project: project, threads: members,
-        hasHiddenArchivedThreads: inbox && held.contains(where: \.isArchived))
+
+    self.projects = groups.filter { group in
+      if filter == .recent { return !group.project.isArchived }
+      return !group.indices.isEmpty || (filter == .archived && group.project.isArchived)
     }
-    // A name read can fail independently of membership synchronization. Keep
-    // those authorized chats reachable while the Project read reports its error.
-    let outside = threads.filter {
-      !knownIDs.contains($0.projectId ?? "")
-    }
-    self.threads = outside.filter(matches)
-    hasHiddenArchivedThreads =
-      inbox && (outside.contains(where: \.isArchived) || projects.contains(where: \.isArchived))
+    self.outside = outside
+    hasHiddenArchivedThreads = hasHiddenArchives
   }
 }
