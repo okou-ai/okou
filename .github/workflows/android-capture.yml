@@ -147,7 +147,9 @@ jobs:
       - name: Execute selected feature recipe
         env:
           GRADLE_OPTS: >-
-            -Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'
+            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8'
+            -Dorg.gradle.parallel=true
+            -Dorg.gradle.workers.max=4
         run: python3 android/scripts/capture.py run --commit "$TARGET_SHA" --driver "$DRIVER_SHA" --script "$CAPTURE_SCRIPT"
       - name: Retain captures and diagnostics
         id: artifact

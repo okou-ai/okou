@@ -26,7 +26,9 @@ concurrency:
 env:
   OKOU_ANDROID_CI_BUILD_CACHE: "true"
   GRADLE_OPTS: >-
-    -Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'
+    -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8'
+    -Dorg.gradle.parallel=true
+    -Dorg.gradle.workers.max=4
 
 jobs:
   warm-debug:
