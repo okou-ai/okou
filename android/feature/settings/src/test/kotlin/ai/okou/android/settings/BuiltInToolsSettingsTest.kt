@@ -8,6 +8,7 @@ import java.nio.file.Files
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -753,5 +754,73 @@ internal class BuiltInToolsReadLifecycleTest : BuiltInToolsSettingsTestFixture()
             release(catalogGate, fixture.families)
             assertEquals(2, catalogCalls)
             assertEquals(fixture.families, ui.catalog.value)
+        }
+
+    @Test
+    fun overlappingRefreshPreservesInitialReadTimingCoalescesTrailingReadAndStopsOn403() =
+        toolsTest(open = false) {
+            val firstCatalogGate = CompletableDeferred<List<DataToolFamily>>()
+            var catalogCalls = 0
+            var catalogCancelled = false
+            val updatedFamilies = fixture.families.reversed()
+            fixture.catalogOverride = {
+                if (++catalogCalls == 1) {
+                    try {
+                        firstCatalogGate.await()
+                    } catch (error: CancellationException) {
+                        catalogCancelled = true
+                        throw error
+                    }
+                } else {
+                    updatedFamilies
+                }
+            }
+
+            showAndRun()
+            assertEquals(1, catalogCalls)
+            val initialStartedAt = checkNotNull(ui.catalog.initialReadStartedAt)
+
+            // Overlapping refresh() calls must preserve the in-flight cold read and its skeleton
+            // timing mark, then coalesce into exactly one trailing read.
+            refreshAndRun()
+            refreshAndRun()
+            assertFalse(catalogCancelled)
+            assertEquals(1, catalogCalls)
+            assertTrue(ui.catalog.initialReadStartedAt === initialStartedAt)
+
+            release(firstCatalogGate, fixture.families)
+            assertFalse(catalogCancelled)
+            assertEquals(2, catalogCalls)
+            assertEquals(updatedFamilies, ui.catalog.value)
+            assertNull(ui.catalog.initialReadStartedAt)
+
+            // 403 on catalog and image plan clears any queued refresh rerun.
+            val deniedCatalogGate = CompletableDeferred<Unit>()
+            val deniedPlanGate = CompletableDeferred<Unit>()
+            var paidCalls = 0
+            fixture.catalogOverride = {
+                catalogCalls++
+                deniedCatalogGate.await()
+                throw httpError(403)
+            }
+            fixture.paidModelsOverride = {
+                paidCalls++
+                deniedPlanGate.await()
+                throw httpError(403)
+            }
+
+            refreshAndRun()
+            assertEquals(3, catalogCalls)
+            assertEquals(1, paidCalls)
+            refreshAndRun()
+
+            release(deniedCatalogGate)
+            release(deniedPlanGate)
+            assertEquals(3, catalogCalls)
+            assertEquals(1, paidCalls)
+            assertNull(ui.catalog.value)
+            assertTrue(ui.catalog.initialFailure)
+            assertNull(ui.paidImageModelsAvailable)
+            assertTrue(ui.imagePlanUnavailable)
         }
 }

@@ -104,7 +104,7 @@ class BuiltInToolsSettings(
     fun show(foreground: Boolean = true) {
         if (visible) {
             if (this.foreground != foreground) setForeground(foreground)
-            else if (foreground) coalesceRefresh()
+            else if (foreground) refresh()
             return
         }
         this.foreground = foreground
@@ -147,21 +147,10 @@ class BuiltInToolsSettings(
 
     fun invalidateRealtime(billing: Boolean, resync: Boolean) {
         if (!canRead()) return
-        if (resync) coalesceRefresh()
-        else if (billing) imagePlanRead.invalidate(::startImagePlanRead)
+        if (resync) refresh() else if (billing) imagePlanRead.invalidate(::startImagePlanRead)
     }
 
     fun refresh() {
-        if (!canRead()) return
-        // Reconnecting starts fresh reads even if a request on the old link is still pending.
-        clearCatalogFeedback()
-        startCatalogRead(supersede = true)
-        startToolPreferencesRead(supersede = true)
-        startImagePreferenceRead(supersede = true)
-        startImagePlanRead(supersede = true)
-    }
-
-    private fun coalesceRefresh() {
         if (!canRead()) return
         catalogRead.invalidate(::startCatalogRead)
         toolPreferencesRead.invalidate(::startToolPreferencesRead)
@@ -176,7 +165,7 @@ class BuiltInToolsSettings(
         imagePlanRead.cancel()
     }
 
-    private fun startCatalogRead(supersede: Boolean = false) {
+    private fun startCatalogRead() {
         catalogRead.start(
             onStart = {
                 val stale = catalogSnapshot?.isFresh() != true
@@ -191,7 +180,6 @@ class BuiltInToolsSettings(
                 if (denied) catalogSnapshot = null
                 mutable.update { it.copy(catalog = it.catalog.failedRead(denied)) }
             },
-            supersede = supersede,
             retryDelay = { error, retries ->
                 if (error is IOException) error.boundedTransportRetryDelayMillis(retries)
                 else error.boundedApiRetryDelayMillis(retries)
@@ -237,7 +225,7 @@ class BuiltInToolsSettings(
         }
     }
 
-    private fun startToolPreferencesRead(supersede: Boolean = false) {
+    private fun startToolPreferencesRead() {
         toolPreferencesRead.start(
             read = {
                 if (state.value.disabled == null) {
@@ -270,12 +258,11 @@ class BuiltInToolsSettings(
                     mutable.update { it.copy(preferencesUnavailable = true) }
                 }
             },
-            supersede = supersede,
             retryDelay = { _, _ -> null },
         )
     }
 
-    private fun startImagePreferenceRead(supersede: Boolean = false) {
+    private fun startImagePreferenceRead() {
         imagePreferenceRead.start(
             read = {
                 if (state.value.confirmedImage == null) {
@@ -310,12 +297,11 @@ class BuiltInToolsSettings(
                     mutable.update { it.copy(imageUnavailable = it.confirmedImage == null) }
                 }
             },
-            supersede = supersede,
             retryDelay = { _, _ -> null },
         )
     }
 
-    private fun startImagePlanRead(supersede: Boolean = false) {
+    private fun startImagePlanRead() {
         imagePlanRead.start(
             read = service::paidImageModelsAvailable,
             onSuccess = { allowed ->
@@ -332,7 +318,6 @@ class BuiltInToolsSettings(
                     )
                 }
             },
-            supersede = supersede,
         )
     }
 
