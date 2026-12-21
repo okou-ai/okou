@@ -5,6 +5,8 @@ import { testContext } from "../../../__tests__/test-context";
 import { mockEnv } from "../../../lib/env";
 import { createBddApi } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 
 const context = testContext();
@@ -40,6 +42,7 @@ describe("hosted-site deployments through host APIs", () => {
       files: [htmlFile("<h1>Team</h1>")],
     });
 
+    await uploadHostedTextFiles(prepared, { "/index.html": "<h1>Team</h1>" });
     await host.requestCompleteHostedSite(peer, prepared.deploymentId, [404]);
     const completed = await host.completeHostedSite(
       owner,
@@ -72,6 +75,7 @@ describe("hosted-site deployments through host APIs", () => {
       deploymentVersion: 1,
       artifactUrl: `http://dpl-${first.deploymentId}.okou-public-sites.test`,
     });
+    await uploadHostedTextFiles(first, { "/index.html": "<h1>First</h1>" });
     const firstCompletion = await host.completeHostedSite(
       member,
       first.deploymentId,
@@ -94,6 +98,7 @@ describe("hosted-site deployments through host APIs", () => {
       deploymentVersion: 2,
       artifactUrl: `http://dpl-${second.deploymentId}.okou-public-sites.test`,
     });
+    await uploadHostedTextFiles(second, { "/index.html": "<h1>Second</h1>" });
     await host.completeHostedSite(member, second.deploymentId);
     await expect(
       host.completeHostedSite(member, first.deploymentId),
@@ -146,6 +151,7 @@ describe("hosted-site deployments through host APIs", () => {
       spaFallback: false,
       files: [htmlFile("<h1>Second</h1>")],
     });
+    await uploadHostedTextFiles(prepared, { "/index.html": "<h1>Second</h1>" });
     await host.completeHostedSite(member, prepared.deploymentId);
 
     expect(prepared.publicSlug).toMatch(
@@ -163,16 +169,55 @@ describe("hosted-site deployments through host APIs", () => {
     ).not.toHaveLength(0);
   });
 
+  it("keeps a single-page site pending until the uploaded document matches its declared size", async () => {
+    installArtifactStorageHttp(context);
+    const owner = bdd.user();
+    const site = siteName();
+    const html = "<h1>Café</h1>";
+    const prepared = await host.prepareHostedSite(owner, {
+      site,
+      title: "Landing page",
+      artifactKind: "hosted-site",
+      spaFallback: false,
+      files: [htmlFile(html)],
+    });
+
+    await host.requestCompleteHostedSite(owner, prepared.deploymentId, [400]);
+    await uploadHostedTextFiles(prepared, { "/index.html": "<h1>" });
+    const mismatch = await host.requestCompleteHostedSite(
+      owner,
+      prepared.deploymentId,
+      [400],
+    );
+    expect(mismatch.body).toMatchObject({
+      error: {
+        message: "Hosted deployment file size does not match: /index.html",
+      },
+    });
+    const pending = await host.readHostedSiteDeployments(owner, site);
+    expect(pending.activeDeploymentId).toBeNull();
+    expect(pending.deployments[0]?.status).toBe("uploading");
+
+    await uploadHostedTextFiles(prepared, { "/index.html": html });
+    const completed = await host.completeHostedSite(
+      owner,
+      prepared.deploymentId,
+    );
+    expect(completed).toMatchObject({ status: "ready", isActive: true });
+  });
+
   it("host.bdd-008 (1/3) rejects completion for a missing file, succeeds on retry, and serves owner file metadata", async () => {
     mockEnv("OKOU_PUBLIC_HOST_DOMAIN", "okou.app");
     mockEnv("OKOU_HOST_SCHEME", "https");
-    const storage = host.captureHostedSitesS3();
+    host.captureHostedSitesS3({ pageSize: 1 });
     const owner = bdd.user();
     await publicPlanLifecycle(context, owner, "pro").update("active");
-    const indexFile = htmlFile("<!doctype html><html><body>App</body></html>");
+    const html = "<!doctype html><html><body>App</body></html>";
+    const script = "console.log('ready');";
+    const indexFile = htmlFile(html);
     const scriptFile = hostedFile(
       "/assets/app-4f3a9c12.js",
-      "console.log('ready');",
+      script,
       "application/javascript; charset=utf-8",
     );
 
@@ -192,11 +237,10 @@ describe("hosted-site deployments through host APIs", () => {
       }),
     ).toStrictEqual(["/index.html", "/assets/app-4f3a9c12.js"]);
 
-    const scriptKey = [...storage.objects.keys()].find((key) => {
-      return key.endsWith("/assets/app-4f3a9c12.js");
-    });
-    expect(scriptKey).toBeDefined();
-    storage.missingKeys.add(scriptKey!);
+    await uploadHostedTextFiles(
+      { uploads: prepared.uploads.slice(0, 1) },
+      { "/index.html": html },
+    );
 
     const missing = await host.requestCompleteHostedSite(
       owner,
@@ -210,7 +254,20 @@ describe("hosted-site deployments through host APIs", () => {
       },
     });
 
-    storage.missingKeys.delete(scriptKey!);
+    const assets = { uploads: prepared.uploads.slice(1) };
+    await uploadHostedTextFiles(assets, { [scriptFile.path]: "truncated" });
+    const mismatch = await host.requestCompleteHostedSite(
+      owner,
+      prepared.deploymentId,
+      [400],
+    );
+    expect(mismatch.body).toMatchObject({
+      error: {
+        message:
+          "Hosted deployment file size does not match: /assets/app-4f3a9c12.js",
+      },
+    });
+    await uploadHostedTextFiles(assets, { [scriptFile.path]: script });
     const completed = await host.completeHostedSite(
       owner,
       prepared.deploymentId,
@@ -221,6 +278,9 @@ describe("hosted-site deployments through host APIs", () => {
       activeDeploymentVersion: 1,
     });
 
+    await expect(
+      host.completeHostedSite(owner, prepared.deploymentId),
+    ).resolves.toStrictEqual(completed);
     const ownerListing = await host.readHostedSiteFiles(
       owner,
       prepared.publicSlug,
@@ -258,10 +318,12 @@ describe("hosted-site deployments through host APIs", () => {
     const owner = bdd.user();
     const outsider = bdd.user();
     await publicPlanLifecycle(context, outsider, "pro").update("active");
-    const indexFile = htmlFile("<!doctype html><html><body>App</body></html>");
+    const html = "<!doctype html><html><body>App</body></html>";
+    const script = "console.log('ready');";
+    const indexFile = htmlFile(html);
     const scriptFile = hostedFile(
       "/assets/app-4f3a9c12.js",
-      "console.log('ready');",
+      script,
       "application/javascript; charset=utf-8",
     );
 
@@ -272,6 +334,10 @@ describe("hosted-site deployments through host APIs", () => {
       visibility: "public",
       spaFallback: true,
       files: [indexFile, scriptFile],
+    });
+    await uploadHostedTextFiles(prepared, {
+      "/index.html": html,
+      [scriptFile.path]: script,
     });
     await host.completeHostedSite(owner, prepared.deploymentId);
 
