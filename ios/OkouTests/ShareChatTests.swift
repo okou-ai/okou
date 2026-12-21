@@ -14,12 +14,15 @@ final class ShareChatTests: XCTestCase {
     let fixture = ShareChatFixture()
     let draft = ShareChatStore(
       client: fixture.http.client, selection: try await selectFiles(["notes"]))
+    print("Share editor stage: selection ready")
     defer { draft.close() }
     let host = UIHostingController(rootView: ShareComposerTestHarness(draft: draft))
     let window = try await mountMentionHost(host)
+    print("Share editor stage: mounted")
     defer { unmount(window) }
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
     try await focusMentionInput(input)
+    print("Share editor stage: focused")
     let source = CacheTestDirectory(owner: self).url.appending(path: "pasted.png")
     let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { context in
       UIColor.systemTeal.setFill()
@@ -27,21 +30,26 @@ final class ShareChatTests: XCTestCase {
     }
     try image.write(to: source)
     input.paste(itemProviders: [try XCTUnwrap(NSItemProvider(contentsOf: source))])
+    print("Share editor stage: paste started")
     try await waitForBusinessResult(watching: draft.value, in: draft.graph) {
       draft.snapshot.importingCount == 0 && draft.snapshot.files.count == 2
     }
+    print("Share editor stage: paste complete")
     let pasted = try XCTUnwrap(draft.snapshot.files.last).file.url
     XCTAssertNotEqual(pasted, source)
     XCTAssertTrue(fixture.state.value.withLock { $0.preparations.isEmpty })
     input.insertText("First\nSecond ")
     input.setMarkedText("研究", selectedRange: NSRange(location: 2, length: 0))
+    print("Share editor stage: composition ready")
 
     let sent = await draft.send()
+    print("Share editor stage: send returned")
     XCTAssertTrue(sent)
     XCTAssertEqual(fixture.state.value.withLock { $0.accepted.map(\.prompt) }, ["First\nSecond 研究"])
     XCTAssertEqual(fixture.state.value.withLock { $0.uploadBytes }, [Data("notes".utf8), image])
     draft.close()
     XCTAssertFalse(FileManager.default.fileExists(atPath: pasted.path))
+    print("Share editor stage: assertions complete")
   }
 
   func testSharedSubmissionPreservesInlineReferencesAlongsideSelectedFiles() async throws {
