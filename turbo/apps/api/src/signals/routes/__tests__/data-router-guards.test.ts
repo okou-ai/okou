@@ -294,8 +294,9 @@ test(
       ordinaryExecution.platformEnvironment.OKOU_CHAT_THREAD_ID;
     const proactiveThread =
       proactiveExecution.platformEnvironment.OKOU_CHAT_THREAD_ID;
-    if (!ordinaryThread || !proactiveThread)
+    if (!ordinaryThread || !proactiveThread) {
       throw new Error("Expected both Thread IDs");
+    }
     const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
       threadNodeContract,
     );

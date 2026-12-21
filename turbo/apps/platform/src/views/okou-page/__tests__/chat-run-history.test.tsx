@@ -575,7 +575,9 @@ test("a new run never displays the previous run's speed with a stale Thread publ
   const unavailable = context.mocks.deferred<void>();
   let replaced = false;
   const node = mockLiveDiagnostics(() => {
-    if (replaced && !unavailable.settled()) unavailable.resolve();
+    if (replaced && !unavailable.settled()) {
+      unavailable.resolve();
+    }
     return first;
   }, speedSample(35));
   createChatRunFixtures(context).installRunChat({

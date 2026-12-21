@@ -272,14 +272,13 @@ async fn serve_session(
     };
     // Older clients can mistake an unsolicited frame for a reauth reply.
     // The watcher emits the current state first, then follows this exact endpoint.
-    let mut relay_updates = futures_util::stream::iter(Some(endpoint).filter(|_| {
-        watch_relay
-            && policy.claims().owner
-            && policy.claims().service == Some(super::ticket::Service::Control)
-            && policy.claims().allows(super::ticket::SCOPE_RESOURCES)
-    }))
-    .flat_map(|ep| ep.home_relay_status().stream())
-    .fuse();
+    let send_relay_updates = watch_relay
+        && policy.claims().owner
+        && policy.claims().service == Some(super::ticket::Service::Control)
+        && policy.claims().allows(super::ticket::SCOPE_RESOURCES);
+    let mut relay_updates = futures_util::stream::iter(send_relay_updates.then_some(endpoint))
+        .flat_map(|ep| ep.home_relay_status().stream())
+        .fuse();
     let mut goaway = ctx.goaway_receiver();
     tracing::info!(
         protocol = version,

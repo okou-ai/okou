@@ -263,10 +263,12 @@ impl Node {
             .map_err(|_| "Too many published targets")?;
         let services = &self.services;
         let _owner = services.publish(&registration, &targets)?;
-        write_json(
-                &mut control,
-                &json!({"runId":self.run_id,"threadId":services.dispatch.chat_thread_id,"targets":targets}),
-            )
+        let receipt = json!({
+            "runId": self.run_id,
+            "threadId": services.dispatch.chat_thread_id,
+            "targets": targets,
+        });
+        write_json(&mut control, &receipt)
             .await
             .map_err(|_| "Publisher closed")?;
         tokio::select! {

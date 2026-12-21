@@ -35,11 +35,14 @@ const issue$ = command(
       { showErrorToast: false },
     );
     signal.throwIfAborted();
-    if (response.status !== 200) return;
-    const { target } = response.body;
-    if (target.nodeId === threadId && target.runId === runId) {
-      return response.body;
+    if (response.status !== 200) {
+      return;
     }
+    const { target } = response.body;
+    if (target.nodeId !== threadId || target.runId !== runId) {
+      return;
+    }
+    return response.body;
   },
 );
 
