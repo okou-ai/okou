@@ -566,8 +566,21 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         val workflows = tag("search_directory_Workflows")
         val connectors = tag("search_directory_Connectors")
         val artifacts = tag("search_directory_Artifacts")
-        val computers = tag("search_directory_Computers")
+        val computerCard = hasTestTag("search_directory_Computers")
+        val computers = compose.onNode(computerCard)
         computers.assertIsDisplayed().assertTextContains("Cloud & devices")
+
+        val centerX = computers.fetchSemanticsNode().boundsInRoot.center.x
+        fun assertCentered(label: String) {
+            val node =
+                compose.onNode(
+                    hasText(label) and hasAnyAncestor(computerCard),
+                    useUnmergedTree = true,
+                )
+            assertEquals(label, centerX, node.fetchSemanticsNode().boundsInRoot.center.x, 1f)
+        }
+        assertCentered("Computers")
+        assertCentered("Cloud & devices")
 
         val bounds = listOf(workflows, connectors, artifacts, computers).map { it.bounds() }
         assertEquals(bounds[0].top, bounds[1].top)
@@ -579,6 +592,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
 
         compose.runOnIdle { computerCount = 2 }
         computers.assertTextContains("2 computers")
+        assertCentered("2 computers")
         assertEquals(
             bounds,
             listOf(workflows, connectors, artifacts, computers).map { it.bounds() },
