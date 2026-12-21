@@ -39,9 +39,6 @@ test("run-model-invalidation-001 notifies only the owner about personal account 
     http.get("https://api.anthropic.com/api/oauth/profile", () => {
       return HttpResponse.json({});
     }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
-      return HttpResponse.json({});
-    }),
   );
   const admin = bdd.user();
   const orgId = admin.orgId ?? "";
