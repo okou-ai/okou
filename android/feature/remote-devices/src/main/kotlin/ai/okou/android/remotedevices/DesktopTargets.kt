@@ -4,13 +4,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Serializes user selection, host changes and the first rendered picture of each decoder. */
-internal class DesktopTargets(private var controlling: Boolean = true) {
+internal class DesktopTargets(private val preferences: DesktopPreferences) {
     private val current = MutableStateFlow<DisplayCatalog?>(null)
     private val ready = MutableStateFlow<DesktopInput?>(null)
     private var sender: DesktopInput? = null
     private var selection = 0
     val catalog = current.asStateFlow()
     val input = ready.asStateFlow()
+
+    // A control change can arrive between retiring one picture and presenting the next.
+    @Synchronized
+    fun setControl(enabled: Boolean) {
+        preferences.control = enabled
+        ready.value?.setControl(enabled)
+    }
 
     @Synchronized
     fun select(id: Int) {
@@ -44,12 +51,11 @@ internal class DesktopTargets(private var controlling: Boolean = true) {
                 (source.epoch != current.value?.epoch || source.selection != selection)
         )
             return
-        ready.value = output.forDisplay(spec, controlling)
+        ready.value = output.forDisplay(spec, preferences.control)
     }
 
     private fun pause() {
         ready.value?.let {
-            controlling = it.control.value != null
             it.retire()
             ready.value = null
         }

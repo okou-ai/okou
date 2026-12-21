@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-internal class DesktopSession(private val preferences: DesktopPreferences = DesktopPreferences()) :
+internal class DesktopSession(preferences: DesktopPreferences = DesktopPreferences()) :
     ComputerSession {
     val limit = preferences.resolution
     private val stats = MutableStateFlow<DesktopStatistics?>(null)
@@ -30,15 +30,12 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
     val supported = limits.asStateFlow()
     val clipboard = DesktopClipboard()
 
-    fun setControl(enabled: Boolean) {
-        preferences.control = enabled
-        input.value?.setControl(enabled)
-    }
+    fun setControl(enabled: Boolean) = targets.setControl(enabled)
 
     private val surface = CompletableDeferred<Surface>()
     private val destroyed = CompletableDeferred<Unit>()
     private val spec = MutableStateFlow<DisplaySpec?>(null)
-    val targets = DesktopTargets(preferences.control)
+    val targets = DesktopTargets(preferences)
     val display = spec.asStateFlow()
     val input = targets.input
 

@@ -103,7 +103,7 @@ internal class DesktopWireTest {
     fun switchingRejectsOldGesturesAndKeepsViewOnlyThroughHotplugAndRapidSelection() = runTest {
         val spec = DisplaySpec(320, 180, Avc)
         val sender = DesktopInput(spec, true)
-        val targets = DesktopTargets()
+        val targets = DesktopTargets(DesktopPreferences())
         val first = RemoteDisplay(1, 320, 180, true)
         val second = RemoteDisplay(2, 180, 320, false)
         val original = DisplayCatalog(1, 0, 1, 320, 180, listOf(first))
@@ -114,7 +114,7 @@ internal class DesktopWireTest {
         targets.configure(both, sender)
         assertTrue(targets.input.value === old)
         old.tap(12, 34, false)
-        old.setControl(false)
+        targets.setControl(false)
         targets.select(2)
         targets.select(1)
         val intermediate = both.copy(epoch = 2, selection = 1, active = 2)
@@ -139,6 +139,28 @@ internal class DesktopWireTest {
             byteArrayOf(4, 0, 0, 0, 2, 4, 0, 0, 0, 1, 4, 0, 0, 0, 1, 6, 0, 0, 0, 4, 0),
             wire.sent,
         )
+    }
+
+    @Test
+    fun viewOnlyChosenDuringReconfigurationStillBlocksInputOnTheNewPicture() = runTest {
+        val session = DesktopSession()
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, true)
+        val monitor = RemoteDisplay(1, 320, 180, true)
+        val first = DisplayCatalog(1, 0, 1, 320, 180, listOf(monitor))
+        session.targets.configure(first, sender)
+        session.targets.present(sender, spec, first)
+
+        // The host moved the display after the last composition but before the click.
+        val moved = first.copy(epoch = 2)
+        session.targets.configure(moved, sender)
+        session.setControl(false)
+        session.targets.present(sender, spec, moved)
+        checkNotNull(session.input.value).tap(12, 34, false)
+        sender.acknowledge()
+        val wire = WireFixture()
+        sender.writeNext(wire)
+        assertArrayEquals(byteArrayOf(0), wire.sent)
     }
 
     @Test
