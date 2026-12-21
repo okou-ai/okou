@@ -27,6 +27,7 @@ import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { persistChatThreadDraft$ } from "./chat-thread-draft-write.service";
 import { canWriteProjectReferences } from "./project-reference.service";
 import { repairUserMessageText } from "./chat-user-message.service";
+import { iosDraftReadSignature$ } from "./ios-composer-draft.service";
 
 const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
 export const realtimeDrafts$ = computed(async (get) => {
@@ -172,7 +173,7 @@ function editBranch(body: ChatThreadDraftRequest, base: DraftSnapshot) {
 }
 
 export const commitDraft$ = command(
-  async (
+  (
     { get, set },
     location: Pick<Target, "threadId" | "legacyMemberDraft">,
     body: ChatThreadDraftRequest,
@@ -189,8 +190,63 @@ export const commitDraft$ = command(
         "A send receipt must not contain a replacement draft",
       );
     }
+    return set(
+      writeDraft$,
+      target,
+      {
+        kind: "sync",
+        epoch: base.epoch,
+        branch: editBranch(body, base),
+        sent: body.sent,
+      },
+      signal,
+    );
+  },
+);
+
+export const patchIosComposerDraft$ = command(
+  async (
+    { get, set },
+    threadId: string | null,
+    body: ChatThreadDraftRequest,
+    signal: AbortSignal,
+  ) => {
+    const readSignature = get(iosDraftReadSignature$);
+    if (!readSignature || body.sync !== undefined || body.sent !== undefined) {
+      return badRequestMessage("Reload the draft before editing");
+    }
+    const { userId, orgId } = get(organizationAuthContext$);
+    const result = await set(
+      writeDraft$,
+      { userId, orgId, threadId },
+      { kind: "ios", readSignature, body },
+      signal,
+    );
+    return result.status === 200
+      ? { status: 204 as const, body: undefined }
+      : result;
+  },
+);
+
+type DraftEdit =
+  | {
+      kind: "sync";
+      epoch: number;
+      branch: Uint8Array;
+      sent: boolean | undefined;
+    }
+  | { kind: "ios"; readSignature: string; body: ChatThreadDraftRequest };
+
+const writeDraft$ = command(
+  async (
+    { get, set },
+    target: Target,
+    edit: DraftEdit,
+    signal: AbortSignal,
+  ) => {
+    const auth = get(organizationAuthContext$);
     const topic = "draftChanged:" + (target.threadId ?? "new");
-    const branch = editBranch(body, base);
+    const sent = edit.kind === "sync" && edit.sent;
     const db = set(writeDb$);
     // Compare-and-swap the projection and its full document in the same row.
     // Only a competing commit requires another merge.
@@ -202,8 +258,16 @@ export const commitDraft$ = command(
         return chatThreadNotFound();
       }
       const { epoch, revision, ydoc } = current.sync;
+      // A PATCH has no merge base of its own. Check the exact read again
+      // after a lost compare-and-swap, never rebase a stale replacement.
+      if (
+        edit.kind === "ios" &&
+        edit.readSignature !== current.sync.signature
+      ) {
+        return badRequestMessage("Reload the draft before editing");
+      }
       // Sending ends the whole epoch, including any autosaves that raced it.
-      if (base.epoch !== epoch) {
+      if (edit.kind === "sync" && edit.epoch !== epoch) {
         await publishChatDatabaseSignal(target, topic);
         signal.throwIfAborted();
         return {
@@ -211,15 +275,19 @@ export const commitDraft$ = command(
           body: { sync: current.sync, refresh: true },
         };
       }
+      const branch =
+        edit.kind === "sync"
+          ? edit.branch
+          : editBranch(edit.body, current.sync);
       const merged = mergeDraft(
-        body.sent ? emptyDraft() : Buffer.from(ydoc, "base64"),
+        sent ? emptyDraft() : Buffer.from(ydoc, "base64"),
         branch,
       );
       if (!canWriteProjectReferences(auth, merged.content.draftUserMessage)) {
         return badRequestMessage("Projects unavailable");
       }
       const fields = {
-        draftEpoch: body.sent ? epoch + 1 : epoch,
+        draftEpoch: sent ? epoch + 1 : epoch,
         draftRevision: revision + 1,
         draftYdoc: Buffer.from(merged.bytes).toString("base64"),
       };

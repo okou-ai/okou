@@ -1,6 +1,6 @@
 import { composerDraftArtifactTransforms } from "@okouai/api-contracts/client-transforms/artifact-mention-drafts";
 import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { composerDrafts } from "@okouai/db/schema/composer-draft";
 import { and, eq } from "drizzle-orm";
@@ -9,7 +9,9 @@ import {
   realtimeDrafts$,
   realtimeDraft,
   commitDraft$,
+  patchIosComposerDraft$,
 } from "../services/realtime-draft.service";
+import { rememberIosDraft$ } from "../services/ios-composer-draft.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
@@ -19,15 +21,17 @@ import { badRequestMessage, notFound } from "../../lib/error";
 import { canWriteProjectReferences } from "../services/project-reference.service";
 import type { RouteEntry } from "../route-entry";
 
-const getComposerDraft$ = computed(async (get) => {
+const getComposerDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   if (await get(realtimeDrafts$)) {
     const draft = await get(
       realtimeDraft({ threadId: null, orgId: auth.orgId, userId: auth.userId }),
     );
+    signal.throwIfAborted();
     if (!draft) {
       return notFound("Draft unavailable");
     }
+    set(rememberIosDraft$, draft.sync);
     return { status: 200 as const, body: draft };
   }
   const [draft] = await get(db$)
@@ -43,6 +47,7 @@ const getComposerDraft$ = computed(async (get) => {
       ),
     )
     .limit(1);
+  signal.throwIfAborted();
 
   return {
     status: 200 as const,
@@ -90,11 +95,10 @@ const patchComposerDraft$ = command(
     }
     signal.throwIfAborted();
 
-    if (
-      bodyResult.data.sync ||
-      bodyResult.data.sent ||
-      (await get(realtimeDrafts$))
-    ) {
+    if (await get(realtimeDrafts$)) {
+      return set(patchIosComposerDraft$, null, bodyResult.data, signal);
+    }
+    if (bodyResult.data.sync || bodyResult.data.sent) {
       return badRequestMessage("Reload the draft before editing");
     }
     signal.throwIfAborted();
