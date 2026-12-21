@@ -243,7 +243,8 @@ test("user-config.bdd-002 (3/3) keeps both efforts through image, rejected effor
     selectedModel: "gpt-6-luna",
     serviceTier: null,
     modelSettings: bothSettings,
-    selectedImageModel: "gpt-image-2",
+    selectedImageModel: null,
+    selectedExpandedImageModel: "openai/gpt-image-2.6-sunburst",
   });
   await expect(
     accept(preferences.get({ headers: sessionHeaders }), [200]),

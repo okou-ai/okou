@@ -732,11 +732,7 @@ class CustomConnectorConversationModelTest {
                         sent += request
                         AcceptedInput(threadId)
                     }
-            val composer =
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun sendInput(request: SendRequestVariant1) =
-                        sendHandler(request)
-                }
+            val composer = TestChatComposerService(onSend = sendHandler)
             withMockConnectorService({ it.dispatcher = apiFixture }) { _, service ->
                 withConnectorModelEnv(
                     service = service,

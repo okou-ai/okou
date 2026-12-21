@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -48,9 +47,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
@@ -970,14 +966,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         items: MutableList<WorkspaceMenuItem>.() -> Unit,
     ) {
         val manager =
-            if (mode == null) WorkspaceKeyboardInputModeManager
-            else
-                object : InputModeManager {
-                    override val inputMode: InputMode
-                        get() = mode()
-
-                    override fun requestInputMode(inputMode: InputMode) = inputMode == mode()
-                }
+            if (mode == null) WorkspaceKeyboardInputModeManager else testInputModeManager(mode)
         compose.setContent {
             CompositionLocalProvider(LocalInputModeManager provides manager) {
                 OkouTheme {
@@ -1173,8 +1162,8 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             }
         }
 
-        val more = compose.onNodeWithContentDescription("More actions")
-        val settings = compose.onNodeWithContentDescription("Settings")
+        val more = desc("More actions")
+        val settings = desc("Settings")
         val markAllRead = text("Mark all as read")
         fun availableUpdate() = UpdateToolbarAction("Update available", activate = {})
         fun openOverflowFilter() {
@@ -1232,7 +1221,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                 )
             }
         }
-        val popup = compose.onNodeWithTag("workspace_popup")
+        val popup = tag("workspace_popup")
         fun popupWindow() = testPopupWindows().single()
         fun pressSystemBack() = compose.runOnIdle {
             val window = popupWindow()
@@ -1452,7 +1441,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     }
 }
 
-internal abstract class ChatListInteractionFixture {
+internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
     private class MountedChatList(
         val id: Int,
         val uiState: State<ChatListUiState>,
@@ -1467,22 +1456,15 @@ internal abstract class ChatListInteractionFixture {
         val open: (ConfirmedChat) -> Unit,
     )
 
-    @get:Rule val compose = createComposeRule()
+    @get:Rule override val compose = createComposeRule()
 
     protected lateinit var chatListState: LazyListState
     private var mountedList by mutableStateOf<MountedChatList?>(null)
     private var nextMountId = 0
 
-    protected fun advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
+    protected fun chatList() = tag("chat_list")
 
-    protected fun advanceFrame() = compose.mainClock.advanceTimeByFrame()
-
-    protected fun chatList() = compose.onNodeWithTag("chat_list")
-
-    protected fun chatNode(id: String) = compose.onNodeWithTag("chat_$id")
-
-    protected fun text(label: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithText(label, useUnmergedTree = useUnmergedTree)
+    protected fun chatNode(id: String) = tag("chat_$id")
 
     protected fun projectActionNode(useUnmergedTree: Boolean = false) =
         text(NEW_IN_PROJECT, useUnmergedTree = useUnmergedTree)

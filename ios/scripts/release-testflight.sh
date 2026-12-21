@@ -173,7 +173,7 @@ if sys.argv[2] == 'ai.okou.ios':
 if entitlements.get('com.apple.security.application-groups') != ['group.ai.okou.ios']:
     raise ValueError('Exported bundle must share the Okou cache App Group')
 # The widgets read the App's snapshot from the App Group; only signed-in bundles share the Keychain.
-if sys.argv[2] not in ('ai.okou.ios.widgets', 'ai.okou.ios.share') and entitlements.get('keychain-access-groups') != ['C5UWSXYB67.ai.okou.ios']:
+if sys.argv[2] != 'ai.okou.ios.widgets' and entitlements.get('keychain-access-groups') != ['C5UWSXYB67.ai.okou.ios']:
     raise ValueError('Exported bundle must share the existing Okou Keychain group')
 if entitlements.get('get-task-allow'):
     raise ValueError('Exported bundle is development-signed')

@@ -1704,6 +1704,8 @@
       "add": "Tambah",
       "configureModel": "Konfigurasikan model",
       "create": {
+        "imageSize": "Ukuran gambar",
+        "imageSizeAuto": "Ukuran otomatis",
         "slideCount": "Jumlah slide",
         "slideCountAuto": "Otomatis",
         "slideCountRange": "{{range}} slide"
@@ -1836,12 +1838,23 @@
     },
     "documentTitle": "Chat",
     "elicitation": {
+      "allowAndContinue": "Izinkan dan lanjutkan",
       "cancelRequest": "Batalkan permintaan",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Tolak",
       "declineAnswer": "Tolak menjawab",
-      "defaultTitle": "Tindakan diperlukan",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.",
+        "readConversation": "Baca percakapan email",
+        "readEmail": "Baca email",
+        "reviewRequest": "Tinjau permintaan Gmail ini",
+        "searchEmails": "Telusuri email Anda"
+      },
+      "grantScope": "Berlaku untuk semua akun dan obrolan Anda di ruang kerja ini, termasuk semua rute dengan nama alat ini.",
+      "grantTitle": "Izinkan {{slug}} menggunakan {{toolName}}?",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
+      "loading": "Memuat permintaan…",
       "nextQuestion": "Pertanyaan berikutnya",
       "no": "Tidak",
       "notifyApproval": "Kirim persetujuan tersimpan ke obrolan",

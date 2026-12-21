@@ -69,7 +69,7 @@ public actor ChatSync {
   public func cachedThreadList(
     newerThan sequence: Int? = nil, excluding cursor: ChatCacheCursor? = nil
   ) async -> ThreadList? {
-    guard let cached = await readCachedThreadList(newerThan: sequence, excluding: cursor) else {
+    guard var cached = await readCachedThreadList(newerThan: sequence, excluding: cursor) else {
       return nil
     }
     let unavailable = await threadAbsences(confirmed: true)
@@ -137,7 +137,7 @@ extension ChatSync {
       baseline = try? await cache?.threadListCursor()
       state = try await fetchThreadSnapshot()
     }
-    let previousIDs = Set(state.threads.map(\.id))
+    let previousIDs = state.projection().ids
     state = try await catchUpThreadEvents(state)
     // A snapshot rebase can compact events observed during this catch-up.
     var eventIDs = Set(state.events.map(\.id))
@@ -162,7 +162,7 @@ extension ChatSync {
     var persisted = false
     do {
       persisted = try await persistThreadList(
-        state, startingAt: baseline ?? ChatCacheCursor(eventID: nil, seqID: 0),
+        &state, startingAt: baseline ?? ChatCacheCursor(eventID: nil, seqID: 0),
         previouslyListed: previousIDs, deletions: deletedIDs)
       if let durable = await readCachedThreadList(newerThan: persisted ? state.cursor.seqID : nil) {
         state = durable

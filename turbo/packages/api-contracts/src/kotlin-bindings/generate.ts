@@ -11,6 +11,7 @@ import {
   IMAGE_MODEL_IDS,
   PICKER_VENDORS,
   imageModelPickerOptions,
+  currentImageModelId,
 } from "../contracts/image-models";
 import {
   FREE_IMAGE_MODEL_PLAN_KEY,
@@ -233,10 +234,31 @@ function streamingMode(
   return null;
 }
 
+function validateAcceptedResponse(
+  { name, route, acceptedResponse }: KotlinRouteBinding,
+  types: readonly KotlinTypeBinding[],
+) {
+  if (acceptedResponse) {
+    const accepted = types.find((type) => {
+      return type.name === acceptedResponse;
+    });
+    if (
+      !route.responses[200] ||
+      !accepted ||
+      accepted.direction !== "output" ||
+      accepted.schema !== route.responses[202] ||
+      route.query
+    ) {
+      throw new Error(`${name}: expected a canonical 202 response DTO`);
+    }
+  }
+}
+
 function validateRouteBinding(
-  { name, response, request, route }: KotlinRouteBinding,
+  binding: KotlinRouteBinding,
   types: readonly KotlinTypeBinding[],
 ): StreamingMode | null {
+  const { name, response, acceptedResponse, request, route } = binding;
   if (!/^(GET|POST|PUT|PATCH|DELETE)$/u.test(route.method)) {
     throw new Error(`${name}: unsupported Retrofit route`);
   }
@@ -251,7 +273,8 @@ function validateRouteBinding(
   const responseType = types.find((binding) => {
     return binding.name === response;
   });
-  const success = successResponse(route);
+  validateAcceptedResponse(binding, types);
+  const success = successResponse(route, !!acceptedResponse);
   const mode = streamingMode(success);
   const validResponse = mode
     ? response === "ResponseBody" &&
@@ -317,6 +340,8 @@ function collectRouteImports(
     imports.add("retrofit2.http.Header");
   }
   for (const [index, { route, request, response }] of routes.entries()) {
+    if (routes[index]!.acceptedResponse)
+      imports.add("kotlinx.serialization.json.JsonObject");
     imports.add(`retrofit2.http.${retrofitHttpMethod(route.method, request)}`);
     if (response === "ResponseBody") {
       imports.add("okhttp3.ResponseBody");
@@ -439,7 +464,8 @@ export function renderKotlinFiles(
     if (mode === "binary") {
       return `    @Streaming\n    ${annotation}\n    ${signature}: Call<ResponseBody>`;
     }
-    return `    ${annotation}\n    suspend ${signature}: Response<${typeName(response)}>`;
+    const body = binding.acceptedResponse ? "JsonObject" : typeName(response);
+    return `    ${annotation}\n    suspend ${signature}: Response<${body}>`;
   });
   const routeImports = collectRouteImports(
     routes,
@@ -666,6 +692,16 @@ export function renderKotlinProductionFiles(): ReadonlyMap<string, string> {
           "const val dataRouterProtocolVersion = " +
             quote(DATA_ROUTER_PROTOCOL_VERSION),
           "const val defaultImageToolModel = " + quote(DEFAULT_IMAGE_MODEL),
+          "",
+          "fun currentImageToolModel(id: String?): String? = when (id) {",
+          ...IMAGE_MODEL_IDS.flatMap((id) => {
+            const current = currentImageModelId(id);
+            return current && current !== id
+              ? [`    ${quote(id)} -> ${quote(current)}`]
+              : [];
+          }),
+          "    else -> id",
+          "}",
           "",
           "fun imageToolPaidModelsAllowed(planKey: String?): Boolean =",
           "    planKey != null && planKey != " +

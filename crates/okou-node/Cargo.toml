@@ -1,6 +1,6 @@
 [package]
 name = "okou-node"
-version = "1.34.1"
+version = "1.34.2"
 edition.workspace = true
 
 [[bin]]
@@ -49,6 +49,11 @@ url = { workspace = true, features = ["std"] }
 uuid = { workspace = true, features = ["v4", "serde", "std"] }
 yamux = { workspace = true }
 zeroize = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+netlink-packet-core = { workspace = true }
+netlink-packet-route = { workspace = true }
+netlink-proto = { workspace = true, features = ["tokio_socket"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nix = { workspace = true, features = ["event"] }

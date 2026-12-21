@@ -126,6 +126,7 @@ internal fun assistantRunFailureCopy(reason: String?): AssistantRunFailureCopy =
             )
         KnownRunFailureReason.UNKNOWN,
         KnownRunFailureReason.FINALIZATION_FAILED,
+        KnownRunFailureReason.HEARTBEAT_FAILED,
         KnownRunFailureReason.PROVIDER_STREAM_ERROR,
         KnownRunFailureReason.FIREWALL_AUTH_FAILED ->
             AssistantRunFailureCopy(

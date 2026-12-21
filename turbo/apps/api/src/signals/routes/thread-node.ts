@@ -3,7 +3,7 @@ import {
   and,
   eq,
   exists,
-  gt,
+  inArray,
   isNotNull,
   isNull,
   ne,
@@ -16,7 +16,6 @@ import {
   threadNodeContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
-import { sandboxNodes } from "@okouai/db/schema/sandbox-node";
 import { notFound } from "../../lib/error";
 import { now } from "../../lib/time";
 import type { NodeAssignment } from "../../types/auth";
@@ -32,14 +31,41 @@ import {
   verifyIrohTransportRegistration,
 } from "../services/iroh-transport";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
-import {
-  invalidSandboxIroh,
-  irohRelayUnavailable,
-  ownedRun,
-  threadNodesEnabled$,
-} from "./sandbox-node";
+import { sandboxNodeSources } from "../services/run-execution-defaults";
 
 const missing = notFound("No matching Thread node");
+const invalidSandboxIroh = {
+  status: 400,
+  body: {
+    error: {
+      code: "INVALID_IROH_TRANSPORT",
+      message: "Invalid iroh sandbox endpoint proof or untrusted relay URL.",
+    },
+  },
+} as const;
+
+const irohRelayUnavailable = {
+  status: 503,
+  body: {
+    error: {
+      code: "IROH_RELAY_UNAVAILABLE",
+      message:
+        "Unable to resolve Okou iroh relays or issue a relay auth token.",
+    },
+  },
+} as const;
+
+function ownedRun(auth: { orgId: string; userId: string }, threadId: string) {
+  return and(
+    eq(runs.chatThreadId, threadId),
+    eq(runs.orgId, auth.orgId),
+    eq(runs.userId, auth.userId),
+    eq(runs.status, "running"),
+    inArray(runs.triggerSource, [...sandboxNodeSources]),
+    isNotNull(runs.runnerId),
+    isNotNull(runs.runnerHeartbeatGeneration),
+  );
+}
 
 // The token carries the dispatch receipt. Never infer the caller's assignment
 // from a later read of the Run, which could already have another owner.
@@ -59,8 +85,10 @@ const dispatch$ = computed((get) => {
     nodeAssignment,
     proofBinding: `thread:${threadId}:${runId}:${nodeAssignment.runnerId}:${nodeAssignment.heartbeatGeneration}`,
     predicate: and(
-      ownedRun(auth, runId, nodeAssignment),
-      eq(runs.chatThreadId, threadId),
+      ownedRun(auth, threadId),
+      eq(runs.runId, runId),
+      eq(runs.runnerId, nodeAssignment.runnerId),
+      eq(runs.runnerHeartbeatGeneration, nodeAssignment.heartbeatGeneration),
     ),
   };
 });
@@ -80,7 +108,7 @@ function matchesEndpoint(endpointId: string) {
 const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const dispatch = get(dispatch$);
-  if (!dispatch || !(await get(threadNodesEnabled$))) {
+  if (!dispatch) {
     return missing;
   }
   signal.throwIfAborted();
@@ -144,7 +172,7 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
 const unregister$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const dispatch = get(dispatch$);
-  if (!dispatch || !(await get(threadNodesEnabled$))) {
+  if (!dispatch) {
     return missing;
   }
   signal.throwIfAborted();
@@ -164,7 +192,7 @@ const unregister$ = command(async ({ get, set }, signal: AbortSignal) => {
 const realtimeToken$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const dispatch = get(dispatch$);
-  if (!dispatch || !(await get(threadNodesEnabled$))) {
+  if (!dispatch) {
     return missing;
   }
   signal.throwIfAborted();
@@ -191,50 +219,6 @@ const realtimeToken$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: token };
 });
 
-const legacyContext$ = command(
-  async ({ get }, threadId: string, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const db = get(db$);
-    // During activation only an actual outgoing Context publisher can
-    // direct the Web client to its Run-scoped claim. Never downgrade an
-    // offline Thread endpoint or a rejected authorization.
-    // Remove with the Web 409 branch after legacy Runners finish finalization,
-    // captured CLI clients drain and Web and rollback floors exclude lease users.
-    const [legacy] = await db
-      .select({ runId: runs.runId })
-      .from(runs)
-      .innerJoin(
-        sandboxNodes,
-        and(
-          eq(sandboxNodes.runId, runs.runId),
-          eq(sandboxNodes.runnerId, runs.runnerId),
-          eq(sandboxNodes.runnerGeneration, runs.runnerHeartbeatGeneration),
-        ),
-      )
-      .where(
-        and(
-          ownedRun(auth, { threadId }),
-          isNull(runs.irohTransport),
-          gt(sandboxNodes.leaseUntil, new Date(now())),
-          eq(sandboxNodes.targets, ["svc:agent:context"]),
-        ),
-      );
-    signal.throwIfAborted();
-    if (legacy) {
-      return {
-        status: 409,
-        body: {
-          error: {
-            code: "LEGACY_CONTEXT",
-            message: "Use the Run's Context publication",
-          },
-        },
-      } as const;
-    }
-    return missing;
-  },
-);
-
 export const connectThreadNode$ = command(
   async (
     { get, set },
@@ -254,14 +238,10 @@ export const connectThreadNode$ = command(
     ) {
       return missing;
     }
-    if (!(await get(threadNodesEnabled$))) {
-      return missing;
-    }
-    signal.throwIfAborted();
     const db = get(db$);
     const threadId = request.threadId.toLowerCase();
     const eligible = and(
-      ownedRun(auth, { threadId }),
+      ownedRun(auth, threadId),
       isNotNull(runs.irohTransport),
       dispatch
         ? and(
@@ -286,7 +266,7 @@ export const connectThreadNode$ = command(
       .where(eligible);
     signal.throwIfAborted();
     if (!node?.transport || !node.runnerId || node.generation === null) {
-      return browser ? set(legacyContext$, threadId, signal) : missing;
+      return missing;
     }
     const { endpointId, relayUrls, directAddrs } = node.transport;
     const epoch = await threadNodeEpoch(

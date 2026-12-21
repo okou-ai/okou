@@ -162,6 +162,28 @@ describe("selected Kotlin wire generation", () => {
     expect(api).toContain('@DELETE("/api/chat-threads/{id}")');
   });
 
+  it("keeps mixed success bodies status-discriminated and checks the 202 type", () => {
+    const files = renderKotlinFiles();
+    expect(files.get("CanonicalApi.kt")).toContain(
+      '@POST("/api/mail/drafts/{mailDraftId}/send-reviewed")',
+    );
+    expect(files.get("CanonicalApi.kt")).toContain("): Response<JsonObject>");
+    expect(files.get("ApiModels.kt")).toContain("data class GmailApproval(");
+    expect(() => {
+      return renderKotlinFiles({
+        routes: [
+          {
+            name: "invalidApproval",
+            request: "ReviewedSendRequest",
+            response: "MailDraftResponse",
+            acceptedResponse: "MailDraftResponse",
+            route: mailContract.sendReviewedDraft,
+          },
+        ],
+      });
+    }).toThrow(/expected a canonical 202 response DTO/u);
+  });
+
   it("emits streaming Call<ResponseBody> bindings for binary and NDJSON GET routes and rejects mismatches", () => {
     const files = renderKotlinFiles();
     const api = files.get("CanonicalApi.kt");
@@ -228,10 +250,10 @@ describe("selected Kotlin wire generation", () => {
     }
     expect(catalog).toContain("val vendor: ImageToolVendor?,");
     expect(catalog).toContain(
-      'ImageToolOption("gpt-image-2", "GPT Image 2", "\\$\\$\\$", false, true, ImageToolVendor.OPEN_AI),',
+      'ImageToolOption("openai/gpt-image-2.6-sunburst", "GPT Image 2.6 Sunburst", "\\$\\$\\$", true, true, ImageToolVendor.OPEN_AI),',
     );
     expect(catalog).toContain(
-      'ImageToolOption("google/nano-banana-2-lite", "Nano Banana 2 Lite", "\\$\\$", false, true, ImageToolVendor.GOOGLE),',
+      'ImageToolOption("google/gemini-nano-banana-3", "Nano Banana 3", "\\$\\$", false, true, ImageToolVendor.GOOGLE),',
     );
     expect(catalog).toContain(
       'ImageToolOption("bytedance-seed/seedream-5-5", "Seedream 5.5", "\\$\\$", false, true, ImageToolVendor.BYTE_DANCE),',

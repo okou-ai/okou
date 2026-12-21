@@ -6,6 +6,13 @@ import XCTest
 
 @testable import Okou
 
+extension WorkspaceStore {
+  /// Prepare just the composer in tests that do not start sidebar or realtime synchronization.
+  func prepareWorkspaceComposer() async {
+    prepareWorkspaceComposer(restoring: await readWorkspaceDraft())
+  }
+}
+
 extension HTTPResponseGate {
   /// Install the cancellation observer before exposing the request to the test.
   func wait(started: XCTestExpectation? = nil, cancelled: XCTestExpectation) async {

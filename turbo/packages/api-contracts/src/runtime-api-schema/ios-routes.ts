@@ -746,6 +746,10 @@ export const iosClientContracts: readonly {
   { id: "ios.mailContract.reviewBatch", route: mailContract.reviewBatch },
   { id: "ios.mailContract.getDraft", route: mailContract.getDraft },
   { id: "ios.mailContract.sendDraft", route: mailContract.sendDraft },
+  {
+    id: "ios.mailContract.sendReviewedDraft",
+    route: mailContract.sendReviewedDraft,
+  },
   { id: "ios.mailContract.sendDrafts", route: mailContract.sendDrafts },
   { id: "ios.mailContract.deleteDraft", route: mailContract.deleteDraft },
   {

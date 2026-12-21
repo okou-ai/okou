@@ -149,34 +149,6 @@ pub async fn run_iroh(
         endpoint_id,
         path: path_info.transport_path.to_string(),
     };
-    run_iroh_connection(conn, ctx, kind, Some(endpoint)).await
-}
-
-/// Runs a Sandbox [`super::sandbox::Publication`] session over a native `iroh` QUIC connection (Okou Tunnel v3).
-pub async fn run_iroh_sandbox(
-    conn: iroh::endpoint::Connection,
-    ctx: Arc<NodeContext>,
-    publication: Arc<super::sandbox::Publication>,
-) -> String {
-    let Some(endpoint_id) = ctx.endpoint_id() else {
-        conn.close(
-            iroh::endpoint::VarInt::from_u32(503),
-            b"endpoint_uninitialized",
-        );
-        return "endpoint_uninitialized".into();
-    };
-    let path_info = describe_connection_path(&conn);
-    let bound =
-        Arc::new(publication.with_iroh_binding(endpoint_id, path_info.transport_path.to_string()));
-    run_iroh_connection(conn, ctx, LinkKind::Sandbox(bound), None).await
-}
-
-async fn run_iroh_connection(
-    conn: iroh::endpoint::Connection,
-    ctx: Arc<NodeContext>,
-    kind: LinkKind,
-    endpoint: Option<iroh::Endpoint>,
-) -> String {
     let session_token = ctx.session_token();
     let (code, reason) = tokio::select! {
         _ = session_token.cancelled() => (403, ctx.cancel_reason().to_string()),
@@ -211,7 +183,7 @@ async fn reject(stream: &mut TunnelStream, code: &str, message: &str) -> String 
 async fn serve_session(
     ctx: Arc<NodeContext>,
     kind: LinkKind,
-    endpoint: Option<iroh::Endpoint>,
+    endpoint: iroh::Endpoint,
     connection: iroh::endpoint::Connection,
 ) -> String {
     let started = Instant::now();
@@ -300,14 +272,13 @@ async fn serve_session(
     };
     // Older clients can mistake an unsolicited frame for a reauth reply.
     // The watcher emits the current state first, then follows this exact endpoint.
-    let mut relay_updates = futures_util::stream::iter(endpoint.filter(|_| {
-        watch_relay
-            && policy.claims().owner
-            && policy.claims().service == Some(super::ticket::Service::Control)
-            && policy.claims().allows(super::ticket::SCOPE_RESOURCES)
-    }))
-    .flat_map(|ep| ep.home_relay_status().stream())
-    .fuse();
+    let send_relay_updates = watch_relay
+        && policy.claims().owner
+        && policy.claims().service == Some(super::ticket::Service::Control)
+        && policy.claims().allows(super::ticket::SCOPE_RESOURCES);
+    let mut relay_updates = futures_util::stream::iter(send_relay_updates.then_some(endpoint))
+        .flat_map(|ep| ep.home_relay_status().stream())
+        .fuse();
     let Some(_activity) = ctx.updates.enter() else {
         return reject_session(&mut control, "draining", "Node is updating").await;
     };

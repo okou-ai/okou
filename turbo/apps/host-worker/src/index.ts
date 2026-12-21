@@ -55,6 +55,7 @@ import {
 } from "./site-banner";
 import { isSiteDownloadPath, siteDownloadResponse } from "./site-download";
 import { hostedSiteFavorite } from "./site-favorite";
+import { ownerDownloadFile, readOwnerDownloadGrant } from "./download-grant";
 
 interface R2ObjectBody {
   readonly size: number;
@@ -1316,21 +1317,19 @@ async function serveHostedDownload(
   const deploymentId =
     target && IMMUTABLE_DEPLOYMENT_HOST_PATTERN.exec(target.publicSlug)?.[1];
   const path = url.searchParams.get("path");
-  if (!deploymentId || !path) return privateResponse(notFoundResponse());
-  const endpoint = new URL(
-    `/api/host/downloads/${token}`,
-    env.HOSTED_SITE_API_ORIGIN,
-  );
-  endpoint.search = new URLSearchParams({ deploymentId, path }).toString();
-  const authority = await fetch(endpoint, {
-    cache: "no-store",
-    signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
-  });
-  if (authority.status !== 200)
-    throw new Error("Hosted site download authority is unavailable");
-  const { file } = hostedSiteDownloadAuthorizationSchema.parse(
-    await authority.json(),
-  );
+  if (!target || !deploymentId || !path)
+    return privateResponse(notFoundResponse());
+  const grant = await readOwnerDownloadGrant(env.HOSTED_SITES_BUCKET, token);
+  if (
+    grant &&
+    !target.layouts.some((layout) => {
+      return LAYOUT_SEGMENT[layout] === grant.publicBrand;
+    })
+  )
+    return privateResponse(notFoundResponse());
+  const file = grant
+    ? ownerDownloadFile(grant, deploymentId, path)
+    : await authorizeHostedDownload(request, env, token, deploymentId, path);
   if (!file) return privateResponse(notFoundResponse());
   const object = await env.HOSTED_SITES_BUCKET.get(file.key);
   if (!object || object.size !== file.size)
@@ -1350,6 +1349,32 @@ async function serveHostedDownload(
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+async function authorizeHostedDownload(
+  request: Request,
+  env: Env,
+  token: string,
+  deploymentId: string,
+  path: string,
+) {
+  if (!env.HOSTED_SITE_API_ORIGIN)
+    throw new Error("Hosted site authority is unavailable");
+  const endpoint = new URL(
+    `/api/host/downloads/${token}`,
+    env.HOSTED_SITE_API_ORIGIN,
+  );
+  endpoint.search = new URLSearchParams({ deploymentId, path }).toString();
+  const authority = await fetch(endpoint, {
+    cache: "no-store",
+    signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
+  });
+  if (authority.status !== 200)
+    throw new Error("Hosted site download authority is unavailable");
+  const { file } = hostedSiteDownloadAuthorizationSchema.parse(
+    await authority.json(),
+  );
+  return file;
 }
 
 async function serveManifestFile(

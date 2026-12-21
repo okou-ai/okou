@@ -1,6 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.drainScopeJobs
+import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -12,6 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -24,11 +28,28 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+
+internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
+    val layout = textLayoutResult().layoutInput
+    assertEquals(layout.text.text, expected, layout.style.color)
+}
 
 internal fun ComposeTestRule.assertStatusColor(text: String, expected: Color) {
     onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
@@ -96,3 +117,71 @@ internal fun ComposeContentTestRule.renderMarkdownActionCard(
         }
     }
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal suspend fun TestScope.withActionCardModels(
+    key: String = "cards",
+    build: TestScope.(CoroutineScope) -> ConversationActionCardStores,
+    block: suspend TestScope.(ConversationActionCards) -> Unit,
+) {
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    val store = ViewModelStore()
+    var cards: ConversationActionCards? = null
+    try {
+        val created = ConversationActionCards.forTesting { scope -> build(scope) }
+        cards = created
+        store.put(key, created)
+        block(created)
+    } finally {
+        try {
+            val owner = cards?.viewModelScope?.coroutineContext?.get(Job)
+            try {
+                store.clear()
+                runCurrent()
+            } finally {
+                drainScopeJobs(listOfNotNull(owner))
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun runActionCardModelTest(
+    key: String = "cards",
+    build: TestScope.(CoroutineScope) -> ConversationActionCardStores,
+    block: suspend TestScope.(ConversationActionCards) -> Unit,
+) = runTest { withActionCardModels(key, build, block) }
+
+internal fun testRemoteDeviceService(
+    directory: suspend () -> RemoteDeviceDirectorySnapshot = { error("Unexpected directory") },
+    approveConnection: suspend (String, String) -> ApprovedRemoteDevice = { _, _ ->
+        error("Unexpected connection approval")
+    },
+    approveService:
+        suspend (
+            String,
+            RemoteDeviceAccessTarget,
+            String,
+            RemoteDeviceDuration,
+            RemoteDeviceRequest?,
+        ) -> Unit =
+        { _, _, _, _, _ ->
+            error("Unexpected service approval")
+        },
+): RemoteDeviceActionService =
+    object : RemoteDeviceActionService {
+        override suspend fun remoteDeviceDirectory() = directory()
+
+        override suspend fun approveRemoteConnection(threadId: String, deviceId: String) =
+            approveConnection(threadId, deviceId)
+
+        override suspend fun approveRemoteDeviceService(
+            deviceId: String,
+            target: RemoteDeviceAccessTarget,
+            threadId: String,
+            duration: RemoteDeviceDuration,
+            batch: RemoteDeviceRequest?,
+        ) = approveService(deviceId, target, threadId, duration, batch)
+    }

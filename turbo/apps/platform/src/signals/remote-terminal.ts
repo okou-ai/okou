@@ -304,7 +304,7 @@ async function runView(
   const active = () => {
     return !sidebar || sidebar.active();
   };
-  const { receiveList, detached } = trackSessions(send, update, ready, {
+  const sessions = trackSessions(send, update, ready, {
     resume,
     sidebar,
     rtt,
@@ -325,13 +325,14 @@ async function runView(
     signal.throwIfAborted();
     switch (message.type) {
       case "list": {
-        receiveList(message);
+        sessions.receiveList(message);
         await fit();
         break;
       }
       case "snapshot": {
         control = false;
         id = message.id;
+        sessions.attached(id);
         if (!screen) {
           const runtime = await loadRuntime();
           signal.throwIfAborted();
@@ -382,10 +383,14 @@ async function runView(
         screen?.term.reset();
         screen?.term.clear();
         update({ id, control, phase: "ready" });
-        detached();
+        sessions.detached();
         break;
       }
       case "ended": {
+        // The active view gets its own detached event.
+        if (message.id !== id) {
+          send({ type: "list" });
+        }
         break;
       }
       case "unavailable": {
@@ -507,13 +512,17 @@ function trackSessions(
   }
   return {
     receiveList,
+    attached: (id: string) => {
+      // A new shell's snapshot can arrive before its first list entry.
+      if (!order.includes(id)) {
+        send({ type: "list" });
+      }
+    },
     detached: () => {
       // A removal snapshot can precede detach. A lagging viewer can also
       // detach without any change to the list. Resync before following.
-      if (sidebar?.active()) {
-        followExit = true;
-        send({ type: "list" });
-      }
+      followExit = Boolean(sidebar?.active());
+      send({ type: "list" });
     },
   };
 }

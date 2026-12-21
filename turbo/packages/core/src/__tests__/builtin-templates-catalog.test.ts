@@ -1,5 +1,6 @@
 import { BRAND_GUIDES, findBrandGuide } from "../brand-guide-templates";
 import {
+  LEGACY_SOCIAL_DESIGNS,
   SOCIAL_DESIGNS,
   SOCIAL_FORMATS,
   findSocialImage,
@@ -46,9 +47,24 @@ describe("builtin templates catalog", () => {
         "image-style:wireframe-3d",
         "image-style:cutaway-view",
         "image-style:flow-visualization",
+        "image-style:point-cloud",
+        "image-style:clay-render",
+        "image-style:x-ray-view",
+        "image-style:parametric-design",
+        "image-style:low-poly",
+        "image-style:voxel-art",
+        "image-style:topographic-map",
       ].map((illustrationStyleId) => {
         return { illustrationStyleId, width: 1448, height: 1086 };
       }),
+    );
+    const voxelArt = parsed.technicalImages.find((item) => {
+      return item.slug === "voxel-art";
+    });
+    expect(voxelArt?.previewImage).toContain("voxel-art-lunar.png");
+    expect(voxelArt?.previewImage).not.toContain("ref-island.png");
+    expect(voxelArt?.cardPreviewImage).toContain(
+      "template-card-illustration-voxel-art-512.jpg",
     );
     expect(parsed.productMaterialImages).toMatchObject(
       [
@@ -64,6 +80,12 @@ describe("builtin templates catalog", () => {
         "image-style:fluted-glass",
         "image-style:soft-textile",
         "image-style:carbon-fiber",
+        "image-style:natural-wood",
+        "image-style:grained-leather",
+        "image-style:frosted-glass",
+        "image-style:silk-satin",
+        "image-style:pearlescent-finish",
+        "image-style:embossed-paper",
       ].map((illustrationStyleId) => {
         return { illustrationStyleId, width: 1122, height: 1402 };
       }),
@@ -132,8 +154,17 @@ describe("builtin templates catalog", () => {
   });
 });
 
-it("resolves every social placement to an official reference and a unique selection", () => {
-  expect(SOCIAL_DESIGNS).toHaveLength(16);
+it("resolves each social design to one official cover without a placement", () => {
+  for (const design of SOCIAL_DESIGNS) {
+    const cover = socialImageSelection(design);
+    expect(cover.id).toBe(`social-image:${design.slug}`);
+    expect(findSocialImage(cover.id)).toStrictEqual(cover);
+    expect(isOfficialTemplatePreviewUrl(cover.url)).toBe(true);
+  }
+});
+
+it("preserves official references and unique IDs for legacy social placements", () => {
+  expect(LEGACY_SOCIAL_DESIGNS).toHaveLength(16);
   expect(
     new Set(
       SOCIAL_FORMATS.map((format) => {
@@ -142,7 +173,7 @@ it("resolves every social placement to an official reference and a unique select
     ).size,
   ).toBe(8);
   const ids = new Set<string>();
-  for (const design of SOCIAL_DESIGNS) {
+  for (const design of LEGACY_SOCIAL_DESIGNS) {
     for (const format of SOCIAL_FORMATS) {
       const selection = socialImageSelection(design, format);
       expect(findSocialImage(selection.id)).toStrictEqual(selection);

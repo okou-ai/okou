@@ -151,7 +151,7 @@ impl Client {
         let addr = build_endpoint_addr(
             identity().endpoint_id(),
             &[],
-            &endpoint_direct_addrs(&server),
+            &endpoint_direct_addrs(&server).await,
         )
         .unwrap();
         let conn = client.connect(addr, TUNNEL_V3_ALPN).await.unwrap();

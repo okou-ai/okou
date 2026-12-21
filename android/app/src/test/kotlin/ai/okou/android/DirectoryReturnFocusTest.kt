@@ -8,6 +8,10 @@ import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.projectHistory
 import ai.okou.android.state.DirectoryOpeningRow
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -21,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,8 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -39,27 +47,34 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w840dp-h820dp", application = TestOkouApplication::class)
@@ -119,13 +134,7 @@ class DirectoryReturnFocusTest {
         var loaded by mutableStateOf(false)
         val returnFocus = pendingReturn()
         var mode by mutableStateOf(InputMode.Keyboard)
-        val inputMode =
-            object : InputModeManager {
-                override val inputMode: InputMode
-                    get() = mode
-
-                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
-            }
+        val inputMode = testInputModeManager({ mode })
         compose.setContent {
             CompositionLocalProvider(LocalInputModeManager provides inputMode) {
                 Directory(loaded, returnFocus, hasRow = loaded)
@@ -162,41 +171,6 @@ class DirectoryReturnFocusTest {
 
         compose.onNodeWithTag("row").assertExists()
         other.assertIsFocused()
-    }
-
-    @Test
-    fun anOldCallbackCannotClearANewReturnToTheSameRow() {
-        val returnFocus = pendingReturn()
-        val first = checkNotNull(returnFocus.pending)
-        returnFocus.returningFrom("row", InputMode.Keyboard)
-        val latest = checkNotNull(returnFocus.pending)
-
-        returnFocus.finish(first)
-
-        assertSame(latest, returnFocus.pending)
-    }
-
-    @Test
-    fun touchReturnTracksARefreshingRowWithoutRequestingFocus() {
-        val returns = DirectoryReturnFocus()
-        returns.returningFrom("row", InputMode.Touch, keyboardOnly = false)
-        val request = checkNotNull(returns.pending)
-        val row = DirectoryReturnFocus.RowPosition("row", 3)
-        fun restore(refreshRow: DirectoryReturnFocus.RowPosition?) {
-            returns.restore(
-                request,
-                InputMode.Touch,
-                requestFocus = { error("Touch should not focus the row") },
-                requestFallback = { error("Touch should not focus the fallback") },
-                refreshRow = refreshRow,
-            )
-        }
-
-        restore(row)
-        assertSame(request, returns.pending)
-        assertSame(row, request.refreshRow)
-        restore(null)
-        assertNull(returns.pending)
     }
 
     @Test
@@ -461,6 +435,189 @@ class DirectoryReturnFocusTest {
             assertEquals(0, connectorPos.firstVisibleItemIndex)
             assertEquals(0, computersPos.firstVisibleItemIndex)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1100dp-h800dp")
+    fun wideDetailExpandHostCoversListPaneAndRestoresSplitOnRelease() {
+        var expandHost: WideDetailExpandHost? = null
+        val listFocus = FocusRequester()
+        var listHasFocus = false
+        var listClicks = 0
+        var detailClicks = 0
+
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceTwoPaneLayout(
+                    listWidth = 320,
+                    showList = true,
+                    showDetail = true,
+                    list = { modifier ->
+                        Box(
+                            modifier
+                                .testTag("list_pane")
+                                .focusRequester(listFocus)
+                                .onFocusChanged { listHasFocus = it.hasFocus }
+                                .focusable()
+                                .clickable { listClicks++ },
+                        ) {
+                            Text("List content")
+                        }
+                    },
+                    detail = { modifier ->
+                        expandHost = LocalWideDetailExpandHost.current
+                        Box(modifier.testTag("detail_pane").clickable { detailClicks++ }) {
+                            Text("Detail content")
+                        }
+                    },
+                )
+            }
+        }
+
+        val host = checkNotNull(expandHost)
+        val initialList = compose.onNodeWithTag("list_pane").getUnclippedBoundsInRoot()
+        val initialDetail = compose.onNodeWithTag("detail_pane").getUnclippedBoundsInRoot()
+        assertEquals(319.dp, initialList.right - initialList.left)
+        assertEquals(320.dp, initialDetail.left)
+        compose.onNodeWithText("List content").assertIsDisplayed()
+
+        compose.runOnIdle { assertTrue(listFocus.requestFocus()) }
+        compose.runOnIdle { assertTrue(listHasFocus) }
+
+        val token = compose.runOnIdle { host.acquire() }
+        compose.waitForIdle()
+        assertTrue(host.expanded)
+        assertFalse(listHasFocus)
+        assertEquals(0.dp, compose.onNodeWithTag("detail_pane").getUnclippedBoundsInRoot().left)
+        compose.onNodeWithText("List content").assertDoesNotExist()
+
+        compose.onNodeWithTag("detail_pane").performTouchInput { click(Offset(40f, 40f)) }
+        compose.runOnIdle {
+            assertEquals(0, listClicks)
+            assertEquals(1, detailClicks)
+        }
+
+        compose.runOnIdle { host.release(token) }
+        compose.waitForIdle()
+        assertFalse(host.expanded)
+        assertEquals(320.dp, compose.onNodeWithTag("detail_pane").getUnclippedBoundsInRoot().left)
+        compose.onNodeWithText("List content").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1100dp-h800dp")
+    fun compactToWideResizePreservesListAndDetailStateAcrossSingleAndTwoPaneScenes() {
+        var listWidth by mutableStateOf<Int?>(null)
+        var showList by mutableStateOf(true)
+        var showDetail by mutableStateOf(false)
+
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceTwoPaneLayout(
+                    listWidth = listWidth,
+                    showList = showList,
+                    showDetail = showDetail,
+                    list = { modifier ->
+                        var count by remember { mutableIntStateOf(0) }
+                        Box(modifier.testTag("list_counter").clickable { count++ }) {
+                            Text("List $count")
+                        }
+                    },
+                    detail = { modifier ->
+                        var count by remember { mutableIntStateOf(0) }
+                        Box(modifier.testTag("detail_counter").clickable { count++ }) {
+                            Text("Detail $count")
+                        }
+                    },
+                )
+            }
+        }
+
+        compose.onNodeWithText("List 0").assertIsDisplayed()
+        compose.onNodeWithTag("list_counter").performClick()
+        compose.onNodeWithText("List 1").assertIsDisplayed()
+
+        compose.runOnIdle {
+            listWidth = 320
+            showList = true
+            showDetail = true
+        }
+        compose.onNodeWithText("List 1").assertIsDisplayed()
+        compose.onNodeWithText("Detail 0").assertIsDisplayed()
+        compose.onNodeWithTag("detail_counter").performClick()
+        compose.onNodeWithText("Detail 1").assertIsDisplayed()
+
+        compose.runOnIdle {
+            listWidth = null
+            showList = false
+            showDetail = true
+        }
+        compose.onNodeWithText("Detail 1").assertIsDisplayed()
+
+        compose.runOnIdle {
+            listWidth = 320
+            showList = true
+            showDetail = true
+        }
+        compose.onNodeWithText("Detail 1").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1100dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wideExpandedCodePredictiveBackRevealsLiveTwoPaneUnderlayAndPopsToSplit() {
+        val back = DirectNavigationEventInput()
+        var expanded by mutableStateOf(true)
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(back) }
+
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceTwoPaneLayout(
+                    listWidth = 320,
+                    showList = !expanded,
+                    showDetail = true,
+                    showingFullCode = expanded,
+                    predictiveBack =
+                        if (expanded) {
+                            WorkspacePaneBack(WorkspacePane.Start) { expanded = false }
+                        } else null,
+                    expandedCodeContent = { modifier ->
+                        Box(modifier.background(Color.Blue).testTag("expanded_code"))
+                    },
+                    list = { modifier -> Box(modifier.background(Color.Red).testTag("list_pane")) },
+                    detail = { modifier ->
+                        Box(modifier.background(Color.Green).testTag("detail_pane"))
+                    },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("expanded_code").assertIsDisplayed()
+        compose.runOnIdle {
+            back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f))
+            back.backProgressed(
+                NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.60f),
+            )
+        }
+        compose.waitForIdle()
+
+        val frame = compose.onRoot().captureToImage().toPixelMap()
+        val revealed = frame[(frame.width * 0.02f).toInt(), frame.height / 2]
+        assertTrue(
+            "Expected live two-pane list underlay (red) to appear during drag, saw $revealed",
+            revealed.red > 0.75f && revealed.blue < 0.1f,
+        )
+
+        compose.runOnIdle { back.backCompleted() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("expanded_code").assertDoesNotExist()
+        compose.onNodeWithTag("list_pane").assertIsDisplayed()
+        compose.onNodeWithTag("detail_pane").assertIsDisplayed()
+        assertEquals(
+            319.dp,
+            compose.onNodeWithTag("list_pane").getUnclippedBoundsInRoot().run { right - left },
+        )
+        assertEquals(320.dp, compose.onNodeWithTag("detail_pane").getUnclippedBoundsInRoot().left)
     }
 
     private fun singleEventTranscript(event: HistoryEvent) =

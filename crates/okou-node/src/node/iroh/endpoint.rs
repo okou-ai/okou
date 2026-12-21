@@ -16,6 +16,11 @@ use serde::Serialize;
 use super::TUNNEL_V3_ALPN;
 use super::identity::IrohIdentity;
 
+#[cfg(target_os = "linux")]
+mod interfaces;
+
+// irohTransport.directAddrs in the node-tunnel API contract.
+const MAX_DIRECT_ADDRS: usize = 16;
 const MAX_CONCURRENT_BIDI_STREAMS: u32 = 256;
 const MAX_CONCURRENT_UNI_STREAMS: u32 = 64;
 const STREAM_RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
@@ -298,10 +303,6 @@ fn relay_auth_failure(statuses: &[iroh::endpoint::RelayStatus]) -> Option<String
     })
 }
 
-pub(crate) fn relay_auth_denied(endpoint: &Endpoint) -> bool {
-    relay_auth_failure(&endpoint.home_relay_status().get()).is_some()
-}
-
 /// Only an explicit authentication rejection needs new credentials. Leave
 /// connectivity changes, timeouts and transport errors to iroh itself.
 pub async fn wait_relay_auth_failure(endpoint: &Endpoint) -> Option<String> {
@@ -394,24 +395,49 @@ pub fn build_endpoint_addr(
 }
 
 /// Collects usable IP socket addresses from a bound `Endpoint` for registration with the Okou API.
-pub fn endpoint_direct_addrs(endpoint: &Endpoint) -> Vec<String> {
-    let addr = endpoint.addr();
-    let mut out = Vec::new();
-    for ip_addr in addr.ip_addrs() {
-        if !is_unspecified_ip(ip_addr.ip()) {
-            out.push(ip_addr.to_string());
-        }
+pub async fn endpoint_direct_addrs(endpoint: &Endpoint) -> Vec<String> {
+    let mut addrs: Vec<_> = endpoint.addr().ip_addrs().copied().collect();
+    if addrs.iter().all(|addr| addr.ip().is_unspecified()) {
+        addrs = endpoint.bound_sockets();
     }
-    if out.is_empty() {
-        for bound in endpoint.bound_sockets() {
-            if !is_unspecified_ip(bound.ip()) {
-                out.push(bound.to_string());
-            }
+    #[cfg(target_os = "linux")]
+    let roles = interfaces::lookup();
+    #[cfg(not(target_os = "linux"))]
+    let roles = std::future::ready(None);
+    direct_hints(addrs, roles).await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum InterfaceRole {
+    Preferred,
+    Local,
+    Veth,
+}
+
+type InterfaceRoles = std::collections::HashMap<IpAddr, InterfaceRole>;
+
+async fn direct_hints(
+    addrs: Vec<SocketAddr>,
+    roles: impl Future<Output = Option<InterfaceRoles>>,
+) -> Vec<String> {
+    let mut hints: Vec<_> = addrs
+        .into_iter()
+        .filter(|addr| !addr.ip().is_unspecified())
+        .map(|addr| (addr.to_string(), addr.ip()))
+        .collect();
+    hints.sort_unstable();
+    hints.dedup();
+    if hints.len() > MAX_DIRECT_ADDRS {
+        if let Some(roles) = roles.await {
+            // An address with no local owner may be a public mapping discovered by iroh.
+            let role = |ip: &IpAddr| roles.get(ip).copied().unwrap_or(InterfaceRole::Preferred);
+            hints.retain(|(_, ip)| role(ip) != InterfaceRole::Veth);
+            hints.sort_by_key(|(_, ip)| role(ip) == InterfaceRole::Local);
         }
+        hints.truncate(MAX_DIRECT_ADDRS);
+        hints.sort_unstable();
     }
-    out.sort();
-    out.dedup();
-    out
+    hints.into_iter().map(|(addr, _)| addr).collect()
 }
 
 /// Inspects the currently selected transport path and RTT of an active `iroh` QUIC connection.
@@ -452,10 +478,6 @@ pub fn describe_connection_path(conn: &Connection) -> ConnectionPathInfo {
     }
 }
 
-fn is_unspecified_ip(ip: IpAddr) -> bool {
-    ip.is_unspecified()
-}
-
 #[cfg(test)]
 pub(super) async fn test_pair() -> (Endpoint, Endpoint, Connection, Connection) {
     let host = Endpoint::builder(presets::Minimal)
@@ -478,6 +500,49 @@ pub(super) async fn test_pair() -> (Endpoint, Endpoint, Connection, Connection) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn direct_hints_apply_the_limit_after_deduplication() {
+        let mut addrs: Vec<_> = (1..=16)
+            .map(|i| SocketAddr::from(([10, 0, 0, i], 80)))
+            .collect();
+        let mut expected: Vec<_> = addrs.iter().map(ToString::to_string).collect();
+        expected.sort();
+        addrs.push("10.0.0.1:80".parse().unwrap());
+        addrs.push("[::]:80".parse().unwrap());
+        let no_lookup = async { panic!("in-limit registration queried interfaces") };
+        assert_eq!(direct_hints(addrs.clone(), no_lookup).await, expected);
+
+        addrs.push("192.0.2.1:80".parse().unwrap());
+        addrs.reverse();
+        assert_eq!(
+            direct_hints(addrs, std::future::ready(None)).await,
+            expected
+        );
+    }
+
+    #[tokio::test]
+    async fn default_route_and_mapped_addresses_survive_a_full_list_of_lan_ips() {
+        let mut addrs: Vec<_> = (1..=20)
+            .map(|i| SocketAddr::from(([10, 0, 0, i], 80)))
+            .collect();
+        let mut roles: InterfaceRoles = addrs
+            .iter()
+            .map(|a| (a.ip(), InterfaceRole::Local))
+            .collect();
+        let uplink = "[2001:db8::1]:80".parse::<SocketAddr>().unwrap();
+        roles.insert(uplink.ip(), InterfaceRole::Preferred);
+        addrs.extend([uplink, "203.0.113.1:81".parse().unwrap()]);
+        let hints = direct_hints(addrs.clone(), std::future::ready(Some(roles.clone()))).await;
+        assert_eq!(hints.len(), 16);
+        assert!(hints.contains(&uplink.to_string()));
+        assert!(hints.contains(&"203.0.113.1:81".to_string()));
+        addrs.reverse();
+        assert_eq!(
+            direct_hints(addrs, std::future::ready(Some(roles))).await,
+            hints
+        );
+    }
 
     #[test]
     fn only_an_http_unauthorized_upgrade_requests_credentials() {

@@ -2,20 +2,22 @@ import QuickLook
 import SwiftUI
 
 struct ChatAttachmentChips: View {
-  let draft: AttachmentDraftStore
-  let content: AttachmentDraftStore.Content
+  let items: [ComposerAttachment]
+  var importingCount = 0
   let isDisabled: Bool
+  let remove: (UUID) -> Void
+  var retry: ((UUID) -> Void)?
   @ScaledMetric(relativeTo: .caption2) private var chipWidth: CGFloat = 240
   @State private var previewURL: URL?
-  @State private var previewImage: AttachmentDraftStore.Item?
+  @State private var previewImage: ComposerAttachment?
 
   var body: some View {
     ScrollView(.horizontal) {
       HStack(spacing: OkouSpace.sm) {
-        ForEach(content.items) { item in
+        ForEach(items) { item in
           chip { attachment(item) }
         }
-        if content.importingCount > 0 {
+        if importingCount > 0 {
           chip {
             label(Text("Attachment"), detail: Text("Preparing attachments…"), showsProgress: true)
               .accessibilityElement(children: .combine)
@@ -48,14 +50,14 @@ struct ChatAttachmentChips: View {
       .glassEffect(.regular, in: RoundedRectangle(cornerRadius: OkouRadius.control))
   }
 
-  private func attachment(_ item: AttachmentDraftStore.Item) -> some View {
+  private func attachment(_ item: ComposerAttachment) -> some View {
     let status: Text? =
       switch item.state {
       case .waiting: Text("Waiting to upload…")
       case .uploading(let fraction):
         Text("Uploading \(fraction, format: .percent.precision(.fractionLength(0)))")
       case .checking: Text("Checking uploaded file…")
-      case .ready, .failed: nil
+      case .selected, .ready, .failed: nil
       }
     let fileSize = ByteCountFormatter.string(
       fromByteCount: Int64(item.file.size), countStyle: .file)
@@ -81,7 +83,7 @@ struct ChatAttachmentChips: View {
         .accessibilityLabel("Preview \(item.file.filename)")
         .accessibilityValue(detail)
         Button {
-          draft.remove(item.id)
+          remove(item.id)
         } label: {
           OkouToolbarIcon("circle-x").foregroundStyle(OkouColor.mutedForeground)
             .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
@@ -92,14 +94,16 @@ struct ChatAttachmentChips: View {
       }
       if case .failed(let message) = item.state {
         Text(message).foregroundStyle(OkouColor.destructive).lineLimit(2)
-        Button {
-          draft.retry(item.id)
-        } label: {
-          Text("Retry attachment").font(.okou(.caption).weight(.medium))
-            .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
-            .contentShape(Rectangle())
+        if let retry {
+          Button {
+            retry(item.id)
+          } label: {
+            Text("Retry attachment").font(.okou(.caption).weight(.medium))
+              .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
+              .contentShape(Rectangle())
+          }
+          .disabled(isDisabled)
         }
-        .disabled(isDisabled)
       }
     }
   }

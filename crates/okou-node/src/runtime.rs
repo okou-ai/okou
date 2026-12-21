@@ -129,8 +129,8 @@ pub async fn run_node_service(
     let mut published_transport = None;
     let registration = register_once(
         &api,
-        || {
-            let iroh_transport = Some(iroh_runtime.registration(&options.installation_id));
+        async {
+            let iroh_transport = Some(iroh_runtime.registration(&options.installation_id).await);
             published_transport.clone_from(&iroh_transport);
             observed = latest.borrow_and_update().clone();
             HostRegisterBody {
@@ -270,9 +270,9 @@ pub async fn run_node_service(
                     else => return,
                 }
             };
+            let transport = iroh_runtime.registration(&options.installation_id).await;
             let (caps, perms) = latest.borrow_and_update().clone();
             let permissions_changed = observed.0 != caps || observed.1 != perms;
-            let transport = iroh_runtime.registration(&options.installation_id);
             let same_addresses = published_transport.as_ref().is_some_and(|old| {
                 old.relay_urls == transport.relay_urls && old.direct_addrs == transport.direct_addrs
             });
@@ -427,14 +427,17 @@ pub fn supported_capabilities() -> Vec<String> {
 
 async fn register_once(
     api: &ApiClient,
-    build_body: impl FnOnce() -> HostRegisterBody,
+    body: impl Future<Output = HostRegisterBody>,
     shutdown: &CancellationToken,
     service: Option<&std::path::Path>,
 ) -> Result<Option<HostRegisterResponse>, String> {
-    if shutdown.is_cancelled() {
-        return Ok(None);
-    }
-    let body = build_body();
+    // Discovery can wait on the kernel. Once registration starts we need
+    // the response to retire the new generation on shutdown.
+    let body = tokio::select! {
+        biased;
+        () = shutdown.cancelled() => return Ok(None),
+        body = body => body,
+    };
     match api.register_host(&body).await {
         Ok(resp) => Ok(Some(resp)),
         Err(err) if is_fatal_authority(&err) => {
@@ -462,4 +465,44 @@ fn is_fatal_authority(err: &ApiError) -> bool {
             | ApiError::ConnectionInvalid
             | ApiError::UpgradeRequired { .. }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn shutdown_during_address_discovery_skips_registration() {
+        let server = httpmock::MockServer::start_async().await;
+        let registration = server
+            .mock_async(|when, then| {
+                when.path("/api/computer-use/hosts/register");
+                then.status(403);
+            })
+            .await;
+        let token = TokenManager::static_token("test".into()).unwrap();
+        let api = ApiClient::with_token_manager(server.base_url(), Arc::new(token)).unwrap();
+        let shutdown = CancellationToken::new();
+        let build = async {
+            shutdown.cancelled().await;
+            HostRegisterBody {
+                installation_id: uuid::Uuid::new_v4().to_string(),
+                host_name: "test".into(),
+                app_version: NODE_VERSION.into(),
+                os_version: "Linux".into(),
+                supported_capabilities: supported_capabilities(),
+                permissions: HostPermissions {
+                    accessibility: false,
+                    screen_recording: false,
+                },
+                iroh_transport: None,
+            }
+        };
+        let mut start = std::pin::pin!(register_once(&api, build, &shutdown, None));
+        assert!(futures_util::poll!(&mut start).is_pending());
+        shutdown.cancel();
+        let result = start.await;
+        registration.assert_calls_async(0).await;
+        assert!(result.unwrap().is_none());
+    }
 }

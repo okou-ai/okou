@@ -92,26 +92,6 @@ internal constructor(
             (through != null && serverUnreadAt != null && serverUnreadAt > through)
 }
 
-enum class ChatRowAction(
-    internal val updatesChat: Boolean = true,
-    internal val updatesIndicators: Boolean = true,
-    internal val requiresPinGroup: Boolean = false,
-) {
-    MarkRead(updatesChat = false),
-    MarkUnread(updatesChat = false),
-    Mute,
-    Unmute,
-    Archive,
-    Unarchive,
-    Delete,
-    Rename(updatesIndicators = false),
-    MoveProject(updatesIndicators = false),
-    Pin(updatesIndicators = false, requiresPinGroup = true),
-    Unpin(updatesIndicators = false),
-    MovePinUp(updatesIndicators = false, requiresPinGroup = true),
-    MovePinDown(updatesIndicators = false, requiresPinGroup = true),
-}
-
 @ConsistentCopyVisibility
 data class ChatPinOrderLock
 internal constructor(internal val projectId: String?, internal val blocksUnpin: Boolean)

@@ -163,6 +163,7 @@ import type {
   UserMessageDocument,
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { answerText } from "../../signals/chat-page/chat-question-answer.ts";
 import { isChatEventContentTextType } from "@okouai/api-contracts/contracts/chat-events";
 import {
   messageDocumentToDisplayText,
@@ -4747,6 +4748,7 @@ const providerTimeout = recoveryCard(
 const failureCards = Object.freeze({
   unknown: genericFailure,
   finalization_failed: genericFailure,
+  heartbeat_failed: genericFailure,
   provider_stream_error: genericFailure,
   session_history_limit: recoveryCard(
     AlertCircle,
@@ -6671,6 +6673,16 @@ function PagedUserMessage({
                 <UserMessageActions
                   showCopy={canCopy && sharingPhase === "idle"}
                   onCopy={() => {
+                    const [answer] = renderDocument.parts;
+                    if (
+                      renderDocument.parts.length === 1 &&
+                      answer?.type === "ai_question_answer"
+                    ) {
+                      return copyEvent(
+                        { text: answerText(answer), attachments: [] },
+                        pageSignal,
+                      );
+                    }
                     const userMessage = renderDocument.document;
                     return copyEvent(
                       {

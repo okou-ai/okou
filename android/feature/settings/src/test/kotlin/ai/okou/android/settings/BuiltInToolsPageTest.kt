@@ -151,7 +151,7 @@ class BuiltInToolsPageTest {
         val model = render(service, keyboard)
         val picker = compose.onNodeWithText("Image generation model")
         val generation = compose.onNode(hasText("Image generation") and isToggleable())
-        val saved = selectable("GPT Image 2.5 Flare")
+        val saved = selectable("GPT Image 2.6 Sunburst")
         val bounds = picker.assertIsEnabled().getUnclippedBoundsInRoot()
         picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         picker.performKeyInput { pressKey(Key.Enter) }
@@ -165,7 +165,7 @@ class BuiltInToolsPageTest {
         saved.assertDoesNotExist()
         generation.assertIsOff().assertIsFocused()
         assertEquals(bounds, picker.assertIsNotEnabled().getUnclippedBoundsInRoot())
-        compose.onNodeWithText("GPT Image 2.5 Flare").assertIsDisplayed()
+        compose.onNodeWithText("GPT Image 2.6 Sunburst").assertIsDisplayed()
 
         generation.performClick()
         saved.assertDoesNotExist()
@@ -205,9 +205,9 @@ class BuiltInToolsPageTest {
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
             .assertDoesNotExist()
         picker.performClick()
-        selectable("GPT Image 2.5 Sunburst").performClick()
-        compose.onNodeWithText("GPT Image 2.5 Sunburst").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(listOf("gpt-image-2.5-sunburst"), imageChanges) }
+        selectable("Nano Banana 3").performClick()
+        compose.onNodeWithText("Nano Banana 3").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf("google/gemini-nano-banana-3"), imageChanges) }
 
         compose.runOnIdle { acknowledge.complete(Unit) }
         compose.waitUntil { compose.runOnIdle { model.state.value.savingTools.isEmpty() } }
@@ -220,7 +220,7 @@ class BuiltInToolsPageTest {
         render(ToolFixture("gpt-image-newer-client"), keyboard)
         compose.onNodeWithText("Image generation model").performClick()
 
-        selectable("GPT Image 2").assertIsFocused()
+        selectable("GPT Image 2.6 Sunburst").assertIsFocused()
     }
 
     @Test
@@ -231,8 +231,8 @@ class BuiltInToolsPageTest {
         val row = compose.onNodeWithText("Image generation model")
         val before = row.getUnclippedBoundsInRoot()
         val pending = compose.onNodeWithContentDescription("Saving…")
-        val confirmed = "GPT Image 2.5 Flare"
-        val attempted = "GPT Image 2.5 Sunburst"
+        val confirmed = "GPT Image 2.6 Sunburst"
+        val attempted = "Nano Banana 3"
 
         row.performClick()
         selectable(attempted).performClick()
@@ -254,8 +254,8 @@ class BuiltInToolsPageTest {
         val reject = CompletableDeferred<Unit>()
         render(failingImageService(reject), onSessionFailure = { check(it is ApiFailure.Http) })
         val picker = compose.onNodeWithText("Image generation model")
-        val attempted = selectableMatcher("GPT Image 2.5 Sunburst")
-        val confirmed = selectableMatcher("GPT Image 2.5 Flare")
+        val attempted = selectableMatcher("Nano Banana 3")
+        val confirmed = selectableMatcher("GPT Image 2.6 Sunburst")
         val failure = hasText(compose.activity.getString(R.string.settings_tool_image_save_failed))
         val dialogFailure = failure and hasAnyAncestor(isDialog())
 
@@ -286,22 +286,22 @@ class BuiltInToolsPageTest {
         val picker = compose.onNodeWithText("Image generation model")
         val choices = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
         val legacy = selectableMatcher("Flux Pro v1.1")
-        val flare = selectableMatcher("GPT Image 2.5 Flare")
+        val sunburst = selectableMatcher("GPT Image 2.6 Sunburst")
 
         picker.performClick()
         compose.onNode(legacy).assertIsSelected()
-        choices.performScrollToKey("gpt-image-2.5-flare")
-        compose.onNode(flare).performClick()
+        choices.performScrollToKey("openai/gpt-image-2.6-sunburst")
+        compose.onNode(sunburst).performClick()
 
         picker.performClick()
-        compose.onNode(flare).assertIsSelected()
+        compose.onNode(sunburst).assertIsSelected()
         choices.performScrollToKey(legacyId)
         compose.onNode(legacy).assertIsDisplayed()
 
         compose.runOnIdle { acknowledge.complete(Unit) }
         compose.waitUntilDoesNotExist(legacy)
-        choices.performScrollToKey("gpt-image-2.5-flare")
-        compose.onNode(flare).assertIsSelected()
+        choices.performScrollToKey("openai/gpt-image-2.6-sunburst")
+        compose.onNode(sunburst).assertIsSelected()
     }
 
     @Test

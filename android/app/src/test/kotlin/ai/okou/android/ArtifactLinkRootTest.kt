@@ -21,9 +21,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -96,8 +93,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             if (Build.VERSION.SDK_INT == 32) {
                 compose.waitUntilExactlyOneExists(hasText(confirmation), 5_000)
                 val notice = text("Preview only").getUnclippedBoundsInRoot()
-                val feedback =
-                    compose.onNodeWithTag("artifact_action_feedback").getUnclippedBoundsInRoot()
+                val feedback = tag("artifact_action_feedback").getUnclippedBoundsInRoot()
                 assertTrue(
                     "Image status must remain above the Snackbar",
                     notice.bottom < feedback.top,
@@ -538,37 +534,16 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
     }
 
-    private fun text(label: String) = compose.onNodeWithText(label)
-
-    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
-
-    private fun clickAfter(label: String) {
-        awaitText(label)
-        text(label).performClick()
-    }
-
-    private fun option(title: String, subtitle: String) =
-        compose.onNode(hasText(title) and hasText(subtitle))
+    private fun option(title: String, subtitle: String) = node(hasText(title) and hasText(subtitle))
 
     private fun SemanticsNodeInteraction.pick() = performScrollTo().performClick()
 
     private fun pick(label: String) = text(label).pick()
 
-    private fun assertMissing(vararg labels: String) = labels.forEach {
-        text(it).assertDoesNotExist()
-    }
-
     private fun installFixture(imageDownloadAllowed: Boolean? = null) =
         ArtifactApiFixture(app.fixture, imageDownloadAllowed = imageDownloadAllowed).apply {
             install()
         }
-
-    private fun interceptCommands(
-        handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
-    ) {
-        val previous = app.fixture.commandResponse
-        app.fixture.commandResponse = { request -> handler(request, previous) }
-    }
 
     private fun interceptVisibility(id: String, handler: (RecordedRequest) -> MockResponse) =
         interceptCommands { request, previous ->

@@ -1086,7 +1086,7 @@ def _requestheaders_after_authority(
     if isinstance(
         classification,
         request_classification.ApiAllow
-        | request_classification.BrowserAllow
+        | request_classification.ConnectorPassthrough
         | request_classification.FirewallPolicyAllow
         | request_classification.Allow,
     ) and request_classification.should_stream_request(classification):
@@ -1865,10 +1865,7 @@ async def request(flow: http.HTTPFlow) -> None:
                 return
             flow_metadata.set_firewall_decision(flow.metadata, "ALLOW")
             return
-        if classification.kind == "browser_allow":
-            # Browser-originated traffic intentionally bypasses connector
-            # firewall handling. User-Agent is the short-term heuristic for that
-            # business passthrough, not trusted provenance.
+        if classification.kind == "connector_passthrough":
             flow_metadata.set_firewall_decision(flow.metadata, "ALLOW")
             flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
             return

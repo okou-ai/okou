@@ -390,6 +390,8 @@ private fun ZipEntryReadingPage(
                 title = entry.filename,
                 metadata = zipEntrySubtitle(headerEntry),
             ),
+        structured = (prepared as? ZipEntryPrepared.TextReady)?.document?.structured,
+        active = active,
         wide = wideDetail,
         saveResult = saveResult,
         sharing = sharing,

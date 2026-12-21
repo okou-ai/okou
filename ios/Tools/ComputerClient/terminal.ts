@@ -127,6 +127,7 @@ export async function runTerminal(options: Options) {
       case "snapshot":
         control = false;
         current = message.id;
+        if (!ids.includes(current)) send({ type: "list" });
         terminal.reset();
         terminal.resize(message.cols, message.rows);
         terminal.clear();
@@ -148,11 +149,14 @@ export async function runTerminal(options: Options) {
         control = false;
         terminal.reset();
         terminal.clear();
+        send({ type: "list" });
         break;
       case "ended":
+        if (message.id !== current) send({ type: "list" });
         break;
       case "unavailable":
         show("unavailable");
+        send({ type: "list" });
         continue;
     }
     publish();

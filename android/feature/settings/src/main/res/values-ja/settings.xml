@@ -36,7 +36,7 @@
     <string name="settings_accounts_empty">モデルアカウントが連携されていません</string>
     <string name="settings_accounts_empty_help">サブスクリプションを連携すると、利用枠の確認とアカウントの選択ができます。</string>
     <string name="settings_account_connect">アカウントを連携</string>
-    <string name="settings_account_add">アカウントを追加</string>
+    <string name="settings_account_limit_reached">アカウント数が上限の %1$d 件に達しました。</string>
     <string name="settings_account_more">%1$s の %2$s のその他の操作</string>
     <string name="settings_account_disconnect">連携を解除</string>
     <string name="settings_account_disconnect_title">%1$s アカウントの連携を解除しますか？</string>

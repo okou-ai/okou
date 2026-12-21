@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerModel
@@ -140,6 +141,7 @@ class WorkspaceComputersModalsScreenTest {
     private fun buildModel(service: RemoteDeviceDirectoryService) =
         RemoteDeviceDirectoryModel(
             service = service,
+            featureSwitches = WorkspaceFeatureSwitches(readEnabled = { emptySet() }),
             authorized = { true },
             realtimeInvalidations = emptyFlow(),
             onSessionFailure = {},

@@ -915,6 +915,8 @@ private fun LocalDocumentPreviewPage(
         sharing = sharing,
         opening = opening,
         shareSnackbar = shareSnackbar,
+        structured = (loadState as? LocalDocumentLoadState.Ready)?.structured,
+        active = active,
         modifier = modifier,
     ) {
         val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")

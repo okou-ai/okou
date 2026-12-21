@@ -339,6 +339,12 @@ internal class ComposerFeedbackUiTest {
 
                 override fun reviewBatch(id: String) = error("unused")
 
+                override suspend fun sendReviewed(
+                    id: String,
+                    messageId: String,
+                    answer: GmailAnswer?,
+                ): Nothing = error("Unexpected Gmail review")
+
                 override suspend fun send(id: String): MailDraft = error("unused")
 
                 override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =

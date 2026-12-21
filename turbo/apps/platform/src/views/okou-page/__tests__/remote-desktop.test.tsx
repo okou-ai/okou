@@ -138,6 +138,12 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
       await snapshot("Idle");
       continue;
     }
+    if (request.type === "create") {
+      // A request-only host confirms the shell without pushing a list.
+      const id = crypto.randomUUID();
+      peer.ids.push(id);
+      await publish({ type: "snapshot", id, cols: 80, rows: 24 });
+    }
     if (request.type === "attach" && "id" in request) {
       if (peer.exitOnAttach) {
         peer.ids.shift();
@@ -1026,10 +1032,12 @@ test.each([true, false])(
         existing ? { type: "attach", id: ids[0] } : { type: "create" },
       ]);
     });
+    const selected = await findFastControl("tab", "Build");
+    expect(selected).toHaveAttribute("aria-selected", "true");
     if (!existing) {
       return;
     }
-    click(await findFastControl("tab", "Build"));
+    click(selected);
     click(await findFastControl("menuitem", "Logs"));
     await waitFor(() => {
       expect(requests.at(-1)).toStrictEqual({ type: "attach", id: ids[1] });

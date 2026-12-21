@@ -1123,7 +1123,7 @@ describe("chat-events-pi-lifecycle", () => {
         const exec1 = await chatActor.runExecution(run1.runId);
 
         expect(exec1.execution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
-          "gpt-image-2",
+          "nano-banana-3",
         );
         expect(exec1.execution.appendSystemPrompt).toContain(
           IMAGE_MODEL_OVERRIDE_SNIPPET,
@@ -1188,12 +1188,12 @@ describe("chat-events-pi-lifecycle", () => {
         const run3 = await chatActor.sendChatRun(actor, {
           threadId: run1.threadId,
           model: null,
-          prompt: "Render a third visual using Nano Banana 2",
+          prompt: "Render a third visual using my saved image model",
         });
         const exec3 = await chatActor.runExecution(run3.runId);
 
         expect(exec3.execution.platformEnvironment.OKOU_RUN_IMAGE_MODEL).toBe(
-          "nano-banana-2",
+          "nano-banana-3",
         );
         expect(exec3.execution.appendSystemPrompt).toContain(
           IMAGE_MODEL_OVERRIDE_SNIPPET,

@@ -1,3 +1,4 @@
+import type { SocialFormat } from "@okouai/core/social-image-templates";
 import type {
   ComposerCreateMode,
   PresentationSlideCount,
@@ -59,10 +60,17 @@ export function buildComposerAdditionalInfo(
   mode: ComposerCreateMode | null,
   presentationSlideCount: PresentationSlideCount | null,
   visualization: VisualizationPreferences | undefined,
+  imageSize: SocialFormat | null,
 ): string | undefined {
   const text = [
     mode && mode !== "presentation"
       ? `Create ${mode === "image" ? "an" : "a"} ${mode}.`
+      : "",
+    mode === "image" && imageSize
+      ? [
+          `User-selected output size: ${imageSize.width}x${imageSize.height} px (${imageSize.platform} ${imageSize.placement.replaceAll(/([A-Z])/gu, " $1").toLowerCase()}).`,
+          "Adapt the composition to this size regardless of the reference image. Use the closest supported aspect ratio, then export and verify the exact dimensions without stretching.",
+        ].join(" ")
       : "",
     // Mode is context, not a command: a question asked with a template
     // selected is answered, while a topic-only brief still becomes a deck.

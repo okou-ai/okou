@@ -1,12 +1,9 @@
+import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import type { HostedSiteFilesResponse } from "@okouai/api-contracts/contracts/host";
 import type { HostedSiteManifest } from "@okouai/db/jsonb-contracts/hosted-site";
 import { env } from "../../lib/env";
-import { nowDate } from "../../lib/time";
-import {
-  createHostedSiteDownloadGrant$,
-  HOSTED_SITE_DOWNLOAD_LIFETIME_MS,
-} from "./hosted-site-download.service";
+import { createHostedSiteDownloadGrant$ } from "./hosted-site-download.service";
 
 /** Call only after authorizing this exact deployment or immutable share snapshot. */
 export const signHostedSiteFiles$ = command(
@@ -15,11 +12,12 @@ export const signHostedSiteFiles$ = command(
     args: {
       readonly metadata: Omit<
         HostedSiteFilesResponse,
-        "files" | "fileCount" | "size" | "downloadExpiresAt"
+        "files" | "fileCount" | "size" | "downloadExpiresAt" | "manifestHash"
       >;
       readonly manifest: HostedSiteManifest;
       readonly prefix: string;
       readonly viewerId?: string;
+      readonly ownerDeployment?: boolean;
     },
     signal: AbortSignal,
   ): Promise<HostedSiteFilesResponse> => {
@@ -34,15 +32,27 @@ export const signHostedSiteFiles$ = command(
     const manifestFiles = Object.values(args.manifest.files).sort((a, b) => {
       return a.path.localeCompare(b.path);
     });
-    const downloadExpiresAt = new Date(
-      nowDate().getTime() + HOSTED_SITE_DOWNLOAD_LIFETIME_MS,
-    ).toISOString();
+    const manifestHash = createHash("sha256")
+      .update(
+        JSON.stringify(
+          manifestFiles.map((file) => {
+            return [
+              file.path,
+              file.size,
+              file.sha256,
+              file.contentType,
+              file.immutable ?? false,
+            ];
+          }),
+        ),
+      )
+      .digest("hex");
     const grant = await set(
       createHostedSiteDownloadGrant$,
       {
         ...args,
         browserDownload: true,
-        expiresAt: downloadExpiresAt,
+        manifestHash,
       },
       signal,
     );
@@ -50,14 +60,15 @@ export const signHostedSiteFiles$ = command(
       throw new Error("Hosted download grant was not issued");
     }
     const files = manifestFiles.map((file) => {
-      const url = new URL(grant);
+      const url = new URL(grant.url);
       url.searchParams.set("path", file.path);
       return { ...file, downloadUrl: url.href };
     });
     signal.throwIfAborted();
     return {
       ...args.metadata,
-      downloadExpiresAt,
+      downloadExpiresAt: grant.expiresAt,
+      manifestHash,
       fileCount: files.length,
       size: files.reduce((sum, file) => {
         return sum + file.size;

@@ -51,6 +51,21 @@ Gmail times out while reading a single draft:
   presentation with no manual retry button. An unconfirmed write lock continues
   to take precedence over read-timeout presentation.
 
+## Reviewed Gmail sends
+
+With `_googleOAuthRemediation` enabled, confirm each selected draft in order
+when the selection includes Gmail. Keep the normal Send footer while submitting.
+For a Google approval, replace the actions in that same pinned footer with the
+message, title and description, plus the sender, recipients and subject for a
+batch. Keep the text scrollable. Use the returned labels for a text denial, a
+primary one-time approval and a More actions menu only for the persistent
+scopes Google offers. Keep the buttons in place and disabled while answering.
+
+A decline leaves the draft editable. A new prompt requires a fresh decision.
+Closing the review stops further dispatch. On return within ten minutes, restore
+only the remaining selection in the same workspace session and require fresh
+confirmation. Uncertain sends stay locked until a status check resolves them.
+
 ## Bounce status and delivery failures
 
 When bounce reporting is enabled for the workspace, highlight confirmed

@@ -453,6 +453,14 @@ CI compares candidate APIs directly with its frozen iOS contracts even after
 the production schema advances. A success-body transform must cover the pinned
 version and status. The App Store minimum must still admit this build.
 
+The frozen snapshot for iOS 0.105.0 (325) contains 198 routes. Its
+[usage audit](../turbo/packages/api-contracts/src/runtime-api-schema/ios-build-325-usage.json)
+identifies 31 method and path pairs last used by iOS 0.94.2 or earlier.
+The submission check compares the other 167 routes only when the version,
+build number, and commit all match. The production check still covers all
+31 routes for older installations. Retire the audit and its selection logic
+when replacing this pin. A new submission starts with its full snapshot.
+
 Match the submitted version and build to the commit recorded by the TestFlight
 publisher. Use that commit's `runtime-api-schema.json` release artifact to
 save the iOS routes alongside the manifest.

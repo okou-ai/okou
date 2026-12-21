@@ -2,7 +2,6 @@ import {
   serviceResource,
   onlyServiceRoutes,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
-import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorScorer, type SearchableConnector } from "./connector-search";
 import {
   CONNECTOR_SEARCH_LIMIT,
@@ -414,7 +413,7 @@ export const loadAcceptedConnectorCatalogSnapshot$ = command(
  * never be reused as connector authorization or execution checks;
  * ConnectorActionResolver intentionally does not read them.
  */
-function featureSwitchEnabled(
+export function connectorAuthMethodFeatureEnabled(
   connectorSlug: string,
   authMethodId: string,
   featureStates: ConnectorFeatureStates,
@@ -454,7 +453,11 @@ function effectiveConnectors<
         return false;
       }
       if (
-        !featureSwitchEnabled(connector.slug, method.id, args.featureStates)
+        !connectorAuthMethodFeatureEnabled(
+          connector.slug,
+          method.id,
+          args.featureStates,
+        )
       ) {
         return false;
       }
@@ -578,20 +581,6 @@ export function getConnectorCatalogResolutionDetail(
     },
     authMethods: connector.authMethods,
   });
-}
-
-export function listAcceptedConnectorCatalogAvailableSlugs(args: {
-  readonly snapshot: ConnectorCatalogView;
-  readonly featureStates: ConnectorFeatureStates;
-}): readonly ConnectorSlug[] {
-  return effectiveConnectors({
-    catalog: catalogSource(args.snapshot),
-    featureStates: args.featureStates,
-  })
-    .map((entry) => {
-      return entry.connector.slug;
-    })
-    .sort();
 }
 
 interface ConnectorCatalogStatusItemArgs {

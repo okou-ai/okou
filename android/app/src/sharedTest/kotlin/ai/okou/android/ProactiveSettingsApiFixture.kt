@@ -2,9 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.settings.ProactiveSetting
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -37,8 +35,7 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
     val writes = CopyOnWriteArrayList<Pair<ProactiveSetting, Boolean>>()
 
     init {
-        val previous = api.commandResponse
-        api.commandResponse = { request ->
+        api.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath
             when (path) {
                 "/api/preferences/morning-brief" -> {
@@ -77,15 +74,14 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
                     }
                     suggestions(suggestionsWriteStatus)
                 }
-                else -> previous(request)
+                else -> null
             }
         }
     }
 
     private fun writeSource(request: RecordedRequest): MockResponse {
         assertEquals("Bearer fixture-token", request.getHeader("Authorization"))
-        val (key, value) =
-            Json.parseToJsonElement(request.body.readUtf8()).jsonObject.entries.single()
+        val (key, value) = request.jsonBody().entries.single()
         val enabled = value.jsonPrimitive.boolean
         val (setting, save) =
             when (key) {
@@ -123,7 +119,7 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
 
     private fun RecordedRequest.enabled(): Boolean {
         assertEquals("Bearer fixture-token", getHeader("Authorization"))
-        val body = Json.parseToJsonElement(this.body.readUtf8()).jsonObject
+        val body = jsonBody()
         assertEquals(setOf("enabled"), body.keys)
         return body.getValue("enabled").jsonPrimitive.boolean
     }

@@ -2,6 +2,7 @@ use super::support::*;
 use crate::support::*;
 use guest_agent::paths::CANONICAL_GUEST_HOME_DIR;
 use httpmock::prelude::*;
+use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, json_response};
 use serde_json::json;
 
 const RETAINED_HOME_FIXTURE_ENV: &str = "OKOU_TEST_FINALIZATION_RETAINED_HOME";
@@ -100,25 +101,44 @@ async fn pi_finalization_reports_full_combined_completion_payload() {
 }
 
 #[tokio::test]
-async fn combined_finalization_accepts_terminal_acknowledgement_without_finalization_identity() {
-    let api = SharedApiMock::new().await;
-    let server = api.server();
+async fn combined_finalization_retries_the_same_payload_after_a_lost_acknowledgement() {
+    let _api = SharedApiMock::new().await;
+    let server = RawHttpTestServer::spawn(vec![
+        RawHttpAction::Disconnect,
+        RawHttpAction::Respond(json_response(
+            "200 OK",
+            r#"{"success":true,"status":"completed"}"#,
+        )),
+    ])
+    .await;
     let mut runtime = finalization_runtime().unwrap();
+    runtime.http = guest_agent::http::HttpClient::with_api_config(
+        server.url(),
+        &runtime.config.api_token,
+        &runtime.config.run_id,
+        TEST_HTTP_RETRY_DELAY,
+    )
+    .unwrap();
     runtime.config.framework = guest_agent::env::Framework::Codex;
     let _files_guard = SessionFinalizationFilesGuard::new();
     let home = tempfile::tempdir().unwrap();
     use_test_codex_home(&mut runtime, home.path());
-    let complete_mock = server.mock(|when, then| {
-        when.method(POST)
-            .path("/api/webhooks/run/complete")
-            .json_body_includes(r#"{"completion":{}}"#);
-        then.status(200)
-            .header("Content-Type", "application/json")
-            .json_body(json!({"success": true, "status": "completed"}));
-    });
 
     create_native_finalization(&runtime).await.unwrap();
-    complete_mock.assert_calls_async(1).await;
+
+    let requests = server.assert_finished_with_requests().await;
+    let [first, retry] = requests.as_slice() else {
+        panic!("expected a completion and one retry");
+    };
+    for request in [first, retry] {
+        assert!(request.starts_with("POST /api/webhooks/run/complete "));
+    }
+    let body = first.split_once("\r\n\r\n").unwrap().1;
+    assert_eq!(retry.split_once("\r\n\r\n").unwrap().1, body);
+    let payload: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(payload["runId"], TEST_RUN_ID);
+    assert_eq!(payload["exitCode"], 0);
+    assert_eq!(payload["completion"], json!({}));
 }
 
 #[tokio::test]

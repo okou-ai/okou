@@ -1704,6 +1704,8 @@
       "add": "添加",
       "configureModel": "配置模型",
       "create": {
+        "imageSize": "图片尺寸",
+        "imageSizeAuto": "自动尺寸",
         "slideCount": "幻灯片数量",
         "slideCountAuto": "自动",
         "slideCountRange": "{{range}} 页"
@@ -1836,12 +1838,23 @@
     },
     "documentTitle": "聊天",
     "elicitation": {
+      "allowAndContinue": "允许并继续",
       "cancelRequest": "取消请求",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒绝",
       "declineAnswer": "拒绝回答",
-      "defaultTitle": "需要操作",
+      "gmail": {
+        "name": "Gmail",
+        "policyReason": "根据组织的要求，Okou 读取这些邮件前需要你允许。",
+        "readConversation": "阅读邮件对话",
+        "readEmail": "阅读邮件",
+        "reviewRequest": "确认这次 Gmail 请求",
+        "searchEmails": "搜索邮件"
+      },
+      "grantScope": "适用于当前工作区中你的所有账号和聊天，包括所有使用该工具名的调用路径。",
+      "grantTitle": "允许 {{slug}} 使用 {{toolName}}？",
       "loadFailed": "无法加载此请求。",
+      "loading": "正在加载请求…",
       "nextQuestion": "下一题",
       "no": "否",
       "notifyApproval": "将已保存的同意决定发送到对话",

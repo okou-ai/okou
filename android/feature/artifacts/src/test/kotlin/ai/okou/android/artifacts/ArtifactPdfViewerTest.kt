@@ -10,8 +10,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Parcelable
 import android.text.TextPaint
-import android.view.View
-import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
@@ -76,11 +74,10 @@ internal class ArtifactPdfViewerTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun tempPdf(name: String, content: String = "%PDF-1.7"): File =
-        temporary.newFile(name).apply { writeText(content) }
-
     private fun pdfHandle(name: String, content: String = "%PDF-1.7", pages: Int = 2) =
-        tempPdf(name, content).let { it to FakePdfDocumentHandle(Uri.fromFile(it), pages) }
+        temporary.tempPdf(name, content).let {
+            it to FakePdfDocumentHandle(Uri.fromFile(it), pages)
+        }
 
     private fun localSource(file: File) = ViewerMediaSource.Local(LocalFileState.Ready(file))
 
@@ -277,7 +274,7 @@ internal class ArtifactPdfViewerTest {
 
     @Test
     fun unsupportedPasswordDeviceShowsNonRetryableMessageWithoutPrompt() {
-        val file = tempPdf("locked-old-api.pdf", "%PDF-locked")
+        val file = temporary.tempPdf("locked-old-api.pdf", "%PDF-locked")
         showPdf(
             { localSource(file) },
             "Old API PDF",
@@ -291,7 +288,7 @@ internal class ArtifactPdfViewerTest {
 
     @Test
     fun corruptPdfShowsOpenFailedWithoutRetryButton() {
-        val file = tempPdf("corrupt.pdf", "not-a-pdf")
+        val file = temporary.tempPdf("corrupt.pdf", "not-a-pdf")
         showPdf(
             { localSource(file) },
             "Corrupt PDF",
@@ -499,7 +496,7 @@ internal class ArtifactPdfViewerTest {
 
     @Test
     fun unpinnablePdfAndNonPdfContentReportTerminalErrorsInsteadOfSpinning() {
-        val cachedFile = tempPdf("evicted-handle.pdf")
+        val cachedFile = temporary.tempPdf("evicted-handle.pdf")
         val item = pdfItem("pdf-terminal-1", "Report.pdf")
         val preview = mutableStateOf(pdfPreview(item, cachedFile, "k-evicted") { null })
         showPdf({ ViewerMediaSource.Artifact(preview.value, model = null) }, item.title)
@@ -559,7 +556,7 @@ internal class ArtifactPdfViewerTest {
                             return false
                         }
                     }
-                val corruptLocal = tempPdf("corrupt-before-preview.pdf", "corrupt-local")
+                val corruptLocal = temporary.tempPdf("corrupt-before-preview.pdf", "corrupt-local")
                 val corruptAttempted = CompletableDeferred<Unit>()
                 val (remotePdf, remoteHandle) = pdfHandle("healthy-remote.pdf", "%PDF-1.7 remote")
                 val item = pdfItem("pdf-fallback-1", "Sent.pdf")
@@ -675,7 +672,7 @@ internal class ArtifactPdfViewerTest {
     @Test
     fun missingProblemShowsSourceUnavailableAndLockedCardAnnouncesPolitely() {
         val item = pdfItem("pdf-missing", "Missing.pdf")
-        val lockedFile = tempPdf("locked-polite.pdf", "%PDF-locked")
+        val lockedFile = temporary.tempPdf("locked-polite.pdf", "%PDF-locked")
         val sourceState =
             mutableStateOf<ViewerMediaSource>(
                 ViewerMediaSource.Artifact(
@@ -709,17 +706,6 @@ internal class ArtifactPdfViewerTest {
         compose.runOnIdle { interactive.value = false }
         compose.waitForIdle()
         card.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
-    }
-
-    private fun findPdfView(view: View): PdfView? {
-        if (view is PdfView) return view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                val found = findPdfView(view.getChildAt(index))
-                if (found != null) return found
-            }
-        }
-        return null
     }
 
     private fun readField(target: Any, match: (Field) -> Boolean): Any? =

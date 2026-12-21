@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,16 +15,19 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -31,6 +35,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -41,8 +47,12 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -50,8 +60,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -858,4 +871,213 @@ class OkouSharedPrimitivesTest {
         }
         return false
     }
+
+    private val defaultColors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+    private val rowSurface = defaultColors.surfaceContainerLow
+    private val disabledContent = defaultColors.onSurface.copy(alpha = 0.38f)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun disabledSettingsRowCompositesEverySlotOnceInBothLayouts() {
+        val stacked = mutableStateOf(false)
+        var clicks = 0
+        renderRowSurface {
+            SettingsRow(
+                "Image model",
+                leading = { ColorSlot("leading") },
+                modifier = Modifier.testTag("row"),
+                value = "Confirmed model",
+                onClick = { clicks++ },
+                enabled = false,
+                valueLeading = { ColorSlot("value icon") },
+                supportingText = "Image generation is off",
+                valueBelowTitle = stacked.value,
+            )
+        }
+        val row = compose.onNodeWithTag("row").assertIsNotEnabled()
+        row.performTouchInput { click() }
+        assertEquals(0, clicks)
+        for (valueBelowTitle in listOf(false, true)) {
+            compose.runOnIdle { stacked.value = valueBelowTitle }
+            assertTextColor(
+                disabledContent,
+                "Image model",
+                "Confirmed model",
+                "Image generation is off",
+            )
+            assertSlotColor("leading", disabledContent.compositeOver(rowSurface))
+            assertSlotColor("value icon", disabledContent.compositeOver(rowSurface))
+            assertTrailingColor(row, disabledContent.compositeOver(rowSurface))
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun disabledSwitchRowUsesTheSameContentColorAndKeepsItsConfirmedState() {
+        val checked = mutableStateOf<Boolean?>(true)
+        renderRowSurface {
+            SettingsSwitchRow(
+                "Image generation",
+                leading = { ColorSlot("switch icon") },
+                checked = checked.value,
+                onCheckedChange = null,
+                supportingText = "Tool availability",
+            )
+        }
+        val row = compose.onNodeWithText("Image generation")
+        row.assertIsNotEnabled().assertIsOn()
+        assertTextColor(disabledContent, "Image generation", "Tool availability")
+        assertSlotColor("switch icon", disabledContent.compositeOver(rowSurface))
+        compose.runOnIdle { checked.value = null }
+        row.assertIsNotEnabled().assertHasNoClickAction()
+        assertTextColor(disabledContent, "Image generation", "Tool availability")
+        assertSlotColor("switch icon", disabledContent.compositeOver(rowSurface))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun disabledRadioRetainsSelectionAndUsesOneColorOnBothSurfaces() {
+        val selected = mutableStateOf(false)
+        val enabled = mutableStateOf(true)
+        var clicks = 0
+        renderRowSurface {
+            SettingsRadioRow(
+                "Model option",
+                selected = selected.value,
+                enabled = enabled.value,
+                supportingText = "Restricted for this plan",
+                modifier = Modifier.testTag("radio"),
+                leading = { ColorSlot("radio icon") },
+                onClick = { clicks++ },
+            )
+        }
+        val row = compose.onNodeWithTag("radio").assertIsEnabled().assertIsNotSelected()
+        assertSlotColor("radio icon", defaultColors.onSurfaceVariant)
+
+        compose.runOnIdle { selected.value = true }
+        row.assertIsEnabled().assertIsSelected()
+        assertSlotColor("radio icon", defaultColors.onSecondaryContainer)
+
+        compose.runOnIdle { enabled.value = false }
+        row.assertIsNotEnabled().assertIsSelected()
+        row.performTouchInput { click() }
+        assertEquals(0, clicks)
+        assertTextColor(disabledContent, "Model option", "Restricted for this plan")
+        assertSlotColor(
+            "radio icon",
+            disabledContent.compositeOver(defaultColors.secondaryContainer),
+        )
+        assertTrailingColor(row, disabledContent.compositeOver(defaultColors.secondaryContainer))
+        assertRowSurface(row, defaultColors.secondaryContainer)
+
+        compose.runOnIdle { selected.value = false }
+        row.assertIsNotEnabled().assertIsNotSelected()
+        assertTextColor(disabledContent, "Model option", "Restricted for this plan")
+        assertSlotColor("radio icon", disabledContent.compositeOver(rowSurface))
+        assertTrailingColor(row, disabledContent.compositeOver(rowSurface))
+        assertRowSurface(row, rowSurface)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun choiceUsesTheSelectedColorsWhenEnabledAndDimsEverySlotWhenDisabled() {
+        val enabled = mutableStateOf(true)
+        renderRowSurface {
+            Column {
+                SettingsChoiceRow(
+                    "Current setting",
+                    selected = true,
+                    enabled = enabled.value,
+                    onClick = {},
+                    modifier = Modifier.testTag("check"),
+                    leading = { ColorSlot("check icon") },
+                    trailing = { Text("Details", color = it) },
+                )
+                SettingsChoiceRow(
+                    "Custom indicator",
+                    selected = true,
+                    enabled = enabled.value,
+                    onClick = {},
+                    selectionIndicator = { ColorSlot("custom mark", it) },
+                )
+            }
+        }
+        val row = compose.onNodeWithTag("check").assertIsSelected().assertIsEnabled()
+        assertTextColor(defaultColors.onSecondaryContainer, "Current setting", "Details")
+        assertTrailingColor(row, defaultColors.onSecondaryContainer)
+        assertRowSurface(row, defaultColors.secondaryContainer)
+        compose.runOnIdle { enabled.value = false }
+        row.assertIsSelected().assertIsNotEnabled()
+        assertTextColor(disabledContent, "Current setting", "Details", "Custom indicator")
+        val expected = disabledContent.compositeOver(defaultColors.secondaryContainer)
+        assertTrailingColor(row, expected)
+        assertSlotColor("check icon", expected)
+        assertSlotColor("custom mark", expected)
+        assertRowSurface(row, defaultColors.secondaryContainer)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun settingsSectionLeadingSlotUsesOnSurfaceVariantAndMergesIntoOneHeading() {
+        renderRowSurface {
+            SettingsSection("ChatGPT", leading = { ColorSlot("section icon") }) {
+                Text("Account row")
+            }
+        }
+        assertSlotColor("section icon", defaultColors.onSurfaceVariant)
+        compose
+            .onNode(isHeading() and hasText("ChatGPT"))
+            .assertIsDisplayed()
+            .assertTextEquals("ChatGPT")
+        compose.onAllNodes(isHeading()).assertCountEquals(1)
+    }
+
+    private fun renderRowSurface(content: @Composable () -> Unit) {
+        compose.setContent {
+            OkouTheme(dark = false) { Surface(color = rowSurface, content = content) }
+        }
+    }
+
+    @Composable
+    private fun ColorSlot(tag: String, color: Color = LocalContentColor.current) {
+        Box(Modifier.size(20.dp).background(color).testTag(tag))
+    }
+
+    private fun assertTextColor(expected: Color, vararg texts: String) {
+        for (text in texts) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
+                SemanticsActions.GetTextLayoutResult,
+            ) {
+                assertTrue(it(layouts))
+            }
+            assertEquals(text, expected, layouts.single().layoutInput.style.color)
+        }
+    }
+
+    private fun assertSlotColor(tag: String, expected: Color) {
+        val pixels =
+            compose.onNodeWithTag(tag, useUnmergedTree = true).captureToImage().toPixelMap()
+        assertTrue(tag, matchesColor(pixels[pixels.width / 2, pixels.height / 2], expected))
+    }
+
+    private fun assertTrailingColor(row: SemanticsNodeInteraction, expected: Color) {
+        val pixels = row.captureToImage().toPixelMap()
+        val slotWidth = with(compose.density) { 40.dp.roundToPx() }
+        val markerPresent =
+            (pixels.width - slotWidth until pixels.width).any { x ->
+                (0 until pixels.height).any { y -> matchesColor(pixels[x, y], expected) }
+            }
+        assertTrue("Expected trailing marker with $expected", markerPresent)
+    }
+
+    private fun assertRowSurface(row: SemanticsNodeInteraction, expected: Color) {
+        val pixels = row.captureToImage().toPixelMap()
+        assertEquals(expected, pixels[pixels.width / 2, 2])
+    }
+
+    private fun matchesColor(actual: Color, expected: Color): Boolean =
+        abs(expected.red - actual.red) <= 1.5f / 255 &&
+            abs(expected.green - actual.green) <= 1.5f / 255 &&
+            abs(expected.blue - actual.blue) <= 1.5f / 255
 }

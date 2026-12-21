@@ -40,20 +40,18 @@ import {
 import {
   getConnectorRuntimeMethod,
   type ConnectorRuntimeLookup,
+  type ConnectorRuntimeSelection,
 } from "./connector-catalog-runtime.service";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
-  connectorCatalogSlugJoin,
   connectorCatalogSlugRuntimeFromRows,
+  connectorRuntimeSlugSelectionReadPlan,
+  connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
-import {
-  currentCatalogSchema,
-  catalogIdentityColumns,
-  connectorCatalogRuntimeColumns,
-} from "./connector-catalog-columns";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
   buildCustomConnectorRuntimeContext,
   customConnectorRuntimeExecutionState,
@@ -608,26 +606,21 @@ const selectChatRuntimeAccounts$ = command(
 const loadBuiltinRuntimeCatalog$ = command(
   async ({ get }, builtinConnectorSlugs: readonly string[]) => {
     const db = get(db$);
-    const builtinCatalogSelection =
-      builtinConnectorSlugs.length > 0
-        ? connectorCatalogSlugRuntimeFromRows(
-            await db
-              .select({
-                current: catalogIdentityColumns,
-                entry: connectorCatalogRuntimeColumns,
-              })
-              .from(connectorCatalog)
-              .leftJoin(
-                connectorCatalogEntries,
-                connectorCatalogSlugJoin(builtinConnectorSlugs),
-              )
-              .where(currentCatalogSchema),
-            // A registered target without an entry becomes `absent` below.
-            {
-              runtimeConnectorSlugs: builtinConnectorSlugs,
-            },
-          )
-        : undefined;
+    let builtinCatalogSelection: ConnectorRuntimeSelection | undefined;
+    if (builtinConnectorSlugs.length > 0) {
+      const plan = connectorRuntimeSlugSelectionReadPlan({
+        connectorSlugs: builtinConnectorSlugs,
+      });
+      const rows = await db
+        .select(plan.columns)
+        .from(connectorCatalog)
+        .leftJoin(connectorCatalogEntries, plan.join)
+        .where(currentCatalogSchema);
+      builtinCatalogSelection = connectorRuntimeSlugSelectionFromRows(
+        plan.selection,
+        rows,
+      );
+    }
     const builtinCatalogConnectorSlugs = new Set(
       builtinCatalogSelection?.connectors.keys() ?? [],
     );
@@ -739,10 +732,7 @@ const refreshGmailPolicy$ = command(
   },
 );
 const resolveConnectorRuntimeTargetStates$ = command(
-  async (
-    { get, set },
-    args: ConnectorRuntimeTargetResolutionInput,
-  ): Promise<readonly ResolvedConnectorRuntimeTarget[]> => {
+  async ({ get, set }, args: ConnectorRuntimeTargetResolutionInput) => {
     const selected = await set(selectChatRuntimeAccounts$, args);
     args = { ...args, targets: selected.targets };
     const { memberRules, unavailableTargets } = selected;
@@ -860,7 +850,7 @@ const resolveConnectorRuntimeTargetStates$ = command(
       );
     }
     logResolvedConnectorRuntimeTargets(args.targets, resolvedTargets);
-    return resolvedTargets;
+    return { resolvedTargets, builtinCatalogSelection };
   },
 );
 function logResolvedConnectorRuntimeTargets(
@@ -890,7 +880,7 @@ export const resolveConnectorRuntimeTargets$ = command(
     { set },
     args: ConnectorRuntimeTargetResolutionInput,
   ): Promise<readonly ConnectorRuntimeSyncResult[]> => {
-    const resolvedTargets = await set(
+    const { resolvedTargets } = await set(
       resolveConnectorRuntimeTargetStates$,
       args,
     );
@@ -919,16 +909,19 @@ function diagnosticCustomCredentialResolution(
 export const resolveConnectorRuntimeDiagnosticTargets$ = command(
   async (
     { set },
-    args: {
-      readonly scope: ConnectorRuntimeScope;
-      readonly targets: readonly ConnectorRuntimeTargetRegistration[];
-    },
-  ): Promise<readonly ConnectorRuntimeDiagnosticResult[]> => {
-    const resolvedTargets = await set(
+    args: ConnectorRuntimeTargetResolutionInput,
+  ): Promise<{
+    readonly runtimes: readonly ConnectorRuntimeDiagnosticResult[];
+    readonly builtinCatalogSelection: ConnectorRuntimeSelection | undefined;
+  }> => {
+    if (args.targets.length === 0) {
+      return { runtimes: [], builtinCatalogSelection: undefined };
+    }
+    const { resolvedTargets, builtinCatalogSelection } = await set(
       resolveConnectorRuntimeTargetStates$,
       args,
     );
-    return resolvedTargets.map((resolved): ConnectorRuntimeDiagnosticResult => {
+    const runtimes = resolvedTargets.map((resolved) => {
       if (resolved.kind === "builtin") {
         const { result } = resolved;
         if (result.state !== "available") {
@@ -974,5 +967,6 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
         networkPolicy: result.networkPolicy,
       };
     });
+    return { runtimes, builtinCatalogSelection };
   },
 );

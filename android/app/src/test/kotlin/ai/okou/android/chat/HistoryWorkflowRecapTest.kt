@@ -40,6 +40,8 @@ internal fun recapHistory(vararg rows: HistoryEvent) =
     )
 
 class HistoryWorkflowRecapTest {
+    private fun decodedRecap(content: String) = recapEvent(1, content).workflowRecap
+
     @Test
     fun onlyClosedStandaloneV1SnapshotsWithValidNestedFieldsArePromoted() {
         val message = fence(Snapshot)
@@ -76,12 +78,12 @@ class HistoryWorkflowRecapTest {
             assertEquals(text.take(120), HistoryBlockKind.Text, block.kind)
             assertEquals(text, block.text)
         }
-        assertNotNull(readWorkflowRecap(message.padEnd(24000)))
+        assertNotNull(decodedRecap(message.padEnd(24000)))
         val escaped =
             message.replace("\"version\":1", "\"version\":1.0").replace("Notify", "Notify\\nreader")
-        assertEquals("Notify\nreader", readWorkflowRecap(escaped)?.steps?.last()?.title)
+        assertEquals("Notify\nreader", decodedRecap(escaped)?.steps?.last()?.title)
         val anonymous =
-            readWorkflowRecap(
+            decodedRecap(
                 fence(Snapshot.replace(IdField, "").replace("\"Morning digest\"", "null")),
             )
         assertEquals("daily-digest", anonymous?.title)
@@ -101,9 +103,9 @@ class HistoryWorkflowRecapTest {
             )) {
             val text = "a".repeat(limit - 1) + "🌱"
             val message = fence(Snapshot.replace(field, text))
-            assertNotNull(field, readWorkflowRecap(message.padEnd(24000)))
-            assertNull(field, readWorkflowRecap(message.padEnd(24001)))
-            assertNull(field, readWorkflowRecap(fence(Snapshot.replace(field, text + "a"))))
+            assertNotNull(field, decodedRecap(message.padEnd(24000)))
+            assertNull(field, decodedRecap(message.padEnd(24001)))
+            assertNull(field, decodedRecap(fence(Snapshot.replace(field, text + "a"))))
         }
     }
 

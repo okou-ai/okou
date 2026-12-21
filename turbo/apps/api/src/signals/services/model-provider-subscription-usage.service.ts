@@ -46,10 +46,6 @@ import {
   fetchAntigravitySubscriptionMetadata,
 } from "./antigravity-usage.service";
 import {
-  claudeCodeUsageRetryAfterMs,
-  fetchClaudeCodeSubscriptionMetadata,
-} from "./claude-code-usage.service";
-import {
   consumeCodexRateLimitResetCredit,
   fetchCodexUsageMetadata,
   isCodexUsageRequestError,
@@ -72,8 +68,6 @@ import {
 
 const L = logger("model-provider-subscription-usage.service");
 
-const CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME = "CLAUDE_CODE_OAUTH_TOKEN";
-
 const READ_TIMEOUT_MS = 30_000;
 const OBSERVATION_DELAYS_MS = Object.freeze([75, 225, 600]);
 
@@ -88,7 +82,6 @@ interface SubscriptionMetadata {
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: Date | null;
-  readonly usageError?: unknown;
 }
 
 function snapshotFields(
@@ -248,34 +241,6 @@ const readProviderUsage$ = command(
       );
     }
 
-    if (account.type === "claude-code-oauth-token") {
-      const bundle = await set(
-        resolveCurrentPersonalSubscriptionBundleForApi$,
-        credentialRequest(args, CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME),
-        signal,
-      );
-      const accessToken =
-        bundle.status === "available"
-          ? bundle.values.get(CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME)
-          : undefined;
-      if (!accessToken) {
-        return null;
-      }
-      const metadata = await fetchClaudeCodeSubscriptionMetadata(
-        { accessToken },
-        signal,
-      );
-      if (!metadata) {
-        return null;
-      }
-      if (metadata.usageResolved || metadata.planType) {
-        return metadata;
-      }
-      if (metadata.usageError !== undefined) {
-        throw metadata.usageError;
-      }
-      return null;
-    }
     return null;
   },
 );
@@ -430,7 +395,7 @@ const refreshSubscription$ = command(
     signal.throwIfAborted();
     const metadata = result.ok ? result.value : null;
     const ineligible = metadata?.ineligible === true;
-    const providerError = !result.ok ? result.error : metadata?.usageError;
+    const providerError = result.ok ? undefined : result.error;
     if (
       providerError !== undefined &&
       !(providerError instanceof AntigravityAccountUnavailable)
@@ -460,9 +425,6 @@ const refreshSubscription$ = command(
                 snapshot: snapshotFields(metadata),
                 usage: metadata.subscriptionUsage,
                 startedAtMs: pendingRead.startedAtMs,
-                ...(metadata.usageError !== undefined
-                  ? { preserveUsageRetryAfter: true }
-                  : {}),
               }
             : undefined,
         usageRetryAfterMs,
@@ -524,9 +486,6 @@ function resolveUsageRetryAfterMs(
       );
     }
     return undefined;
-  }
-  if (providerType === "claude-code-oauth-token") {
-    return claudeCodeUsageRetryAfterMs(error, nowMs);
   }
   return undefined;
 }

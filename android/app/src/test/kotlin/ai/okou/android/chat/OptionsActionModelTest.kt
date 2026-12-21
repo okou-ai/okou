@@ -1,26 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
-import ai.okou.android.TestChatComposerService
+import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.historyEventWire
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -30,34 +20,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-internal class OptionsTestComposer : ChatComposerService by TestChatComposerService() {
-    val observations = mutableListOf<Pair<String, String>>()
-    val writes = mutableListOf<SendRequestVariant1>()
-    var observe: suspend (threadId: String, eventId: String) -> InputObservation =
-        { thread, event ->
-            InputObservation(thread, event, disposition = null)
-        }
-    var send: suspend () -> Unit = {}
-
-    override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
-        observations += threadId to eventId
-        return observe(threadId, eventId)
-    }
-
-    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-        writes += request
-        send()
-        return AcceptedInput(checkNotNull(request.threadId))
-    }
-}
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class OptionsActionModelTest {
     private val request = optionsFixtureRequest()
 
     private inner class Env(
         private val scope: TestScope,
-        val api: OptionsTestComposer,
+        val api: RecordingChatComposerService,
         val model: OptionsActionModel,
         val history: MutableStateFlow<ConversationUiState>,
         val accepted: List<String>,
@@ -70,28 +39,26 @@ class OptionsActionModelTest {
     private fun runWithModel(
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
         block: suspend Env.() -> Unit,
-    ) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val api = OptionsTestComposer()
+    ) {
+        val api = RecordingChatComposerService()
         val history = MutableStateFlow(ConversationUiState())
         val accepted = mutableListOf<String>()
-        val store = ViewModelStore()
-        val cards = ConversationActionCards.forTesting { scope ->
-            ConversationActionCardStores(
-                optionsActions =
-                    OptionsActionModel(api, history, { accepted += it }, onSessionFailure, scope),
-            )
-        }
-        store.put("options", cards)
-        val model = checkNotNull(cards.optionsActions)
-        try {
-            Env(this, api, model, history, accepted).block()
-        } finally {
-            val owner = cards.viewModelScope.coroutineContext[Job]
-            store.clear()
-            runCurrent()
-            if (owner != null) owner.join()
-            Dispatchers.resetMain()
+        runActionCardModelTest(
+            key = "options",
+            build = { scope ->
+                ConversationActionCardStores(
+                    optionsActions =
+                        OptionsActionModel(
+                            api,
+                            history,
+                            { accepted += it },
+                            onSessionFailure,
+                            scope,
+                        ),
+                )
+            },
+        ) { cards ->
+            Env(this, api, checkNotNull(cards.optionsActions), history, accepted).block()
         }
     }
 

@@ -38,6 +38,9 @@
     <string name="artifact_content_copied">已复制内容</string>
     <string name="artifact_content_copy_failed">无法复制内容。</string>
     <string name="artifact_wrap_lines">自动换行</string>
+    <string name="artifact_diff_jump">跳转到变更</string>
+    <string name="artifact_diff_previous">上一处变更</string>
+    <string name="artifact_diff_next">下一处变更</string>
     <string name="artifact_share_link">分享链接</string>
     <string name="artifact_manage_access">管理访问</string>
     <string name="artifact_link_private">受邀人员</string>

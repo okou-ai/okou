@@ -1139,8 +1139,9 @@ function createSubmitCurrentInput({
           : undefined;
       const composerAdditionalInfo = buildComposerAdditionalInfo(
         mode,
-        get(create.presentationSlideCount$),
+        selection.slides,
         visualization,
+        selection.imageSize,
       );
       const additionalInfo = joinAdditionalInfo(
         callerAdditionalInfo,

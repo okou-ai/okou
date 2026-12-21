@@ -39,11 +39,16 @@ test(
       "project-chat-event-search",
       "reconcile-image-generations",
     ];
-    const crons = [...paths, "execute-workflow-automations"].map((name) => ({
-      path: "/api/cron/" + name,
-      schedule: "* * * * * *",
-    }));
-    await writeFile(join(cwd, "vercel.json"), JSON.stringify({ crons }));
+    const schedules = Object.fromEntries(
+      [...paths, "execute-workflow-automations"].map((name) => [
+        "/api/cron/" + name,
+        "* * * * * *",
+      ]),
+    );
+    await writeFile(
+      join(cwd, "cron-schedules.json"),
+      JSON.stringify(schedules),
+    );
     const executable = (name, body) =>
       writeFile(join(bin, name), "#!/usr/bin/env node\n" + body, {
         mode: 0o700,

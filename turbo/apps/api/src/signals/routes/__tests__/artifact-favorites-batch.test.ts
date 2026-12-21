@@ -291,9 +291,14 @@ describe("artifact favorites page batching", () => {
       }),
     );
 
-    const ownerRun = await createImageRun(context, "gpt-image-2", 1000, {
-      providerCleanupBody: { status: "ERROR", payload: { detail: [] } },
-    });
+    const ownerRun = await createImageRun(
+      context,
+      "alibaba/qwen-image-3/text-to-image",
+      1000,
+      {
+        providerCleanupBody: { status: "ERROR", payload: { detail: [] } },
+      },
+    );
     const runHeaders = { authorization: `Bearer ${ownerRun.token}` };
     const generate = setupApp({ context, routes: imageIoGenerateRoutes })(
       imageIoGenerateContract,

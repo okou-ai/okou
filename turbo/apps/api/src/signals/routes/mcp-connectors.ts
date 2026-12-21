@@ -30,6 +30,8 @@ import {
   createMcpElicitation$,
 } from "../services/mcp-elicitation.service";
 
+import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import { runGmailForward$ } from "../services/gmail-forward.service";
 import { runConnectorTool$ } from "../services/connector-tools.service";
 import {
   answerToolForm$,
@@ -280,19 +282,25 @@ const toolAction$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     return notFound("Account is unavailable");
   }
-  return set(
-    runConnectorTool$,
-    {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      runId: auth.runId,
-      slug,
-      connectionId,
-      liveSelection,
-    },
-    body.data,
-    signal,
-  );
+  const owner = {
+    orgId: auth.orgId,
+    userId: auth.userId,
+    runId: auth.runId,
+    slug,
+    connectionId,
+    liveSelection,
+  };
+  // A permission check or client-supplied prompt can never dispatch a forward.
+  const request = body.data;
+  if (
+    request.action === "forward" ||
+    (request.action === "resume" &&
+      request.toolName === "forward" &&
+      isGmailConnector(slug))
+  ) {
+    return set(runGmailForward$, owner, request, signal);
+  }
+  return set(runConnectorTool$, owner, request, signal);
 });
 const formAuth = {
   accept: ["session"],

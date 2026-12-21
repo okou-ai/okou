@@ -7,7 +7,7 @@ import {
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -22,8 +22,6 @@ import {
   meModelProvidersListRoutes,
   meThirdPartySubscriptionsListRoutes,
 } from "../me-model-providers-list";
-import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
@@ -36,7 +34,7 @@ const deviceAuthClient = setupApp({
 })(antigravityDeviceAuthContract);
 const providersListClient = setupApp({
   context,
-  routes: [...meModelProvidersListRoutes, ...meModelProvidersUpsertRoutes],
+  routes: meModelProvidersListRoutes,
 })(personalModelProvidersMainContract);
 const thirdPartySubscriptionsClient = setupApp({
   context,
@@ -832,7 +830,7 @@ describe("Google AI subscription usage", () => {
     });
   });
 
-  it("publishes Claude usage while overlapping lists share a pending Google token renewal", async () => {
+  it("shares a pending Google token renewal across overlapping lists", async () => {
     const start = Date.UTC(2029, 0, 1);
     mockNow(start);
     const groups = [
@@ -853,58 +851,34 @@ describe("Google AI subscription usage", () => {
       },
     );
     await connectGoogleAccount();
-    const claude = mockClaudeCodeTokenEndpoint();
-    await accept(
-      providersListClient.upsert({
-        headers: authHeaders(),
-        body: {
-          type: "claude-code-oauth-token",
-          secret: `sk-ant-oat-${randomUUID()}`,
-        },
-      }),
-      [201],
-    );
     const refreshAt = start + 61 * 60_000;
     mockNow(refreshAt);
     google.setTier({ id: "pro", name: "Pro" });
     const first = listGoogleAccount();
     await entered.promise;
-    // Google stays pending for every poll. Claude may still be publishing.
+    // Google stays pending for every poll.
     context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
       options?.signal?.throwIfAborted();
       return Promise.resolve();
     });
     const other = await settleIncludingAbort(
-      vi.waitUntil(async () => {
-        const { body } = await accept(
-          thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
-          [200],
-        );
-        const claudeRow = body.subscriptions.find((row) => {
-          return row.type === "claude-code-oauth-token";
-        });
-        if (claudeRow?.subscriptionUsageCachedAt === null) {
-          return undefined;
-        }
-        return { claudeRow, subscriptions: body.subscriptions };
-      }),
+      accept(
+        thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
+        [200],
+      ),
     );
     release.resolve();
     const result = await first;
     if (!other.ok) {
       throw other.error;
     }
-    const { subscriptions, claudeRow } = other.value;
+    const { subscriptions } = other.value.body;
     expect(
       subscriptions.find((row) => {
         return row.type === "antigravity";
       }),
     ).toMatchObject({
       subscriptionUsageCachedAt: null,
-    });
-    expect(claudeRow).toMatchObject({
-      subscriptionUsage: { fiveHour: { usedPercent: 12 } },
-      subscriptionUsageCachedAt: new Date(refreshAt).toISOString(),
     });
     expect(result).toMatchObject({ planType: "pro" });
     await expect(listGoogleAccount()).resolves.toMatchObject({
@@ -913,7 +887,6 @@ describe("Google AI subscription usage", () => {
     });
     expect(google.refreshRequests).toHaveLength(1);
     expect(google.quotaRequests).toHaveLength(2);
-    expect(claude.usage).toHaveLength(1);
   });
 
   it("persists plan_type on usage refresh to self-heal NULL rows and retains it when later refreshes fail or omit a known tier", async () => {

@@ -230,7 +230,7 @@ describe("okou generate lister", () => {
     expect(text).toContain("Okou  Built-in image generation");
     expect(text).toContain("Built-in image generation");
     expect(text).toContain(
-      "Models: Uses the image model selected in Settings › Built-in tools (default gpt-image-2). Available: OpenAI: gpt-image-2.5-flare, gpt-image-2.5-sunburst; fal.ai: gpt-image-2, flux-2-pro, ideogram-4, flux-pro-1.1, flux-pro-1.1-ultra, qwen-image-3, seedream4, nano-banana-2, nano-banana-2-lite",
+      "Models: Uses the image model selected in Settings › Built-in tools (default nano-banana-3). Available: gpt-image-2.6-sunburst, nano-banana-3, seedream-5.5, recraft-v4.1-vector, qwen-image-3, flux-3.1-image",
     );
     expect(text).toContain("Use: okou generate image --provider built-in -h");
     expect(text).not.toContain("Next actions:");

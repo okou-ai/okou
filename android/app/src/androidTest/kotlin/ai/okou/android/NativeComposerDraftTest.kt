@@ -1,20 +1,15 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.chat.plainText
 import ai.okou.android.core.ui.R as UiR
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,9 +20,7 @@ class NativeComposerDraftTest {
     @Test
     fun heldWebDraftKeepsNativeEditingAndForegroundRefreshSaveClearAndRecreation() =
         runNativeCase("native-composer-draft-failure.png") {
-            val directory =
-                Files.createTempDirectory(app.cacheDir.toPath(), "composer-drafts-").toFile()
-            onCleanup { check(directory.deleteRecursively()) }
+            val directory = tempCacheDir("composer-drafts-")
             val auth = preserveAuth()
             val oldChats = app.chatService
             val oldComposer = app.composerService
@@ -54,35 +47,21 @@ class NativeComposerDraftTest {
             app.composerService = fixture.service
             app.journalStore = journal
             auth.state.value = testAuthenticationState()
-            var scenario: ActivityScenario<MainActivity>? = null
-            var composerJob: Job? = null
-            var listJob: Job? = null
-            onCleanup {
-                runBlocking {
-                    withTimeout(10_000) {
-                        composerJob?.join()
-                        listJob?.join()
-                    }
-                }
-            }
-            onCleanup { scenario?.close() }
-            onCleanup { held.countDown() }
-
-            scenario = ActivityScenario.launch(MainActivity::class.java)
+            val scenario =
+                launchMainAndTrackReadyJobs(
+                    readyJobs = { ready ->
+                        listOf(
+                            ready.composer.viewModelScope.coroutineContext[Job],
+                            ready.chats.viewModelScope.coroutineContext[Job],
+                        )
+                    },
+                    releaseBeforeClose = held::countDown,
+                )
             fun await(condition: () -> Boolean) = assertTrue(device.waitCondition { condition() })
             val editText = app.pkgSelector().clazz("android.widget.EditText").enabled(true)
             fun editor() = checkNotNull(device.waitObject(editText))
-            checkNotNull(device.waitObject(chatListRegion(app)))
-            checkNotNull(device.waitObject(app.pkgText(UiR.string.composer_new))).click()
+            text(UiR.string.composer_new).click()
             await { requested.count == 0L }
-            scenario.onActivity {
-                val ready =
-                    checkNotNull(
-                        ViewModelProvider(it)[SessionModel::class.java].uiState.value.ready,
-                    )
-                composerJob = ready.composer.viewModelScope.coroutineContext[Job]
-                listJob = ready.chats.viewModelScope.coroutineContext[Job]
-            }
             val draft = "Native edit\nWhile loading"
             val emptyEditor = editor()
             val emptyHeight = emptyEditor.visibleBounds.height()

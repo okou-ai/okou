@@ -2,6 +2,7 @@ import type {
   UserMessageInputDocument,
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { parseChatOptionsSelectionMessage } from "@okouai/api-contracts/validators/chat-options";
 import {
   formatElicitationIntentMessage,
   mcpElicitationFieldOptions,
@@ -20,6 +21,7 @@ import {
   type infer as zInfer,
 } from "zod";
 import { i18n } from "../../i18n/index.ts";
+import type { ChatEvent } from "./chat-event-types.ts";
 import type { ElicitationActionDescriptor } from "./elicitation-action-block.ts";
 import { jsonParseOr } from "../utils.ts";
 
@@ -40,7 +42,7 @@ export type ChatQuestionAnswer = zInfer<typeof answerSchema>;
 // this part can display, copy and share the adjacent plain-text transcript.
 const PREFIX = "Okou question answer v1:\n";
 
-function answerText(answer: ChatQuestionAnswer): string {
+export function answerText(answer: ChatQuestionAnswer): string {
   return answer.items
     .map(({ question, answers }) => {
       return [question, ...answers].join("\n");
@@ -139,7 +141,7 @@ function readTextReceipt(
   text: string,
 ): ChatQuestionAnswer | undefined {
   const json = /```json\n([^\n]+)\n```$/u.exec(text)?.[1];
-  if (!json) {
+  if (!json || "confirmation" in payload) {
     return;
   }
   const parsed = receiptSchema.safeParse(jsonParseOr<unknown>(json, null));
@@ -167,4 +169,46 @@ function readTextReceipt(
   return text === expected
     ? questionAnswer(requestId, payload, result)
     : undefined;
+}
+
+export function readOptionsSelection(event: ChatEvent, text: string) {
+  if (!text.includes('"optionId"')) {
+    return;
+  }
+  return (
+    parseChatOptionsSelectionMessage(text, event.id) ??
+    (event.revokesEventId
+      ? parseChatOptionsSelectionMessage(text, event.revokesEventId)
+      : null)
+  );
+}
+
+export function readOptionsAnswer(
+  event: ChatEvent,
+  context: UserMessagePart | undefined,
+  text: string,
+): ChatQuestionAnswer | undefined {
+  if (context?.type !== "additional_info") {
+    return;
+  }
+  const selection = readOptionsSelection(event, context.text);
+  if (!selection) {
+    return;
+  }
+  const { requestId, optionId, optionLabel } = selection;
+  const suffix = `\n${optionLabel}`;
+  if (!text.endsWith(suffix) || text.length === suffix.length) {
+    return;
+  }
+  return {
+    type: "ai_question_answer",
+    elicitationId: requestId,
+    items: [
+      {
+        key: optionId,
+        question: text.slice(0, -suffix.length),
+        answers: [optionLabel],
+      },
+    ],
+  };
 }

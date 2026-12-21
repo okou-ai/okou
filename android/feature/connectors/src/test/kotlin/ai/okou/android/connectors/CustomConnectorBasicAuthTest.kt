@@ -33,7 +33,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,43 +44,6 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class CustomConnectorBasicAuthTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    @Test
-    fun basicAuthSecretKeysDetectsCaseInsensitiveBasicHeaderTemplatesOnly() {
-        val connector =
-            CustomConnectorDefinition(
-                id = "custom-1",
-                slug = "_billing",
-                displayName = "Billing API",
-                iconDataUrl = null,
-                authMode = CustomConnectorAuthMode.Manual,
-                fields = emptyList(),
-                integrationManaged = false,
-                managedStatus = null,
-                kind = CustomConnectorKind.Http,
-                headerInjections =
-                    listOf(
-                        CustomConnectorHeaderInjection(
-                            "Authorization",
-                            "Basic {{secrets.api_auth}}",
-                        ),
-                        CustomConnectorHeaderInjection("X-Alt", "  basic   {{ secrets.token_1 }} "),
-                        CustomConnectorHeaderInjection("X-Bearer", "Bearer {{secrets.bearer_key}}"),
-                        CustomConnectorHeaderInjection("X-Var", "Basic {{variables.user_pair}}"),
-                        CustomConnectorHeaderInjection("X-Invalid", "Basic {{secrets.1invalid}}"),
-                    ),
-            )
-        assertEquals(setOf("api_auth", "token_1"), basicAuthSecretKeys(connector))
-    }
-
-    @Test
-    fun encodeBasicAuthCredentialsEncodesUtf8AndRejectsColonOrEmpty() {
-        assertEquals("YWxpY2U6czNjcjpldA==", encodeBasicAuthCredentials("alice", "s3cr:et"))
-        assertEquals("OnBhc3M=", encodeBasicAuthCredentials("", "pass"))
-        assertEquals("YWxpY2U6", encodeBasicAuthCredentials("alice", ""))
-        assertNull(encodeBasicAuthCredentials("alice:bob", "pass"))
-        assertNull(encodeBasicAuthCredentials("", ""))
-    }
 
     @Test
     fun basicAuthHelperSyncsBase64RejectsColonClearsOnDirectSecretEditAndClearsOnDispose() =

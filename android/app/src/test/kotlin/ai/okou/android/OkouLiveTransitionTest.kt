@@ -40,7 +40,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
@@ -54,7 +53,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigationevent.DirectNavigationEventInput
@@ -79,12 +77,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     private val homeFocus = FocusRequester()
-    private val keyboardMode =
-        object : InputModeManager {
-            override val inputMode = InputMode.Keyboard
-
-            override fun requestInputMode(inputMode: InputMode) = true
-        }
+    private val keyboardMode = testInputModeManager({ InputMode.Keyboard }) { true }
     private var clicks = 0
     private var homeBacks = 0
 
@@ -1052,10 +1045,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
 
     private fun ownerState(detail: Boolean) = owners.getValue(detail).lifecycle.currentState
 
-    private fun <T : ViewModel> ViewModelStore.own(key: String, model: T): T = model.also {
-        put(key, it)
-    }
-
     private fun ViewModelStore.createComposer(
         service: ChatComposerService,
         journal: ComposerJournalStore,
@@ -1090,6 +1079,12 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             override suspend fun getBatch(id: String) = getBatch(id)
 
             override fun reviewBatch(id: String) = error("Unexpected batch review")
+
+            override suspend fun sendReviewed(
+                id: String,
+                messageId: String,
+                answer: GmailAnswer?,
+            ): Nothing = error("Unexpected Gmail review")
 
             override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
@@ -1301,14 +1296,8 @@ internal abstract class OkouLiveTransitionFixture {
             renamedAt = null,
         )
 
-    protected fun withViewModels(block: (ViewModelStore) -> Unit) {
-        val viewModels = ViewModelStore()
-        try {
-            block(viewModels)
-        } finally {
-            compose.runOnUiThread { viewModels.clear() }
-        }
-    }
+    protected fun withViewModels(block: (ViewModelStore) -> Unit) =
+        compose.withViewModelStore(block)
 
     protected fun historyService(
         events: (threadId: String) -> List<HistoryEvent>,

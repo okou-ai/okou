@@ -2,6 +2,7 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:kotlin
 package ai.okou.android.api.generated.mail
 
+import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -174,6 +175,54 @@ data class MailDraftResponseMailDraft(
 data class MailDraftResponse(
     val `mailDraftId`: String,
     val `mailDraft`: MailDraftResponseMailDraft,
+)
+
+@Serializable
+data class ReviewedSendRequestAnswer(
+    val `requestId`: String,
+    val `choice`: String,
+)
+
+@Serializable
+data class ReviewedSendRequest(
+    val `messageId`: String,
+    val `answer`: ReviewedSendRequestAnswer? = null,
+)
+
+@Serializable
+data class GmailApprovalPayloadRequestedSchemaPropertiesValueOneOfItem(
+    val `const`: String,
+    val `title`: String,
+)
+
+@Serializable
+data class GmailApprovalPayloadRequestedSchemaPropertiesValue(
+    val `type`: String,
+    val `title`: String? = null,
+    val `description`: String? = null,
+    val `enum`: List<String>? = null,
+    val `enumNames`: List<String>? = null,
+    val `oneOf`: List<GmailApprovalPayloadRequestedSchemaPropertiesValueOneOfItem>? = null,
+)
+
+@Serializable
+data class GmailApprovalPayloadRequestedSchema(
+    val `type`: String,
+    val `properties`: Map<String, GmailApprovalPayloadRequestedSchemaPropertiesValue>,
+)
+
+@Serializable
+data class GmailApprovalPayload(
+    val `v`: CanonicalInteger1,
+    val `source`: String,
+    val `message`: String,
+    val `requestedSchema`: GmailApprovalPayloadRequestedSchema,
+)
+
+@Serializable
+data class GmailApproval(
+    val `requestId`: String,
+    val `payload`: GmailApprovalPayload,
 )
 
 @Serializable

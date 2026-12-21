@@ -44,28 +44,26 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun elicitationLinkKeepsThePayloadAndWaitsForTheStreamingBoundary() {
-        val link = elicitationFixtureLink(thread = threadId)
-        assertEquals(link, bareLinks(link).single().destination)
-        assertFalse(bareLinks(link).single().terminated)
-        assertTrue(bareLinks("$link ").single().terminated)
+    fun elicitationAndOptionsLinksKeepPayloadsAndWaitForTheStreamingBoundary() {
+        val elicitation = elicitationFixtureLink(thread = threadId)
+        assertEquals(elicitation, bareLinks(elicitation).single().destination)
+        assertFalse(bareLinks(elicitation).single().terminated)
+        assertTrue(bareLinks("$elicitation ").single().terminated)
         assertTrue(
-            classifyConversationActionUrl(link, context) is ConversationActionBlock.Elicitation,
+            classifyConversationActionUrl(elicitation, context)
+                is ConversationActionBlock.Elicitation,
         )
         assertTrue(
             classifyConversationActionUrl(elicitationFixtureLink(thread = otherThreadId), context)
                 is ConversationActionBlock.Unavailable,
         )
-    }
 
-    @Test
-    fun optionsLinkKeepsThePayloadAndWaitsForTheStreamingBoundary() {
-        val link = optionsFixtureLink(thread = threadId)
-        assertEquals(link, bareLinks(link).single().destination)
-        assertFalse(bareLinks(link).single().terminated)
-        assertTrue(bareLinks("$link ").single().terminated)
+        val options = optionsFixtureLink(thread = threadId)
+        assertEquals(options, bareLinks(options).single().destination)
+        assertFalse(bareLinks(options).single().terminated)
+        assertTrue(bareLinks("$options ").single().terminated)
         assertTrue(
-            classifyConversationActionUrl(link, context) is ConversationActionBlock.Options,
+            classifyConversationActionUrl(options, context) is ConversationActionBlock.Options,
         )
         assertTrue(
             classifyConversationActionUrl(optionsFixtureLink(thread = otherThreadId), context)
@@ -725,5 +723,56 @@ class ConversationUrlScannerTest {
                 "$valid#frag",
             )
         assertUnavailable(invalidBatchUrls, webOrigin = origin)
+    }
+
+    @Test
+    fun gmailAttachmentLinkPromotesOnlyExactTrustedCurrentThreadUrlWithoutQuery() {
+        val relative = "/chats/$threadId#gmail-attachment"
+        val bare = bareLinks(relative).single()
+        assertEquals(relative, bare.destination)
+        assertFalse(bare.terminated)
+        assertTrue(bareLinks("$relative ").single().terminated)
+
+        for (valid in
+            listOf(
+                relative,
+                "/chats/${threadId.uppercase()}#gmail-attachment",
+                "https://app.okou.ai$relative",
+                "https://pr-42-app.vm7.ai$relative",
+            )) {
+            assertEquals(
+                ConversationActionBlock.GmailAttachment(valid),
+                classifyConversationActionUrl(valid, context),
+            )
+        }
+
+        for (ignored in
+            listOf(
+                "/chats/$otherThreadId#gmail-attachment",
+                "/chats/not-a-uuid#gmail-attachment",
+                "/chats/$threadId/#gmail-attachment",
+                "/chats/$threadId?foo=1#gmail-attachment",
+                "/chats/$threadId?#gmail-attachment",
+                "/chats/$threadId#gmail%2Dattachment",
+                "/chats/$threadId#GMAIL-ATTACHMENT",
+                "/chats/$threadId#gmail-other",
+                "/chats/$threadId#event-123",
+                "/chats/$threadId#run-456",
+                "/chats/$threadId",
+                "https://example.org$relative",
+                "/foo/../chats/$threadId#gmail-attachment",
+            )) {
+            assertNull(ignored, classifyConversationActionUrl(ignored, context))
+        }
+        assertNull(classifyConversationActionUrl(relative, null))
+        assertEquals(
+            ConversationActionBlock.Unavailable(
+                "/subscriptions/$accountId/reset?idempotencyKey=$requestId#gmail-attachment",
+            ),
+            classifyConversationActionUrl(
+                "/subscriptions/$accountId/reset?idempotencyKey=$requestId#gmail-attachment",
+                context,
+            ),
+        )
     }
 }
