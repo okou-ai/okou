@@ -458,57 +458,85 @@ export function listS3Objects(
   counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
 ): Computed<Promise<readonly S3Object[]>> {
-  return listS3ObjectsWithClient(
-    s3ClientForBucket(bucket),
-    bucket,
-    prefix,
-    counts,
-    signal,
-  );
+  return computed((get) => {
+    return listS3ObjectsWithClient(
+      get(s3ClientForBucket(bucket)),
+      bucket,
+      prefix,
+      counts,
+      signal,
+    );
+  });
 }
 
-function listS3ObjectsWithClient(
-  client$: Computed<S3Client>,
+export const listHostedDeploymentSizes$ = command(
+  async (
+    { get },
+    bucket: string,
+    deploymentPrefix: string,
+    signal: AbortSignal,
+  ) => {
+    const objects = await listS3ObjectsWithClient(
+      get(hostedSitesS3Client$),
+      bucket,
+      `${deploymentPrefix}/`,
+      undefined,
+      signal,
+    );
+    return new Map(
+      objects.map(({ key, size }) => {
+        return [key, size] as const;
+      }),
+    );
+  },
+);
+
+async function listS3ObjectsWithClient(
+  client: S3Client,
   bucket: string,
   prefix: string,
   counts?: S3ObjectReadCounts,
   signal?: AbortSignal,
-): Computed<Promise<readonly S3Object[]>> {
-  return computed(async (get): Promise<readonly S3Object[]> => {
-    const client = get(client$);
-    const objects: S3Object[] = [];
-    let continuationToken: string | undefined;
+): Promise<readonly S3Object[]> {
+  const objects: S3Object[] = [];
+  let continuationToken: string | undefined;
 
-    do {
-      signal?.throwIfAborted();
-      if (counts) {
-        counts.list += 1;
+  do {
+    signal?.throwIfAborted();
+    if (counts) {
+      counts.list += 1;
+    }
+    const response = await client.send(
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+      }),
+      signal ? { abortSignal: signal } : undefined,
+    );
+    signal?.throwIfAborted();
+
+    for (const item of response.Contents ?? []) {
+      if (item.Key && item.Size !== undefined && item.LastModified) {
+        objects.push({
+          key: item.Key,
+          size: item.Size,
+          lastModified: item.LastModified,
+        });
       }
-      const response = await client.send(
-        new ListObjectsV2Command({
-          Bucket: bucket,
-          Prefix: prefix,
-          ContinuationToken: continuationToken,
-        }),
-        signal ? { abortSignal: signal } : undefined,
-      );
-      signal?.throwIfAborted();
+    }
 
-      for (const item of response.Contents ?? []) {
-        if (item.Key && item.Size !== undefined && item.LastModified) {
-          objects.push({
-            key: item.Key,
-            size: item.Size,
-            lastModified: item.LastModified,
-          });
-        }
-      }
+    const next = response.NextContinuationToken;
+    if (
+      (response.IsTruncated && !next) ||
+      (next && next === continuationToken)
+    ) {
+      throw new Error("S3 object listing did not advance");
+    }
+    continuationToken = next;
+  } while (continuationToken);
 
-      continuationToken = response.NextContinuationToken;
-    } while (continuationToken);
-
-    return objects;
-  });
+  return objects;
 }
 
 /**

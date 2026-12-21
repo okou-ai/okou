@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { testContext } from "../../../__tests__/test-context";
 import { createBddApi } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 
 const context = testContext();
@@ -61,7 +62,7 @@ test("hosted-upload-immutability-003 rejects an asset whose name does not carry 
 });
 
 test("hosted-upload-immutability-004 preserves asset hashes across retained deployments even when a later deployment omits the asset", async () => {
-  host.captureHostedSitesS3();
+  host.captureHostedSitesS3({ requireUploads: true });
   const owner = await proOwner();
   const site = `site-${randomUUID().slice(0, 8)}`;
   const firstAsset = css("/assets/app-4f3a9c12.css", "body{color:red}");
@@ -71,11 +72,19 @@ test("hosted-upload-immutability-004 preserves asset hashes across retained depl
     owner,
     deployment(site, [html("<p>v1</p>"), firstAsset]),
   );
+  await uploadHostedTextFiles(first, {
+    "/index.html": "<p>v1</p>",
+    [firstAsset.path]: "body{color:red}",
+  });
   await host.completeHostedSite(owner, first.deploymentId);
   const second = await host.prepareHostedSite(
     owner,
     deployment(site, [html("<p>v2</p>"), secondAsset]),
   );
+  await uploadHostedTextFiles(second, {
+    "/index.html": "<p>v2</p>",
+    [secondAsset.path]: "body{color:blue}",
+  });
   await host.completeHostedSite(owner, second.deploymentId);
 
   const changed = await host.requestPrepareHostedSite(

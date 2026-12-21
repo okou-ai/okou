@@ -26,6 +26,7 @@ import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
@@ -258,16 +259,19 @@ function siteFile(path: string, content: string) {
 
 describe("artifact downloads", () => {
   it("artifact-downloads-007 lets an outsider list a public site's files for cloning", async () => {
-    host.captureHostedSitesS3();
+    host.captureHostedSitesS3({ requireUploads: true });
     const owner = bdd.user();
     const outsider = bdd.user({ orgId: null });
-    const files = [
-      siteFile("/index.html", "<h1>Home</h1>"),
-      siteFile("/about.html", "<h1>About</h1>"),
-      siteFile("/notes.html", "<p>Release notes</p>"),
-      siteFile("/docs/guide.html", "<h1>Guide</h1>"),
-      siteFile("/docs/faq.html", "<p>Questions</p>"),
-    ];
+    const bodies = {
+      "/index.html": "<h1>Home</h1>",
+      "/about.html": "<h1>About</h1>",
+      "/notes.html": "<p>Release notes</p>",
+      "/docs/guide.html": "<h1>Guide</h1>",
+      "/docs/faq.html": "<p>Questions</p>",
+    };
+    const files = Object.entries(bodies).map(([path, body]) => {
+      return siteFile(path, body);
+    });
     const prepared = await host.prepareHostedSite(owner, {
       site: `site-${randomUUID().slice(0, 8)}`,
       title: "Public handbook",
@@ -276,6 +280,7 @@ describe("artifact downloads", () => {
       spaFallback: false,
       files,
     });
+    await uploadHostedTextFiles(prepared, bodies);
     await host.completeHostedSite(owner, prepared.deploymentId);
 
     const deploymentSlug = `dpl-${prepared.deploymentId}`;

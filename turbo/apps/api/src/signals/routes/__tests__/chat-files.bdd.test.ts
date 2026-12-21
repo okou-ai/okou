@@ -16,6 +16,7 @@ import {
   persistedAttachment,
 } from "./helpers/api-bdd-chat-files";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { nowDate } from "../../../lib/time";
 
@@ -116,7 +117,7 @@ describe("uploads, storage and host APIs", () => {
     const host = createHostBddApi(context);
     const member = bdd.user();
     const other = bdd.user();
-    host.captureHostedSitesS3();
+    host.captureHostedSitesS3({ requireUploads: true });
 
     const prepared = await chat.prepareHostedSite(member, {
       site: `site-${randomUUID().slice(0, 8)}`,
@@ -139,6 +140,10 @@ describe("uploads, storage and host APIs", () => {
     expect(prepared.deploymentVersion).toBe(1);
     expect(prepared.artifactUrl).toContain(`dpl-${prepared.deploymentId}.`);
     expect(prepared.uploads).toHaveLength(2);
+    await uploadHostedTextFiles(prepared, {
+      "/index.html": "<h1>Launch</h1>",
+      "/assets/app-3f9a1c2b.js": "console.info('launch')",
+    });
 
     const foreign = await chat.requestCompleteHostedSite(
       other,
