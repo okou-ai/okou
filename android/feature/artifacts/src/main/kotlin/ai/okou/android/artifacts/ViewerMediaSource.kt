@@ -112,6 +112,8 @@ fun ImageViewerPage(
         source =
             MediaImageSource(
                 sourceFile = remoteOriginal?.source,
+                originalName = preview?.access?.name?.takeIf { it.isNotBlank() },
+                originalSize = preview?.access?.sizeBytes,
                 fallbackBitmap = preview?.content?.previewBitmap,
                 thumbnail = source.thumbnail,
                 localFileState = localFileState,

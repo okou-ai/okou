@@ -299,6 +299,8 @@ data class MediaImageSource(
     val rememberFallbackThumbnail: (@Composable () -> Bitmap?)? = null,
     val onDiscardUnreadable: (suspend (PinnedDiskFile) -> Unit)? = null,
     val onRetainDecoded: ((Bitmap, MemoryCache.Key?) -> Unit)? = null,
+    val originalName: String? = null,
+    val originalSize: Long? = null,
 )
 
 @Stable

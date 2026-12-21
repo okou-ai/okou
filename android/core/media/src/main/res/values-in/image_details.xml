@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_details_title">Detail gambar</string>
+    <string name="image_details_basic">Informasi dasar</string>
+    <string name="image_details_dimensions">Resolusi asli</string>
+    <string name="image_details_count">Jumlah piksel</string>
+    <string name="image_details_format">Format file</string>
+    <string name="image_details_size">Ukuran file</string>
+    <string name="image_details_type">Jenis gambar</string>
+    <string name="image_details_static">Gambar diam</string>
+    <string name="image_details_plays">Jumlah pemutaran</string>
+    <string name="image_details_infinite">Tak terbatas</string>
+    <string name="image_details_color">Ruang warna</string>
+    <string name="image_details_capture">Informasi pemotretan</string>
+    <string name="image_details_time">Waktu pengambilan</string>
+    <string name="image_details_camera">Kamera</string>
+    <string name="image_details_lens">Lensa</string>
+    <string name="image_details_aperture">Bukaan</string>
+    <string name="image_details_shutter">Kecepatan rana</string>
+    <string name="image_details_focal">Panjang fokus</string>
+    <string name="image_details_equivalent">Setara 35 mm</string>
+    <string name="image_details_ev">Kompensasi pencahayaan</string>
+    <string name="image_details_balance">Keseimbangan putih</string>
+    <string name="image_details_auto">Otomatis</string>
+    <string name="image_details_manual">Manual</string>
+    <string name="image_details_flash">Lampu kilat</string>
+    <string name="image_details_fired">Menyala</string>
+    <string name="image_details_not_fired">Tidak menyala</string>
+    <string name="image_details_location">Lokasi</string>
+    <string name="image_details_latitude">Lintang</string>
+    <string name="image_details_longitude">Bujur</string>
+    <string name="image_details_altitude">Ketinggian</string>
+    <string name="image_details_other">Informasi lainnya</string>
+    <string name="image_details_software">Perangkat lunak</string>
+    <string name="image_details_artist">Kreator</string>
+    <string name="image_details_copyright">Hak cipta</string>
+    <string name="image_details_vector">Tanpa resolusi tetap</string>
+    <string name="image_details_unavailable">Detail gambar asli tidak tersedia.</string>
+    <string name="image_details_pixels">%1$d × %2$d px</string>
+    <string name="image_details_mp">%1$.1f MP</string>
+    <string name="image_details_bytes">%1$s\n%2$s B</string>
+</resources>

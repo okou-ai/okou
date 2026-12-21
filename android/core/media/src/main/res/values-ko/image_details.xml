@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_details_title">이미지 세부정보</string>
+    <string name="image_details_basic">기본 정보</string>
+    <string name="image_details_dimensions">원본 해상도</string>
+    <string name="image_details_count">픽셀 수</string>
+    <string name="image_details_format">파일 형식</string>
+    <string name="image_details_size">파일 크기</string>
+    <string name="image_details_type">이미지 유형</string>
+    <string name="image_details_static">정지 이미지</string>
+    <string name="image_details_plays">재생 횟수</string>
+    <string name="image_details_infinite">무한 반복</string>
+    <string name="image_details_color">색 공간</string>
+    <string name="image_details_capture">촬영 정보</string>
+    <string name="image_details_time">촬영 날짜 및 시간</string>
+    <string name="image_details_camera">카메라</string>
+    <string name="image_details_lens">렌즈</string>
+    <string name="image_details_aperture">조리개</string>
+    <string name="image_details_shutter">셔터 속도</string>
+    <string name="image_details_focal">초점 거리</string>
+    <string name="image_details_equivalent">35 mm 환산 초점 거리</string>
+    <string name="image_details_ev">노출 보정</string>
+    <string name="image_details_balance">화이트 밸런스</string>
+    <string name="image_details_auto">자동</string>
+    <string name="image_details_manual">수동</string>
+    <string name="image_details_flash">플래시</string>
+    <string name="image_details_fired">발광</string>
+    <string name="image_details_not_fired">발광 안 함</string>
+    <string name="image_details_location">위치 정보</string>
+    <string name="image_details_latitude">위도</string>
+    <string name="image_details_longitude">경도</string>
+    <string name="image_details_altitude">고도</string>
+    <string name="image_details_other">기타 정보</string>
+    <string name="image_details_software">소프트웨어</string>
+    <string name="image_details_artist">작성자</string>
+    <string name="image_details_copyright">저작권</string>
+    <string name="image_details_vector">고정 해상도 없음</string>
+    <string name="image_details_unavailable">원본 이미지의 세부정보를 확인할 수 없습니다.</string>
+    <string name="image_details_pixels">%1$d × %2$d 픽셀</string>
+    <string name="image_details_mp">%1$.1f MP</string>
+    <string name="image_details_bytes">%1$s\n%2$s 바이트</string>
+</resources>

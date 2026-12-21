@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_details_title">Détails de l’image</string>
+    <string name="image_details_basic">Informations générales</string>
+    <string name="image_details_dimensions">Résolution d’origine</string>
+    <string name="image_details_count">Nombre de pixels</string>
+    <string name="image_details_format">Format du fichier</string>
+    <string name="image_details_size">Taille du fichier</string>
+    <string name="image_details_type">Type d’image</string>
+    <string name="image_details_static">Image fixe</string>
+    <string name="image_details_plays">Nombre de lectures</string>
+    <string name="image_details_infinite">Infini</string>
+    <string name="image_details_color">Espace colorimétrique</string>
+    <string name="image_details_capture">Prise de vue</string>
+    <string name="image_details_time">Date de prise de vue</string>
+    <string name="image_details_camera">Appareil</string>
+    <string name="image_details_lens">Objectif</string>
+    <string name="image_details_aperture">Ouverture</string>
+    <string name="image_details_shutter">Vitesse d’obturation</string>
+    <string name="image_details_focal">Distance focale</string>
+    <string name="image_details_equivalent">Équivalent 35 mm</string>
+    <string name="image_details_ev">Correction d’exposition</string>
+    <string name="image_details_balance">Balance des blancs</string>
+    <string name="image_details_auto">Automatique</string>
+    <string name="image_details_manual">Manuelle</string>
+    <string name="image_details_flash">Flash</string>
+    <string name="image_details_fired">Déclenché</string>
+    <string name="image_details_not_fired">Non déclenché</string>
+    <string name="image_details_location">Lieu</string>
+    <string name="image_details_latitude">Latitude</string>
+    <string name="image_details_longitude">Longitude</string>
+    <string name="image_details_altitude">Altitude</string>
+    <string name="image_details_other">Autres informations</string>
+    <string name="image_details_software">Logiciel</string>
+    <string name="image_details_artist">Auteur</string>
+    <string name="image_details_copyright">Droits d’auteur</string>
+    <string name="image_details_vector">Sans résolution fixe</string>
+    <string name="image_details_unavailable">Les détails de l’image d’origine sont indisponibles.</string>
+    <string name="image_details_pixels">%1$d × %2$d px</string>
+    <string name="image_details_mp">%1$.1f Mpx</string>
+    <string name="image_details_bytes">%1$s\n%2$s o</string>
+</resources>

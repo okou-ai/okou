@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="image_details_title">画像の詳細</string>
+    <string name="image_details_basic">基本情報</string>
+    <string name="image_details_dimensions">元の解像度</string>
+    <string name="image_details_count">画素数</string>
+    <string name="image_details_format">ファイル形式</string>
+    <string name="image_details_size">ファイルサイズ</string>
+    <string name="image_details_type">画像の種類</string>
+    <string name="image_details_static">静止画</string>
+    <string name="image_details_plays">再生回数</string>
+    <string name="image_details_infinite">無限</string>
+    <string name="image_details_color">色空間</string>
+    <string name="image_details_capture">撮影情報</string>
+    <string name="image_details_time">撮影日時</string>
+    <string name="image_details_camera">カメラ</string>
+    <string name="image_details_lens">レンズ</string>
+    <string name="image_details_aperture">絞り</string>
+    <string name="image_details_shutter">シャッター速度</string>
+    <string name="image_details_focal">焦点距離</string>
+    <string name="image_details_equivalent">35 mm 換算焦点距離</string>
+    <string name="image_details_ev">露出補正</string>
+    <string name="image_details_balance">ホワイトバランス</string>
+    <string name="image_details_auto">自動</string>
+    <string name="image_details_manual">手動</string>
+    <string name="image_details_flash">フラッシュ</string>
+    <string name="image_details_fired">発光</string>
+    <string name="image_details_not_fired">非発光</string>
+    <string name="image_details_location">位置情報</string>
+    <string name="image_details_latitude">緯度</string>
+    <string name="image_details_longitude">経度</string>
+    <string name="image_details_altitude">標高</string>
+    <string name="image_details_other">その他の情報</string>
+    <string name="image_details_software">ソフトウェア</string>
+    <string name="image_details_artist">作成者</string>
+    <string name="image_details_copyright">著作権</string>
+    <string name="image_details_vector">固定解像度なし</string>
+    <string name="image_details_unavailable">元の画像の詳細を取得できません。</string>
+    <string name="image_details_pixels">%1$d × %2$d ピクセル</string>
+    <string name="image_details_mp">%1$.1f MP</string>
+    <string name="image_details_bytes">%1$s\n%2$s バイト</string>
+</resources>

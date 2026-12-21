@@ -435,6 +435,29 @@ access revocation) and the
 
 ### Image viewer
 
+- **Image details:** On the settled image, place `Image details` (`info`)
+  first in the [action menu](../shared/components.md#menus-panels-and-confirmation-dialogs).
+  Open the shared adaptive panel with the filename and scrollable
+  [read-only detail cards](../shared/components.md#read-only-detail-cards).
+  Allow inspection in preview-only mode without granting export. Dismiss back
+  to the same image, zoom and position, restoring keyboard focus to the menu
+  trigger. Close details on page change or loss of access.
+  - **Basic information:** Show original pixel dimensions in viewing
+    orientation, pixel count, file format, file size, image type and known
+    color space. For archive entries use the extracted file size. Include
+    `Play count` when known (including the first play, or `Infinite`).
+    A single-frame GIF is static. Reduced motion does not change image type.
+  - **Capture information:** Use the recorded capture time and available
+    offset, camera, lens, aperture, shutter speed, ISO, focal length, 35 mm
+    equivalent, exposure compensation, white balance and flash.
+  - **Location** and **Other information:** Show only embedded coordinates
+    and altitude, software, artist and copyright. Never request device
+    location or display owner IDs or serial numbers.
+  - Omit missing optional values and empty groups. Omit the group heading
+    when only basic information is available. Read details on demand from
+    the current original. Keep known information if metadata is unreadable.
+    If only a thumbnail is available, explain that original image details
+    are unavailable. Never substitute preview measurements.
 - **Stage:** `0dp` fit padding below the `64dp` toolbar (`Surface` background,
   `0dp` image corners/elevation, clipped zoom). Uses
   [200ms centered fade-and-scale](../shared/motion.md#in-place-transitions) on
@@ -535,6 +558,9 @@ presentation).
 
 ## Verification
 
+- Check details for oriented photos with full and partial metadata, still
+  and animated images, preview-only and unavailable originals. Verify
+  dismissal, focus and page isolation with large text and reduced motion.
 - Check multi-file diff and patch navigation, accurate counts, wrapped edit
   bands, header-like content, Find, exact source copy and incomplete patches
   on narrow and wide layouts, in both themes and at large font scales.
