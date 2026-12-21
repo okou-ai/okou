@@ -269,8 +269,9 @@ private func sidebarProjectSnapshot(_ request: URLRequest, id: String) throws ->
       """)
 }
 
-private func sidebarThreadSnapshot(projectID: String?, titles: [String]) throws -> ChatHTTPResponse
-{
+private func sidebarThreadSnapshot(
+  projectID: String?, titles: [String]
+) throws -> ChatHTTPResponse {
   let encoder = JSONEncoder()
   let project = try encoder.encodeString(projectID)
   let records = try titles.enumerated().map { offset, title in

@@ -4,6 +4,11 @@ import ChatDomain
 import SwiftUI
 
 extension ChatThread {
+  // A leading space and an emoji modifier can form a single Character before trimming.
+  private var trimmedDisplayTitle: String {
+    displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
   /// Alignment only needs existence, even when the match is in the last offscreen chat.
   var hasTitleEmoji: Bool {
     // ASCII digits, # and * are emoji scalars but never title marks. Skip grapheme
@@ -11,13 +16,13 @@ extension ChatThread {
     guard title.unicodeScalars.contains(where: { !$0.isASCII && $0.properties.isEmoji }) else {
       return false
     }
-    return title.contains(where: \.isTitleEmoji)
+    return trimmedDisplayTitle.contains(where: \.isTitleEmoji)
   }
 
   /// The title's status emoji (the web's ✅ Done, ⏳ Waiting, …) split from its text,
   /// matching the web's first-emoji rule so both clients agree on the same title.
   var titleParts: (emoji: String?, text: String) {
-    let trimmed = displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmed = trimmedDisplayTitle
     guard let index = trimmed.firstIndex(where: \.isTitleEmoji) else { return (nil, trimmed) }
     let before = trimmed[..<index].trimmingCharacters(in: .whitespaces)
     let after = trimmed[trimmed.index(after: index)...].trimmingCharacters(in: .whitespaces)
