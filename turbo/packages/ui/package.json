@@ -41,7 +41,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@base-ui/react": "^1.7.0",
+    "@base-ui/react": "^1.10.0",
     "@okouai/core": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
