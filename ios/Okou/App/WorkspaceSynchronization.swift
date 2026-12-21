@@ -104,10 +104,12 @@ final class WorkspaceSynchronization {
     }
     async let cachedList: Void = list.restoreCached()
     async let cachedProjects: Void = projects.restore()
+    async let cachedDraft = workspace.readWorkspaceDraft()
     await cachedList
     await cachedProjects
+    let localDraft = await cachedDraft
     guard canContinueStartup(generation) else { return }
-    await workspace.prepareWorkspaceComposer()
+    workspace.prepareWorkspaceComposer(restoring: localDraft)
     guard canContinueStartup(generation) else { return }
     didRestoreSidebar()
     await withTaskCancellationHandler {
