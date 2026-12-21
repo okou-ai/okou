@@ -177,6 +177,17 @@ the directory loads to keep card layout stable.
   device headings, `titleSmall` operation scopes, reasons, granted badges,
   in-body `Access duration`, and a pinned `Cancel` / `Allow` or `Continue`
   footer with reserved status height and focus restoration on close).
+- **Offline computers:** Treat an owned computer as offline only if it has
+  at least one desktop connection and all its connections are confirmed
+  offline. Keep the device, scope, reason and duration visible. Show a disabled
+  `Offline` action for a single request. Keep `Review` available for a batch,
+  mark each affected permission `Offline` and disable the entire grant, even
+  in an already open panel. Keep the selected duration and restore eligible
+  actions in place when the computer reconnects.
+- Shared computers, computers without a desktop connection and unknown or
+  failed presence checks keep their existing permission and duration rules.
+  Recheck visible requests on refresh, return to the app and host changes.
+  Preserve submitted and cancelled outcomes.
 - Show `Action unavailable` for missing devices,
   denied/unsupported scopes, mismatched connection vs. per-service vs. unified
   Mac policies, invalid parameters, or retired legacy Desktop Shell / Computer
@@ -411,6 +422,9 @@ in chat before sending.`), and a primary filled `Choose file` button:
 - Verify streaming bare URL boundaries, table inline link preservation,
   `Action unavailable` cards (including retired Desktop Shell / Computer Use
   links), and cold-start skeleton placeholders on cached history.
+- Verify a single grant and a mixed batch when the last online connection
+  drops and reconnects during review. Check that an unknown connection does
+  not count as offline and completed receipts stay settled.
 - Verify Cloud Browser preview statuses/aspect ratio, Remote device unified Mac
   vs. per-service grants, builtin and custom connector auth modes & exclusive
   overlay locking, firewall batch review, banking selection/revocation, Cloud

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouTheme
 import ai.okou.android.drainScopeJobs
 import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -156,6 +157,9 @@ internal fun runActionCardModelTest(
 
 internal fun testRemoteDeviceService(
     directory: suspend () -> RemoteDeviceDirectorySnapshot = { error("Unexpected directory") },
+    presence: suspend (String) -> RemoteDeviceHostLiveState = {
+        error("Unexpected host $it")
+    },
     approveConnection: suspend (String, String) -> ApprovedRemoteDevice = { _, _ ->
         error("Unexpected connection approval")
     },
@@ -173,6 +177,8 @@ internal fun testRemoteDeviceService(
 ): RemoteDeviceActionService =
     object : RemoteDeviceActionService {
         override suspend fun remoteDeviceDirectory() = directory()
+
+        override suspend fun hostPresence(hostId: String) = presence(hostId)
 
         override suspend fun approveRemoteConnection(threadId: String, deviceId: String) =
             approveConnection(threadId, deviceId)

@@ -1012,6 +1012,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", accessAllowed, null)),
             )
 
+        override suspend fun hostPresence(hostId: String) = error("Unexpected host $hostId")
+
         override suspend fun approveRemoteConnection(
             threadId: String,
             deviceId: String,

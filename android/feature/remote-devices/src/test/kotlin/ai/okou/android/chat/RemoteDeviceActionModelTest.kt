@@ -5,6 +5,7 @@ import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import java.io.IOException
 import java.util.Locale
 import kotlin.time.Clock
@@ -871,6 +872,9 @@ internal abstract class RemoteDeviceActionFixture {
             )
         }
         var directoryReads = 0
+        var readPresence: suspend (String) -> RemoteDeviceHostLiveState = {
+            error("Unexpected host $it")
+        }
         var directoryChangedCallbacks = 0
         val model = newOwner()
 
@@ -1005,6 +1009,8 @@ internal abstract class RemoteDeviceActionFixture {
             directoryReads++
             return readDirectory()
         }
+
+        override suspend fun hostPresence(hostId: String) = readPresence(hostId)
 
         override suspend fun approveRemoteConnection(
             threadId: String,
