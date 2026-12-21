@@ -147,7 +147,7 @@ export const runConnectorTool$ = command(
     const chat = chatThreadId ? { orgId, userId, chatThreadId } : null;
     const previous =
       request.action === "resume" && chat
-        ? await set(consumeToolForm$, chat, request, signal)
+        ? await set(consumeToolForm$, chat, request, undefined, signal)
         : null;
     const call = prepareCall(request, view, grant, previous);
     if ("status" in call) {

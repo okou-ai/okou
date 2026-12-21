@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import chalk from "chalk";
 import {
+  isGmailConnector,
+  productAllowsTool,
+} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import {
   type CallToolResult,
   type JSONObject,
 } from "@modelcontextprotocol/client";
@@ -385,6 +389,14 @@ async function runAccountTool(request: ToolRequest, signal: AbortSignal) {
     throwOnUnknownStatus: true,
   });
   function failure() {
+    if (request.toolName === "forward" && isGmailConnector(request.slug)) {
+      return new McpCallFailure(
+        "transport",
+        "forward_unknown",
+        "Forwarding outcome unknown. Check Gmail and do not retry.",
+        false,
+      );
+    }
     if (request.action === "confirm") {
       return new McpCallFailure(
         "transport",
@@ -484,6 +496,30 @@ async function prepareAccountTool(
       "Multiple MCP servers are available. Use --server <id> to select one.",
     );
   const input = await resolveMcpToolInput(options, signal);
+  if (isGmailConnector(account.slug) && toolName === "forward") {
+    if (
+      !productAllowsTool(account.slug, toolName, {
+        enabled: selected.toolPermissions?.allowed.includes(toolName) === true,
+        endpoint: selected.endpoint,
+      })
+    ) {
+      throw new McpCallFailure(
+        "client",
+        "tool_not_found",
+        "Gmail forwarding is unavailable. Do not use another delivery method.",
+        false,
+      );
+    }
+    return runAccountTool(
+      toolRequestSchema.parse({
+        ...account,
+        action: "forward",
+        server: selected.server,
+        arguments: input,
+      }),
+      signal,
+    );
+  }
   const request = toolRequestSchema.parse({
     ...account,
     action: "call",
@@ -493,6 +529,27 @@ async function prepareAccountTool(
   if (selected.toolPermissions?.allowed.includes(toolName))
     return { kind: "ready", server: selected.server, arguments: input };
   return await runAccountTool(request, signal);
+}
+
+function showForwardResult(result: ToolResult, options: CallOptions) {
+  if (result.kind === "forwarded") {
+    return printToolResult(
+      { content: [], structuredContent: result.message },
+      Boolean(options.json),
+    );
+  }
+  if (
+    result.kind === "refused" ||
+    (result.kind === "approval" && result.source === "provider")
+  ) {
+    return showApproval(result, options);
+  }
+  throw new McpCallFailure(
+    "protocol",
+    "invalid_forward_result",
+    "Unexpected Gmail response. Check Gmail and do not retry.",
+    false,
+  );
 }
 
 async function callAccountTool(
@@ -510,6 +567,9 @@ async function callAccountTool(
   if (options.elicitationId && options.server !== undefined)
     throw new Error("A saved confirmation already identifies its MCP server");
   const result = await prepareAccountTool(routes, toolName, options, signal);
+  if (toolName === "forward" && routes[0] && isGmailConnector(routes[0].slug)) {
+    return showForwardResult(result, options);
+  }
   if (result.kind === "approval" && result.verifyToolOn) {
     const selected = routes.find((route) => {
       return route.server === result.verifyToolOn;

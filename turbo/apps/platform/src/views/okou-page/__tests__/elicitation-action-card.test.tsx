@@ -1988,3 +1988,78 @@ test.each([
     ]);
   },
 );
+
+test("submits Google's recipient-specific choice for a native Gmail forward", async () => {
+  const requestId = crypto.randomUUID();
+  const token = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  mockAuthorizationCallbackThread(context, threadId);
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  const received: unknown[] = [];
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token,
+      source: "provider",
+      payload: {
+        v: 1,
+        source: "gmail",
+        toolContext: "google-gmail-mcp · forward · primary · user@example.com",
+        message: "Forward the invoice to finance@example.com?",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            approval_choice: {
+              type: "string",
+              title: "Allow forwarding?",
+              enum: ["ALLOW_ONCE", "ALLOW_AUDIENCE_ALWAYS", "DENY_ONCE"],
+              enumNames: [
+                "Allow once",
+                "Always allow for this recipient",
+                "Don't allow",
+              ],
+            },
+          },
+          required: ["approval_choice"],
+        },
+      },
+    });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      received.push(body);
+      return respond(200, { message: "Resume forward", refused: false });
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sent.resolve(body);
+    return respond(201, { threadId });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, threadId),
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  await findEnabledButton("Allow once", card);
+  const menu = queryButton("Select an option", card);
+  if (menu) {
+    click(menu);
+  }
+  click(await screen.findByText("Always allow for this recipient"));
+  expect((await sent.promise).prompt).toBe("Resume forward");
+  expect(received).toStrictEqual([
+    {
+      requestId,
+      threadId,
+      token,
+      answer: {
+        action: "accept",
+        content: { approval_choice: "ALLOW_AUDIENCE_ALWAYS" },
+      },
+    },
+  ]);
+  await expectSubmitted(within(card));
+});

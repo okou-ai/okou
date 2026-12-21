@@ -39,7 +39,34 @@ function tokenAuth(name: string, scheme = "Bearer") {
   return { headers: { Authorization: `${scheme} \${{ secrets.${name} }}` } };
 }
 
-function catalogs() {
+function gmailForwardEntry() {
+  const gmail = API_TEST_CONNECTOR_CATALOG.connectors.find((entry) => {
+    return entry.slug === "google-gmail-mcp";
+  });
+  if (!gmail) {
+    throw new Error("Missing standalone Gmail MCP fixture");
+  }
+  return {
+    ...gmail,
+    firewall: {
+      servers: [
+        {
+          id: "primary",
+          transport: "streamable-http",
+          endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+          auth: tokenAuth("GOOGLE_GMAIL_MCP_TOKEN"),
+          permissions: [
+            { name: "get_draft", defaultPolicy: "allow" },
+            { name: "create_draft", defaultPolicy: "deny" },
+            { name: "forward", defaultPolicy: "deny" },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+function catalogs(gmailForward: boolean) {
   const entries = API_TEST_CONNECTOR_CATALOG.connectors.filter((entry) => {
     return (
       targets.has(entry.slug) ||
@@ -99,6 +126,10 @@ function catalogs() {
             return {
               ...api,
               permissions: api.permissions?.map((permission) => {
+                // Use the published Gmail send rule across the MCP promotion.
+                if (gmailForward && permission.name === "messages.write") {
+                  return { ...permission, name: "messages.send" };
+                }
                 if (permission.name === "threads.read") {
                   return { ...permission, name: "trash_message" };
                 }
@@ -126,6 +157,7 @@ function catalogs() {
     ...baseline,
     catalogVersion: "tools-next",
     connectors: [
+      ...(gmailForward ? [gmailForwardEntry()] : []),
       ...baseline.connectors.map((entry) => {
         const services = targets.get(entry.slug);
         if (!services) {
@@ -248,8 +280,11 @@ function catalogs() {
   return { baseline, candidate };
 }
 
-export function workspaceCatalog(context: TestContext) {
-  const { baseline, candidate } = catalogs();
+export function workspaceCatalog(
+  context: TestContext,
+  options: { gmailForward?: boolean } = {},
+) {
+  const { baseline, candidate } = catalogs(options.gmailForward === true);
   const endpoint = "https://" + randomUUID() + ".r2.example.com";
   mockEnv("S3_ENDPOINT", endpoint);
   mockEnv("S3_FORCE_PATH_STYLE", "true");

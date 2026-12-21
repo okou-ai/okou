@@ -276,6 +276,7 @@ describe("okou mcp command", () => {
     response: (request: Request) => Response | Promise<Response>,
     allowed: string[] = [],
     slug = "gmail",
+    endpoint = MCP_ENDPOINT,
   ) {
     const account = { slug, connectionId: CONNECTOR_ID };
     const bodies: unknown[] = [];
@@ -283,6 +284,7 @@ describe("okou mcp command", () => {
       stubRunMcpConnectors([
         runMcpConnector({
           ...account,
+          endpoint,
           server: "mail",
           toolPermissions: { allowed, presets: [] },
           target: { kind: "builtin", connectorSlug: account.slug },
@@ -509,6 +511,128 @@ describe("okou mcp command", () => {
     ).toMatchObject([
       { params: { name: "create_filter", arguments: { id: "local" } } },
     ]);
+    expect(bodies).toHaveLength(0);
+  });
+
+  it.each(["gmail", "google-gmail-mcp"])(
+    "lists and runs only the trusted %s forward with a saved Google approval",
+    async (slug) => {
+      const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
+      const requestId = "88888888-8888-4888-8888-888888888888";
+      const input = {
+        messageId: "source",
+        to: ["person@example.com"],
+        forwardText: "For review",
+      };
+      const message = {
+        id: "sent",
+        threadId: "thread",
+        originalMessageId: input.messageId,
+      };
+      const prompt = {
+        kind: "approval",
+        source: "provider",
+        actionUrl: "https://example.com/confirm",
+        requestId,
+      };
+      const replies = [prompt, { kind: "forwarded", message }];
+      const { account, bodies } = stubAccountTool(
+        () => {
+          return HttpResponse.json(replies.shift());
+        },
+        ["forward"],
+        slug,
+        endpoint,
+      );
+      const inputSchema = { type: "object" as const };
+      const seen = stubMcpServer({
+        era: "modern",
+        endpoint,
+        pages: [
+          ["forward", "reply", "send_message", "forward_message"].map(
+            (name) => {
+              return { name, inputSchema };
+            },
+          ),
+        ],
+      });
+      await mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "list-tools",
+        slug,
+        "--json",
+      ]);
+      expect(JSON.parse(outputText(consoleLog)).tools).toStrictEqual([
+        { name: "forward", server: "mail", permission: "allowed", inputSchema },
+      ]);
+      consoleLog.mockClear();
+      const call = ["node", "okou", "call", slug, "forward", "--json"];
+      await mcpCommand.parseAsync([...call, "--input", JSON.stringify(input)]);
+      expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+        ...prompt,
+        status: "elicitation_required",
+      });
+      consoleLog.mockClear();
+      await mcpCommand.parseAsync([...call, "--elicitation-id", requestId]);
+      expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+        structuredContent: message,
+      });
+      expect(bodies).toEqual([
+        {
+          ...account,
+          action: "forward",
+          toolName: "forward",
+          server: "mail",
+          arguments: input,
+        },
+        { ...account, action: "resume", toolName: "forward", requestId },
+      ]);
+      expect(
+        seen.filter(({ method }) => {
+          return method === "tools/call";
+        }),
+      ).toHaveLength(0);
+    },
+  );
+
+  it("does not offer a tool grant when Gmail forward is absent from the allowed tools", async () => {
+    const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
+    const { bodies } = stubAccountTool(
+      () => {
+        return HttpResponse.error();
+      },
+      [],
+      "gmail",
+      endpoint,
+    );
+    stubMcpServer({
+      era: "modern",
+      endpoint,
+      pages: [[{ name: "forward", inputSchema: { type: "object" } }]],
+    });
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "list-tools",
+      "gmail",
+      "--json",
+    ]);
+    expect(JSON.parse(outputText(consoleLog)).tools).toEqual([]);
+    consoleLog.mockClear();
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "gmail",
+      "forward",
+      "--json",
+      "--input",
+      "{}",
+    ]);
+    expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+      error: { code: "tool_not_found", retryable: false },
+    });
     expect(bodies).toHaveLength(0);
   });
 
