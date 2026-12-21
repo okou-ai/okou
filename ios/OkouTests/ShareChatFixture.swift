@@ -66,7 +66,8 @@ final class ShareChatFixture: Sendable {
       let body = try JSONDecoder().decode(Preparation.self, from: chatRequestBody(request))
       let file = ChatAttachment(
         id: UUID().uuidString.lowercased(), filename: body.filename,
-        contentType: body.contentType, size: body.size)
+        contentType: body.contentType, size: body.size,
+        url: url.deletingLastPathComponent().appending(path: "file").absoluteString)
       state.value.withLock { $0.preparations.append(file) }
       var response = try XCTUnwrap(
         JSONSerialization.jsonObject(with: JSONEncoder().encode(file)) as? [String: Any])
