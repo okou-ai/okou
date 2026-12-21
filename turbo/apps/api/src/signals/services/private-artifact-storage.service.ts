@@ -240,31 +240,25 @@ export const allocatePrivateArtifactLocation$ = command(
   },
 );
 
-export const allocatePrivateArtifact$ = command(
+interface PrivateArtifactDetails {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly filename: string;
+  readonly contentType: string;
+  readonly checksumSha256?: string;
+  readonly purpose?: PrivateArtifactPurpose;
+  readonly runId?: string;
+}
+
+/** Record an allocated location and verify ownership on a retry before any upload. */
+export const registerPrivateArtifact$ = command(
   async (
     { set },
-    args: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly filename: string;
-      readonly contentType: string;
-      readonly checksumSha256?: string;
-      readonly id?: string;
-      readonly purpose?: PrivateArtifactPurpose;
-      readonly runId?: string;
-    },
+    args: PrivateArtifactDetails,
+    location: { readonly id: string; readonly key: string },
     signal: AbortSignal,
   ) => {
-    const id = args.id ?? randomUUID();
-    const location = await set(
-      allocatePrivateArtifactLocation$,
-      {
-        id,
-        filename: args.filename,
-      },
-      signal,
-    );
-    const { key } = location;
+    const { id, key } = location;
     const origin = fileOriginForPrivateArtifact(args.purpose, args.runId);
     const db = set(writeDb$);
     const created = await db
@@ -302,6 +296,21 @@ export const allocatePrivateArtifact$ = command(
         throw new Error("Private artifact identity belongs to another object");
       }
     }
+  },
+);
+
+export const allocatePrivateArtifact$ = command(
+  async (
+    { set },
+    args: PrivateArtifactDetails & { readonly id?: string },
+    signal: AbortSignal,
+  ) => {
+    const location = await set(
+      allocatePrivateArtifactLocation$,
+      { id: args.id ?? randomUUID(), filename: args.filename },
+      signal,
+    );
+    await set(registerPrivateArtifact$, args, location, signal);
     return location;
   },
 );
@@ -435,7 +444,7 @@ export const completePrivateArtifact$ = command(
       });
     signal.throwIfAborted();
     if (!updated) {
-      return;
+      return false;
     }
     const shouldRegister =
       args.registerArtifact !== false &&
@@ -459,5 +468,6 @@ export const completePrivateArtifact$ = command(
         signal,
       );
     }
+    return true;
   },
 );

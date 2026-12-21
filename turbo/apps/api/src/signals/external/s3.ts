@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,7 @@ import {
   S3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
+import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   CURRENT_LINK_LAYOUT,
@@ -327,26 +329,30 @@ const privateArtifactsPublicS3Client$ = computed((get): S3Client => {
 });
 
 // Dedicated read-only credentials for immutable drafts. Do not share legacy handoff write credentials.
-const prefillReader = createS3ClientGetter(() => {
+function prefillReaderCredentials(): S3Credentials {
   const accessKeyId = env("R2_PREFILL_ACCESS_KEY_ID");
   const secretAccessKey = env("R2_PREFILL_SECRET_ACCESS_KEY");
   if (!accessKeyId || !secretAccessKey) {
     throw new Error("Prefill reader credentials are missing");
   }
   return { accessKeyId, secretAccessKey };
-});
+}
+const prefillReader = createS3ClientGetter(prefillReaderCredentials);
 const prefillReader$ = computed(() => {
   return prefillReader();
 });
 
-const marketingHandoffS3Client = createS3ClientGetter(() => {
+function marketingHandoffCredentials(): S3Credentials {
   const accessKeyId = env("R2_MARKETING_HANDOFF_ACCESS_KEY_ID");
   const secretAccessKey = env("R2_MARKETING_HANDOFF_SECRET_ACCESS_KEY");
   if (!accessKeyId || !secretAccessKey) {
     throw new Error("Marketing handoff storage credentials are not configured");
   }
   return { accessKeyId, secretAccessKey };
-});
+}
+const marketingHandoffS3Client = createS3ClientGetter(
+  marketingHandoffCredentials,
+);
 const marketingHandoffS3Client$ = computed(() => {
   return marketingHandoffS3Client();
 });
@@ -1713,6 +1719,131 @@ export function isS3PreconditionFailedError(error: unknown): boolean {
     candidate.$metadata?.httpStatusCode === 412
   );
 }
+
+// Workers buffer outgoing node:http requests. Keep the GET's Web stream
+// intact through the PUT, using the original bucket-specific credentials.
+function streamingS3Client(credentials: () => S3Credentials) {
+  return computed(() => {
+    return new S3Client({
+      ...s3Settings(),
+      endpoint: internalS3Endpoint(),
+      credentials: credentials(),
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      requestHandler: new FetchHttpHandler({
+        requestInit: () => {
+          return { redirect: "manual" };
+        },
+      }),
+    });
+  });
+}
+
+const prefillStreamReader$ = streamingS3Client(prefillReaderCredentials);
+const handoffStreamReader$ = streamingS3Client(marketingHandoffCredentials);
+const privateStreamWriter$ = streamingS3Client(privateArtifactsS3Credentials);
+
+interface AttachmentTransfer {
+  readonly sourceBucket: string;
+  readonly sourceKey: string;
+  readonly destination: {
+    readonly bucket: string;
+    readonly key: string;
+    readonly metadata: Readonly<Record<string, string>>;
+  };
+  readonly contentType: string;
+  readonly size: number;
+  readonly sha256: string;
+}
+
+// A conditional PUT can lose a race before R2 checks its request body.
+// Verify the winner, including objects written before checksum headers.
+async function verifyExistingAttachment(
+  client: S3Client,
+  args: AttachmentTransfer,
+  signal: AbortSignal,
+): Promise<void> {
+  const { bucket, key } = args.destination;
+  const response = await client.send(
+    new GetObjectCommand({ Bucket: bucket, Key: key }),
+    { abortSignal: signal },
+  );
+  if (
+    response.ContentLength !== args.size ||
+    !isAsyncIterableByteStream(response.Body)
+  ) {
+    closeS3Body(response.Body);
+    throw new Error("Existing attachment size mismatch");
+  }
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of response.Body) {
+    signal.throwIfAborted();
+    size += chunk.byteLength;
+    if (size > args.size) {
+      throw new Error("Existing attachment exceeds its declared size");
+    }
+    hash.update(chunk);
+  }
+  if (size !== args.size || hash.digest("hex") !== args.sha256) {
+    throw new Error("Existing attachment digest mismatch");
+  }
+}
+
+export const streamPrivateAttachment$ = command(
+  async ({ get }, args: AttachmentTransfer, signal: AbortSignal) => {
+    const { sourceBucket, sourceKey, destination } = args;
+    const reader$ =
+      sourceBucket === env("R2_PREFILL_BUCKET_NAME")
+        ? prefillStreamReader$
+        : sourceBucket === env("R2_MARKETING_HANDOFF_BUCKET_NAME")
+          ? handoffStreamReader$
+          : undefined;
+    if (
+      !reader$ ||
+      destination.bucket !== env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")
+    ) {
+      throw new Error("Invalid attachment storage configuration");
+    }
+    const writer = get(privateStreamWriter$);
+    const source = await get(reader$).send(
+      new GetObjectCommand({ Bucket: sourceBucket, Key: sourceKey }),
+      { abortSignal: signal },
+    );
+    signal.throwIfAborted();
+    if (!source.Body || source.ContentLength !== args.size) {
+      closeS3Body(source.Body);
+      throw new Error("Marketing file size mismatch");
+    }
+    // R2 validates the signed checksum before committing this single PUT.
+    const written = await settle(
+      writer.send(
+        new PutObjectCommand({
+          Bucket: destination.bucket,
+          Key: destination.key,
+          Body: source.Body,
+          ContentLength: args.size,
+          ChecksumSHA256: Buffer.from(args.sha256, "hex").toString("base64"),
+          IfNoneMatch: "*",
+          CacheControl: IMMUTABLE_CACHE_CONTROL,
+          ContentType: args.contentType,
+          Metadata: destination.metadata,
+        }),
+        { abortSignal: signal },
+      ),
+      signal,
+    );
+    if (!written.ok) {
+      // Fetch owns a locked request stream and cancels it on transport failure.
+      if (!("locked" in source.Body && source.Body.locked)) {
+        closeS3Body(source.Body);
+      }
+      if (!isS3PreconditionFailedError(written.error)) {
+        throw written.error;
+      }
+      await verifyExistingAttachment(writer, args, signal);
+    }
+  },
+);
 
 /**
  * Upload an object exactly once. An existing key is an idempotent success, so

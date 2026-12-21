@@ -3,6 +3,7 @@ import {
   prefillManifestSchema,
   prefillsContract,
 } from "@okouai/api-contracts/contracts/prefills";
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { env } from "../../lib/env";
 import {
   badRequestMessage,
@@ -20,7 +21,10 @@ import {
   s3ObjectHead,
 } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
-import { importMarketingFiles$ } from "../services/marketing-handoff.service";
+import {
+  ATTACHMENT_IMPORT_CONCURRENCY,
+  importMarketingFiles$,
+} from "../services/marketing-handoff.service";
 import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 import { safeJsonParse, settle } from "../utils";
 
@@ -94,10 +98,12 @@ const readPrefill$ = command(
         key: `${prefix}/files/${index}`,
       };
     });
-    const heads = await Promise.all(
-      files.map(({ key }) => {
+    const heads = await mapConcurrent(
+      files,
+      ATTACHMENT_IMPORT_CONCURRENCY,
+      ({ key }) => {
         return get(s3ObjectHead(bucket, key, undefined, signal));
-      }),
+      },
     );
     signal.throwIfAborted();
     if (

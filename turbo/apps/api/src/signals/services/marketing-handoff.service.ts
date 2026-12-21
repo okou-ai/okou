@@ -11,18 +11,19 @@ import {
   type MarketingHandoffFile,
 } from "@okouai/api-contracts/contracts/marketing-handoffs";
 import { env } from "../../lib/env";
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
   downloadS3BufferWithMaxBytes,
   isS3NotFoundError,
-  putImmutableS3Object,
+  streamPrivateAttachment$,
 } from "../external/s3";
 import { settle } from "../utils";
 import {
-  allocatePrivateArtifact$,
+  allocatePrivateArtifactLocation$,
+  registerPrivateArtifact$,
   completePrivateArtifact$,
-  privateArtifactRecord$,
 } from "./private-artifact-storage.service";
 
 function marketingContentHash(content: string | Buffer): string {
@@ -187,9 +188,11 @@ function importedFileId(
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+export const ATTACHMENT_IMPORT_CONCURRENCY = 4;
+
 export const importMarketingFiles$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       bucket: string;
       hash: string;
@@ -204,52 +207,71 @@ export const importMarketingFiles$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const files = [];
-    for (const { file, index, key } of args.files) {
-      const content = await get(
-        downloadS3BufferWithMaxBytes(
-          args.bucket,
-          key,
-          MARKETING_HANDOFF_MAX_FILE_BYTES,
+    // R2 reference creation and transfers can overlap across files. Keep
+    // database writes serial and verify every reservation before writing bytes.
+    const pending = await mapConcurrent(
+      args.files,
+      ATTACHMENT_IMPORT_CONCURRENCY,
+      async ({ file, index, key }) => {
+        if (file.size > MARKETING_HANDOFF_MAX_FILE_BYTES) {
+          throw new Error("Marketing file exceeds the attachment limit");
+        }
+        const location = await set(
+          allocatePrivateArtifactLocation$,
+          {
+            id: importedFileId(
+              args.userId,
+              args.orgId,
+              args.hash,
+              args.intentId,
+              index,
+            ),
+            filename: file.filename,
+          },
           signal,
-        ),
-      );
-      signal.throwIfAborted();
-      if (
-        content.length !== file.size ||
-        marketingContentHash(content) !== file.hash
-      ) {
-        throw new Error("Marketing file digest mismatch");
-      }
-      const location = await set(
-        allocatePrivateArtifact$,
+        );
+        return { file, location, key };
+      },
+    );
+    signal.throwIfAborted();
+    for (const { file, location } of pending) {
+      await set(
+        registerPrivateArtifact$,
         {
-          id: importedFileId(
-            args.userId,
-            args.orgId,
-            args.hash,
-            args.intentId,
-            index,
-          ),
           userId: args.userId,
           orgId: args.orgId,
           filename: file.filename,
           contentType: file.contentType,
           purpose: "marketing-handoff",
         },
+        location,
         signal,
       );
-      await get(
-        putImmutableS3Object(
-          location.bucket,
-          location.key,
-          content,
-          file.contentType,
-          { signal, metadata: location.metadata },
-        ),
-      );
-      signal.throwIfAborted();
-      await set(
+    }
+
+    await mapConcurrent(
+      pending,
+      ATTACHMENT_IMPORT_CONCURRENCY,
+      ({ file, location, key }) => {
+        return set(
+          streamPrivateAttachment$,
+          {
+            sourceBucket: args.bucket,
+            sourceKey: key,
+            destination: location,
+            contentType: file.contentType,
+            size: file.size,
+            sha256: file.hash,
+          },
+          signal,
+        );
+      },
+    );
+    signal.throwIfAborted();
+
+    const files = [];
+    for (const { file, location } of pending) {
+      const completed = await set(
         completePrivateArtifact$,
         {
           id: location.id,
@@ -259,7 +281,7 @@ export const importMarketingFiles$ = command(
         },
         signal,
       );
-      if (!(await set(privateArtifactRecord$, location.id, signal))) {
+      if (!completed) {
         throw new Error("The imported attachment is no longer available");
       }
       files.push({

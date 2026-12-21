@@ -24,14 +24,27 @@ function account(): Account {
   return { userId: `user_${randomUUID()}`, orgId: `org_${randomUUID()}` };
 }
 
+function prefillStorage() {
+  mockEnv("R2_PREFILL_BUCKET_NAME", sourceBucket);
+  mockEnv("R2_PREFILL_ACCESS_KEY_ID", "prefill-access-key");
+  mockEnv("R2_PREFILL_SECRET_ACCESS_KEY", "prefill-secret-key");
+  const { endpoint } = installArtifactStorageHttp(context);
+  const id = randomUUID();
+  const prefix = sourceBucket + "/v1/" + id;
+  const publish = async (key: string, content: string, contentType: string) => {
+    const response = await fetch(`${endpoint}/${prefix}/${key}`, {
+      method: "PUT",
+      headers: { "content-type": contentType },
+      body: content,
+    });
+    expect(response.status).toBe(200);
+  };
+  return { id, publish };
+}
+
 describe("Private prefill attachments", () => {
   it("restores a published task, reuses the same attachment on retry and keeps it private", async () => {
-    mockEnv("R2_PREFILL_BUCKET_NAME", sourceBucket);
-    mockEnv("R2_PREFILL_ACCESS_KEY_ID", "prefill-access-key");
-    mockEnv("R2_PREFILL_SECRET_ACCESS_KEY", "prefill-secret-key");
-    const { endpoint } = installArtifactStorageHttp(context);
-    const id = randomUUID();
-    const prefix = sourceBucket + "/v1/" + id;
+    const { id, publish } = prefillStorage();
     const body = Buffer.from("research notes");
     const file = {
       filename: "notes.txt",
@@ -52,18 +65,6 @@ describe("Private prefill attachments", () => {
         },
         file,
       ],
-    };
-    const publish = async (
-      key: string,
-      content: string,
-      contentType: string,
-    ) => {
-      const response = await fetch(`${endpoint}/${prefix}/${key}`, {
-        method: "PUT",
-        headers: { "content-type": contentType },
-        body: content,
-      });
-      expect(response.status).toBe(200);
     };
     await publish(
       "manifest.json",
@@ -131,5 +132,119 @@ describe("Private prefill attachments", () => {
     expect(Buffer.from(await download.arrayBuffer())).toStrictEqual(body);
     const otherUrl = await fileUrl(account());
     expect([ownerUrl.status, otherUrl.status]).toStrictEqual([200, 404]);
+  });
+
+  it("recovers a multi-file import with a bad checksum and returns the selection in order", async () => {
+    const { id, publish } = prefillStorage();
+    const contents = ["first", "second", "third", "fourth", "fifth", ""];
+    const files = contents.map((body, index) => {
+      return {
+        filename: `note-${index}.txt`,
+        contentType: "text/plain",
+        size: Buffer.byteLength(body),
+        hash: createHash("sha256").update(body).digest("hex"),
+      };
+    });
+    for (const [index, body] of contents.entries()) {
+      await publish(
+        `files/${index}`,
+        index === 0 ? "wrong" : body,
+        "text/plain",
+      );
+    }
+    await publish(
+      "manifest.json",
+      JSON.stringify({ version: 1, prompt: "Compare notes", files }),
+      "application/json",
+    );
+    const owner = account();
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const client = setupApp({ context, routes: prefillRoutes })(
+      prefillsContract,
+    );
+    const headers = { authorization };
+    const body = { id, intentId: randomUUID(), indices: [3, 2, 5, 4, 0] };
+    await expect(client.importFiles({ headers, body })).rejects.toThrow(
+      "Unknown response status 500",
+    );
+
+    await publish("files/0", "first", "text/plain");
+    const imported = await accept(client.importFiles({ headers, body }), [200]);
+    expect(
+      imported.body.files.map((file) => {
+        return file.filename;
+      }),
+    ).toStrictEqual([
+      "note-3.txt",
+      "note-2.txt",
+      "note-5.txt",
+      "note-4.txt",
+      "note-0.txt",
+    ]);
+    const retry = await accept(client.importFiles({ headers, body }), [200]);
+    expect(retry.body).toStrictEqual(imported.body);
+    const downloads = setupApp({ context, routes: webFileUrlRoutes })(
+      webFilesContract,
+    );
+    const actual = [];
+    for (const file of retry.body.files) {
+      const url = await accept(
+        downloads.fileUrl({ headers, query: { file_id: file.id } }),
+        [200],
+      );
+      expect(url.body.publicUrl).toBeNull();
+      const response = await fetch(url.body.downloadUrl);
+      expect(response.status).toBe(200);
+      actual.push(await response.text());
+    }
+    expect(actual).toStrictEqual(["fourth", "third", "", "fifth", "first"]);
+  });
+
+  it("refuses to reuse an immutable attachment when the destination bytes differ", async () => {
+    const { id, publish } = prefillStorage();
+    const content = "notes";
+    const file = {
+      filename: "notes.txt",
+      contentType: "text/plain",
+      size: Buffer.byteLength(content),
+      hash: createHash("sha256").update(content).digest("hex"),
+    };
+    await publish("files/0", content, file.contentType);
+    await publish(
+      "manifest.json",
+      JSON.stringify({ version: 1, prompt: "Summarize", files: [file] }),
+      "application/json",
+    );
+    const owner = account();
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const client = setupApp({ context, routes: prefillRoutes })(
+      prefillsContract,
+    );
+    const headers = { authorization };
+    const body = { id, intentId: randomUUID(), indices: [0] };
+    const imported = await accept(client.importFiles({ headers, body }), [200]);
+    const [attachment] = imported.body.files;
+    if (!attachment) {
+      throw new Error("Expected one imported file");
+    }
+    const url = await accept(
+      setupApp({ context, routes: webFileUrlRoutes })(webFilesContract).fileUrl(
+        {
+          headers,
+          query: { file_id: attachment.id },
+        },
+      ),
+      [200],
+    );
+    // Simulate a conflicting object directly at the storage boundary.
+    const object = new URL(url.body.downloadUrl);
+    object.search = "";
+    const replaced = await fetch(object, { method: "PUT", body: "other" });
+    expect(replaced.status).toBe(200);
+    await expect(client.importFiles({ headers, body })).rejects.toThrow(
+      "Unknown response status 500",
+    );
+    const unchanged = await fetch(url.body.downloadUrl);
+    await expect(unchanged.text()).resolves.toBe("other");
   });
 });
