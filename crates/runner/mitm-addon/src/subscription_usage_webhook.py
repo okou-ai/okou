@@ -1,7 +1,7 @@
 """Bounded MITM JSON passthrough for subscription-usage reads.
 
-Observes exact provider quota/plan endpoints authorized by
-``model-provider:codex-oauth-token`` or ``model-provider:antigravity`` with
+Observes exact provider quota/plan endpoints authorized by the
+Codex, Claude Code usage or Antigravity firewall with
 unambiguous account-bound credentials injected by this proxy, and posts a
 bounded best-effort webhook to ``POST /api/webhooks/subscription-usage`` using
 the host-only ``firewallToken``.
@@ -34,6 +34,7 @@ from logging_utils import log_proxy_entry
 
 MAX_DECODED_BYTES = 64 * 1024
 MAX_COMPACT_JSON_BYTES = 16 * 1024
+CLAUDE_CODE_USAGE_FIREWALL_NAME = "model-provider:claude-code-oauth-usage"
 
 _WEBHOOK_PATH = "/api/webhooks/subscription-usage"
 _FORWARD_TIMEOUT_SECONDS = 5.0
@@ -64,6 +65,21 @@ class _TargetSpec:
 
 
 _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
+    CLAUDE_CODE_USAGE_FIREWALL_NAME: (
+        _TargetSpec(
+            firewall_name=CLAUDE_CODE_USAGE_FIREWALL_NAME,
+            provider_type="claude-code-oauth-token",
+            required_secrets=frozenset({"CLAUDE_CODE_OAUTH_TOKEN"}),
+            require_metadata_map_entries=True,
+            method="GET",
+            host="api.anthropic.com",
+            path="/api/oauth/usage",
+            endpoint="claude_code_usage",
+            body_statuses=frozenset({_HTTP_STATUS_OK}),
+            optional_body_statuses=frozenset(),
+            status_only_statuses=frozenset(),
+        ),
+    ),
     "model-provider:codex-oauth-token": (
         _TargetSpec(
             firewall_name="model-provider:codex-oauth-token",

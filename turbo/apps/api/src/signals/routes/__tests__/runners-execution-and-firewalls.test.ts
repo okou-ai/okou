@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../../lib/model-provider-firewalls";
+import {
+  CLAUDE_CODE_USAGE_FIREWALL,
+  MODEL_PROVIDER_FIREWALL_CONFIGS,
+} from "../../../lib/model-provider-firewalls";
 import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "@okouai/api-contracts/contracts/model-provider-env-placeholders";
 import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@okouai/connectors/connector-catalog/artifacts/mcp-auth";
@@ -46,6 +49,7 @@ function expectedRunnerFirewallCatalog() {
     ...Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS).map(
       projectRunnerRuntimeFirewall,
     ),
+    projectRunnerRuntimeFirewall(CLAUDE_CODE_USAGE_FIREWALL),
   ]);
 }
 
@@ -230,6 +234,20 @@ describe("Runner execution and builtin firewalls", () => {
             MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
         },
       });
+
+      expect(
+        parsed.firewalls["model-provider:claude-code-oauth-usage"]?.apis,
+      ).toMatchObject([
+        {
+          base: "https://api.anthropic.com/api/oauth/usage",
+          auth: {
+            headers: {
+              Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
+            },
+          },
+          permissions: [{ name: "claude-code:oauth-usage", rules: ["GET /"] }],
+        },
+      ]);
 
       const etag = resolved.headers.get("etag");
       expect(etag).toBeTruthy();
