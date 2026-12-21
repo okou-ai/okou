@@ -17,9 +17,11 @@ import kotlinx.coroutines.launch
  *
  * Slot ownership ([running] becoming false) settles before [onSessionFailure], [onFailure], or
  * [onSuccess], so eviction handlers can call [cancel] uniformly across all slots without passing
- * [Job] references across boundaries. [onFinish] runs after those settlement callbacks when no
- * replacement read started, avoiding intermediate StateFlow frames with cleared progress before the
- * result or error is published.
+ * [Job] references across boundaries. Non-denial, non-session failures with a trailing refresh
+ * already queued skip [onFailure] so callers only publish terminal read failures and show at most
+ * one refresh-failure notice. [onFinish] runs after those settlement callbacks when no replacement
+ * read started, avoiding intermediate StateFlow frames with cleared progress before the result or
+ * error is published.
  */
 class CoalescedRead<T : Any>(
     private val scope: CoroutineScope,
@@ -135,7 +137,7 @@ class CoalescedRead<T : Any>(
                             onFinish()
                             return@launch
                         }
-                        onFailure(error, denied)
+                        if (!pending) onFailure(error, denied)
                         finishAndMaybeRerun()
                         return@launch
                     }

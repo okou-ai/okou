@@ -536,4 +536,64 @@ class CoalescedReadTest {
         assertEquals(0, sessionFailures)
         assertEquals(1, sessionFinishes)
     }
+
+    @Test
+    fun transientFailureWithQueuedRefreshSuppressesPrematureOnFailure() = runTest {
+        val recoveredGate = CompletableDeferred<Unit>()
+        var recoveredAttempts = 0
+        val recoveredFailures = mutableListOf<Exception>()
+        val recoveredResults = mutableListOf<String>()
+        val recoveredSlot =
+            CoalescedRead(
+                scope = backgroundScope,
+                canRead = { true },
+                read = {
+                    if (++recoveredAttempts == 1) {
+                        recoveredGate.await()
+                        throw ApiFailure.Http(400, "BAD_REQUEST", "Transient", null)
+                    } else {
+                        "recovered"
+                    }
+                },
+                onSuccess = { recoveredResults += it },
+                onFailure = { error, _ -> recoveredFailures += error },
+            )
+
+        recoveredSlot.refresh()
+        runCurrent()
+        recoveredSlot.refresh()
+        recoveredGate.complete(Unit)
+        runCurrent()
+        assertEquals(2, recoveredAttempts)
+        assertTrue(recoveredFailures.isEmpty())
+        assertEquals(listOf("recovered"), recoveredResults)
+
+        val terminalGate = CompletableDeferred<Unit>()
+        var terminalAttempts = 0
+        val terminalFailures = mutableListOf<String>()
+        val terminalSlot =
+            CoalescedRead<String>(
+                scope = backgroundScope,
+                canRead = { true },
+                read = {
+                    if (++terminalAttempts == 1) {
+                        terminalGate.await()
+                        throw ApiFailure.Http(400, "FIRST", "First failure", null)
+                    } else {
+                        throw ApiFailure.Http(400, "SECOND", "Terminal failure", null)
+                    }
+                },
+                onSuccess = {},
+                onFailure = { error, _ -> terminalFailures += (error as ApiFailure.Http).code!! },
+            )
+
+        terminalSlot.refresh()
+        runCurrent()
+        terminalSlot.refresh()
+        terminalGate.complete(Unit)
+        runCurrent()
+        assertEquals(2, terminalAttempts)
+        assertEquals(listOf("SECOND"), terminalFailures)
+        assertFalse(terminalSlot.running)
+    }
 }

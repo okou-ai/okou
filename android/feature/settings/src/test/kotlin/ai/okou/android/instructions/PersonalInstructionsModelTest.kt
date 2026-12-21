@@ -152,12 +152,12 @@ internal abstract class PersonalInstructionsModelTestFixture {
         fun PersonalInstructionsModel.assertPhase(expected: InstructionsPhase) =
             assertEquals(expected, state.phase)
 
-        fun recordPhases(model: PersonalInstructionsModel): List<InstructionsPhase> {
-            val phases = mutableListOf<InstructionsPhase>()
+        fun recordStates(model: PersonalInstructionsModel): List<PersonalInstructionsState> {
+            val states = mutableListOf<PersonalInstructionsState>()
             scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) {
-                model.uiState.collect { phases += it.phase }
+                model.uiState.collect { states += it }
             }
-            return phases
+            return states
         }
     }
 
@@ -1326,12 +1326,12 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             first.refresh()
             assertEquals(2, service.reads)
 
-            val observedPhases = recordPhases(first)
+            val observedStates = recordStates(first)
             // Under Dispatchers.Main.immediate, ViewModelStore.clear() cancels viewModelScope
             // synchronously before onCleared() calls detach(); the queued refresh must still
             // hand off to the surviving window without flashing InstructionsPhase.Failed.
             val _ = create(clearPrevious = true)
-            assertFalse(InstructionsPhase.Failed in observedPhases)
+            assertTrue(observedStates.none { it.phase == InstructionsPhase.Failed })
             assertEquals(InstructionsRequest.Refreshing, first.state.request)
             assertEquals(InstructionsPhase.Ready, first.state.phase)
             assertEquals(3, service.reads)
@@ -1341,5 +1341,35 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             )
             assertEquals("Immediate handoff", first.state.saved?.content)
             assertEquals(InstructionsPhase.Ready, first.state.phase)
+        }
+
+    @Test
+    fun transientFailureWithQueuedRefreshSuppressesIntermediateFailedFrame() =
+        check(immediateMain = true) {
+            val model = openModel()
+            val firstGate = CompletableDeferred<PersonalInstructions>()
+            val secondGate = CompletableDeferred<PersonalInstructions>()
+            var attempts = 0
+            service.read = {
+                if (++attempts == 1) firstGate.await() else secondGate.await()
+            }
+            model.refresh()
+            model.refresh()
+            assertEquals(2, service.reads)
+
+            val observedStates = recordStates(model)
+            firstGate.completeExceptionally(httpError(400, "BAD_REQUEST", "Transient"))
+            assertTrue(
+                observedStates.none {
+                    it.phase == InstructionsPhase.Failed || it.refreshFailure != null
+                },
+            )
+            assertEquals(InstructionsRequest.Refreshing, model.state.request)
+            assertEquals(3, service.reads)
+
+            secondGate.completeNow(service.saved.copy(content = "Recovered", version = "v2"))
+            assertEquals("Recovered", model.state.saved?.content)
+            assertNull(model.state.refreshFailure)
+            assertEquals(InstructionsPhase.Ready, model.state.phase)
         }
 }

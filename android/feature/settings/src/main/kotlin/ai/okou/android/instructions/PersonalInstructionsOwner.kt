@@ -470,6 +470,14 @@ internal class PersonalInstructionsOwner(
         val unauthenticated = error.isUnauthenticatedFailure()
         val denied = status == 403 || status == 404
         if (sessionFailure || denied) pendingRefresh = null
+        if (
+            !sessionFailure &&
+                !denied &&
+                pendingRefresh?.let { it in connections && it.current() } == true
+        ) {
+            finish(op)
+            return
+        }
         val saved = if (unauthenticated || denied) null else state.saved
         val read =
             when {

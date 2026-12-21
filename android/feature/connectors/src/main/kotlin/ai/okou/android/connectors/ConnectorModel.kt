@@ -127,7 +127,8 @@ class ConnectorModel(
     private val recentServices =
         TimedLruSnapshots<ConnectorTarget, ServiceReadSnapshot>(RECENT_READ_LIMIT, snapshotClock)
     private var accountsDeniedDuringOverview = emptySet<ConnectorTarget>()
-    private var matchesDebounced = false
+    private var matchesNeedsDebounce = false
+    private var matchesStarted = false
     private var inspectionJob: Job? = null
     private var impactJob: Job? = null
     private var customEditorIconJob: Job? = null
@@ -219,13 +220,16 @@ class ConnectorModel(
         CoalescedRead(
             scope = viewModelScope,
             canRead = { canLoad() && filter != null },
-            onStart = { matchesDebounced = false },
+            onStart = { matchesStarted = false },
             read = {
                 val selected = filter ?: return@CoalescedRead null
-                if (!matchesDebounced) {
-                    matchesDebounced = true
-                    if (selected.keyword != null) delay(250)
-                    if (!canLoad() || filter != selected) return@CoalescedRead null
+                if (!matchesStarted) {
+                    if (matchesNeedsDebounce) {
+                        matchesNeedsDebounce = false
+                        delay(250)
+                        if (!canLoad() || filter != selected) return@CoalescedRead null
+                    }
+                    matchesStarted = true
                     val startedAt = markContentReadStart(snapshotClock)
                     mutableState.update { state ->
                         val matches =
@@ -717,6 +721,7 @@ class ConnectorModel(
     fun setFilter(next: ConnectorBrowseFilter?) {
         if (next == filter) return
         filter = next
+        matchesNeedsDebounce = open && foreground && next?.keyword != null
         matchesRead.cancel()
         val matches = next?.let {
             ConnectorMatches(it, recentMatches.getFresh(it)?.forEntry() ?: ConnectorRead())

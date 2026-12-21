@@ -457,6 +457,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         withSettingsApi { api, fixture ->
             val releaseOldBilling = gate()
             val nextPackStarted = gate()
+            val nextBillingStarted = gate()
             val releaseNextRefresh = gate()
             var packReads = 0
             var billingReads = 0
@@ -473,7 +474,10 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     override suspend fun recoveryBilling(): WorkspaceBillingSummary {
                         when (++billingReads) {
                             2 -> releaseOldBilling.await()
-                            3 -> releaseNextRefresh.await()
+                            3 -> {
+                                nextBillingStarted.complete(Unit)
+                                releaseNextRefresh.await()
+                            }
                         }
                         return api.service.recoveryBilling()
                     }
@@ -503,8 +507,8 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             invalidations.emit(billing)
             nextPackStarted.await()
             releaseOldBilling.complete(Unit)
-            val late = balance.state.first { it.workspaceCredits.unavailable }
-            assertNull(late.refreshFailure)
+            nextBillingStarted.await()
+            assertNull(balance.state.value.refreshFailure)
 
             releaseNextRefresh.complete(Unit)
             val next = balance.state.first { it.refreshFailure != null }
