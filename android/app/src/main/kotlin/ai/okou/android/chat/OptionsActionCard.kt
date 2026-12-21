@@ -156,16 +156,11 @@ internal fun OptionsActionCard(
             )
         } else {
             if (state.followup == FollowupState.Failed) {
-                ConversationActionNote(
-                    stringResource(R.string.options_action_write_failed),
-                    error = true,
-                    announced = true,
-                )
+                followupStatusCopy(state.followup, R.string.options_action_write_failed)?.let {
+                    ConversationActionNote(it)
+                }
             } else if (state.readStatus == OptionsReadStatus.LoadFailed) {
-                ConversationActionNote(
-                    stringResource(R.string.options_action_read_failed),
-                    error = false,
-                )
+                ConversationActionNote(ActionStatusNote(R.string.options_action_read_failed))
             }
             val confirmAction = request.payload.confirmAction
             val prefillAction = request.payload.prefillAction
@@ -184,11 +179,12 @@ internal fun OptionsActionCard(
                     OkouActionButton(
                         label = prefillAction.label,
                         onClick = {
-                            if (!state.controlsDisabled) {
+                            val current = model.currentCard(request)
+                            if (!current.controlsDisabled) {
                                 onFollowup?.invoke(
                                     resolveChatOptionsPrefillText(
                                         prefillAction.text,
-                                        state.selectedOption.label,
+                                        current.selectedOption.label,
                                     ),
                                 )
                             }

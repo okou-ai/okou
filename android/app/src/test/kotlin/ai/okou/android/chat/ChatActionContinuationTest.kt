@@ -12,7 +12,6 @@ import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.settings.SubscriptionResetResult
-import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -375,9 +374,10 @@ class ChatActionContinuationTest {
     @Test
     fun observeInputTransientErrorSetsLoadFailedKeepsControlsInteractiveAndCancelsReadOnSubmit() =
         runWithElicitationModel {
-            api.observe = { _, _ -> throw ApiFailure.Network(IOException("timeout")) }
+            api.observe = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0) }
             model.activate(questionForm)
             runCurrent()
+            assertEquals(3, api.observations.size)
             assertEquals(ElicitationReadStatus.LoadFailed, card().readStatus)
             assertTrue(model.open(questionForm))
             model.edit(questionForm, "name", JsonPrimitive("Ada"))
