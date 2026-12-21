@@ -44,8 +44,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -57,6 +57,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -115,6 +116,7 @@ class UpdateSessionParamsShadow {
 class UpdateSessionShadow : ShadowPackageInstaller.ShadowSession() {
     private val app = RuntimeEnvironment.getApplication() as UpdateRootApplication
     private val apk = ByteArrayOutputStream()
+    private var submitted: CommittedUpdate? = null
 
     @Implementation
     public override fun openWrite(
@@ -129,7 +131,65 @@ class UpdateSessionShadow : ShadowPackageInstaller.ShadowSession() {
     @Implementation
     public override fun commit(statusReceiver: IntentSender) {
         assertFalse("Session.commit on main thread", Looper.getMainLooper().isCurrentThread)
-        app.installs.add(CommittedUpdate(apk.toString("UTF-8"), statusReceiver))
+        check(submitted == null)
+        submitted = CommittedUpdate(apk.toString("UTF-8"), statusReceiver)
+    }
+
+    @Implementation
+    public override fun close() {
+        // A test can send a result only after the committing handle has been released.
+        submitted?.let { app.installs.add(it) }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS",
+    application = UpdateRootApplication::class,
+    shadows = [UpdateSessionShadow::class, UpdateSessionParamsShadow::class],
+)
+class UpdateInstallLifetimeTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test
+    fun androidCanReportFailureAfterTheLastActivityFinishes() {
+        val app = RuntimeEnvironment.getApplication() as UpdateRootApplication
+        shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
+        app.updates.use { updates ->
+            val submitted =
+                ActivityScenario.launch(MainActivity::class.java).use {
+                    compose.runOnIdle {
+                        updates.requireUpdate(RequiredUpdate("99.0.0"))
+                        app.fixture.heldCheck!!.complete(Unit)
+                    }
+                    compose.waitUntil(10_000) { updates.state.value.canDownload }
+                    compose.onNodeWithText("Download update").performClick()
+                    app.fixture.transfer.complete(
+                        File(app.cacheDir, "verified.apk").apply {
+                            writeText("verified package")
+                        },
+                    )
+                    compose.waitUntil(10_000) { compose.runOnIdle { app.installs.isNotEmpty() } }
+                    app.installs.remove()
+                }
+            submitted.status.sendIntent(
+                app,
+                0,
+                Intent()
+                    .putExtra(
+                        PackageInstaller.EXTRA_STATUS,
+                        PackageInstaller.STATUS_FAILURE_STORAGE,
+                    ),
+                null,
+                null,
+            )
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                updates.state.value.problem == UpdateProblem.Install
+            }
+            assertTrue(updates.state.value.canInstall)
+        }
     }
 }
 
@@ -801,7 +861,7 @@ class UpdateRootTest {
     }
 
     @Test
-    fun optionalDetailsReturnAfterInstallerCancellationAcrossActivityRecreation() {
+    fun lostConfirmationCanBeReopenedWithoutResubmittingAcrossActivityRecreation() {
         allowInstallAndDiscoverUpdate()
         openUpdateDetails()
         val title = updateDetailsHeading()
@@ -810,7 +870,9 @@ class UpdateRootTest {
         finishDownload()
         val pending = nextInstall()
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        val confirm = Intent("android.content.pm.action.CONFIRM_INSTALL")
+        val confirm =
+            Intent("android.content.pm.action.CONFIRM_INSTALL")
+                .putExtra(PackageInstaller.EXTRA_SESSION_ID, 42)
         pending.status.sendIntent(
             app,
             0,
@@ -828,9 +890,20 @@ class UpdateRootTest {
         assertEquals(confirm.action, nextLaunch().intent.action)
         compose.activityRule.scenario.recreate()
         assertNoPlatformLaunch()
+        // Clearing the system page can return to Okou without any terminal status.
+        install.assertIsEnabled().performClick()
+        val reopened = nextLaunch().intent
+        assertEquals(confirm.action, reopened.action)
+        assertEquals(42, reopened.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1))
+        assertNoPlatformLaunch()
+        assertEquals(1, app.fixture.recoveredReleases.size)
         pending.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
         title.assertIsDisplayed()
         install.assertIsDisplayed().assertIsEnabled()
+        // A real cancellation ends that session. A fresh attempt must revalidate the APK.
+        install.performClick()
+        nextInstall().finish(PackageInstaller.STATUS_SUCCESS)
+        assertEquals(2, app.fixture.recoveredReleases.size)
         assertEquals(1, app.fixture.downloadedReleases.size)
         assertNoPlatformLaunch()
     }
@@ -982,7 +1055,7 @@ class UpdateRootTest {
             null,
         )
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Continue installation").fetchSemanticsNodes().isNotEmpty()
+            compose.runOnIdle { app.updates.installation.attempt == null }
         }
     }
 

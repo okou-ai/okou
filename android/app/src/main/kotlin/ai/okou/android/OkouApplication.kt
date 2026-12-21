@@ -44,6 +44,7 @@ import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.FileUpdateStore
+import ai.okou.android.updates.UpdateInstaller
 import ai.okou.android.web.AuthenticatedWebPolicy
 import ai.okou.android.web.AuthenticatedWebProfileStore
 import ai.okou.android.web.AuthenticatedWebSessionTransfer

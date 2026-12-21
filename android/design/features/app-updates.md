@@ -85,7 +85,10 @@ or on the next foreground return, even after the user closes the panel. Explain
 missing install-source permission in the shared confirmation dialog
 (`Later` / `Open Settings`) and continue automatically once granted. On Android 12
 and later, eligible updates can install without a second prompt. If Android
-requires confirmation, show its prompt when the app is in the foreground.
+requires confirmation, show its prompt once when the app is in the foreground.
+If the prompt disappears before Android reports a result, keep
+`Continue installation` available to reopen that same request. Returning to
+the app or rotating the device must not open the prompt again automatically.
 
 Cancellation, denial, or failure returns to the user's prior task with
 `Continue installation` available. If Android evicted the package, offer a
@@ -99,7 +102,8 @@ clean up old APKs, show the new installed version, and start fresh check state.
 - Verify Home toolbar slot stability across no-update, immediate `0%`, live
   percent, failed download, and ready-to-install states.
 - Verify automatic installation after returning to the app, both with and
-  without system confirmation. Rotation must not repeat the prompt.
+  without system confirmation. Dismiss the prompt without a result, rotate,
+  and explicitly continue. Only one installation session should be submitted.
 - Verify optional vs. required incompatible flows, install-source permission
   confirmation, continuation from a verified APK, and compact `< 480dp` +
   `200%` font layout in light and dark themes.

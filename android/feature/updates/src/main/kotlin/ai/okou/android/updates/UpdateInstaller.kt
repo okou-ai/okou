@@ -1,4 +1,4 @@
-package ai.okou.android
+package ai.okou.android.updates
 
 import android.app.Application
 import android.app.PendingIntent
@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.IntentSender
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageInstaller.SessionParams
 import android.os.Build
@@ -18,7 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
-internal class UpdateInstaller(
+class UpdateInstaller(
     private val app: Application,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -34,7 +35,7 @@ internal class UpdateInstaller(
         }
     }
 
-    suspend fun install(
+    internal suspend fun install(
         apk: File,
         awaitForeground: suspend () -> Unit,
         confirm: (Intent) -> Unit,
@@ -52,28 +53,30 @@ internal class UpdateInstaller(
             val id = installer.createSession(params)
             var finished = false
             try {
-                installer.openSession(id).use { session ->
-                    // Allocating the session file can evict the source APK from cache.
-                    apk.inputStream().use { input ->
-                        session.openWrite("base.apk", 0, size).use { output ->
-                            input.copyTo(output)
-                            session.fsync(output)
+                observeResult(id, confirm) { sender ->
+                        installer.openSession(id).use { session ->
+                            // Allocating the session file can evict the source APK from cache.
+                            apk.inputStream().use { input ->
+                                session.openWrite("base.apk", 0, size).use { output ->
+                                    input.copyTo(output)
+                                    session.fsync(output)
+                                }
+                            }
+                            withContext(Dispatchers.Main.immediate) { awaitForeground() }
+                            // Android 9 and 10 verify the staged APK during this Binder call.
+                            session.commit(sender)
                         }
                     }
-                    withContext(Dispatchers.Main.immediate) {
-                        awaitForeground()
-                        commit(session, id, confirm).also { finished = true }
-                    }
-                }
+                    .also { finished = true }
             } finally {
                 if (!finished) installer.abandonSession(id)
             }
         }
 
-    private suspend fun commit(
-        session: PackageInstaller.Session,
+    private suspend fun observeResult(
         id: Int,
         confirm: (Intent) -> Unit,
+        submit: suspend (IntentSender) -> Unit,
     ): Int {
         // Android fills in the status and may send a confirmation before the terminal result.
         val action = "${app.packageName}.INSTALL_UPDATE.$id"
@@ -99,8 +102,8 @@ internal class UpdateInstaller(
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         try {
-            // Android 9 and 10 verify the staged APK during this synchronous Binder call.
-            withContext(io) { session.commit(callback.intentSender) }
+            // Release the session handle before waiting for Android or the user.
+            submit(callback.intentSender)
             while (true) {
                 val event = events.receive()
                 val status =
@@ -112,7 +115,7 @@ internal class UpdateInstaller(
                 val intent =
                     IntentCompat.getParcelableExtra(event, Intent.EXTRA_INTENT, Intent::class.java)
                         ?: throw IOException("Missing installation confirmation")
-                confirm(intent)
+                withContext(Dispatchers.Main.immediate) { confirm(intent) }
             }
         } finally {
             app.unregisterReceiver(receiver)
