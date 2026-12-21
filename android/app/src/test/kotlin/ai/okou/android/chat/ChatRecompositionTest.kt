@@ -4,11 +4,13 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.rememberWorkspaceChatNavigation
+import ai.okou.android.text
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,7 +19,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -29,20 +30,10 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
-internal class ChatRecompositionTest {
-    @get:Rule val compose = createComposeRule()
+internal class ChatRecompositionTest : ComposeRuleFixture {
+    @get:Rule override val compose = createComposeRule()
 
-    private val chat =
-        ConfirmedChat(
-            id = CHAT_PERSONAL,
-            title = "Created chat",
-            sortAt = CHAT_DATE,
-            createdAt = CHAT_DATE,
-            updatedAt = CHAT_DATE,
-            pinnedAt = null,
-            archived = false,
-            renamedAt = null,
-        )
+    private val chat = chatConfirmedChat(id = CHAT_PERSONAL, title = "Created chat")
 
     @Test
     fun streamingAcrossASteerKeepsSettledRowsAndRefreshesEarlierRepliesAndActions() {
@@ -51,19 +42,20 @@ internal class ChatRecompositionTest {
                 "input",
                 HISTORY_RUN,
                 HistoryRole.User,
-                text("Question"),
+                blocks("Question"),
                 modelChange =
                     HistoryModelChange(HistoryModelChangeKind.Model, HistoryModelSelection("auto")),
             )
-        val first = HistoryMessage("first", HISTORY_RUN, HistoryRole.Assistant, text("Answer"))
+        val first = HistoryMessage("first", HISTORY_RUN, HistoryRole.Assistant, blocks("Answer"))
         val steer =
             prompt.copy(
                 id = "steer",
-                blocks = text("Continue"),
+                blocks = blocks("Continue"),
                 inputOriginId = "local",
                 modelChange = null,
             )
-        val queued = HistoryMessage("queued", null, HistoryRole.User, text("Later"), queued = true)
+        val queued =
+            HistoryMessage("queued", null, HistoryRole.User, blocks("Later"), queued = true)
         val history =
             HistoryTranscript(
                 listOf(prompt, first, steer, queued),
@@ -73,7 +65,7 @@ internal class ChatRecompositionTest {
                 pendingInputIds = setOf(queued.id),
             )
         val earlier = first.copy(id = "step", streaming = true)
-        val latest = first.copy(id = "latest", blocks = text(" "), streaming = true)
+        val latest = first.copy(id = "latest", blocks = blocks(" "), streaming = true)
         val output = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(earlier, latest)))
         val hidden = mutableStateOf(emptySet<String>())
         lateinit var shown: ConversationContent
@@ -101,14 +93,14 @@ internal class ChatRecompositionTest {
             shown
         }
         assertEquals(earlier.id, snapshot().messages.last().message.id)
-        val visible = latest.copy(blocks = text(" Started"))
+        val visible = latest.copy(blocks = blocks(" Started"))
         compose.runOnIdle { output.value = output.value.copy(messages = listOf(earlier, visible)) }
         val before = snapshot()
-        val updated = visible.copy(blocks = text(" Started writing"))
+        val updated = visible.copy(blocks = blocks(" Started writing"))
         compose.runOnIdle {
             output.value =
                 output.value.copy(
-                    messages = listOf(earlier.copy(blocks = text("Answer expanded")), updated),
+                    messages = listOf(earlier.copy(blocks = blocks("Answer expanded")), updated),
                 )
         }
         val after = snapshot()
@@ -124,14 +116,14 @@ internal class ChatRecompositionTest {
 
     @Test
     fun retainedTextUpdatesTheReplyAndFeedbackActionsWithoutLosingTheSavedCard() {
-        val prompt = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, text("Question"))
+        val prompt = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, blocks("Question"))
         val card = recapHistory(recapEvent(1)).messages.single()
         val live =
             HistoryMessage(
                 "reply",
                 HISTORY_RUN,
                 HistoryRole.Assistant,
-                text("Draft"),
+                blocks("Draft"),
                 streaming = true,
             )
         val output = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(live)))
@@ -168,7 +160,7 @@ internal class ChatRecompositionTest {
                         terminatedRunIds = setOf(HISTORY_RUN),
                     )
             }
-            val updated = live.copy(blocks = text("Retained $status"))
+            val updated = live.copy(blocks = blocks("Retained $status"))
             compose.runOnIdle { output.value = output.value.copy(messages = listOf(updated)) }
             compose.runOnIdle {
                 assertEquals(
@@ -186,7 +178,7 @@ internal class ChatRecompositionTest {
                 assertEquals(expected, shown.messages.last().turnActions?.reply?.results)
             }
         }
-        val saved = live.copy(streaming = false, blocks = text("Saved reply"), sourceSeqId = 2)
+        val saved = live.copy(streaming = false, blocks = blocks("Saved reply"), sourceSeqId = 2)
         compose.runOnIdle {
             history.value =
                 history.value.copy(
@@ -208,7 +200,7 @@ internal class ChatRecompositionTest {
             Text(if (row.unread) "Unread" else "Read")
             SideEffect { compositions++ }
         }
-        compose.onNodeWithText("Read").assertIsDisplayed()
+        text("Read").assertIsDisplayed()
         val before = compose.runOnIdle { compositions }
         compose.runOnIdle {
             list.value =
@@ -230,7 +222,7 @@ internal class ChatRecompositionTest {
                         mapOf(CHAT_PERSONAL to ChatReadIntent(ChatRowAction.MarkUnread, null)),
                 )
         }
-        compose.onNodeWithText("Unread").assertIsDisplayed()
+        text("Unread").assertIsDisplayed()
         compose.runOnIdle { assertEquals(before + 1, compositions) }
     }
 
@@ -249,7 +241,7 @@ internal class ChatRecompositionTest {
             Text(slice.openingText.orEmpty())
             SideEffect { compositions++ }
         }
-        compose.onNodeWithText("Local draft").assertIsDisplayed()
+        text("Local draft").assertIsDisplayed()
         val before = compose.runOnIdle { compositions }
         compose.runOnIdle {
             composer.value = composer.value.copy(attachmentProgress = mapOf(file.key to 70))
@@ -277,7 +269,7 @@ internal class ChatRecompositionTest {
                         ),
                 )
         }
-        compose.onNodeWithText("Edited here").assertIsDisplayed()
+        text("Edited here").assertIsDisplayed()
         compose.runOnIdle { assertEquals(before + 1, compositions) }
     }
 
@@ -297,7 +289,7 @@ internal class ChatRecompositionTest {
             Text(selection?.model ?: "Default")
             SideEffect { compositions++ }
         }
-        compose.onNodeWithText("Default").assertIsDisplayed()
+        text("Default").assertIsDisplayed()
         val before = compose.runOnIdle { compositions }
         compose.runOnIdle {
             composer.value =
@@ -310,7 +302,7 @@ internal class ChatRecompositionTest {
             composer.value =
                 ComposerState(journal = current.copy(entries = mapOf(target.key to selection)))
         }
-        compose.onNodeWithText("branch").assertIsDisplayed()
+        text("branch").assertIsDisplayed()
     }
 
     @Test
@@ -328,15 +320,15 @@ internal class ChatRecompositionTest {
                 compositions++
             }
         }
-        compose.onNodeWithText("false false").assertIsDisplayed()
+        text("false false").assertIsDisplayed()
         val before = compose.runOnIdle { compositions }
         compose.runOnIdle { newest.value = "reply" }
-        compose.onNodeWithText("false true").assertIsDisplayed()
+        text("false true").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(before + 1, compositions)
             edge.value = true
         }
-        compose.onNodeWithText("true false").assertIsDisplayed()
+        text("true false").assertIsDisplayed()
         compose.runOnIdle { assertEquals(before + 2, compositions) }
     }
 
@@ -364,7 +356,7 @@ internal class ChatRecompositionTest {
                 Text("${row.chat?.title} is ${if (row.unread) "unread" else "read"}")
             }
         }
-        compose.onNodeWithText("Chat 18000 is read").assertIsDisplayed()
+        text("Chat 18000 is read").assertIsDisplayed()
         compose.runOnIdle {
             reads = 0
             list.value =
@@ -376,18 +368,18 @@ internal class ChatRecompositionTest {
                         ),
                 )
         }
-        compose.onNodeWithText("Chat 18000 is unread").assertIsDisplayed()
+        text("Chat 18000 is unread").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(0, reads)
             selected.value = rows.first().id
         }
-        compose.onNodeWithText("Chat 1").assertIsDisplayed()
-        compose.onNodeWithText("Chat 1 is read").assertIsDisplayed()
+        text("Chat 1").assertIsDisplayed()
+        text("Chat 1 is read").assertIsDisplayed()
         compose.runOnIdle {
             list.value = list.value.copy(threads = listOf(rows.first().copy(title = "Renamed")))
         }
-        compose.onNodeWithText("Renamed").assertIsDisplayed()
-        compose.onNodeWithText("Renamed is read").assertIsDisplayed()
+        text("Renamed").assertIsDisplayed()
+        text("Renamed is read").assertIsDisplayed()
     }
 
     @Test
@@ -410,7 +402,7 @@ internal class ChatRecompositionTest {
             }
             SideEffect { navigationRenders++ }
         }
-        compose.onNodeWithText("Loading").assertIsDisplayed()
+        text("Loading").assertIsDisplayed()
         val baseline = compose.runOnIdle { navigationRenders }
         compose.runOnIdle {
             list.value =
@@ -429,7 +421,7 @@ internal class ChatRecompositionTest {
                     markAllReadFailures = listOf(ChatMarkAllReadFailure()),
                 )
         }
-        compose.onNodeWithText("false 1 1").assertIsDisplayed()
+        text("false 1 1").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(baseline, navigationRenders)
             list.value =
@@ -438,35 +430,26 @@ internal class ChatRecompositionTest {
                     acceptedNewChats = listOf(ProvisionalChat(thread, null)),
                 )
         }
-        compose.onNodeWithText("Awaiting creation").assertIsDisplayed()
+        text("Awaiting creation").assertIsDisplayed()
         compose.runOnIdle {
             list.value = list.value.copy(threads = listOf(chat), acceptedNewChats = emptyList())
         }
-        compose.onNodeWithText("Created chat").assertIsDisplayed()
+        text("Created chat").assertIsDisplayed()
         compose.runOnIdle {
             list.value = list.value.copy(threads = listOf(chat.copy(title = "New name")))
         }
-        compose.onNodeWithText("New name").assertIsDisplayed()
+        text("New name").assertIsDisplayed()
         compose.runOnIdle {
             list.value = list.value.copy(threads = listOf(chat.copy(hidden = true)))
         }
-        compose.onNodeWithText("Missing").assertIsDisplayed()
+        text("Missing").assertIsDisplayed()
     }
 
     @Test
     fun inboxKeepsGroupsWhileUnreadFilterFollowsEffectiveMembership() {
         val timestamp = "2026-11-13T00:00:00Z"
         val thread =
-            ConfirmedChat(
-                id = "chat",
-                title = "Chat",
-                sortAt = timestamp,
-                createdAt = timestamp,
-                updatedAt = timestamp,
-                pinnedAt = timestamp,
-                archived = false,
-                renamedAt = null,
-            )
+            chatConfirmedChat(id = "chat", title = "Chat", date = timestamp, pinnedAt = timestamp)
         val state = mutableStateOf(ChatListUiState(threads = listOf(thread)))
         lateinit var renderedGroups: List<ChatListGroup>
         compose.setContent {
@@ -520,7 +503,7 @@ internal class ChatRecompositionTest {
         compose.runOnIdle { assertSame(optimisticGroups, renderedGroups) }
     }
 
-    private fun text(value: String) = listOf(HistoryBlock(HistoryBlockKind.Text, value))
+    private fun blocks(value: String) = listOf(HistoryBlock(HistoryBlockKind.Text, value))
 }
 
 @Composable

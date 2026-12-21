@@ -1,28 +1,44 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WorkspaceKeyboardInputModeManager
+import ai.okou.android.api.generated.CanonicalInteger1
+import ai.okou.android.api.generated.SettledRunUsage
+import ai.okou.android.desc
 import ai.okou.android.historyEventWire
+import ai.okou.android.node
 import ai.okou.android.resolvePalette
+import ai.okou.android.tag
+import ai.okou.android.text
 import ai.okou.android.textLayoutResult
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
+import android.content.Intent
+import android.os.Bundle
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -30,23 +46,26 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,8 +76,59 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h780dp", application = TestOkouApplication::class)
-class ConversationShareMessageTest {
-    @get:Rule val compose = createComposeRule()
+internal class ConversationShareMessageTest : ComposeRuleFixture {
+    @get:Rule override val compose = createComposeRule()
+
+    private fun setShareContent(
+        dark: () -> Boolean = { false },
+        fontScale: Float? = null,
+        layoutDirection: LayoutDirection? = null,
+        keyboardMode: Boolean = false,
+        content: @Composable () -> Unit,
+    ) {
+        compose.setContent {
+            val baseDensity = LocalDensity.current
+            val baseDirection = LocalLayoutDirection.current
+            val baseInputMode = LocalInputModeManager.current
+            CompositionLocalProvider(
+                LocalDensity provides
+                    if (fontScale == null) baseDensity else Density(baseDensity.density, fontScale),
+                LocalLayoutDirection provides (layoutDirection ?: baseDirection),
+                LocalInputModeManager provides
+                    if (keyboardMode) WorkspaceKeyboardInputModeManager else baseInputMode,
+            ) {
+                OkouTheme(dark = dark(), content = content)
+            }
+        }
+    }
+
+    private fun renderReplyActions(
+        usageCredits: Long? = null,
+        fontScale: Float? = null,
+        layoutDirection: LayoutDirection? = null,
+        width: Dp? = null,
+    ) {
+        val reply = sampleDebugReply()
+        val usage = usageCredits?.let(::sampleUsageResult)
+        setShareContent(fontScale = fontScale, layoutDirection = layoutDirection) {
+            val columnModifier =
+                (if (width == null) Modifier else Modifier.width(width)).padding(horizontal = 24.dp)
+            Column(columnModifier) {
+                ConversationMessageRow(ConversationMessage(reply))
+                ConversationReplyActions(
+                    actions =
+                        ResolvedTurnActions(
+                            debugRunId = SAMPLE_RUN_ID,
+                            copyReply = listOf(reply),
+                            shareReplyId = reply.id,
+                            usageRunId = usage?.let { SAMPLE_RUN_ID },
+                            usageResult = usage,
+                        ),
+                    onShare = { true },
+                )
+            }
+        }
+    }
 
     @Test
     fun assistantMarkdownPreservesReadableLabelsAndKeepsSelectionRowToggleable() {
@@ -95,14 +165,12 @@ class ConversationShareMessageTest {
         var dark by mutableStateOf(false)
         var selected by mutableStateOf(false)
 
-        compose.setContent {
-            OkouTheme(dark = dark) {
-                ConversationShareChoice(
-                    message,
-                    selected = selected,
-                    onClick = { selected = !selected },
-                )
-            }
+        setShareContent(dark = { dark }) {
+            ConversationShareChoice(
+                message,
+                selected = selected,
+                onClick = { selected = !selected },
+            )
         }
 
         val linksLine =
@@ -117,8 +185,7 @@ class ConversationShareMessageTest {
         for (expected in
             listOf(linksLine, artifactsLine, contactLine, imagesLine, unsupportedLine)) {
             val text =
-                compose
-                    .onNodeWithText(expected, useUnmergedTree = true)
+                text(expected, useUnmergedTree = true)
                     .assertIsDisplayed()
                     .textLayoutResult()
                     .layoutInput
@@ -137,14 +204,10 @@ class ConversationShareMessageTest {
             )
         }
         for (label in listOf("Spec", "Flow", "Note", "Nested")) {
-            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            text(label, useUnmergedTree = true).assertIsDisplayed()
         }
-        compose
-            .onNodeWithContentDescription("Copy table", useUnmergedTree = true)
-            .assertDoesNotExist()
-        compose
-            .onNodeWithTag("conversation_markdown_quote", useUnmergedTree = true)
-            .assertIsDisplayed()
+        desc("Copy table", useUnmergedTree = true).assertDoesNotExist()
+        tag("conversation_markdown_quote", useUnmergedTree = true).assertIsDisplayed()
         assertSubstringsAbsent(
             "(https://example.org/",
             "[https://example.org/",
@@ -157,27 +220,22 @@ class ConversationShareMessageTest {
             val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             assertEquals(
                 if (isSelected) palette.onSecondaryContainer else palette.onSurface,
-                compose
-                    .onNodeWithText(linksLine, useUnmergedTree = true)
-                    .textLayoutResult()
-                    .layoutInput
-                    .style
-                    .color,
+                text(linksLine, useUnmergedTree = true).textLayoutResult().layoutInput.style.color,
             )
         }
 
-        val row = compose.onNodeWithTag("conversation_share_choice_reply-markdown")
+        val row = tag("conversation_share_choice_reply-markdown")
         row.assertIsOff()
         assertAssistantForeground(isDark = false, isSelected = false)
-        compose.onNodeWithText(linksLine, useUnmergedTree = true).performClick()
+        text(linksLine, useUnmergedTree = true).performClick()
         row.assertIsOn()
         assertAssistantForeground(isDark = false, isSelected = true)
         compose.runOnIdle { dark = true }
         assertAssistantForeground(isDark = true, isSelected = true)
-        compose.onNodeWithText("Spec", useUnmergedTree = true).performClick()
+        text("Spec", useUnmergedTree = true).performClick()
         row.assertIsOff()
         assertAssistantForeground(isDark = true, isSelected = false)
-        compose.onNodeWithText(imagesLine, useUnmergedTree = true).performClick()
+        text(imagesLine, useUnmergedTree = true).performClick()
         row.assertIsOn()
     }
 
@@ -225,16 +283,16 @@ class ConversationShareMessageTest {
                 sourceSeqId = 4L,
             )
 
-        compose.setContent { OkouTheme(dark = false) { ConversationShareMessage(message) } }
+        setShareContent { ConversationShareMessage(message) }
 
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose.onNodeWithText("First update.").assertIsDisplayed()
-        compose.onNodeWithText("Second update.").assertIsDisplayed()
+        text("First update.").assertIsDisplayed()
+        text("Second update.").assertIsDisplayed()
         assertStyledText("summary.pdf", 14.sp, palette.onSurfaceVariant)
         assertStyledText("Design doc", 12.sp, palette.onSurfaceVariant)
         assertStyledText("Reference", 12.sp, palette.onSurfaceVariant)
-        compose.onNodeWithText("Hidden error").assertDoesNotExist()
-        compose.onNodeWithText("Hidden unsupported").assertDoesNotExist()
+        text("Hidden error").assertDoesNotExist()
+        text("Hidden unsupported").assertDoesNotExist()
     }
 
     @Test
@@ -279,31 +337,25 @@ class ConversationShareMessageTest {
                 sourceSeqId = 7L,
             )
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column {
-                    ConversationShareMessage(inlineMessage)
-                    ConversationShareMessage(triggerMessage)
-                    ConversationShareMessage(attachmentOnlyMessage)
-                }
+        setShareContent {
+            Column {
+                ConversationShareMessage(inlineMessage)
+                ConversationShareMessage(triggerMessage)
+                ConversationShareMessage(attachmentOnlyMessage)
             }
         }
 
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose.onNodeWithText("Review spec.md before release").assertIsDisplayed()
-        compose.onNodeWithText("spec.md").assertDoesNotExist()
+        text("Review spec.md before release").assertIsDisplayed()
+        text("spec.md").assertDoesNotExist()
         assertStyledText("Reference", 12.sp, palette.onSurfaceVariant)
         assertStyledText("brief.pdf", 14.sp, palette.onSurfaceVariant)
         assertEquals(
             1,
-            compose
-                .onNodeWithText("Scheduled run started.")
-                .assertIsDisplayed()
-                .textLayoutResult()
-                .lineCount,
+            text("Scheduled run started.").assertIsDisplayed().textLayoutResult().lineCount,
         )
-        compose.onNodeWithText(HistoryTriggerTemplate.Scheduled.wireText).assertDoesNotExist()
-        compose.onNodeWithText("deck.pptx").assertIsDisplayed()
+        text(HistoryTriggerTemplate.Scheduled.wireText).assertDoesNotExist()
+        text("deck.pptx").assertIsDisplayed()
     }
 
     @Test
@@ -332,14 +384,12 @@ class ConversationShareMessageTest {
         var dark by mutableStateOf(false)
         var selected by mutableStateOf(false)
 
-        compose.setContent {
-            OkouTheme(dark = dark) {
-                ConversationShareChoice(
-                    message,
-                    selected = selected,
-                    onClick = { selected = !selected },
-                )
-            }
+        setShareContent(dark = { dark }) {
+            ConversationShareChoice(
+                message,
+                selected = selected,
+                onClick = { selected = !selected },
+            )
         }
 
         fun assertHierarchyAndColors(isDark: Boolean, isSelected: Boolean) {
@@ -357,17 +407,15 @@ class ConversationShareMessageTest {
                 expectedForeground,
                 useUnmergedTree = true,
             )
-            compose
-                .onNodeWithText("Assign to release lead.", useUnmergedTree = true)
-                .assertIsDisplayed()
+            text("Assign to release lead.", useUnmergedTree = true).assertIsDisplayed()
         }
 
-        val row = compose.onNodeWithTag("conversation_share_choice_user-feedback")
+        val row = tag("conversation_share_choice_user-feedback")
         row.assertIsOff()
         assertHierarchyAndColors(isDark = false, isSelected = false)
 
         // Tapping the quoted feedback toggles the whole row rather than being consumed.
-        compose.onNodeWithText("Ship on Tuesday.", useUnmergedTree = true).performClick()
+        text("Ship on Tuesday.", useUnmergedTree = true).performClick()
         row.assertIsOn()
         assertHierarchyAndColors(isDark = false, isSelected = true)
 
@@ -398,19 +446,14 @@ class ConversationShareMessageTest {
         assertEquals("original", blocks.first().attachment?.id)
         assertFalse(message.hasIncompleteSharePreview())
         var selecting by mutableStateOf(true)
-        compose.setContent {
-            OkouTheme {
-                if (selecting) ConversationShareChoice(message, false, { selecting = false })
-                else ConversationShareMessage(message)
-            }
+        setShareContent {
+            if (selecting) ConversationShareChoice(message, false, { selecting = false })
+            else ConversationShareMessage(message)
         }
         fun checkContent() {
             for (label in
                 listOf("Review plan\nBefore publishing", "/review", "plan.v2.annotated.png")) {
-                compose
-                    .onNodeWithText(label, useUnmergedTree = true)
-                    .assertIsDisplayed()
-                    .assertHasNoClickAction()
+                text(label, useUnmergedTree = true).assertIsDisplayed().assertHasNoClickAction()
             }
             assertSubstringsAbsent(
                 "Original quote",
@@ -421,7 +464,7 @@ class ConversationShareMessageTest {
             )
         }
         checkContent()
-        compose.onNodeWithTag("conversation_share_choice_input").performClick()
+        tag("conversation_share_choice_input").performClick()
         checkContent()
     }
 
@@ -450,21 +493,19 @@ class ConversationShareMessageTest {
                 "Weekly report",
                 """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}""",
             )
-        compose.setContent {
-            OkouTheme {
-                Column {
-                    ConversationShareChoice(mail, selected = true, onClick = {})
-                    ConversationShareMessage(attachment)
-                }
+        setShareContent {
+            Column {
+                ConversationShareChoice(mail, selected = true, onClick = {})
+                ConversationShareMessage(attachment)
             }
         }
-        val text = compose.onNodeWithText(subject, useUnmergedTree = true).assertIsDisplayed()
+        val text = text(subject, useUnmergedTree = true).assertIsDisplayed()
         val layout = text.assertHasNoClickAction().textLayoutResult()
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
         assertSubstringsAbsent("Private source")
-        compose.onNodeWithText("Weekly report").assertIsDisplayed()
-        compose.onNodeWithText("brief.pdf").assertIsDisplayed()
+        text("Weekly report").assertIsDisplayed()
+        text("brief.pdf").assertIsDisplayed()
     }
 
     @Test
@@ -479,18 +520,12 @@ class ConversationShareMessageTest {
         val message =
             HistoryMessage("path", "run", HistoryRole.User, projectUserMessageBlocks(document))
         var selected by mutableStateOf(false)
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, 2f),
-            ) {
-                OkouTheme(dark = selected) {
-                    ConversationShareChoice(message, selected, onClick = { selected = !selected })
-                }
-            }
+        setShareContent(dark = { selected }, fontScale = 2f) {
+            ConversationShareChoice(message, selected, onClick = { selected = !selected })
         }
-        val row = compose.onNodeWithTag("conversation_share_choice_path")
+        val row = tag("conversation_share_choice_path")
         row.assertIsOff()
-        val label = compose.onNodeWithText("@$path", useUnmergedTree = true)
+        val label = text("@$path", useUnmergedTree = true)
         val layout = label.assertIsDisplayed().assertHasNoClickAction().textLayoutResult()
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
@@ -525,24 +560,18 @@ class ConversationShareMessageTest {
                 runId = "run-8",
                 sourceSeqId = 10L,
             )
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
-            ) {
-                OkouTheme(dark = false) {
-                    Box(Modifier.width(320.dp).testTag("compact_share_container")) {
-                        Column {
-                            ConversationShareChoice(feedbackMessage, selected = true, onClick = {})
-                            ConversationShareMessage(assistantMessage)
-                        }
-                    }
+        setShareContent(fontScale = 2f) {
+            Box(Modifier.width(320.dp).testTag("compact_share_container")) {
+                Column {
+                    ConversationShareChoice(feedbackMessage, selected = true, onClick = {})
+                    ConversationShareMessage(assistantMessage)
                 }
             }
         }
 
         val expectedAssistant =
             "Reviewed quarterly rollout milestone documentation and launch architecture overview."
-        val container = compose.onNodeWithTag("compact_share_container").getUnclippedBoundsInRoot()
+        val container = tag("compact_share_container").getUnclippedBoundsInRoot()
         for (label in
             listOf(
                 "Quoted from your reply",
@@ -551,7 +580,7 @@ class ConversationShareMessageTest {
                 "release-notes.pdf",
                 expectedAssistant,
             )) {
-            val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            val node = text(label, useUnmergedTree = true).assertIsDisplayed()
             assertFalse("$label overflowed vertically", node.textLayoutResult().didOverflowHeight)
             val bounds = node.getUnclippedBoundsInRoot()
             assertTrue(
@@ -568,20 +597,18 @@ class ConversationShareMessageTest {
         val expected =
             "Read release notes (https://example.org/releases) and chart [https://example.org/chart.png]."
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = source,
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts = null,
-                    messageId = "live-non-linked",
-                    artifactTurnKey = "live-non-linked",
-                    links = null,
-                )
-            }
+        setShareContent {
+            HistoryMarkdown(
+                source = source,
+                style = MaterialTheme.typography.bodyLarge,
+                artifacts = null,
+                messageId = "live-non-linked",
+                artifactTurnKey = "live-non-linked",
+                links = null,
+            )
         }
 
-        compose.onNodeWithText(expected).assertIsDisplayed()
+        text(expected).assertIsDisplayed()
     }
 
     @Test
@@ -596,39 +623,26 @@ class ConversationShareMessageTest {
                 sourceSeqId = 11L,
             )
         var selected by mutableStateOf(false)
-        val keyboard =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
 
-                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
-            }
-
-        compose.setContent {
-            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
-                OkouTheme(dark = false) {
-                    Box(Modifier.width(320.dp)) {
-                        ConversationShareChoice(
-                            message = message,
-                            selected = selected,
-                            onClick = { selected = !selected },
-                        )
-                    }
-                }
+        setShareContent(keyboardMode = true) {
+            Box(Modifier.width(320.dp)) {
+                ConversationShareChoice(
+                    message = message,
+                    selected = selected,
+                    onClick = { selected = !selected },
+                )
             }
         }
 
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val row = compose.onNodeWithTag("conversation_share_choice_focus-choice")
+        val row = tag("conversation_share_choice_focus-choice")
         val outlineY = with(compose.density) { 2.dp.roundToPx() }
         fun assertOutlineColor(expected: Color) {
             val pixels = row.captureToImage().toPixelMap()
             val actual = pixels[pixels.width / 2, outlineY]
-            val tolerance = 1.01f / 255f
             assertTrue(
                 "Expected focus outline $expected, saw $actual",
-                abs(actual.red - expected.red) <= tolerance &&
-                    abs(actual.green - expected.green) <= tolerance &&
-                    abs(actual.blue - expected.blue) <= tolerance,
+                actual.chatColorCloseTo(expected, tolerance = 1.01f / 255f),
             )
         }
 
@@ -638,6 +652,139 @@ class ConversationShareMessageTest {
         compose.runOnIdle { selected = true }
         row.assertIsFocused()
         assertOutlineColor(palette.onSecondaryContainer)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun debugActionAppearsLeftmostBeforeCopyShareAndUsageWithCompactPitch() {
+        renderReplyActions(usageCredits = 148L)
+
+        val replyBounds = text(SAMPLE_TEXT).getUnclippedBoundsInRoot()
+        val actionsBounds = tag("conversation_reply_actions").getUnclippedBoundsInRoot()
+        val debugButton = node(hasContentDescription("View run logs") and hasClickAction())
+        val debugGlyph =
+            node(
+                hasContentDescription("View run logs") and !hasClickAction(),
+                useUnmergedTree = true,
+            )
+        val copyButton = node(hasContentDescription("Copy reply") and hasClickAction())
+        val shareButton = node(hasContentDescription("Share reply") and hasClickAction())
+        val usageButton = desc("Credit usage")
+
+        debugButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        val debugBounds = debugButton.getUnclippedBoundsInRoot()
+        val debugGlyphBounds = debugGlyph.getUnclippedBoundsInRoot()
+        val copyBounds = copyButton.getUnclippedBoundsInRoot()
+        val shareBounds = shareButton.getUnclippedBoundsInRoot()
+        val usageBounds = usageButton.getUnclippedBoundsInRoot()
+
+        assertEquals(32.dp, debugBounds.right - debugBounds.left)
+        assertEquals(32.dp, debugBounds.bottom - debugBounds.top)
+        assertEquals(20.dp, debugGlyphBounds.right - debugGlyphBounds.left)
+        assertEquals(20.dp, debugGlyphBounds.bottom - debugGlyphBounds.top)
+        assertEquals(replyBounds.left.value, debugGlyphBounds.left.value, 1f)
+        assertEquals(32f, (copyBounds.left - debugBounds.left).value, 1f)
+        assertEquals(32f, (shareBounds.left - copyBounds.left).value, 1f)
+        assertEquals(0f, (usageBounds.left - shareBounds.right).value, 1f)
+        assertEquals(32.dp, actionsBounds.bottom - actionsBounds.top)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun debugActionAlignsFlushWithStartEdgeInRtl() {
+        renderReplyActions(layoutDirection = LayoutDirection.Rtl)
+
+        val replyBounds = text(SAMPLE_TEXT).getUnclippedBoundsInRoot()
+        val debugButton =
+            node(hasContentDescription("View run logs") and hasClickAction())
+                .getUnclippedBoundsInRoot()
+        val debugGlyph =
+            node(
+                    hasContentDescription("View run logs") and !hasClickAction(),
+                    useUnmergedTree = true,
+                )
+                .getUnclippedBoundsInRoot()
+        val copyButton =
+            node(hasContentDescription("Copy reply") and hasClickAction())
+                .getUnclippedBoundsInRoot()
+
+        assertEquals(replyBounds.right.value, debugGlyph.right.value, 1f)
+        assertEquals(32f, (debugButton.right - copyButton.right).value, 1f)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun debugActionWrapsCleanlyAt320dpAnd200PercentFontScale() {
+        renderReplyActions(usageCredits = 123_456L, fontScale = 2f, width = 320.dp)
+
+        val controls =
+            listOf(
+                node(hasContentDescription("View run logs") and hasClickAction())
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot(),
+                node(hasContentDescription("Copy reply") and hasClickAction())
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot(),
+                node(hasContentDescription("Share reply") and hasClickAction())
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot(),
+                desc("Credit usage").assertIsDisplayed().getUnclippedBoundsInRoot(),
+            )
+        for (bounds in controls) {
+            assertTrue("Control clipped at left edge: $bounds", bounds.left >= 0.dp)
+            assertTrue("Control clipped past 320dp width: $bounds", bounds.right <= 320.dp)
+        }
+        for (i in controls.indices) {
+            for (j in i + 1 until controls.size) {
+                val a = controls[i]
+                val b = controls[j]
+                val overlaps =
+                    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+                assertFalse("Controls $i and $j overlapped: $a vs $b", overlaps)
+            }
+        }
+    }
+
+    @Test
+    fun tappingDebugActionOpensCustomTabsAndReportsBrowserUnavailableOnFailure() {
+        val opened = mutableListOf<Intent>()
+        var failure: RuntimeException? = null
+        var unavailableCount = 0
+        compose.setContent {
+            val context = LocalContext.current
+            val launcher =
+                remember(context) {
+                    object : ContextWrapper(context) {
+                        override fun startActivity(intent: Intent, options: Bundle?) {
+                            failure?.let { throw it }
+                            opened += intent
+                        }
+                    }
+                }
+            CompositionLocalProvider(
+                LocalContext provides launcher,
+                LocalConversationBrowserUnavailable provides { unavailableCount += 1 },
+            ) {
+                OkouTheme {
+                    ConversationReplyActions(
+                        actions = ResolvedTurnActions(debugRunId = SAMPLE_RUN_ID),
+                    )
+                }
+            }
+        }
+
+        val button = node(hasContentDescription("View run logs") and hasClickAction())
+        button.assertIsDisplayed().performClick()
+        val intent = opened.single()
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://debug.okou.ai/runs/$SAMPLE_RUN_ID", intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        assertNull(intent.`package`)
+        assertEquals(0, unavailableCount)
+
+        compose.runOnIdle { failure = ActivityNotFoundException("No browser") }
+        button.performClick()
+        assertEquals(1, unavailableCount)
     }
 
     private fun shareMessage(
@@ -678,26 +825,48 @@ class ConversationShareMessageTest {
 
     private fun assertSubstringsAbsent(vararg values: String) {
         for (value in values) {
-            compose
-                .onNodeWithText(value, substring = true, useUnmergedTree = true)
-                .assertDoesNotExist()
+            text(value, substring = true, useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
     private fun assertStyledText(
-        text: String,
+        label: String,
         fontSize: TextUnit,
         color: Color,
         useUnmergedTree: Boolean = false,
     ) {
         val style =
-            compose
-                .onNodeWithText(text, useUnmergedTree = useUnmergedTree)
+            text(label, useUnmergedTree = useUnmergedTree)
                 .assertIsDisplayed()
                 .textLayoutResult()
                 .layoutInput
                 .style
         assertEquals(fontSize, style.fontSize)
         assertEquals(color, style.color)
+    }
+
+    private fun sampleDebugReply() =
+        HistoryMessage(
+            id = "reply-1",
+            runId = SAMPLE_RUN_ID,
+            role = HistoryRole.Assistant,
+            blocks = listOf(HistoryBlock(HistoryBlockKind.Text, SAMPLE_TEXT)),
+        )
+
+    private fun sampleUsageResult(totalCredits: Long = 148L) =
+        RunUsageResult(
+            revision = 0L,
+            usage =
+                SettledRunUsage(
+                    version = CanonicalInteger1,
+                    totalCredits = totalCredits,
+                    settledAt = "2026-12-10T00:00:00.000Z",
+                    breakdown = emptyList(),
+                ),
+        )
+
+    private companion object {
+        const val SAMPLE_RUN_ID = "4c4f797d-fe54-46b2-bf18-3e997647f7d0"
+        const val SAMPLE_TEXT = "The release checklist is ready."
     }
 }

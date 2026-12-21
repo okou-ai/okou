@@ -13,15 +13,26 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.chatEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ChatListSyncTest {
     private fun eventId(seq: Int) = "${seq.toString().padStart(8, '0')}-0000-4000-8000-000000000000"
 
@@ -410,5 +421,114 @@ class ChatListSyncTest {
         val confirmed = result.checkpoint
         assertEquals(41L, confirmed.cursor.seqId)
         assertEquals("Title 41", replayChats(confirmed).single().title)
+    }
+
+    private fun tooMany(retryAfter: Long? = null) = ApiFailure.Http(429, null, null, retryAfter)
+
+    private fun offline() = ApiFailure.Network(ConnectException("Offline"))
+
+    @Test
+    fun retryUnexecutedWriteHonorsRetryAfterAndStopsOnAmbiguousOrRetiredScope() = runTest {
+        val times = mutableListOf<Long>()
+        val started = testScheduler.currentTime
+        val succeeded = retryUnexecutedWrite { retrying ->
+            times += testScheduler.currentTime - started
+            when (times.size) {
+                1 -> {
+                    assertFalse(retrying)
+                    throw tooMany(2L)
+                }
+                2 -> {
+                    assertTrue(retrying)
+                    throw offline()
+                }
+                else -> {
+                    assertTrue(retrying)
+                    "ok"
+                }
+            }
+        }
+        assertEquals("ok", succeeded)
+        assertEquals(listOf(0L, 2_000L, 5_000L), times)
+
+        suspend fun assertNoRetry(error: Throwable, check: (Throwable?) -> Boolean) {
+            var attempts = 0
+            val err = runCatching {
+                retryUnexecutedWrite {
+                    attempts++
+                    throw error
+                }
+            }
+                .exceptionOrNull()
+            assertTrue(check(err))
+            assertEquals(1, attempts)
+        }
+        assertNoRetry(ApiFailure.Network(SocketTimeoutException("Response lost"))) {
+            it is ApiFailure.Network
+        }
+        assertNoRetry(ApiFailure.Http(500, null, null, 1L)) { it is ApiFailure.Http }
+
+        val active = MutableStateFlow(true)
+        var scopeAttempts = 0
+        val startedAt = testScheduler.currentTime
+        val deferred = async {
+            runCatching {
+                retryUnexecutedWrite(
+                    canWrite = { active.value },
+                    awaitRetired = { active.first { !it } },
+                ) {
+                    scopeAttempts++
+                    throw tooMany(40L)
+                }
+            }
+        }
+        runCurrent()
+        assertEquals(1, scopeAttempts)
+        active.value = false
+        runCurrent()
+        assertEquals(0L, testScheduler.currentTime - startedAt)
+        assertTrue(deferred.await().exceptionOrNull() is CancellationException)
+        advanceTimeBy(40_000)
+        runCurrent()
+        assertEquals(1, scopeAttempts)
+    }
+
+    @Test
+    fun chatWriteRetriesSharesTwoRetryBudgetAcrossMultiStepWrites() = runTest {
+        val retries = ChatWriteRetries()
+        val first = mutableListOf<Long>()
+        val started = testScheduler.currentTime
+        retries.run {
+            first += testScheduler.currentTime - started
+            if (first.size == 1) throw tooMany(1L)
+        }
+        assertEquals(listOf(0L, 1_000L), first)
+
+        val second = mutableListOf<Long>()
+        val failed = runCatching {
+            retries.run {
+                second += testScheduler.currentTime - started
+                if (second.size == 1) throw tooMany() else throw offline()
+            }
+        }
+        assertTrue(failed.exceptionOrNull() is ApiFailure.Network)
+        assertEquals(listOf(1_000L, 4_000L), second)
+    }
+
+    @Test
+    fun savedLocalDraftsFillTheListUntilTheIndexBecomesAuthoritative() {
+        val drafts =
+            mapOf(
+                "thread:$CHAT_PERSONAL" to EditableComposerDraft("Cached draft"),
+                "thread:$CHAT_IN_PROJECT" to EditableComposerDraft("\u00a0", dirty = true),
+                "thread:edited" to EditableComposerDraft("New edits", dirty = true),
+                "new:" to EditableComposerDraft("New chat draft", dirty = true),
+            )
+        assertEquals(setOf(CHAT_PERSONAL, "edited"), draftThreadIdsForList(null, drafts))
+        assertEquals(
+            setOf("remote-draft", "edited"),
+            draftThreadIdsForList(setOf(CHAT_IN_PROJECT, "remote-draft"), drafts),
+        )
+        assertEquals(setOf("edited"), draftThreadIdsForList(emptySet(), drafts))
     }
 }

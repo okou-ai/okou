@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
@@ -8,9 +7,7 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
-import ai.okou.android.auth.WorkspaceIdentity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.serialization.json.Json
@@ -33,17 +30,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     private val serverTarget = ServerDraftTarget(CHAT_PERSONAL)
     private val quoteSel =
         ComposerFeedbackSelection("Original assistant", CHAT_EVENT, ComposerFeedbackRange(0, 18))
-    private val thread =
-        ConfirmedChat(
-            id = CHAT_PERSONAL,
-            title = "Planning",
-            sortAt = CHAT_DATE,
-            createdAt = CHAT_DATE,
-            updatedAt = CHAT_DATE,
-            pinnedAt = null,
-            archived = false,
-            renamedAt = null,
-        )
+    private val thread = chatConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
     private val reply =
         HistoryMessage(
             CHAT_EVENT,
@@ -52,16 +39,6 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             listOf(HistoryBlock(HistoryBlockKind.Text, "Original assistant answer")),
             sourceSeqId = 3,
         )
-
-    private fun TestScope.openIdle(
-        create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
-        target: ComposerTarget = existing,
-        replace: Boolean = false,
-    ) =
-        create(replace, identity).also {
-            it.open(target)
-            advanceUntilIdle()
-        }
 
     private fun sel(quote: String, source: ComposerFeedbackSource? = null) =
         ComposerFeedbackSelection(quote, source = source)

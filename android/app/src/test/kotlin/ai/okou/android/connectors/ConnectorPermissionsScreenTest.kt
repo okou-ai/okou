@@ -44,10 +44,8 @@ class ConnectorPermissionsScreenTest {
 
     private fun absent(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
-    private fun await(label: String) = compose.waitUntilAtLeastOneExists(hasText(label), 10_000)
-
     private fun awaitClick(label: String) {
-        await(label)
+        compose.waitText(label)
         text(label).performClick()
     }
 
@@ -64,7 +62,7 @@ class ConnectorPermissionsScreenTest {
     @Test
     fun categoryBatchDoesNotChangeOtherEndpointsAndSearchMatchesDescription() =
         withEditor { fixture, model ->
-            await("Calendar")
+            compose.waitText("Calendar")
             val topBarBounds = tag("connector-permissions-top-bar").bounds()
             val searchBounds = desc("Search permissions").bounds()
             assertTrue(
@@ -78,10 +76,10 @@ class ConnectorPermissionsScreenTest {
             shown("Other endpoints")
             assertOtherUntouched(model)
             desc("Search permissions").performTextReplacement("Read saved")
-            await(CAL_READ)
+            compose.waitText(CAL_READ)
             absent("Calendar", CAL_WRITE)
             click("Cancel")
-            await("Discard unsaved changes?")
+            compose.waitText("Discard unsaved changes?")
             assertTrue(fixture.firewallWrites.isEmpty())
             click("Discard")
             absent("Apply")
@@ -92,7 +90,7 @@ class ConnectorPermissionsScreenTest {
     fun shortDarkWindowAtLargeTypeKeepsSearchAndOverflowReachable() =
         withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
             withEditor(dark = true) { _, _ ->
-                await("Calendar")
+                compose.waitText("Calendar")
                 desc("Search permissions").assertIsDisplayed()
                 tag(PERMS_LIST).performScrollToNode(hasText("Apply"))
                 val apply = text("Apply").assertIsDisplayed().assertIsNotEnabled()
@@ -147,11 +145,11 @@ class ConnectorPermissionsScreenTest {
     fun recreatingTheViewPreservesTheUnappliedDraft() {
         val restoration = StateRestorationTester(compose)
         withEditor(restoration = restoration) { fixture, _ ->
-            await("Calendar")
+            compose.waitText("Calendar")
             desc("Change policies for Calendar").performClick()
             click("Allow for 1 hour")
             restoration.emulateSavedInstanceStateRestore()
-            await("Apply")
+            compose.waitText("Apply")
             text("Apply").assertIsEnabled()
             assertTrue(fixture.firewallWrites.isEmpty())
         }
@@ -160,7 +158,7 @@ class ConnectorPermissionsScreenTest {
     @Test
     fun unconnectedServiceShowsReadOnlyDefaultsWithoutEditControls() =
         withEditor(slug = "gmail", categorized = false) { fixture, _ ->
-            await(CONNECT_PROMPT)
+            compose.waitText(CONNECT_PROMPT)
             shown("读取邮件", "Other endpoints")
             assertTrue(
                 compose.onAllNodesWithText("Ask each time").fetchSemanticsNodes().isNotEmpty(),
@@ -180,7 +178,7 @@ class ConnectorPermissionsScreenTest {
                 it.failChatOverview = true
             },
         ) { _, _ ->
-            await("Couldn’t load")
+            compose.waitText("Couldn’t load")
             absent(CONNECT_PROMPT, "Retry", "Apply")
             desc("Back").assertIsEnabled()
         }
@@ -188,7 +186,7 @@ class ConnectorPermissionsScreenTest {
     @Test
     fun deniedAccountReadsShowPermissionFailureInsteadOfConnectPrompt() =
         withEditor(categorized = false, configure = { it.denyAccountReads = true }) { _, _ ->
-            await("Couldn’t load permissions.")
+            compose.waitText("Couldn’t load permissions.")
             text("Couldn’t load permissions.").polite()
             absent(CONNECT_PROMPT, "Apply")
             shown(CAL_READ)
@@ -204,7 +202,7 @@ class ConnectorPermissionsScreenTest {
             assertOtherUntouched(model)
             desc("Search permissions").performTextReplacement("no-matching-rule")
             awaitClick("Clear search")
-            await("All permissions")
+            compose.waitText("All permissions")
         }
 
     @Test
@@ -217,7 +215,7 @@ class ConnectorPermissionsScreenTest {
                 it.accountRetryAfterSeconds = 0
             },
         ) { _, _ ->
-            await("Couldn’t load")
+            compose.waitText("Couldn’t load")
             absent("Couldn’t load permissions.", CONNECT_PROMPT, "Apply")
             desc("Back").assertIsEnabled()
         }
@@ -235,14 +233,14 @@ class ConnectorPermissionsScreenTest {
                 )
             },
         ) { fixture, model ->
-            await("Calendar")
+            compose.waitText("Calendar")
             absent(CAL_READ)
             click("Calendar")
-            await(CAL_READ)
+            compose.waitText(CAL_READ)
             compose.onNode(hasText("Allowed · ", substring = true)).assertIsDisplayed()
             click("Other")
             awaitClick(CAL_WRITE)
-            compose.onNode(hasText("Deny") and hasAnyAncestor(isPopup())).performClick()
+            compose.popupItem("Deny").performClick()
             applyAndAwaitSave(fixture, model, 1, "patch")
             desc("More actions").performClick()
             text("Reset to defaults").assertIsEnabled().performClick()
@@ -304,7 +302,7 @@ class ConnectorPermissionsScreenTest {
 
     private fun assertBottomReadFeedback(dark: Boolean = false) =
         withEditor(dark = dark) { fixture, model ->
-            await("Calendar")
+            compose.waitText("Calendar")
             compose.waitUntil(10_000) {
                 val state = model.uiState.value
                 state.permissions.startedAt == null && state.permissionGrants.startedAt == null
@@ -314,7 +312,7 @@ class ConnectorPermissionsScreenTest {
             fixture.failPermissionReads = true
             compose.runOnIdle { model.resume() }
             val message = "Couldn’t refresh. Showing the last loaded connectors."
-            await(message)
+            compose.waitText(message)
             val feedback = text(message).assertIsDisplayed().bounds()
             assertTrue(viewport.bottom - feedback.bottom in 7.dp..23.dp)
             assertEquals(viewport, list.bounds())
@@ -367,7 +365,7 @@ class ConnectorPermissionsScreenTest {
                 }
             },
         ) { fixture, model ->
-            await("Permissions")
+            compose.waitText("Permissions")
             text("Permissions").performScrollTo().performClick()
             verify(fixture, model)
         }

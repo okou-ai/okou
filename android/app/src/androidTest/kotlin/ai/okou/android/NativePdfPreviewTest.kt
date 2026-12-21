@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
@@ -30,11 +29,8 @@ class NativePdfPreviewTest {
     fun sandboxedPdfLoaderOpensMultiPagePdfInIsolatedProcessAndCachesAcrossSignatureRotation() =
         runNativeCase("native-pdf-preview-failure.png") {
             val auth = preserveAuth()
-            val oldChats = app.chatService
-            onCleanup { app.chatService = oldChats }
             preserveAppState()
-            val chatFixture = ChatListApiFixture()
-            onCleanup { chatFixture.close() }
+            val chatFixture = autoClose(ChatListApiFixture())
 
             val pdfBytes = samplePdfBytes(pageCount = 2)
             val artifacts = ArtifactApiFixture(chatFixture).apply { install() }
@@ -79,7 +75,7 @@ class NativePdfPreviewTest {
                 }
             }
 
-            app.chatService = chatFixture.service
+            replace(app::chatService, chatFixture.service)
             auth.state.value = testAuthenticationState()
             val activeScenario =
                 launchMainAndTrackReadyJobs(
@@ -138,11 +134,7 @@ class NativePdfPreviewTest {
                 )
             }
 
-            desc(R.string.chat_search_workspace).click()
-            text(R.string.chat_search_artifacts).click()
-            desc(ArtifactsR.string.artifact_type_filter).click()
-            text(ArtifactsR.string.artifact_filter_files).click()
-            text(artifacts.checklist.title).click()
+            openArtifactFile(artifacts.checklist.title)
 
             fun PdfViewSnapshot.assertConfigured() {
                 assertFalse(saveEnabled)

@@ -1,7 +1,9 @@
 package ai.okou.android
 
+import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ComposerJournal
+import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.EditableComposerDraft
@@ -19,16 +21,20 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.lifecycle.Lifecycle
 import java.io.File
+import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
-import okio.Buffer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -491,6 +497,126 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 assertEquals("maxActiveCount after $action", 1, players.maxActiveCount)
             }
     }
+
+    @Test
+    @Config(
+        qualifiers = "en-rUS-w400dp-h850dp",
+        application = ChatPendingMediaApplication::class,
+        shadows = [DraftVideoMetadataRetriever::class],
+    )
+    fun sentLocalVideoAndAudioPlayFromLocalFilesWithoutRemoteMediaBytes() =
+        withPendingAttachmentApp<ChatPendingMediaApplication> { pendingApp ->
+            val players = registerPlayers()
+            fun assertLocalPlayer(expectedVideo: Boolean, file: File): FakeMediaPlayer =
+                awaitPlaying(players).also { player ->
+                    assertEquals(expectedVideo, player.video)
+                    assertEquals("file://${file.absolutePath}", player.currentUriString)
+                    assertNull(player.currentCacheKey)
+                }
+            app.responseGate.countDown()
+            clickAfter("Personal chat")
+            awaitText("Attached local media")
+            desc(app.getString(UiR.string.composer_send)).performClick()
+            waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
+            val videoTile =
+                hasContentDescription("Demo clip.mp4") and
+                    hasAnyAncestor(hasTestTag("chat-message-attachments"))
+            waitExists(videoTile)
+            tag("chat_attachment_video_play_badge", useUnmergedTree = true).assertIsDisplayed()
+            text("Voice memo.mp3").assertIsDisplayed()
+            compose.waitForIdle()
+            assertEquals(0, pendingApp.remoteMediaRequests.get())
+            node(videoTile).performClick()
+            val videoPlayer = assertLocalPlayer(expectedVideo = true, pendingApp.videoFile)
+            swipePager(left = true)
+            waitExists(hasTestTag("artifact_audio_player"))
+            assertTrue(compose.runOnIdle { videoPlayer.released })
+            desc("Play").performClick()
+            assertLocalPlayer(expectedVideo = false, pendingApp.audioFile)
+            pendingApp.accept.countDown()
+            waitIdle {
+                ready.composer.uiState.value
+                    .entry(ComposerTarget(CHAT_PERSONAL))
+                    .receipt
+                    ?.disposition == TextDisposition.Accepted
+            }
+        }
+}
+
+abstract class PendingChatAttachmentApplication(private val tempPrefix: String) :
+    ChatListApplication() {
+    protected lateinit var directory: File
+    protected lateinit var store: ComposerJournalStore
+    internal val pending = CountDownLatch(1)
+    internal val accept = CountDownLatch(1)
+    protected val identity =
+        WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
+
+    protected abstract fun seedPendingAttachments()
+
+    protected open fun handleExtraCommand(request: RecordedRequest): MockResponse? = null
+
+    protected open fun buildAcceptedHistory(event: String, message: JsonElement): List<String> =
+        listOf(
+            historyEventWire(
+                event,
+                40,
+                type = "input.prompt",
+                payload = """{"userMessage":$message}""",
+            ),
+            historyEventWire(type = "run.completed", payload = "null"),
+        )
+
+    protected open fun deleteStagedFiles() = Unit
+
+    override fun onCreate() {
+        super.onCreate()
+        composerService = fixture.service
+        directory = Files.createTempDirectory(cacheDir.toPath(), tempPrefix).toFile()
+        store = ComposerJournalStore(this, directory)
+        journalStore = store
+        seedPendingAttachments()
+        val previous = fixture.commandResponse
+        fixture.commandResponse = { request ->
+            handleExtraCommand(request)
+                ?: if (
+                    request.method == "POST" &&
+                        request.requestUrl?.encodedPath == "/api/chat/events"
+                ) {
+                    val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                    val event = body.getValue("clientEventId").jsonPrimitive.content
+                    val message = body.getValue("userMessage")
+                    pending.countDown()
+                    check(accept.await(10, TimeUnit.SECONDS))
+                    fixture.setHistoryEvents(CHAT_PERSONAL, buildAcceptedHistory(event, message))
+                    jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
+                        .setResponseCode(201)
+                } else {
+                    previous(request)
+                }
+        }
+    }
+
+    internal fun closeJournal() {
+        runBlocking { store.close() }
+        deleteStagedFiles()
+        check(directory.deleteRecursively())
+    }
+}
+
+internal inline fun <reified A : PendingChatAttachmentApplication> ArtifactCatalogRootTestFixture
+    .withPendingAttachmentApp(vararg extraLatches: CountDownLatch, block: (A) -> Unit) {
+    val pendingApp = app as A
+    try {
+        block(pendingApp)
+    } finally {
+        pendingApp.accept.countDown()
+        extraLatches.forEach(CountDownLatch::countDown)
+        runAllCleanups(
+            { compose.runOnIdle { compose.activity.viewModelStore.clear() } },
+            { pendingApp.closeJournal() },
+        )
+    }
 }
 
 class ChatPendingMediaApplication : PendingChatAttachmentApplication("pending-media-") {
@@ -541,68 +667,6 @@ class ChatPendingMediaApplication : PendingChatAttachmentApplication("pending-me
         audioFile.delete()
     }
 }
-
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h850dp",
-    application = ChatPendingMediaApplication::class,
-    shadows = [DraftVideoMetadataRetriever::class],
-)
-internal class ChatPendingMediaPlaybackRootTest : ArtifactCatalogRootTestFixture() {
-    @Test
-    fun sentLocalVideoAndAudioPlayFromLocalFilesWithoutRemoteMediaBytes() {
-        val pendingApp = app as ChatPendingMediaApplication
-        val players = registerPlayers()
-        fun assertLocalPlayer(expectedVideo: Boolean, file: File): FakeMediaPlayer =
-            awaitPlaying(players).also { player ->
-                assertEquals(expectedVideo, player.video)
-                assertEquals("file://${file.absolutePath}", player.currentUriString)
-                assertNull(player.currentCacheKey)
-            }
-        try {
-            app.responseGate.countDown()
-            clickAfter("Personal chat")
-            awaitText("Attached local media")
-            desc(app.getString(UiR.string.composer_send)).performClick()
-            waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
-            val videoTile =
-                hasContentDescription("Demo clip.mp4") and
-                    hasAnyAncestor(hasTestTag("chat-message-attachments"))
-            waitExists(videoTile)
-            tag("chat_attachment_video_play_badge", useUnmergedTree = true).assertIsDisplayed()
-            text("Voice memo.mp3").assertIsDisplayed()
-            compose.waitForIdle()
-            assertEquals(0, pendingApp.remoteMediaRequests.get())
-            node(videoTile).performClick()
-            val videoPlayer = assertLocalPlayer(expectedVideo = true, pendingApp.videoFile)
-            swipePager(left = true)
-            waitExists(hasTestTag("artifact_audio_player"))
-            assertTrue(compose.runOnIdle { videoPlayer.released })
-            desc("Play").performClick()
-            assertLocalPlayer(expectedVideo = false, pendingApp.audioFile)
-            pendingApp.accept.countDown()
-            waitIdle {
-                ready.composer.uiState.value
-                    .entry(ComposerTarget(CHAT_PERSONAL))
-                    .receipt
-                    ?.disposition == TextDisposition.Accepted
-            }
-        } finally {
-            pendingApp.accept.countDown()
-            compose.runOnIdle { compose.activity.viewModelStore.clear() }
-            pendingApp.closeJournal()
-        }
-    }
-}
-
-private fun ArtifactCatalogRootTestFixture.serverUrl(path: String) =
-    app.fixture.server.url(path).toString()
-
-private fun ArtifactCatalogRootTestFixture.registerPlayers(autoReady: Boolean = true) =
-    FakeMediaPlayerRegistry(autoReady = autoReady).also {
-        app.mediaPlayerFactory = it.factory()
-    }
 
 private fun ArtifactCatalogRootTestFixture.awaitRenewed(
     player: FakeMediaPlayer,
@@ -662,19 +726,3 @@ private fun ArtifactCatalogRootTestFixture.openCatalogVideo(
     clickAfter(fixture.video.title)
     if (awaitPlay) waitExists(hasContentDescription("Play"))
 }
-
-private fun referenceJson(
-    url: String,
-    filename: String,
-    targetId: String,
-    contentType: String = "video/mp4",
-    previewImageUrl: String? = null,
-): MockResponse {
-    val preview = previewImageUrl?.let { ""","previewImageUrl":"$it"""" }.orEmpty()
-    return jsonResponse(
-        """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"$filename","contentType":"$contentType"$preview,"downloadAllowed":true,"target":{"kind":"file","id":"$targetId"}}""",
-    )
-}
-
-private fun posterResponse(): MockResponse =
-    MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(samplePngBytes()))

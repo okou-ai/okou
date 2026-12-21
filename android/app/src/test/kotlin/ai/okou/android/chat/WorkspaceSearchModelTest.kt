@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
 import ai.okou.android.EmptyWorkspaceSearchService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
@@ -316,16 +315,7 @@ class WorkspaceSearchModelTest {
             val expected = store.observe(identity).first()
             withModel(recents = store) { model ->
                 val chat =
-                    ConfirmedChat(
-                        id = "archived",
-                        title = "Archived chat",
-                        sortAt = CHAT_DATE,
-                        createdAt = CHAT_DATE,
-                        updatedAt = CHAT_DATE,
-                        pinnedAt = null,
-                        archived = true,
-                        renamedAt = null,
-                    )
+                    chatConfirmedChat(id = "archived", title = "Archived chat", archived = true)
                 model.opened(chat)
                 runCurrent()
                 assertEquals(expected, store.observe(identity).first())

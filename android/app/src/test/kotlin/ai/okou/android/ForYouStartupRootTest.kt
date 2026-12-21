@@ -21,7 +21,6 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -189,10 +188,10 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         val headingNode = text(heading).assertIsDisplayed()
         val artwork = tag("content-read-failure-illustration").assertIsDisplayed()
         val topBar = text(str(R.string.for_you)).assertIsDisplayed()
-        val rootBounds = compose.onRoot().getUnclippedBoundsInRoot()
-        val artBounds = artwork.getUnclippedBoundsInRoot()
-        val headingBounds = headingNode.getUnclippedBoundsInRoot()
-        val topBarBounds = topBar.getUnclippedBoundsInRoot()
+        val rootBounds = compose.onRoot().bounds()
+        val artBounds = artwork.bounds()
+        val headingBounds = headingNode.bounds()
+        val topBarBounds = topBar.bounds()
         assertTrue(artBounds.top >= topBarBounds.bottom)
         assertTrue(headingBounds.bottom <= rootBounds.bottom)
         assertTrue(
@@ -468,7 +467,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         waitTag(chatTag)
         entry.assertIsDisplayed().assertIsEnabled()
         val chat = tag(chatTag).assertIsDisplayed()
-        assertTrue(entry.getUnclippedBoundsInRoot().top < chat.getUnclippedBoundsInRoot().top)
+        assertTrue(entry.bounds().top < chat.bounds().top)
     }
 
     private fun sessionOpening() = sessionState().opening

@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
@@ -8,10 +7,7 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.auth.WorkspaceIdentity
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.UUID
@@ -56,29 +52,6 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         RandomAccessFile(file, "rw").use { it.setLength(MaxChatAttachmentBytes + 1L) }
     }
 
-    private fun TestScope.openIdle(
-        create: (Boolean, WorkspaceIdentity) -> ChatComposerModel,
-        target: ComposerTarget = home,
-        text: String? = null,
-    ) =
-        create(false, identity).also {
-            it.open(target)
-            advanceUntilIdle()
-            if (text != null) it.edit(target, text)
-        }
-
-    private fun ViewModelStore.createComposer(
-        service: ChatComposerService?,
-        store: ComposerJournalStore,
-        authorized: () -> Boolean = { true },
-    ): ChatComposerModel =
-        ViewModelProvider(
-            this,
-            viewModelFactory {
-                initializer { ChatComposerModel(service, store, identity, authorized, {}, {}) }
-            },
-        )[ChatComposerModel::class.java]
-
     private suspend fun ChatComposerModel.awaitAttachment(
         target: ComposerTarget = home,
         match: (DraftChatAttachment) -> Boolean,
@@ -116,7 +89,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         checkBeforeAdd: (File, File) -> Unit = { _, _ -> },
     ) = check { service, store, create ->
         service.enableAttachments()
-        val composer = openIdle(create, text = "Keep draft")
+        val composer = openIdle(create, home, text = "Keep draft")
         val tempFile = createCaptureFile(store.cacheDir, bytes = bytes)
         val tempDir = checkNotNull(tempFile.parentFile)
         checkBeforeAdd(tempFile, tempDir)
@@ -131,7 +104,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
     fun capturedPhotoMovesIntoAttachmentCacheDeletesTempDirectoryAndUploads() =
         check { service, store, create ->
             service.enableAttachments()
-            val composer = openIdle(create, text = "Inspect whiteboard")
+            val composer = openIdle(create, home, text = "Inspect whiteboard")
             val filename = "Photo 2026-12-13 20-00-00.jpg"
             val tempFile = createCaptureFile(store.cacheDir, filename)
             val tempDir = checkNotNull(tempFile.parentFile)
@@ -238,7 +211,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val startupOwner = ViewModelStore()
             val readyOwner = ViewModelStore()
             try {
-                val draftComposer = startupOwner.createComposer(null, store)
+                val draftComposer = createComposer(startupOwner, null, store)
                 assertTrue(draftComposer.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
                 val staged = draftComposer.awaitAttachment { it.staged }.attachments(home).single()
                 advanceUntilIdle()
@@ -251,7 +224,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                 assertFalse(tempDir.exists())
                 assertTrue(uploaded.isEmpty())
 
-                val readyComposer = readyOwner.createComposer(service, store)
+                val readyComposer = createComposer(readyOwner, service, store)
                 readyComposer.open(home)
                 val completed =
                     readyComposer
@@ -283,7 +256,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
     fun oversizedCapturedPhotoMarksTooLargeDeletesTempDirectoryAndSupportsSkipFailedSend() =
         check { service, store, create ->
             service.enableAttachments()
-            val composer = openIdle(create, text = "Oversized photo test")
+            val composer = openIdle(create, home, text = "Oversized photo test")
             val filename = "Photo 2026-12-13 20-10-00.jpg"
             val tempFile = createCaptureFile(store.cacheDir, filename, bytes = null)
             val tempDir = checkNotNull(tempFile.parentFile)
@@ -311,17 +284,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         check { service, store, create ->
             service.enableAttachments()
             val composer = openIdle(create, existing)
-            val thread =
-                ConfirmedChat(
-                    id = CHAT_PERSONAL,
-                    title = "Planning",
-                    sortAt = CHAT_DATE,
-                    createdAt = CHAT_DATE,
-                    updatedAt = CHAT_DATE,
-                    pinnedAt = null,
-                    archived = false,
-                    renamedAt = null,
-                )
+            val thread = chatConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
             val reply =
                 HistoryMessage(
                     CHAT_EVENT,
@@ -364,7 +327,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                 stageWithAge("Photo stale.jpg", CAMERA_CAPTURE_ORPHAN_MAX_AGE_MILLIS + 1_000L)
             val (recentFile, recentDir) = stageWithAge("Photo recent.jpg", 60_000L)
 
-            openIdle(create)
+            openIdle(create, home)
             assertFalse(staleDir.exists())
             assertTrue(recentDir.isDirectory)
             assertTrue(recentFile.isFile)
@@ -433,7 +396,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         val activeOwner = ViewModelStore()
         try {
             var authorized = false
-            val retired = retiredOwner.createComposer(service, store) { authorized }
+            val retired = createComposer(retiredOwner, service, store) { authorized }
             fun assertRejected() {
                 assertFalse(retired.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
                 advanceUntilIdle()
@@ -447,7 +410,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             retiredOwner.clear()
             assertRejected()
 
-            val active = activeOwner.createComposer(service, store)
+            val active = createComposer(activeOwner, service, store)
             assertTrue(active.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
             val attachment =
                 active.awaitAttachment { it.reference != null }.attachments(home).single()
@@ -465,7 +428,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
     fun invalidCapturedPhotoFilenameFailsFastWithoutMutatingDraft() =
         check { service, store, create ->
             service.enableAttachments()
-            val composer = openIdle(create)
+            val composer = openIdle(create, home)
             val tempFile = createCaptureFile(store.cacheDir)
             assertFailsWith<IllegalArgumentException> {
                 composer.addCapturedPhoto(DraftInput(home.key), tempFile, "../escape.jpg")

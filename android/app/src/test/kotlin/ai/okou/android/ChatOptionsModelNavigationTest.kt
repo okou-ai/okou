@@ -22,7 +22,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -30,11 +29,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -109,10 +106,8 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
         tag("chat-options-button").performClick()
         waitExists(failure and polite)
-        compose.onNode(failure).assertIsNotEnabled().assertIsDisplayed()
-        compose
-            .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-            .performSemanticsAction(SemanticsActions.Dismiss)
+        node(failure).assertIsNotEnabled().assertIsDisplayed()
+        dismissSheet()
         waitGone(row)
 
         app.failModels = false
@@ -166,12 +161,9 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             auto.assertIsSelected()
             assertTrue(app.modelFixture.writes.isEmpty())
             modelPickerBack().performClick()
-            compose.onNode(row).assertTextContains("Okou")
-            compose
-                .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-                .performSemanticsAction(SemanticsActions.Dismiss)
-            compose
-                .onNode(hasTestTag("chat-model-selector") and hasContentDescription("Model, Okou"))
+            node(row).assertTextContains("Okou")
+            dismissSheet()
+            node(hasTestTag("chat-model-selector") and hasContentDescription("Model, Okou"))
                 .assertIsDisplayed()
         }
     }
@@ -215,7 +207,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             waitExists(trigger and isEnabled())
             val button = compose.onNode(trigger)
             fun openModel() {
-                button.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+                button.assertIsFocused().press(Key.Enter)
                 waitExists(picker)
             }
             fun closeModel() {
@@ -223,7 +215,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
                 waitGone(picker)
             }
 
-            button.performSemanticsAction(SemanticsActions.RequestFocus)
+            button.focus(assertSuccess = false)
             openModel()
             closeModel()
             openModel()
@@ -292,7 +284,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
                             SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
                     )
                     .performSemanticsAction(SemanticsActions.Dismiss)
-                compose.mainClock.advanceTimeBy(500)
+                advance(500)
                 tag("model-picker").assertDoesNotExist()
                 tag("chat-options-model").assertDoesNotExist()
                 compose
@@ -358,12 +350,10 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-model") and isEnabled())
 
-        val settingsHeading = compose.activity.getString(R.string.chat_options_settings)
-        val heading = text(settingsHeading).assertIsDisplayed().getUnclippedBoundsInRoot()
-        val modelRow = tag("chat-options-model").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val modelLabel =
-            text(compose.activity.getString(R.string.chat_options_model), useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
+        val settingsHeading = str(R.string.chat_options_settings)
+        val heading = text(settingsHeading).assertIsDisplayed().bounds()
+        val modelRow = tag("chat-options-model").assertIsDisplayed().bounds()
+        val modelLabel = text(str(R.string.chat_options_model), useUnmergedTree = true).bounds()
         // ChatOptionsHeading has 16dp start inset, matching ConnectorOptionRow's 16dp start padding
         // before its 24dp leading icon + 12dp gap (= 52dp text start).
         assertEquals(16.dp, heading.left - modelRow.left)
@@ -377,14 +367,14 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             it.modelFixture.onlyAuto = true
             it.modelFixture.selectAutoElsewhere()
         }
-        compose.activityRule.scenario.recreate()
+        recreate()
         waitExists(hasText("Personal chat"))
         text("New chat").performClick()
         waitExists(hasTestTag("chat-options-button") and isEnabled())
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
         waitGone(hasTestTag("chat-options-model"))
-        text(compose.activity.getString(R.string.chat_options_settings)).assertDoesNotExist()
+        text(str(R.string.chat_options_settings)).assertDoesNotExist()
     }
 
     private inline fun <reified A : DraftModelRootApplication> startApp(
@@ -409,10 +399,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         range: TextRange,
     ) {
         editor.assertTextContains(text).assertIsFocused()
-        assertEquals(
-            range,
-            editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(range, editor.selectionRange())
     }
 
     private fun modelPickerBack() =

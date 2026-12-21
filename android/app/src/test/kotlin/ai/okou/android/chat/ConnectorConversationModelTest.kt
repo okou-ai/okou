@@ -932,60 +932,19 @@ class ConnectorConversationModelTest {
 
     private fun chatHistory() =
         MutableStateFlow(
-            ConversationUiState(
-                thread =
-                    ConfirmedChat(
-                        threadId,
-                        title = "Calendar",
-                        sortAt = CHAT_DATE,
-                        createdAt = CHAT_DATE,
-                        updatedAt = CHAT_DATE,
-                        pinnedAt = null,
-                        archived = false,
-                        renamedAt = null,
-                    ),
-            ),
+            ConversationUiState(thread = chatConfirmedChat(threadId, title = "Calendar")),
         )
 
-    private fun promptInput(id: String, text: String) =
-        HistoryEvent.decode(
-            historyEventWire(
-                id = id,
-                seq = 1,
-                thread = threadId,
-                type = "input.prompt",
-                run = null,
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
-            ),
-        )
+    private fun promptInput(id: String, text: String) = promptInputHistoryEvent(id, threadId, text)
 
-    private fun revokedInput(requestId: String) =
-        HistoryEvent.decode(
-            historyEventWire(
-                seq = 2,
-                thread = threadId,
-                type = "control.revoke",
-                run = null,
-                payload = "null",
-                revoke = requestId,
-            ),
-        )
+    private fun revokedInput(requestId: String) = revokedInputHistoryEvent(requestId, threadId)
 
     private fun MutableStateFlow<ConversationUiState>.record(vararg events: HistoryEvent) {
         val chat = checkNotNull(value.thread)
-        val last = events.last()
         value =
             ConversationUiState(
                 thread = chat,
-                transcript =
-                    projectHistory(
-                        HistoryCheckpoint(
-                            chat.id,
-                            events.toList(),
-                            HistoryCursor(last.id, last.seqId),
-                        ),
-                    ),
+                transcript = projectEvents(events.toList(), threadId = chat.id),
             )
     }
 

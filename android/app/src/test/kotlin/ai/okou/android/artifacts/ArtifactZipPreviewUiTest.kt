@@ -10,7 +10,6 @@ import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.jsonResponse
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.rememberArtifactPageState
 import android.app.Activity
@@ -48,9 +47,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
-import okhttp3.mockwebserver.MockResponse
-import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -73,18 +69,6 @@ import org.robolectric.annotation.Config
 class ArtifactZipPreviewUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
-
-    private fun buildZipBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
-        val baos = ByteArrayOutputStream()
-        ZipOutputStream(baos).use { zos ->
-            for ((name, bytes) in entries) {
-                zos.putNextEntry(ZipEntry(name))
-                if (!name.endsWith("/")) zos.write(bytes)
-                zos.closeEntry()
-            }
-        }
-        return baos.toByteArray()
-    }
 
     private fun buildEncryptedZipBytes(
         entries: List<Triple<String, ByteArray, Boolean>>,
@@ -177,7 +161,7 @@ class ArtifactZipPreviewUiTest {
 
     private fun awaitViewIntent(
         expectedType: String,
-        expectedLabel: String,
+        expectedLabel: String? = null,
         verify: (Intent) -> Unit = {},
     ) {
         var launched: Intent? = null
@@ -188,8 +172,50 @@ class ArtifactZipPreviewUiTest {
         val view = checkNotNull(launched)
         assertEquals(Intent.ACTION_VIEW, view.action)
         assertEquals(expectedType, view.type)
-        assertEquals(expectedLabel, view.clipData?.description?.label)
+        if (expectedLabel != null) assertEquals(expectedLabel, view.clipData?.description?.label)
         verify(view)
+    }
+
+    private fun localItem(
+        accessKey: String,
+        kind: LocalFilePreviewKind,
+        file: File,
+        contentType: String,
+    ) =
+        LocalFilePreviewItem(
+            accessKey = accessKey,
+            kind = kind,
+            filename = file.name,
+            contentType = contentType,
+            size = file.length(),
+            file = LocalFileState.Ready(file),
+        )
+
+    private fun mountLocalViewer(items: List<LocalFilePreviewItem>, interactive: Boolean = true) {
+        compose.setContent {
+            OkouTheme {
+                if (interactive) {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        LocalFileViewer(items = items, wide = false, onBack = {})
+                    }
+                } else {
+                    LocalFileViewer(items = items, wide = false, onBack = {})
+                }
+            }
+        }
+    }
+
+    private fun mountLocalViewer(item: LocalFilePreviewItem) = mountLocalViewer(listOf(item))
+
+    private fun backToDirectory(backDescription: String, filename: String, rowTag: String) {
+        compose.runWithManualClock {
+            compose.onNodeWithContentDescription(backDescription).performClick()
+            val title = hasTestTag("artifact_preview_title") and hasText(filename)
+            compose.mainClock.advanceTimeUntil(1_000) {
+                compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag(rowTag).assertExists()
+        }
     }
 
     private fun verifyOversizedZipTextNotice(
@@ -238,21 +264,19 @@ class ArtifactZipPreviewUiTest {
         val zipId = "10000000-3000-4000-8000-000000000001"
         ChatListApiFixture().use { api ->
             ArtifactApiFixture(api).apply { install() }
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
-                    "/api/artifacts/catalog/$zipId" ->
-                        jsonResponse(
-                            """{"id":"$zipId","title":"$title","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-ui","filename":"$title","contentType":"application/zip","size":${zipBytes.size},"url":"/artifacts/zipui00001.zip","previewImageUrl":null}}""",
-                        )
-                    "/api/artifact-references/zipui00001.zip" ->
-                        jsonResponse(
-                            """{"artifactId":"$zipId","url":"${api.server.url("/artifact-bytes/ui.zip")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/ui.zip")}","downloadAllowed":$downloadAllowed,"filename":"$title","contentType":"application/zip","target":{"kind":"file","id":"file-zip-ui"}}""",
-                        )
-                    "/artifact-bytes/ui.zip" -> MockResponse().setBody(Buffer().write(zipBytes))
-                    else -> previous(request)
+            ArtifactFileRoutes(api)
+                .apply {
+                    file(
+                        id = zipId,
+                        filename = title,
+                        bytes = zipBytes,
+                        ref = "zipui00001.zip",
+                        fileId = "file-zip-ui",
+                        path = "/artifact-bytes/ui.zip",
+                        downloadAllowed = downloadAllowed,
+                    )
                 }
-            }
+                .installOn(api)
             val model = createModel(api)
             val item = ArtifactItem(zipId, title, ArtifactKind.Zip, null)
             val visit =
@@ -498,21 +522,11 @@ class ArtifactZipPreviewUiTest {
     @Test
     fun switchingLocalArchivesWhilePickingADestinationDiscardsOnlyTheOldSave() {
         fun archive(name: String): LocalFilePreviewItem {
-            val file = temporary.newFile("$name.zip")
-            file.writeBytes(buildZipBytes(listOf("$name.txt" to name.encodeToByteArray())))
-            return LocalFilePreviewItem(
-                name,
-                LocalFilePreviewKind.Zip,
-                file.name,
-                "application/zip",
-                file.length(),
-                LocalFileState.Ready(file),
-            )
+            val file =
+                temporary.newFile("$name.zip").apply { writeBytes(textZip("$name.txt" to name)) }
+            return localItem(name, LocalFilePreviewKind.Zip, file, "application/zip")
         }
-        val items = listOf(archive("first"), archive("second"))
-        compose.setContent {
-            OkouTheme { LocalFileViewer(items = items, wide = false, onBack = {}) }
-        }
+        mountLocalViewer(listOf(archive("first"), archive("second")), interactive = false)
         waitText("first.txt")
         verifySaveAfterSwitch("second.txt", File(temporary.root, "second.zip").readBytes())
     }
@@ -562,35 +576,17 @@ class ArtifactZipPreviewUiTest {
         val corruptZipFile =
             temporary.newFile("broken-local.zip").apply { writeText("corrupt bytes") }
 
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                    LocalFileViewer(
-                        items =
-                            listOf(
-                                LocalFilePreviewItem(
-                                    accessKey = "local-zip-1",
-                                    kind = LocalFilePreviewKind.Zip,
-                                    filename = "draft-bundle.zip",
-                                    contentType = "application/zip",
-                                    size = outerZipFile.length(),
-                                    file = LocalFileState.Ready(outerZipFile),
-                                ),
-                                LocalFilePreviewItem(
-                                    accessKey = "local-zip-2",
-                                    kind = LocalFilePreviewKind.Zip,
-                                    filename = "broken-local.zip",
-                                    contentType = "application/zip",
-                                    size = corruptZipFile.length(),
-                                    file = LocalFileState.Ready(corruptZipFile),
-                                ),
-                            ),
-                        wide = false,
-                        onBack = {},
-                    )
-                }
-            }
-        }
+        mountLocalViewer(
+            listOf(
+                localItem("local-zip-1", LocalFilePreviewKind.Zip, outerZipFile, "application/zip"),
+                localItem(
+                    "local-zip-2",
+                    LocalFilePreviewKind.Zip,
+                    corruptZipFile,
+                    "application/zip",
+                ),
+            ),
+        )
 
         waitTag("artifact_zip_dir_sub")
         compose.onNodeWithText("inner.zip").performClick()
@@ -598,21 +594,11 @@ class ArtifactZipPreviewUiTest {
         waitText("Local nested text")
 
         val backToArchive = str(ArtifactsR.string.artifact_zip_back)
-        fun backToDirectory(filename: String, rowTag: String) {
-            compose.runWithManualClock {
-                compose.onNodeWithContentDescription(backToArchive).performClick()
-                val title = hasTestTag("artifact_preview_title") and hasText(filename)
-                compose.mainClock.advanceTimeUntil(1_000) {
-                    compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty()
-                }
-                compose.onNodeWithTag(rowTag).assertExists()
-            }
-        }
 
         // Both directories must be present on the first frame with their heading.
-        backToDirectory("inner.zip", "artifact_zip_entry_0")
+        backToDirectory(backToArchive, "inner.zip", "artifact_zip_entry_0")
         waitText("inside.txt")
-        backToDirectory("draft-bundle.zip", "artifact_zip_dir_sub")
+        backToDirectory(backToArchive, "draft-bundle.zip", "artifact_zip_dir_sub")
         waitTag("artifact_zip_dir_sub")
 
         // Swipe to the second local item (corrupt ZIP) -> shows invalid status and inline Open
@@ -792,4 +778,52 @@ class ArtifactZipPreviewUiTest {
             downloadAllowed = false,
             noticeRes = ArtifactsR.string.artifact_text_truncated_of_total,
         )
+
+    @Test
+    fun localFileViewerDemotesNonSqliteDbToUnsupportedFallback() {
+        val fakeDb = File(temporary.newFolder(), "legacy.db").apply { writeText("plain text file") }
+        mountLocalViewer(
+            localItem(
+                "local-sql-2",
+                LocalFilePreviewKind.Database,
+                fakeDb,
+                "application/octet-stream",
+            ),
+        )
+
+        waitText(str(MediaR.string.artifact_preview_unsupported))
+        compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed().performClick()
+        awaitViewIntent("application/octet-stream")
+    }
+
+    @Test
+    fun localZipViewerPreviewsSqliteEntryAndDrillsIntoTableDetail() {
+        val db =
+            temporary.createSqliteFile(
+                "inside.sqlite",
+                "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)",
+                "INSERT INTO notes VALUES (1, 'From archive')",
+            )
+        val zip =
+            File(temporary.newFolder(), "bundle.zip").apply {
+                writeBytes(buildZipBytes(listOf("db/inside.sqlite" to db.readBytes())))
+            }
+        mountLocalViewer(
+            localItem("local-zip-sql-1", LocalFilePreviewKind.Zip, zip, "application/zip"),
+        )
+
+        openEntry("inside.sqlite")
+
+        waitTag("artifact_sqlite_object_notes")
+        compose.onNodeWithTag("artifact_sqlite_object_notes").performClick()
+
+        waitTag("artifact_sqlite_table_header")
+        compose.onNodeWithText("From archive").assertIsDisplayed()
+
+        backToDirectory(
+            str(ArtifactsR.string.artifact_sqlite_back),
+            "inside.sqlite",
+            "artifact_sqlite_object_notes",
+        )
+    }
 }

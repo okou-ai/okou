@@ -233,16 +233,11 @@ internal class BrowserUserActionTestFixture(
     @Volatile var readFailure: MockResponse? = null
     @Volatile var preflight: () -> MockResponse = { jsonResponse(response.toWireJson()) }
     @Volatile var prepareUrl: String? = null
-    @Volatile var apply: () -> MockResponse = { settled(BrowserUserActionState.SUCCEEDED) }
-    @Volatile var cancel: () -> MockResponse = { settled(BrowserUserActionState.CANCELLED) }
+    @Volatile var apply: () -> MockResponse = { jsonState(BrowserUserActionState.SUCCEEDED) }
+    @Volatile var cancel: () -> MockResponse = { jsonState(BrowserUserActionState.CANCELLED) }
 
     fun jsonState(state: BrowserUserActionState? = null): MockResponse {
         if (state != null) response = response.copy(state = state)
-        return jsonResponse(response.toWireJson())
-    }
-
-    private fun settled(state: BrowserUserActionState): MockResponse {
-        response = response.copy(state = state)
         return jsonResponse(response.toWireJson())
     }
 

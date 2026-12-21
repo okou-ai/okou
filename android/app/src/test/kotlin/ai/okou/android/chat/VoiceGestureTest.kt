@@ -1,15 +1,21 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advance
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.desc
+import ai.okou.android.node
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
+import ai.okou.android.tag
 import ai.okou.android.testInputModeManager
+import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -32,7 +38,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -57,15 +62,11 @@ import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -78,14 +79,11 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h568dp", application = TestOkouApplication::class)
-class VoiceGestureTest {
+internal class VoiceGestureTest : ComposeRuleFixture {
     private val scale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor: Float
-                get() = scale.floatValue
-        }
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+    @get:Rule
+    override val compose =
+        createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(chatMotionScale(scale)))
 
     private var recording by mutableStateOf<VoiceCapture?>(null)
     private var hasDraft by mutableStateOf(false)
@@ -103,21 +101,17 @@ class VoiceGestureTest {
 
     private fun str(id: Int) = compose.activity.getString(id)
 
-    private fun text(id: Int) = compose.onNodeWithText(str(id))
+    private fun textRes(id: Int) = text(str(id))
 
-    private fun desc(id: Int) = compose.onNodeWithContentDescription(str(id))
+    private fun descRes(id: Int) = desc(str(id))
 
-    private fun tag(name: String, unmerged: Boolean = false) = compose.onNodeWithTag(name, unmerged)
-
-    private fun popup() = compose.onNode(isPopup())
+    private fun popup() = node(isPopup())
 
     private fun <T> onIdle(block: () -> T) = compose.runOnIdle(block)
 
-    private fun advance(ms: Long) = compose.mainClock.advanceTimeBy(ms)
+    private fun shown(vararg ids: Int) = ids.forEach { textRes(it).assertIsDisplayed() }
 
-    private fun shown(vararg ids: Int) = ids.forEach { text(it).assertIsDisplayed() }
-
-    private fun absent(vararg ids: Int) = ids.forEach { text(it).assertDoesNotExist() }
+    private fun absent(vararg ids: Int) = ids.forEach { textRes(it).assertDoesNotExist() }
 
     private fun setThemedContent(dark: Boolean = false, content: @Composable () -> Unit) =
         compose.setContent {
@@ -156,13 +150,6 @@ class VoiceGestureTest {
     private fun assertCenterNear(node: SemanticsNodeInteraction, expected: Offset) =
         assertTrue((node.screenCenter() - expected).getDistance() <= 1f)
 
-    private fun Color.closeTo(other: Color): Boolean {
-        val tol = 2f / 255f
-        return abs(red - other.red) <= tol &&
-            abs(green - other.green) <= tol &&
-            abs(blue - other.blue) <= tol
-    }
-
     private fun mountMic(
         accepted: Boolean = true,
         mode: VoiceMode = VoiceMode.Message,
@@ -186,7 +173,7 @@ class VoiceGestureTest {
                 }
             }
         }
-        return desc(R.string.voice_record)
+        return descRes(R.string.voice_record)
     }
 
     private fun holdMic(
@@ -309,7 +296,7 @@ class VoiceGestureTest {
         inset = 132
         val mic = holdMic()
         val start = mic.bounds()
-        val popupMic = tag("voice_overlay_mic", unmerged = true)
+        val popupMic = tag("voice_overlay_mic", useUnmergedTree = true)
         compose.runWithManualClock {
             mic.touchUp()
             onIdle {
@@ -317,7 +304,7 @@ class VoiceGestureTest {
                 hasDraft = true
             }
             advance(32)
-            val send = desc(UiR.string.composer_send)
+            val send = descRes(UiR.string.composer_send)
             assertEquals(start, send.bounds())
             popupMic.assertExists()
 
@@ -337,7 +324,7 @@ class VoiceGestureTest {
         val start = mic.bounds()
         val popupMic = tag("voice_overlay_mic")
         val anchor = popupMic.bounds()
-        val toTextNode = text(R.string.voice_text)
+        val toTextNode = textRes(R.string.voice_text)
         val textCenter = toTextNode.screenCenter()
         val targets = onIdle { checkNotNull(recording?.targets) }
         onIdle { inset = 0 }
@@ -363,8 +350,8 @@ class VoiceGestureTest {
         assertCenterNear(popupMic, origin)
 
         // Drive the gesture from the rendered labels, independently of the hit-test model.
-        val textCenter = text(R.string.voice_text).screenCenter()
-        val sendCenter = text(UiR.string.composer_send).screenCenter()
+        val textCenter = textRes(R.string.voice_text).screenCenter()
+        val sendCenter = textRes(UiR.string.composer_send).screenCenter()
         shown(R.string.voice_recording)
         assertTrue(textCenter.x > origin.x)
         assertTrue(sendCenter.x > origin.x)
@@ -392,7 +379,7 @@ class VoiceGestureTest {
         mic.touchDown()
         advance(1000)
         assertCenterNear(tag("voice_overlay_mic"), origin)
-        assertTrue(text(UiR.string.composer_send).screenCenter().x > origin.x)
+        assertTrue(textRes(UiR.string.composer_send).screenCenter().x > origin.x)
         mic.touchUp()
         assertHoldState(VoiceAction.Draft)
     }
@@ -499,8 +486,8 @@ class VoiceGestureTest {
         }
         val micLabel = str(R.string.voice_record)
         val sendLabel = str(UiR.string.composer_send)
-        val mic = desc(R.string.voice_record)
-        val send = desc(UiR.string.composer_send)
+        val mic = descRes(R.string.voice_record)
+        val send = descRes(UiR.string.composer_send)
         val bounds = mic.bounds()
         fun frame(node: SemanticsNodeInteraction) = node.captureToImage().asAndroidBitmap()
         val original = frame(mic)
@@ -578,14 +565,14 @@ class VoiceGestureTest {
             }
         }
         shown(R.string.voice_text, UiR.string.composer_send, R.string.voice_release_draft)
-        compose.onNodeWithText("08 / 60 s").assertIsDisplayed()
+        text("08 / 60 s").assertIsDisplayed()
         val targets = onIdle { checkNotNull(capture.targets) }
         onIdle {
             capture.seconds = 59
             capture.action = targets.hit(targets.send)
         }
         shown(R.string.voice_release_send)
-        compose.onNodeWithText("59 / 60 s").assertIsDisplayed()
+        text("59 / 60 s").assertIsDisplayed()
         onIdle {
             assertEquals(targets, capture.targets)
             capture.action = targets.hit(targets.text)
@@ -609,15 +596,15 @@ class VoiceGestureTest {
                 ComposerActionButton({ null }, null, enabled = false, onSend = {})
             }
         }
-        val pixels = desc(UiR.string.composer_send).captureToImage().toPixelMap()
+        val pixels = descRes(UiR.string.composer_send).captureToImage().toPixelMap()
         val actual = pixels[pixels.width / 2, with(compose.density) { 8.dp.roundToPx() }]
         assertTrue(
             "Expected M3 default disabled container $expectedContainer, saw $actual",
-            actual.closeTo(expectedContainer),
+            actual.chatColorCloseTo(expectedContainer),
         )
         assertFalse(
             "Disabled action button must not use surfaceVariant ($surfaceVariant)",
-            actual.closeTo(surfaceVariant),
+            actual.chatColorCloseTo(surfaceVariant),
         )
     }
 
@@ -671,7 +658,7 @@ class VoiceGestureTest {
                 }
             }
         }
-        val button = desc(UiR.string.composer_send)
+        val button = descRes(UiR.string.composer_send)
         val before = button.assertIsDisplayed().captureToImage().toPixelMap()
         button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val after = button.captureToImage().toPixelMap()

@@ -1,13 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.historyEventWire
+import ai.okou.android.node
+import ai.okou.android.tag
+import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
@@ -42,8 +45,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
@@ -65,8 +66,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class StructuredUserMessageLayoutTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class StructuredUserMessageLayoutTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val suggestionId = "a1111111-1111-4111-8111-111111111111"
     private val artifactId = "12345678-1234-4234-8234-123456789abc"
@@ -88,17 +89,13 @@ class StructuredUserMessageLayoutTest {
             )
         compose.setContent { OkouTheme { ConversationMessageRow(entry) } }
 
-        val heading =
-            compose.onNodeWithText("Suggestion", useUnmergedTree = true).assertIsDisplayed()
+        val heading = text("Suggestion", useUnmergedTree = true).assertIsDisplayed()
         val summary =
-            compose
-                .onNodeWithText("$title\n$rationale", useUnmergedTree = true)
+            text("$title\n$rationale", useUnmergedTree = true)
                 .assertIsDisplayed()
                 .assertHasNoClickAction()
-        val userNote = compose.onNodeWithText(note, useUnmergedTree = true).assertIsDisplayed()
-        compose
-            .onNodeWithText(rawQuote, substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
+        val userNote = text(note, useUnmergedTree = true).assertIsDisplayed()
+        text(rawQuote, substring = true, useUnmergedTree = true).assertDoesNotExist()
 
         assertTrue(
             heading.getUnclippedBoundsInRoot().bottom <= summary.getUnclippedBoundsInRoot().top,
@@ -120,24 +117,20 @@ class StructuredUserMessageLayoutTest {
             )
         compose.setContent { OkouTheme { ConversationMessageRow(entry) } }
 
-        compose
-            .onNodeWithText("Quoted 2 parts of your reply", useUnmergedTree = true)
-            .assertIsDisplayed()
-        compose.onNodeWithText("First reply line", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("First note", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Second reply line", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Second note", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Quoted from plan.md", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Spec excerpt", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Tighten scope", useUnmergedTree = true).assertIsDisplayed()
-        compose
-            .onNodeWithText("Quoted from an email draft", useUnmergedTree = true)
-            .assertIsDisplayed()
-        compose.onNodeWithText("Draft sentence", useUnmergedTree = true).assertIsDisplayed()
-        compose
-            .onNodeWithText("Quoted from a sent email", useUnmergedTree = true)
-            .assertIsDisplayed()
-        compose.onNodeWithText("Sent sentence", useUnmergedTree = true).assertIsDisplayed()
+        assertDisplayedTexts(
+            "Quoted 2 parts of your reply",
+            "First reply line",
+            "First note",
+            "Second reply line",
+            "Second note",
+            "Quoted from plan.md",
+            "Spec excerpt",
+            "Tighten scope",
+            "Quoted from an email draft",
+            "Draft sentence",
+            "Quoted from a sent email",
+            "Sent sentence",
+        )
     }
 
     @Test
@@ -160,24 +153,17 @@ class StructuredUserMessageLayoutTest {
             OkouTheme { ConversationMessageRow(entry, findHighlight = highlight) }
         }
 
-        compose
-            .onNodeWithText("Forwarded from “Release review”", useUnmergedTree = true)
-            .assertIsDisplayed()
-        compose.onNodeWithText("Ship checklist", useUnmergedTree = true).assertIsDisplayed()
-        compose
-            .onNodeWithText("Check $urlTitle with Android", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .assertHasNoClickAction()
-        compose
-            .onNodeWithText("Follow up on Triage", useUnmergedTree = true)
+        assertDisplayedTexts(
+            "Forwarded from “Release review”",
+            "Ship checklist",
+            compose.activity.getString(R.string.voice_short),
+        )
+        text("Check $urlTitle with Android", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertHasNoClickAction()
-        compose
-            .onNodeWithText(
-                compose.activity.getString(R.string.voice_short),
-                useUnmergedTree = true,
-            )
+        text("Follow up on Triage", useUnmergedTree = true)
             .assertIsDisplayed()
+            .assertHasNoClickAction()
     }
 
     @Test
@@ -197,13 +183,12 @@ class StructuredUserMessageLayoutTest {
                 }
             }
         }
-        val voice = compose.onNodeWithText("Voice").assertIsDisplayed().assert(hasClickAction())
-        val text =
-            compose.onNodeWithText("Meeting notes").assertIsDisplayed().assertHasNoClickAction()
+        val voice = text("Voice").assertIsDisplayed().assert(hasClickAction())
+        val notes = text("Meeting notes").assertIsDisplayed().assertHasNoClickAction()
         val bounds = voice.getUnclippedBoundsInRoot()
         assertTrue(bounds.height >= 48.dp)
         assertTrue(bounds.width <= 200.dp)
-        assertTrue(bounds.bottom <= text.getUnclippedBoundsInRoot().top)
+        assertTrue(bounds.bottom <= notes.getUnclippedBoundsInRoot().top)
     }
 
     @Test
@@ -223,12 +208,7 @@ class StructuredUserMessageLayoutTest {
             }
         }
 
-        compose
-            .onNodeWithText("Quoted 2 parts of your reply", useUnmergedTree = true)
-            .assertIsDisplayed()
-        compose.onNodeWithText("One", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Two", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("See Spec", useUnmergedTree = true).assertIsDisplayed()
+        assertDisplayedTexts("Quoted 2 parts of your reply", "One", "Two", "See Spec")
     }
 
     @Test
@@ -256,49 +236,33 @@ class StructuredUserMessageLayoutTest {
         }
 
         val compactWidth =
-            compose
-                .onNodeWithTag("message_body_${compact.message.id}")
-                .getUnclippedBoundsInRoot()
-                .width
-        val widerWidth =
-            compose.onNodeWithTag("message_body_wider-bubble").getUnclippedBoundsInRoot().width
+            tag("message_body_${compact.message.id}").getUnclippedBoundsInRoot().width
+        val widerWidth = tag("message_body_wider-bubble").getUnclippedBoundsInRoot().width
         assertTrue(compactWidth < 260.dp)
         assertTrue(widerWidth > 280.dp)
     }
 
     @Test
     fun rejectedUserMessageOmitsErrorMarkerAndKeepsNotSentIndicator() {
-        val event =
-            HistoryEvent.decode(
-                historyEventWire(
-                    HISTORY_RUN,
-                    1,
-                    type = "input.rejected",
-                    run = null,
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]},"error":"insufficient_credits"}""",
+        val entry =
+            projectSingleMessage(
+                HistoryEvent.decode(
+                    historyEventWire(
+                        HISTORY_RUN,
+                        1,
+                        type = "input.rejected",
+                        run = null,
+                        payload =
+                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]},"error":"insufficient_credits"}""",
+                    ),
                 ),
             )
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(event),
-                    HistoryCursor(event.id, event.seqId),
-                ),
-            )
-        val entry = ConversationMessage(transcript.messages.single())
         compose.setContent { OkouTheme { ConversationMessageRow(entry) } }
 
-        compose.onNodeWithText("Hello", useUnmergedTree = true).assertIsDisplayed()
-        compose
-            .onNodeWithText("insufficient_credits", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
-        compose
-            .onNodeWithTag("message_delivery_indicator", useUnmergedTree = true)
-            .assertIsDisplayed()
-        compose
-            .onNode(
+        text("Hello", useUnmergedTree = true).assertIsDisplayed()
+        text("insufficient_credits", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        tag("message_delivery_indicator", useUnmergedTree = true).assertIsDisplayed()
+        node(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
                     compose.activity.getString(R.string.history_rejected),
@@ -320,11 +284,8 @@ class StructuredUserMessageLayoutTest {
         val entry = entry(artifact, feedback)
         compose.setContent { OkouTheme { ConversationMessageRow(entry) } }
 
-        for (text in listOf(title, "Quoted passage", noteTitle)) {
-            compose
-                .onNodeWithText(text, useUnmergedTree = true)
-                .assertIsDisplayed()
-                .assertHasNoClickAction()
+        for (label in listOf(title, "Quoted passage", noteTitle)) {
+            text(label, useUnmergedTree = true).assertIsDisplayed().assertHasNoClickAction()
         }
     }
 
@@ -334,56 +295,38 @@ class StructuredUserMessageLayoutTest {
         val body =
             "A new email arrived with subject \"This full subject remains accessible even when its line is too long\"."
         val id = HISTORY_RUN
-        val entry = workflowTriggerMessage(id, title, body)
         val available = mutableStateOf(true)
         var opened: ConversationLink? = null
-        compose.setContent {
-            OkouTheme {
-                LazyColumn(
-                    Modifier.width(412.dp),
-                    contentPadding = PaddingValues(horizontal = 24.dp),
-                ) {
-                    item {
-                        ConversationMessageRow(
-                            entry,
-                            links =
-                                ConversationLinkActions(
-                                    open = { link, _ -> opened = link },
-                                    restoreKey = null,
-                                    restored = {},
-                                    canOpenTrigger = { available.value },
-                                ),
-                        )
-                    }
-                }
-            }
-        }
+        renderTriggerInLazyColumn(
+            workflowTriggerMessage(id, title, body),
+            available = { available.value },
+            onOpen = { opened = it },
+        )
         val sourceTag = "trigger_source_$id"
-        val source = compose.onNodeWithTag(sourceTag)
-        val bubble = compose.onNodeWithTag("message_body_$id")
+        val source = tag(sourceTag)
+        val bubble = tag("message_body_$id")
         val sourceBounds = source.getUnclippedBoundsInRoot()
         val bubbleBounds = bubble.getUnclippedBoundsInRoot()
         assertEquals(bubbleBounds.right + 8.dp, sourceBounds.right)
         assertEquals(8.dp, bubbleBounds.top - sourceBounds.bottom)
-        val messageBounds = compose.onNodeWithTag("message_$id").getUnclippedBoundsInRoot()
+        val messageBounds = tag("message_$id").getUnclippedBoundsInRoot()
         val cap = messageBounds.width * .85f + 1.dp
         assertTrue(sourceBounds.left >= messageBounds.right - cap)
         assertTrue(sourceBounds.width <= cap + 8.dp)
         assertTrue(bubbleBounds.width <= cap)
         source.assertTouchHeightIsEqualTo(48.dp)
         val label = "Event trigger · $title"
-        val labelBounds =
-            compose.onNodeWithText(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val labelBounds = text(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
         // Leading 8dp action padding + 16dp icon + 8dp gap = 32dp; trailing 8dp gap + 16dp chevron
         // = 24dp.
         assertEquals(32.dp, labelBounds.left - sourceBounds.left)
         assertEquals(24.dp, bubbleBounds.right - labelBounds.right)
-        for (text in listOf(label, body)) {
-            val layout = compose.onNodeWithText(text, useUnmergedTree = true).textLayoutResult()
+        for (sample in listOf(label, body)) {
+            val layout = text(sample, useUnmergedTree = true).textLayoutResult()
             assertEquals(1, layout.lineCount)
             assertTrue(layout.isLineEllipsized(0))
-            assertEquals(if (text == label) 14.sp else 16.sp, layout.layoutInput.style.fontSize)
-            assertEquals(if (text == label) 20.sp else 24.sp, layout.layoutInput.style.lineHeight)
+            assertEquals(if (sample == label) 14.sp else 16.sp, layout.layoutInput.style.fontSize)
+            assertEquals(if (sample == label) 20.sp else 24.sp, layout.layoutInput.style.lineHeight)
         }
         source.performTouchInput { down(Offset(right - 2f, centerY)) }
         compose.runOnIdle { assertEquals(null, opened) }
@@ -397,50 +340,30 @@ class StructuredUserMessageLayoutTest {
             assertEquals(ConversationLink.Workflow(WORKFLOW_RELEASE), opened)
             available.value = false
         }
-        compose.onNode(hasTestTag(sourceTag) and hasClickAction()).assertDoesNotExist()
+        node(hasTestTag(sourceTag) and hasClickAction()).assertDoesNotExist()
         val staticBounds = source.getUnclippedBoundsInRoot()
         assertEquals(bubbleBounds.right, staticBounds.right)
         assertTrue(staticBounds.height in 28.dp..47.dp)
-        compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+        text(label, useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
     fun triggerSourceMirrorsEndGutterExtensionInRtl() {
         val id = HISTORY_RUN
         val title = "Release checklist"
-        val entry = workflowTriggerMessage(id, title, "This workflow started on schedule.")
         val available = mutableStateOf(true)
-        compose.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                OkouTheme {
-                    LazyColumn(
-                        Modifier.width(412.dp),
-                        contentPadding = PaddingValues(horizontal = 24.dp),
-                    ) {
-                        item {
-                            ConversationMessageRow(
-                                entry,
-                                links =
-                                    ConversationLinkActions(
-                                        open = { _, _ -> },
-                                        restoreKey = null,
-                                        restored = {},
-                                        canOpenTrigger = { available.value },
-                                    ),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        val source = compose.onNodeWithTag("trigger_source_$id")
-        val bubble = compose.onNodeWithTag("message_body_$id")
+        renderTriggerInLazyColumn(
+            workflowTriggerMessage(id, title, "This workflow started on schedule."),
+            available = { available.value },
+            rtl = true,
+        )
+        val source = tag("trigger_source_$id")
+        val bubble = tag("message_body_$id")
         val sourceBounds = source.getUnclippedBoundsInRoot()
         val bubbleBounds = bubble.getUnclippedBoundsInRoot()
         assertEquals(bubbleBounds.left - 8.dp, sourceBounds.left)
         val label = "Scheduled trigger · $title"
-        val labelBounds =
-            compose.onNodeWithText(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val labelBounds = text(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(32.dp, sourceBounds.right - labelBounds.right)
         assertEquals(24.dp, labelBounds.left - bubbleBounds.left)
 
@@ -475,21 +398,19 @@ class StructuredUserMessageLayoutTest {
             }
             val focusedTag = "trigger_source_$focusedId"
             val unfocusedTag = "trigger_source_$unfocusedId"
-            val focusedNode = compose.onNodeWithTag(focusedTag)
-            val unfocusedNode = compose.onNodeWithTag(unfocusedTag)
+            val focusedNode = tag(focusedTag)
+            val unfocusedNode = tag(unfocusedTag)
             focusedNode.performSemanticsAction(SemanticsActions.RequestFocus)
             focusedNode.assertIsFocused()
             unfocusedNode.assertIsNotFocused()
 
             compose.runOnIdle { available.value = false }
-            compose.onNode(hasTestTag(focusedTag) and hasClickAction()).assertDoesNotExist()
+            node(hasTestTag(focusedTag) and hasClickAction()).assertDoesNotExist()
             focusedNode.assertIsFocused()
             unfocusedNode.assert(isNotFocusable())
 
-            compose
-                .onNodeWithTag("other_focus")
-                .performSemanticsAction(SemanticsActions.RequestFocus)
-            compose.onNodeWithTag("other_focus").assertIsFocused()
+            tag("other_focus").performSemanticsAction(SemanticsActions.RequestFocus)
+            tag("other_focus").assertIsFocused()
             focusedNode.assert(isNotFocusable())
         }
 
@@ -513,18 +434,56 @@ class StructuredUserMessageLayoutTest {
                 }
             }
         }
-        val columnBounds = compose.onNodeWithTag("end_column").getUnclippedBoundsInRoot()
-        val action = compose.onNodeWithTag("narrow_end_action")
+        val columnBounds = tag("end_column").getUnclippedBoundsInRoot()
+        val action = tag("narrow_end_action")
         val actionBounds = action.getUnclippedBoundsInRoot()
-        val contentBounds =
-            compose
-                .onNodeWithTag("narrow_content", useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
+        val contentBounds = tag("narrow_content", useUnmergedTree = true).getUnclippedBoundsInRoot()
         action.assertHeightIsEqualTo(48.dp)
         assertEquals(48.dp, actionBounds.width)
         assertEquals(columnBounds.right + 8.dp, actionBounds.right)
         assertEquals(columnBounds.right, contentBounds.right)
     }
+
+    private fun assertDisplayedTexts(vararg labels: String) {
+        for (label in labels) {
+            text(label, useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
+    private fun renderTriggerInLazyColumn(
+        entry: ConversationMessage,
+        available: () -> Boolean,
+        rtl: Boolean = false,
+        onOpen: (ConversationLink) -> Unit = {},
+    ) {
+        compose.setContent {
+            val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                OkouTheme {
+                    LazyColumn(
+                        Modifier.width(412.dp),
+                        contentPadding = PaddingValues(horizontal = 24.dp),
+                    ) {
+                        item {
+                            ConversationMessageRow(
+                                entry,
+                                links =
+                                    ConversationLinkActions(
+                                        open = { link, _ -> onOpen(link) },
+                                        restoreKey = null,
+                                        restored = {},
+                                        canOpenTrigger = available,
+                                    ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun projectSingleMessage(event: HistoryEvent): ConversationMessage =
+        ConversationMessage(projectEvents(event).messages.single())
 
     private fun workflowTriggerMessage(
         id: String,
@@ -533,17 +492,15 @@ class StructuredUserMessageLayoutTest {
     ): ConversationMessage {
         val payload =
             """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_RELEASE","workflowName":${JsonPrimitive(title)}},{"type":"text","text":${JsonPrimitive(body)}}]}}"""
-        val event =
+        return projectSingleMessage(
             HistoryEvent.decode(
                 historyEventWire(id, 1, type = "input.automation", payload = payload),
-            )
-        val transcript =
-            projectHistory(HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(id, 1)))
-        return ConversationMessage(transcript.messages.single())
+            ),
+        )
     }
 
-    private fun entry(vararg parts: String): ConversationMessage {
-        val event =
+    private fun entry(vararg parts: String): ConversationMessage =
+        projectSingleMessage(
             HistoryEvent.decode(
                 historyEventWire(
                     HISTORY_RUN,
@@ -552,15 +509,6 @@ class StructuredUserMessageLayoutTest {
                     payload =
                         """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}}""",
                 ),
-            )
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(event),
-                    HistoryCursor(event.id, event.seqId),
-                ),
-            )
-        return ConversationMessage(transcript.messages.single())
-    }
+            ),
+        )
 }

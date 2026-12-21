@@ -33,25 +33,17 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
@@ -78,8 +70,8 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w800dp-h800dp", application = TestOkouApplication::class)
-class ArtifactMediaControlsRootTest {
-    @get:Rule val compose = createComposeRule()
+internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
+    @get:Rule override val compose = createComposeRule()
 
     private val app: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
@@ -126,22 +118,18 @@ class ArtifactMediaControlsRootTest {
 
         // Before Play, player is unmounted yet speed and mute controls are actionable.
         assertNull(players.current)
-        compose.onNodeWithTag("artifact_media_speed").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithTag("artifact_media_mute").assertIsDisplayed().assertIsEnabled()
+        val speed = tag("artifact_media_speed").assertIsDisplayed().assertIsEnabled()
+        tag("artifact_media_mute").assertIsDisplayed().assertIsEnabled()
 
-        compose.onNodeWithTag("artifact_media_speed").performClick()
-        compose.onNodeWithText("1x · Normal").assertIsDisplayed().assertIsSelected()
-        compose.onNodeWithText("1.5x").performClick()
-        compose.onNodeWithTag("artifact_media_speed").assertIsNotFocused()
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_mute)).performClick()
-        compose
-            .onNodeWithContentDescription(string(MediaR.string.artifact_unmute))
-            .assertIsDisplayed()
+        speed.performClick()
+        text("1x · Normal").assertIsDisplayed().assertIsSelected()
+        text("1.5x").performClick()
+        speed.assertIsNotFocused()
+        desc(string(MediaR.string.artifact_mute)).performClick()
+        desc(string(MediaR.string.artifact_unmute)).assertIsDisplayed()
         assertNull(players.current)
 
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
-        compose.waitUntil(5_000) { players.current != null }
-        val mounted = checkNotNull(players.current)
+        val mounted = playAndAwaitPlayer(players)
         compose.runOnIdle {
             assertEquals(1.5f, mounted.playbackParameters.speed, 0f)
             assertEquals(1f, mounted.playbackParameters.pitch, 0f)
@@ -149,9 +137,9 @@ class ArtifactMediaControlsRootTest {
         }
 
         // Live toggle unmutes and updates playback speed on the mounted ExoPlayer.
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_unmute)).performClick()
-        compose.onNodeWithTag("artifact_media_speed").performClick()
-        compose.onNodeWithText("2x").performClick()
+        desc(string(MediaR.string.artifact_unmute)).performClick()
+        speed.performClick()
+        text("2x").performClick()
         compose.runOnIdle {
             assertEquals(1f, mounted.volume, 0f)
             assertEquals(2f, mounted.playbackParameters.speed, 0f)
@@ -164,17 +152,7 @@ class ArtifactMediaControlsRootTest {
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()
         val mediaState = ArtifactPreviewMediaState()
-        val audioSource =
-            MediaAudioSource(
-                stream =
-                    MediaStream(
-                        url = "https://cdn.example.test/briefing.mp3".toHttpUrl(),
-                        video = false,
-                        cacheKey = "audio:briefing",
-                    ),
-                localFile = null,
-                onRenewMediaAccess = null,
-            )
+        val audioSource = audioSource("https://cdn.example.test/briefing.mp3", "audio:briefing")
 
         setMediaContent {
             Column(Modifier.size(360.dp, 640.dp).padding(horizontal = 20.dp)) {
@@ -190,25 +168,21 @@ class ArtifactMediaControlsRootTest {
             }
         }
 
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
-        compose.waitUntil(5_000) { players.current != null }
-        val player = checkNotNull(players.current)
+        val player = playAndAwaitPlayer(players)
 
-        compose.onNodeWithTag("artifact_media_speed").performClick()
-        compose.onNodeWithText("0.75x").performClick()
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_mute)).performClick()
+        tag("artifact_media_speed").performClick()
+        text("0.75x").performClick()
+        desc(string(MediaR.string.artifact_mute)).performClick()
 
         compose.runOnIdle {
             assertEquals(0.75f, player.playbackParameters.speed, 0f)
             assertEquals(1f, player.playbackParameters.pitch, 0f)
             assertEquals(0f, player.volume, 0f)
         }
-        compose
-            .onNodeWithContentDescription(string(MediaR.string.artifact_playback_speed, "0.75x"))
-            .assertIsDisplayed()
-        compose
-            .onNodeWithContentDescription(string(MediaR.string.artifact_unmute))
-            .assertIsDisplayed()
+        assertDisplayed(
+            desc(string(MediaR.string.artifact_playback_speed, "0.75x")),
+            desc(string(MediaR.string.artifact_unmute)),
+        )
     }
 
     @Test
@@ -222,28 +196,19 @@ class ArtifactMediaControlsRootTest {
             )
 
         // Before tracks resolve, mute is enabled; after Play resolves no audio track, it disables.
-        compose.onNodeWithTag("artifact_media_mute").assertIsEnabled()
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
-        compose.waitUntil(5_000) { players.current != null }
+        tag("artifact_media_mute").assertIsEnabled()
+        val player = playAndAwaitPlayer(players)
 
-        compose
-            .onNodeWithContentDescription(string(MediaR.string.artifact_no_audio_track))
-            .assertIsDisplayed()
-            .assertIsNotEnabled()
-        compose.onNodeWithTag("artifact_media_speed").assertIsEnabled()
+        val noAudio = desc(string(MediaR.string.artifact_no_audio_track))
+        noAudio.assertIsDisplayed().assertIsNotEnabled()
+        tag("artifact_media_speed").assertIsEnabled()
 
         // Mid-playback rebuffering keeps the resolved no-audio-track state disabled without
         // flickering back to an enabled Mute button.
-        compose.runOnIdle { checkNotNull(players.current).emitBuffering() }
-        compose
-            .onNodeWithContentDescription(string(MediaR.string.artifact_no_audio_track))
-            .assertIsDisplayed()
-            .assertIsNotEnabled()
-        compose.runOnIdle { checkNotNull(players.current).emitReady() }
-        compose
-            .onNodeWithContentDescription(string(MediaR.string.artifact_no_audio_track))
-            .assertIsDisplayed()
-            .assertIsNotEnabled()
+        compose.runOnIdle { player.emitBuffering() }
+        noAudio.assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle { player.emitReady() }
+        noAudio.assertIsDisplayed().assertIsNotEnabled()
     }
 
     @Test
@@ -253,17 +218,7 @@ class ArtifactMediaControlsRootTest {
         val videoState = ArtifactPreviewMediaState()
         val audioState = ArtifactPreviewMediaState()
         val videoSource = videoSource("https://cdn.example.test/clip.mp4", "video:clip")
-        val audioSource =
-            MediaAudioSource(
-                stream =
-                    MediaStream(
-                        url = "https://cdn.example.test/recap.mp3".toHttpUrl(),
-                        video = false,
-                        cacheKey = "audio:recap",
-                    ),
-                localFile = null,
-                onRenewMediaAccess = null,
-            )
+        val audioSource = audioSource("https://cdn.example.test/recap.mp3", "audio:recap")
 
         setMediaContent {
             val pager = rememberPagerState(initialPage = 0, pageCount = { 2 })
@@ -300,30 +255,21 @@ class ArtifactMediaControlsRootTest {
         }
 
         // Play video, set 1.25x and muted, then swipe to audio page.
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
-        compose.waitUntil(5_000) { players.current != null }
-        val firstVideoPlayer = checkNotNull(players.current)
-        compose.onNodeWithTag("artifact_media_speed").performClick()
-        compose.onNodeWithText("1.25x").performClick()
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_mute)).performClick()
+        val firstVideoPlayer = playAndAwaitPlayer(players)
+        tag("artifact_media_speed").performClick()
+        text("1.25x").performClick()
+        desc(string(MediaR.string.artifact_mute)).performClick()
         compose.runOnIdle { firstVideoPlayer.seekTo(4_000L) }
 
-        compose.onNodeWithTag("artifact_preview_surface").performTouchInput { swipeLeft() }
+        tag("artifact_preview_surface").performTouchInput { swipeLeft() }
         compose.waitUntil(5_000) { firstVideoPlayer.released }
 
         // Audio page starts at 1x and unmuted (no cross-item mute leak).
-        compose.waitUntil(5_000) {
-            compose
-                .onAllNodes(hasContentDescription(string(MediaR.string.artifact_mute)))
-                .fetchSemanticsNodes()
-                .size == 1
-        }
-        compose
-            .onNodeWithContentDescription(string(MediaR.string.artifact_playback_speed, "1x"))
-            .assertIsDisplayed()
+        waitDesc(string(MediaR.string.artifact_mute), 5_000)
+        desc(string(MediaR.string.artifact_playback_speed, "1x")).assertIsDisplayed()
 
         // Swipe back to video: a recreated ExoPlayer restores 1.25x, muted, and saved position.
-        compose.onNodeWithTag("test_audio_swipe_area").performTouchInput { swipeRight() }
+        tag("test_audio_swipe_area").performTouchInput { swipeRight() }
         compose.waitUntil(5_000) {
             players.current != null && players.current !== firstVideoPlayer
         }
@@ -350,13 +296,11 @@ class ArtifactMediaControlsRootTest {
                 },
             )
 
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
-        compose.waitUntil(5_000) { players.current != null }
-        val player = checkNotNull(players.current)
+        val player = playAndAwaitPlayer(players)
 
-        compose.onNodeWithTag("artifact_media_speed").performClick()
-        compose.onNodeWithText("1.5x").performClick()
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_mute)).performClick()
+        tag("artifact_media_speed").performClick()
+        text("1.5x").performClick()
+        desc(string(MediaR.string.artifact_mute)).performClick()
         compose.runOnIdle {
             player.seekTo(3_000L)
             player.emitHttpError(403)
@@ -403,24 +347,15 @@ class ArtifactMediaControlsRootTest {
             audioSource = audioSource,
         )
 
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
-        compose.waitUntil(5_000) {
-            compose
-                .onAllNodes(hasContentDescription(string(MediaR.string.artifact_pause)))
-                .fetchSemanticsNodes()
-                .size == 1
-        }
+        val pauseLabel = string(MediaR.string.artifact_pause)
+        val sliderLabel = string(MediaR.string.artifact_play_media)
+        desc(string(MediaR.string.artifact_play)).performClick()
+        waitDesc(pauseLabel, 5_000)
 
         // Short landscape (720x360dp, 100%): single row with >= 160dp slider on the same row.
-        val playLandscape =
-            compose
-                .onNodeWithContentDescription(string(MediaR.string.artifact_pause))
-                .getUnclippedBoundsInRoot()
-        val sliderLandscape =
-            compose
-                .onNodeWithContentDescription(string(MediaR.string.artifact_play_media))
-                .getUnclippedBoundsInRoot()
-        val muteLandscape = compose.onNodeWithTag("artifact_media_mute").getUnclippedBoundsInRoot()
+        val playLandscape = desc(pauseLabel).bounds()
+        val sliderLandscape = desc(sliderLabel).bounds()
+        val muteLandscape = tag("artifact_media_mute").bounds()
         assertTrue(
             "Expected single-row slider >= 160dp in short landscape, got $sliderLandscape",
             sliderLandscape.width >= 160.dp,
@@ -441,27 +376,11 @@ class ArtifactMediaControlsRootTest {
             viewportHeight.value = 640.dp
             fontScale.value = 2.0f
         }
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText("1:02:03", substring = true)).fetchSemanticsNodes().size == 1
-        }
+        waitExists(hasText("1:02:03", substring = true), 5_000)
 
-        val controlsBounds =
-            compose.onNodeWithTag("artifact_video_controls").getUnclippedBoundsInRoot()
-        val sliderNarrow =
-            compose
-                .onNodeWithContentDescription(string(MediaR.string.artifact_play_media))
-                .getUnclippedBoundsInRoot()
-        val durationNarrow =
-            compose.onNodeWithText("1:02:03", substring = true).getUnclippedBoundsInRoot()
-        val pauseTouch =
-            compose
-                .onNodeWithContentDescription(string(MediaR.string.artifact_pause))
-                .fetchSemanticsNode()
-                .touchBoundsInRoot
-        val speedTouch =
-            compose.onNodeWithTag("artifact_media_speed").fetchSemanticsNode().touchBoundsInRoot
-        val muteTouch =
-            compose.onNodeWithTag("artifact_media_mute").fetchSemanticsNode().touchBoundsInRoot
+        val controlsBounds = tag("artifact_video_controls").bounds()
+        val sliderNarrow = desc(sliderLabel).bounds()
+        val durationNarrow = text("1:02:03", substring = true).bounds()
         assertTrue(
             "Expected full-width slider >= 96dp, got $sliderNarrow",
             sliderNarrow.width >= 96.dp,
@@ -471,26 +390,17 @@ class ArtifactMediaControlsRootTest {
             durationNarrow.bottom <= controlsBounds.bottom + 1.dp &&
                 durationNarrow.right <= controlsBounds.right + 1.dp,
         )
-        assertTouchTargetAtLeast48dp(pauseTouch.width, pauseTouch.height)
-        assertTouchTargetAtLeast48dp(speedTouch.width, speedTouch.height)
-        assertTouchTargetAtLeast48dp(muteTouch.width, muteTouch.height)
+        assertTouchTargetAtLeast48dp(desc(pauseLabel))
+        assertTouchTargetAtLeast48dp(tag("artifact_media_speed"))
+        assertTouchTargetAtLeast48dp(tag("artifact_media_mute"))
 
         // Narrow phone at 200% font scale also keeps standalone AudioArtifactPreview scrubbable.
         compose.runOnIdle { showAudio.value = true }
-        compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
-        compose.waitUntil(5_000) {
-            compose
-                .onAllNodes(hasContentDescription(string(MediaR.string.artifact_pause)))
-                .fetchSemanticsNodes()
-                .size == 1
-        }
-        val audioBounds = compose.onNodeWithTag("artifact_audio_player").getUnclippedBoundsInRoot()
-        val audioSlider =
-            compose
-                .onNodeWithContentDescription(string(MediaR.string.artifact_play_media))
-                .getUnclippedBoundsInRoot()
-        val audioDuration =
-            compose.onNodeWithText("1:02:03", substring = true).getUnclippedBoundsInRoot()
+        desc(string(MediaR.string.artifact_play)).performClick()
+        waitDesc(pauseLabel, 5_000)
+        val audioBounds = tag("artifact_audio_player").bounds()
+        val audioSlider = desc(sliderLabel).bounds()
+        val audioDuration = text("1:02:03", substring = true).bounds()
         assertTrue(
             "Expected scrubbable audio slider, got $audioSlider",
             audioSlider.width >= 96.dp,
@@ -512,29 +422,36 @@ class ArtifactMediaControlsRootTest {
                 inputMode = WorkspaceKeyboardInputModeManager,
             )
 
-            val speedButton = compose.onNodeWithTag("artifact_media_speed")
-            val widthAt1x = speedButton.getUnclippedBoundsInRoot().width
-            speedButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            speedButton.assertIsFocused()
+            val speedButton = tag("artifact_media_speed")
+            val widthAt1x = speedButton.bounds().width
+            speedButton.focus().assertIsFocused()
 
             // Escape closes the menu and restores focus to the speed trigger.
             speedButton.performClick()
-            compose.onNodeWithText("1x · Normal").assertIsDisplayed().assertIsFocused()
-            compose.onNodeWithText("1x · Normal").performKeyInput { pressKey(Key.Escape) }
-            compose.waitUntil(5_000) {
-                compose.onAllNodes(hasText("1x · Normal")).fetchSemanticsNodes().isEmpty()
-            }
+            text("1x · Normal").assertIsDisplayed().assertIsFocused().press(Key.Escape)
+            waitGone(hasText("1x · Normal"), 5_000)
             speedButton.assertIsFocused()
 
             // Selecting a wider rate (1.25x) restores focus without shifting button width.
             speedButton.performClick()
-            compose.onNodeWithText("1.25x").performClick()
-            compose.waitUntil(5_000) {
-                compose.onAllNodes(hasText("1x · Normal")).fetchSemanticsNodes().isEmpty()
-            }
+            text("1.25x").performClick()
+            waitGone(hasText("1x · Normal"), 5_000)
             speedButton.assertIsFocused()
-            assertEquals(widthAt1x, speedButton.getUnclippedBoundsInRoot().width)
+            assertEquals(widthAt1x, speedButton.bounds().width)
         }
+
+    private fun playAndAwaitPlayer(players: FakeMediaPlayerRegistry): FakeMediaPlayer {
+        desc(string(MediaR.string.artifact_play)).performClick()
+        compose.waitUntil(5_000) { players.current != null }
+        return checkNotNull(players.current)
+    }
+
+    private fun audioSource(url: String, cacheKey: String) =
+        MediaAudioSource(
+            stream = MediaStream(url = url.toHttpUrl(), video = false, cacheKey = cacheKey),
+            localFile = null,
+            onRenewMediaAccess = null,
+        )
 
     private fun videoSource(
         url: String,
@@ -623,13 +540,10 @@ class ArtifactMediaControlsRootTest {
         }
     }
 
-    private fun assertTouchTargetAtLeast48dp(widthPx: Float, heightPx: Float) {
-        val minWidth: Dp
-        val minHeight: Dp
-        with(compose.density) {
-            minWidth = widthPx.toDp()
-            minHeight = heightPx.toDp()
-        }
+    private fun assertTouchTargetAtLeast48dp(node: SemanticsNodeInteraction) {
+        val touch = node.fetchSemanticsNode().touchBoundsInRoot
+        val minWidth = with(compose.density) { touch.width.toDp() }
+        val minHeight = with(compose.density) { touch.height.toDp() }
         assertTrue(
             "Expected touch target >= 48dp, got ${minWidth}x$minHeight",
             minWidth >= 48.dp && minHeight >= 48.dp,

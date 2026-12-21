@@ -25,88 +25,38 @@ private const val NAMING_CUSTOM_MCP_ID = "77777777-7777-4777-8777-777777777772"
 internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
     @Test
     fun namingFormDisablesSaveWhenEmptyAndNeverShowsRequiredError() {
-        val empty =
-            connectorAccountNamingForm(
-                input = "",
-                confirmedDisplayName = null,
-                enabled = true,
-                maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
-            )
-        assertEquals("", empty.name)
-        assertNull(empty.error)
-        assertFalse(empty.canSave)
+        assertForm("", expectedName = "", expectedCanSave = false)
+        assertForm("   ", expectedName = "", expectedCanSave = false)
+        assertForm("  Work  ", expectedName = "Work", expectedCanSave = true)
+        assertForm("a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT), expectedCanSave = true)
+        assertForm(
+            "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1),
+            expectedError = RenameFieldError.TooLong,
+            expectedCanSave = false,
+        )
+        assertForm("  Work  ", confirmedDisplayName = "Work", expectedCanSave = false)
+        assertForm("   ", confirmedDisplayName = "Work", expectedCanSave = false)
+        assertForm("Work", enabled = false, expectedCanSave = false)
+    }
 
-        val blank =
+    private fun assertForm(
+        input: String,
+        confirmedDisplayName: String? = null,
+        enabled: Boolean = true,
+        expectedName: String? = null,
+        expectedError: RenameFieldError? = null,
+        expectedCanSave: Boolean,
+    ) {
+        val form =
             connectorAccountNamingForm(
-                input = "   ",
-                confirmedDisplayName = null,
-                enabled = true,
+                input = input,
+                confirmedDisplayName = confirmedDisplayName,
+                enabled = enabled,
                 maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
             )
-        assertEquals("", blank.name)
-        assertNull(blank.error)
-        assertFalse(blank.canSave)
-
-        val valid =
-            connectorAccountNamingForm(
-                input = "  Work  ",
-                confirmedDisplayName = null,
-                enabled = true,
-                maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
-            )
-        assertEquals("Work", valid.name)
-        assertNull(valid.error)
-        assertTrue(valid.canSave)
-
-        val atLimit =
-            connectorAccountNamingForm(
-                input = "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT),
-                confirmedDisplayName = null,
-                enabled = true,
-                maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
-            )
-        assertNull(atLimit.error)
-        assertTrue(atLimit.canSave)
-
-        val overLimit =
-            connectorAccountNamingForm(
-                input = "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1),
-                confirmedDisplayName = null,
-                enabled = true,
-                maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
-            )
-        assertEquals(RenameFieldError.TooLong, overLimit.error)
-        assertFalse(overLimit.canSave)
-
-        val sameAsRemote =
-            connectorAccountNamingForm(
-                input = "  Work  ",
-                confirmedDisplayName = "Work",
-                enabled = true,
-                maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
-            )
-        assertNull(sameAsRemote.error)
-        assertFalse(sameAsRemote.canSave)
-
-        val clearedAfterRemote =
-            connectorAccountNamingForm(
-                input = "   ",
-                confirmedDisplayName = "Work",
-                enabled = true,
-                maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
-            )
-        assertNull(clearedAfterRemote.error)
-        assertFalse(clearedAfterRemote.canSave)
-
-        val disabled =
-            connectorAccountNamingForm(
-                input = "Work",
-                confirmedDisplayName = null,
-                enabled = false,
-                maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
-            )
-        assertNull(disabled.error)
-        assertFalse(disabled.canSave)
+        if (expectedName != null) assertEquals(expectedName, form.name)
+        assertEquals(expectedError, form.error)
+        assertEquals(expectedCanSave, form.canSave)
     }
 
     @Test

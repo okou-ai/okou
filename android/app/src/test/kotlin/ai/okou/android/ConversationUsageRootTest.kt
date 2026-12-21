@@ -7,7 +7,6 @@ import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationHistorySync
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -19,7 +18,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -28,18 +26,11 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import java.time.Duration
@@ -77,7 +68,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     private fun openPersonalChat(waitFor: String? = "148") {
         app.responseGate.countDown()
         awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
+        text("Personal chat").performClick()
         if (waitFor != null) awaitText(waitFor)
     }
 
@@ -92,16 +83,13 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     private fun terminalEvent(seq: Long, type: String) =
         historyEventWire(HISTORY_LAST_EVENT, seq, type = type, payload = "null")
 
-    private fun boundsByTag(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-
     private fun actionButton(description: String) =
-        compose.onNode(hasContentDescription(description) and hasClickAction())
+        node(hasContentDescription(description) and hasClickAction())
 
     private fun assertHiddenActionBar() {
-        compose.waitUntilDoesNotExist(hasTestTag("conversation_reply_actions"), 8_000)
-        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
-        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
-        compose.onNodeWithTag("conversation_reply_header").assertDoesNotExist()
+        waitGone(hasTestTag("conversation_reply_actions"), 8_000)
+        tag("conversation_finish_mark").assertIsDisplayed()
+        assertMissing(tag("conversation_reply_actions"), tag("conversation_reply_header"))
     }
 
     @Test
@@ -110,25 +98,27 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val usage = ConversationUsageApiFixture(app.fixture)
         val release = CountDownLatch(1)
         usage.beforeUsage = { check(release.await(15, TimeUnit.SECONDS)) }
-        val actions = compose.onNodeWithTag("conversation_reply_actions")
+        val actions = tag("conversation_reply_actions")
         val initialBounds =
             releaseLatchesResult(release) {
                 openPersonalChat(waitFor = USAGE_REPLY)
                 waitUntilMainIdle(8_000) { usage.reads.isNotEmpty() }
-                compose.mainClock.advanceTimeBy(300)
-                compose.onNodeWithContentDescription("Credit usage").assertDoesNotExist()
-                compose.onNodeWithContentDescription("Share reply").assertIsDisplayed()
-                actions.getUnclippedBoundsInRoot()
+                advance(300)
+                desc("Credit usage").assertDoesNotExist()
+                desc("Share reply").assertIsDisplayed()
+                actions.bounds()
             }
 
         awaitText("148")
-        assertEquals(initialBounds, actions.getUnclippedBoundsInRoot())
+        assertEquals(initialBounds, actions.bounds())
         assertEquals(listOf(HISTORY_RUN), usage.reads.single().chatEventIds)
-        compose.onNodeWithContentDescription("Credit usage").performClick()
+        desc("Credit usage").performClick()
         awaitText("Total credits")
-        compose.onNodeWithText("Recorded model name").assertIsDisplayed()
-        compose.onNodeWithText("Data Search").assertIsDisplayed()
-        compose.onNodeWithText("Nano Banana 2 Lite").assertIsDisplayed()
+        assertDisplayed(
+            text("Recorded model name"),
+            text("Data Search"),
+            text("Nano Banana 2 Lite"),
+        )
     }
 
     @Test
@@ -142,8 +132,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             ),
         )
         openPersonalChat()
-        val stopped = boundsByTag("conversation_stopped")
-        val actions = boundsByTag("conversation_reply_actions")
+        val stopped = tag("conversation_stopped").bounds()
+        val actions = tag("conversation_reply_actions").bounds()
         assertEquals(24.dp, stopped.bottom - stopped.top)
         assertEquals(4.dp, actions.top - stopped.bottom)
     }
@@ -154,15 +144,15 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         compose.withKeyboardInput {
             openPersonalChat()
 
-            val trigger = compose.onNodeWithContentDescription("Credit usage")
-            trigger.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val trigger = desc("Credit usage")
+            trigger.focus(assertSuccess = false).assertIsFocused()
             trigger.performClick()
             awaitText("Total credits")
-            compose.onNodeWithText("Credit usage").assertIsFocused()
+            text("Credit usage").assertIsFocused()
 
             val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
             compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
-            compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
+            tag("conversation_credit_usage_panel").assertDoesNotExist()
             trigger.assertIsFocused()
         }
     }
@@ -172,13 +162,13 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     fun extraSmallReplyActionsUseCompactPitchCenterGlyphsAndTrimFinishSpacing() {
         ConversationUsageApiFixture(app.fixture)
         openPersonalChat()
-        compose.waitUntilExactlyOneExists(hasContentDescription("Fork from here"), 10_000)
+        waitDesc("Fork from here")
 
-        val reply = compose.onNodeWithText(USAGE_REPLY).getUnclippedBoundsInRoot()
-        val actions = boundsByTag("conversation_reply_actions")
+        val reply = text(USAGE_REPLY).bounds()
+        val actions = tag("conversation_reply_actions").bounds()
         val copyButton = actionButton("Copy reply")
         val copyGlyph =
-            compose.onNode(
+            node(
                 hasContentDescription("Copy reply") and !hasClickAction(),
                 useUnmergedTree = true,
             )
@@ -186,9 +176,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val forkButton = actionButton("Fork from here")
         val up = actionButton("Good response")
         val down = actionButton("Bad response")
-        val usageButton = compose.onNodeWithContentDescription("Credit usage")
-        val usageText = compose.onNodeWithText("148", useUnmergedTree = true)
-        val finishMark = boundsByTag("conversation_finish_mark")
+        val usageButton = desc("Credit usage")
+        val usageText = text("148", useUnmergedTree = true)
+        val finishMark = tag("conversation_finish_mark").bounds()
 
         assertEquals(4f, (actions.top - reply.bottom).value, 1f)
         assertEquals(32.dp, actions.bottom - actions.top)
@@ -199,12 +189,12 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         down.assertTouchHeightIsEqualTo(48.dp)
         usageButton.assertTouchHeightIsEqualTo(48.dp)
 
-        val copyButtonBounds = copyButton.getUnclippedBoundsInRoot()
-        val copyGlyphBounds = copyGlyph.getUnclippedBoundsInRoot()
-        val shareButtonBounds = shareButton.getUnclippedBoundsInRoot()
-        val forkButtonBounds = forkButton.getUnclippedBoundsInRoot()
-        val usageButtonBounds = usageButton.getUnclippedBoundsInRoot()
-        val usageTextBounds = usageText.getUnclippedBoundsInRoot()
+        val copyButtonBounds = copyButton.bounds()
+        val copyGlyphBounds = copyGlyph.bounds()
+        val shareButtonBounds = shareButton.bounds()
+        val forkButtonBounds = forkButton.bounds()
+        val usageButtonBounds = usageButton.bounds()
+        val usageTextBounds = usageText.bounds()
 
         assertEquals(32.dp, copyButtonBounds.right - copyButtonBounds.left)
         assertEquals(32.dp, copyButtonBounds.bottom - copyButtonBounds.top)
@@ -252,12 +242,12 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         )
         openPersonalChat()
 
-        val viewport = boundsByTag("conversation")
-        val card = boundsByTag("message_$HISTORY_LAST_EVENT")
-        val actions = boundsByTag("conversation_reply_actions")
-        val usageButton = compose.onNodeWithContentDescription("Credit usage")
+        val viewport = tag("conversation").bounds()
+        val card = tag("message_$HISTORY_LAST_EVENT").bounds()
+        val actions = tag("conversation_reply_actions").bounds()
+        val usageButton = desc("Credit usage")
         usageButton.assertTouchHeightIsEqualTo(48.dp)
-        val usageBounds = usageButton.getUnclippedBoundsInRoot()
+        val usageBounds = usageButton.bounds()
         // Extra Small TextButton uses 6dp start padding so its 20dp icon aligns with the card edge.
         assertEquals(card.left.value, (usageBounds.left + 6.dp).value, 1f)
         assertEquals(32f, (usageBounds.bottom - usageBounds.top).value, 1f)
@@ -280,11 +270,11 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             ),
         )
         openPersonalChat(waitFor = "This run couldn’t finish")
-        compose.waitUntilDoesNotExist(hasTestTag("conversation_reply_actions"), 8_000)
+        waitGone(hasTestTag("conversation_reply_actions"), 8_000)
 
-        val viewport = boundsByTag("conversation")
-        val card = boundsByTag("message_$HISTORY_LAST_EVENT")
-        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
+        val viewport = tag("conversation").bounds()
+        val card = tag("message_$HISTORY_LAST_EVENT").bounds()
+        tag("conversation_reply_actions").assertDoesNotExist()
         // Failure cards use ConversationTaskEndSpace (20dp) + 4dp composer inset = 24dp visible
         // clearance without extra frame padding when no reply actions follow.
         assertEquals(20f, (viewport.bottom - card.bottom).value, 1f)
@@ -303,15 +293,15 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         )
         openPersonalChat()
 
-        val prompt = boundsByTag("message_$promptId")
-        val header = boundsByTag("conversation_reply_header")
-        val actions = boundsByTag("conversation_reply_actions")
-        val finishMark = boundsByTag("conversation_finish_mark")
+        val prompt = tag("message_$promptId").bounds()
+        val header = tag("conversation_reply_header").bounds()
+        val actions = tag("conversation_reply_actions").bounds()
+        val finishMark = tag("conversation_finish_mark").bounds()
         assertEquals(20f, (header.top - prompt.bottom).value, 1f)
         assertEquals(4f, (actions.top - header.bottom).value, 1f)
         assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
-        compose.onNodeWithContentDescription("Copy reply").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Credit usage").performClick()
+        desc("Copy reply").assertDoesNotExist()
+        desc("Credit usage").performClick()
         awaitText("Total credits")
     }
 
@@ -350,14 +340,10 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
 
         compose.onAllNodes(hasTestTag("conversation_reply_header")).assertCountEquals(2)
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(2)
-        val finalPrompt = boundsByTag("message_$finalPromptId")
-        val finalHeader =
-            compose
-                .onAllNodes(hasTestTag("conversation_reply_header"))[0]
-                .getUnclippedBoundsInRoot()
-        val usageBounds =
-            compose.onNodeWithContentDescription("Credit usage").getUnclippedBoundsInRoot()
-        val copyBounds = actionButton("Copy reply").getUnclippedBoundsInRoot()
+        val finalPrompt = tag("message_$finalPromptId").bounds()
+        val finalHeader = compose.onAllNodes(hasTestTag("conversation_reply_header"))[0].bounds()
+        val usageBounds = desc("Credit usage").bounds()
+        val copyBounds = actionButton("Copy reply").bounds()
         assertEquals(20f, (finalHeader.top - finalPrompt.bottom).value, 1f)
         assertTrue(
             "Expected Credit usage ($usageBounds) below final steer header ($finalHeader)",
@@ -375,12 +361,12 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         app.fixture.setHistoryEvents(CHAT_PERSONAL, listOf(terminalEvent(1, "run.completed")))
         openPersonalChat()
 
-        val header = boundsByTag("conversation_reply_header")
-        val actions = boundsByTag("conversation_reply_actions")
-        val finishMark = boundsByTag("conversation_finish_mark")
+        val header = tag("conversation_reply_header").bounds()
+        val actions = tag("conversation_reply_actions").bounds()
+        val finishMark = tag("conversation_finish_mark").bounds()
         assertEquals(4f, (actions.top - header.bottom).value, 1f)
         assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
-        compose.onNodeWithContentDescription("Credit usage").performClick()
+        desc("Credit usage").performClick()
         awaitText("Total credits")
     }
 
@@ -390,10 +376,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         app.fixture.setHistoryEvents(CHAT_PERSONAL, listOf(terminalEvent(1, "run.completed")))
         openPersonalChat(waitFor = null)
         compose.waitUntil("Promptless finish mark appears", 8_000) {
-            compose
-                .onAllNodes(hasTestTag("conversation_finish_mark"))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
+            hasAny(hasTestTag("conversation_finish_mark"))
         }
         assertHiddenActionBar()
     }
@@ -429,27 +412,26 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         app.fixture.setHistoryEvents(CHAT_PERSONAL, rows)
         app.responseGate.countDown()
         awaitListAndNames()
-        compose.onNodeWithText("Personal chat").performClick()
+        text("Personal chat").performClick()
         awaitText("Launch marker", partial = true)
 
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        compose.onNodeWithText("Find messages").performClick()
-        val query = compose.onNodeWithTag("conversation_find_query")
+        desc("Chat actions").performClick()
+        text("Find messages").performClick()
+        val query = tag("conversation_find_query")
         query.performTextInput("Launch marker")
-        compose.waitUntilExactlyOneExists(hasFindMatchCount(20), 10_000)
-        compose.onNodeWithText("Today").assertIsDisplayed()
+        waitExists(hasFindMatchCount(20))
+        text("Today").assertIsDisplayed()
 
-        compose
-            .onNode(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("conversation_find")))
+        node(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("conversation_find")))
             .performScrollToKey(targetId)
-        val targetRow = compose.onNodeWithText("Launch marker 01", substring = true)
+        val targetRow = text("Launch marker 01", substring = true)
         targetRow.assertIsDisplayed().performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_find_hit"), 10_000)
+        waitTag("conversation_find_hit")
 
         recreateAt("en-rUS-w412dp-h300dp", "conversation")
 
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag("conversation_find").assertIsDisplayed()
+        desc("Back").performClick()
+        tag("conversation_find").assertIsDisplayed()
         query.assertTextContains("Launch marker")
         awaitText("Launch marker 01", partial = true)
         targetRow.assertIsDisplayed().assertIsFocused()
@@ -465,21 +447,21 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             val list = openAutomationAndRelatedResources(extraFiles = 14)
 
             list.performScrollToKey("workflow:$WORKFLOW_RELEASE")
-            val workflowRow = compose.onNodeWithText(WORKFLOW_TITLE).assertIsDisplayed()
+            val workflowRow = text(WORKFLOW_TITLE).assertIsDisplayed()
             workflowRow.performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("workflow_detail"), 10_000)
+            waitTag("workflow_detail")
 
             recreateAt("en-rUS-w412dp-h300dp", "workflow_detail")
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             workflowRow.assertIsDisplayed().assertIsFocused()
 
             list.performScrollToKey("related:$CHAT_IN_PROJECT")
-            val relatedRow = compose.onNodeWithText(RELATED_TITLE).assertIsDisplayed()
+            val relatedRow = text(RELATED_TITLE).assertIsDisplayed()
             relatedRow.performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+            waitTag("conversation")
 
             recreateAt("en-rUS-w412dp-h280dp", "conversation")
-            compose.onNodeWithContentDescription("Back").performClick()
+            desc("Back").performClick()
             relatedRow.assertIsDisplayed().assertIsFocused()
         }
 
@@ -493,27 +475,25 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val list = openAutomationAndRelatedResources(hideRelated = hideRelated)
 
         list.performScrollToKey("related:$CHAT_IN_PROJECT")
-        compose.onNodeWithText(RELATED_TITLE).assertIsDisplayed().performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        text(RELATED_TITLE).assertIsDisplayed().performClick()
+        waitTag("conversation")
 
         hideRelated.set(true)
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithText(RELATED_TITLE).fetchSemanticsNodes().isEmpty()
-        }
-        compose.onNodeWithText(WORKFLOW_TITLE).assertIsDisplayed().assertIsFocused()
+        desc("Back").performClick()
+        waitGone(hasText(RELATED_TITLE))
+        text(WORKFLOW_TITLE).assertIsDisplayed().assertIsFocused()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
     fun chatListUndoTimeoutRestoresListFocusInsteadOfSettings() = withHardwareKeyboard {
         val undo = archivePersonalChatFromInbox()
-        undo.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        undo.focus(assertSuccess = false).assertIsFocused()
 
         advanceUndoTimeBy(5_500)
         undo.assertDoesNotExist()
-        compose.onNodeWithTag("chat_list").assertIsFocused()
-        compose.onNodeWithContentDescription("Settings").assertIsNotFocused()
+        tag("chat_list").assertIsFocused()
+        desc("Settings").assertIsNotFocused()
     }
 
     @Test
@@ -524,19 +504,19 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             archivePersonalChatFromInbox()
             val archivedRow = openArchivedFilter()
 
-            val dismiss = compose.onNodeWithContentDescription("Dismiss")
+            val dismiss = desc("Dismiss")
             dismissByKeyboard(dismiss)
             archivedRow.assertIsDisplayed().assertIsFocused()
 
             // Now unarchive CHAT_PERSONAL while on Archived so the row leaves the list.
             archivedRow.performTouchInput { longClick() }
-            compose.onNodeWithText("Unarchive chat").performClick()
-            compose.waitUntilExactlyOneExists(hasText("Undo") and isEnabled(), 10_000)
+            text("Unarchive chat").performClick()
+            waitExists(hasText("Undo") and isEnabled())
             archivedRow.assertDoesNotExist()
 
             dismissByKeyboard(dismiss)
-            compose.onNodeWithTag("chat_list").assertIsFocused()
-            compose.onNodeWithContentDescription("Settings").assertIsNotFocused()
+            tag("chat_list").assertIsFocused()
+            desc("Settings").assertIsNotFocused()
         }
 
     @Test
@@ -545,12 +525,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         withHardwareKeyboard {
             // Manual focus move off the list Undo Snackbar is preserved when it times out.
             val undo = archivePersonalChatFromInbox()
-            undo.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            val otherControl =
-                compose
-                    .onNodeWithContentDescription("Filter")
-                    .performSemanticsAction(SemanticsActions.RequestFocus)
-                    .assertIsFocused()
+            undo.focus(assertSuccess = false).assertIsFocused()
+            val otherControl = desc("Filter").focus(assertSuccess = false).assertIsFocused()
 
             advanceUndoTimeBy(5_500)
             undo.assertDoesNotExist()
@@ -560,18 +536,13 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             openArchivedFilter().performClick()
             awaitText("Native history reply")
 
-            compose.onNodeWithContentDescription("Chat actions").performClick()
-            compose.onNodeWithText("Manage chat").performClick()
-            compose.onNodeWithText("Unarchive chat").performClick()
+            desc("Chat actions").performClick()
+            text("Manage chat").performClick()
+            text("Unarchive chat").performClick()
             val conversationFeedback = hasAnyAncestor(hasTestTag("conversation_feedback"))
-            compose.waitUntilExactlyOneExists(
-                hasText("Undo") and conversationFeedback and isEnabled(),
-                10_000,
-            )
-            dismissByKeyboard(
-                compose.onNode(hasContentDescription("Dismiss") and conversationFeedback),
-            )
-            compose.onNodeWithContentDescription("Chat actions").assertIsFocused()
+            waitExists(hasText("Undo") and conversationFeedback and isEnabled())
+            dismissByKeyboard(node(hasContentDescription("Dismiss") and conversationFeedback))
+            desc("Chat actions").assertIsFocused()
         }
 
     @Test
@@ -610,38 +581,38 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             )
             app.responseGate.countDown()
             awaitText(fixture.sourceTitle)
-            compose.onNodeWithText(fixture.sourceTitle).performClick()
+            text(fixture.sourceTitle).performClick()
             awaitText("Open summary again")
 
             val summaryFirstLine = fixture.summaryBody.lineSequence().first().substringAfter(". ")
             listOf("Open summary again", "/artifacts/artifacts2.md").forEach { label ->
-                compose.onNodeWithText(label).performFirstLinkClick()
+                text(label).performFirstLinkClick()
                 awaitText(summaryFirstLine, partial = true)
                 assertNull(
                     "Expected in-app preview for $label",
                     shadowOf(compose.activity).nextStartedActivity,
                 )
-                compose.onNodeWithContentDescription("Back").performClick()
+                desc("Back").performClick()
                 awaitText(label)
-                compose.onNode(linkMatcher(label), useUnmergedTree = true).assertIsFocused()
+                node(linkMatcher(label), useUnmergedTree = true).assertIsFocused()
             }
 
             val capabilityUrl = "https://pv-demo.okou.app/"
-            compose.onNodeWithText(capabilityUrl).performFirstLinkClick()
+            text(capabilityUrl).performFirstLinkClick()
             awaitText("pv-demo.okou.app")
-            compose.activityRule.scenario.recreate()
+            recreate()
             awaitText("pv-demo.okou.app")
             // Simulate losing the in-memory visit that owns the capability URL.
             compose.runOnIdle { ready.chatArtifacts.showArtifactVisit(null) }
-            compose.activityRule.scenario.recreate()
+            recreate()
             awaitText(capabilityUrl)
-            compose.onNode(linkMatcher(capabilityUrl), useUnmergedTree = true).assertIsFocused()
+            node(linkMatcher(capabilityUrl), useUnmergedTree = true).assertIsFocused()
         }
 
     private fun recreateAt(qualifiers: String, expectedTag: String) {
         RuntimeEnvironment.setQualifiers(qualifiers)
-        compose.activityRule.scenario.recreate()
-        compose.waitUntilExactlyOneExists(hasTestTag(expectedTag), 10_000)
+        recreate()
+        waitTag(expectedTag)
     }
 
     private fun openAutomationAndRelatedResources(
@@ -671,17 +642,15 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         openChatResources(fixture.sourceTitle)
         awaitText(fixture.summary.title)
         val catalog = chatCatalog
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                val state = catalog.value
-                state.workflows.confirmedIds == setOf(WORKFLOW_RELEASE) &&
-                    !state.workflows.checking &&
-                    state.relatedChats.confirmed?.communicating != null &&
-                    !state.relatedChats.checking &&
-                    state.reading == null
-            }
+        waitIdle {
+            val state = catalog.value
+            state.workflows.confirmedIds == setOf(WORKFLOW_RELEASE) &&
+                !state.workflows.checking &&
+                state.relatedChats.confirmed?.communicating != null &&
+                !state.relatedChats.checking &&
+                state.reading == null
         }
-        return compose.onNodeWithTag("chat_resources_list")
+        return tag("chat_resources_list")
     }
 
     private fun archivePersonalChatFromInbox(): SemanticsNodeInteraction {
@@ -702,23 +671,21 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         }
         app.responseGate.countDown()
         awaitListAndNames()
-        compose.onNodeWithTag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
-        compose.onNodeWithText("Archive chat").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Undo") and isEnabled(), 10_000)
-        return compose.onNodeWithText("Undo")
+        tag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
+        text("Archive chat").performClick()
+        waitExists(hasText("Undo") and isEnabled())
+        return text("Undo")
     }
 
     private fun openArchivedFilter(): SemanticsNodeInteraction {
-        compose.onNodeWithContentDescription("Filter").performClick()
-        compose.onNodeWithText("Archived").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
-        return compose.onNodeWithTag("chat_$CHAT_PERSONAL")
+        desc("Filter").performClick()
+        text("Archived").performClick()
+        waitTag("chat_$CHAT_PERSONAL")
+        return tag("chat_$CHAT_PERSONAL")
     }
 
     private fun dismissByKeyboard(control: SemanticsNodeInteraction) {
-        control.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        control.performKeyInput { pressKey(Key.Enter) }
-        control.assertDoesNotExist()
+        control.focus(assertSuccess = false).assertIsFocused().press(Key.Enter).assertDoesNotExist()
     }
 
     private fun linkMatcher(label: String) =
@@ -783,36 +750,27 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun awaitListAndNames() {
         awaitText("Personal chat")
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                val state =
-                    ViewModelProvider(compose.activity)[SessionModel::class.java]
-                        .uiState
-                        .value
-                        .ready
-                        ?.chats
-                        ?.uiState
-                        ?.value ?: return@runOnIdle false
-                state.confirmedAt != null &&
-                    state.projectsPhase != ChatReadPhase.Loading &&
-                    state.indicatorsPhase != ChatReadPhase.Loading
-            }
+        waitIdle {
+            val state =
+                ViewModelProvider(compose.activity)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.chats
+                    ?.uiState
+                    ?.value ?: return@waitIdle false
+            state.confirmedAt != null &&
+                state.projectsPhase != ChatReadPhase.Loading &&
+                state.indicatorsPhase != ChatReadPhase.Loading
         }
     }
 
     private fun advanceUndoTimeBy(millis: Long) {
         compose.runOnIdle { ShadowSystemClock.advanceBy(Duration.ofMillis(millis)) }
-        compose.mainClock.advanceTimeBy(millis)
+        advance(millis)
     }
 
     private fun withHardwareKeyboard(run: () -> Unit) = compose.withKeyboardInput {
-        val originalQualifiers = RuntimeEnvironment.getQualifiers()
-        try {
-            run()
-        } finally {
-            if (RuntimeEnvironment.getQualifiers() != originalQualifiers) {
-                RuntimeEnvironment.setQualifiers(originalQualifiers)
-            }
-        }
+        withQualifiers { run() }
     }
 }

@@ -52,7 +52,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,7 +72,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -92,7 +90,6 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -101,8 +98,6 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
@@ -120,7 +115,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
-import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -140,14 +134,14 @@ private const val COLOR_TOLERANCE = 1.5f / 255f
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h840dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class FormAndChoiceControlsTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class FormAndChoiceControlsTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
     fun okouActionButtonsUseMaterialDefaultsGeometryInsideTouchTargets() {
         val createEditor = ProjectCreationEditor(restoreFocus = false, initialName = "Roadmap")
         val showSheet = mutableStateOf(false)
-        setOkouContent {
+        compose.setOkouContent {
             if (showSheet.value) {
                 CreateProjectSheet(
                     createEditor,
@@ -200,7 +194,7 @@ class FormAndChoiceControlsTest {
     fun okouConfirmationDialogPreservesAtLeastTwoReadableBodyLinesInShortWindows() =
         withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
             var confirmed = false
-            setOkouContent {
+            compose.setOkouContent {
                 OkouConfirmationDialog(
                     title = "Disconnect this account?",
                     confirm = "Disconnect",
@@ -232,7 +226,7 @@ class FormAndChoiceControlsTest {
             val calendarTarget = ConnectorTarget.Builtin("google-calendar")
             val editor = ConnectorRenameEditor(calendarTarget, "acc-1", "Work calendar")
             val action = mutableStateOf<ConnectorAction?>(null)
-            setOkouContent {
+            compose.setOkouContent {
                 ConnectorRenameSheet(
                     editor,
                     confirmedLabel = "Work calendar",
@@ -254,11 +248,10 @@ class FormAndChoiceControlsTest {
             }
             input.performTextReplacement("Team calendar draft")
             input.assertTextContains("Team calendar draft")
-            text("Saving…").assertIsNotEnabled().focus()
+            text("Saving…").assertIsNotEnabled().focus(assertSuccess = false).assertIsFocused()
         }
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
     fun connectorRenameKeepsNewerInFlightEditsOpen() {
         ConnectorApiFixture().use { fixture ->
             val store = ViewModelStore()
@@ -281,7 +274,7 @@ class FormAndChoiceControlsTest {
                                 },
                             )[ConnectorModel::class]
                     }
-                    setOkouContent {
+                    compose.setOkouContent {
                         WorkspaceHubStandalone(
                             initialType = WorkspaceSearchType.Connectors,
                             connectors = model,
@@ -290,13 +283,13 @@ class FormAndChoiceControlsTest {
                         )
                     }
 
-                    compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
+                    waitAny(hasText("Google Calendar"))
                     tag("connector-$CONNECTOR_CALENDAR").performClick()
-                    compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
+                    waitAny(hasText("工作日历"))
                     text("工作日历").performClick()
                     val rename = hasText("Rename") and isEnabled()
-                    compose.waitUntilAtLeastOneExists(rename, 10_000)
-                    compose.onNode(rename).performClick()
+                    waitAny(rename)
+                    node(rename).performClick()
                     val input = tag("connector-input")
                     val save = text("Save")
                     save.assertIsNotEnabled()
@@ -307,7 +300,7 @@ class FormAndChoiceControlsTest {
                     input.performTextReplacement("工作日历")
                     input.performTextInputSelection(TextRange(0, 2))
                     releaseRename.countDown()
-                    compose.waitUntilAtLeastOneExists(hasText("Save"), 10_000)
+                    waitAny(hasText("Save"))
                     input
                         .assertTextContains("工作日历")
                         .assertIsFocused()
@@ -345,7 +338,7 @@ class FormAndChoiceControlsTest {
                     googleSecurityWarning = false,
                     hasPermissions = false,
                 )
-            setOkouContent {
+            compose.setOkouContent {
                 ConnectorAuthorizationSheet(
                     model,
                     "Sample",
@@ -382,7 +375,7 @@ class FormAndChoiceControlsTest {
         instrumentation.setInTouchMode(true)
         try {
             compose.activityRule.scenario.recreate()
-            setOkouContent {
+            compose.setOkouContent {
                 FirstInputDestinationSheet(
                     projects = listOf(confirmedProject("p-1", longProjectName)),
                     selected = DraftSendDestination(projectId = "p-1"),
@@ -412,7 +405,7 @@ class FormAndChoiceControlsTest {
     fun projectMovePickerUsesSharedChoiceRowsInsetsAndFocusesFirstDestinationInKeyboardMode() =
         compose.withKeyboardInput {
             var movedTo: String? = "unset"
-            setOkouContent {
+            compose.setOkouContent {
                 ProjectMovePicker(
                     projects = listOf(confirmedProject("p-1", "Operations")),
                     canMoveOutside = true,
@@ -450,7 +443,7 @@ class FormAndChoiceControlsTest {
             val reconnect = modelAccount("expired", "expired@example.test", needsReconnect = true)
             val state = mutableStateOf(accountsState(active, standby, reconnect))
             val activations = mutableListOf<String>()
-            setOkouContent {
+            compose.setOkouContent {
                 Column(Modifier.width(360.dp)) {
                     ModelAccounts(
                         "Workspace",
@@ -503,7 +496,7 @@ class FormAndChoiceControlsTest {
             assertStatusStyle("Reconnect required")
             text("Reconnect").assertIsEnabled()
 
-            standbyRow.focus()
+            standbyRow.focus(assertSuccess = false).assertIsFocused()
             val standbyBoundsBefore = standbyRow.bounds()
             val standbyEmailBefore = text("other@example.test", useUnmergedTree = true).bounds()
             standbyRow
@@ -513,7 +506,7 @@ class FormAndChoiceControlsTest {
                 .assertTextEquals("other@example.test")
             activeRow.assertIsNotEnabled().assertIsSelected()
             val switchingIndicator =
-                compose.onNode(
+                node(
                     hasContentDescription("Switching…") and
                         hasAnyAncestor(hasText("other@example.test")),
                 )
@@ -583,7 +576,7 @@ class FormAndChoiceControlsTest {
             val disabledContent = colors.onSurface.copy(alpha = 0.38f)
             val hoverExpected = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
             val checked = mutableStateOf(false)
-            setOkouContent {
+            compose.setOkouContent {
                 Surface(color = colors.surface) {
                     Column(Modifier.padding(16.dp)) {
                         SettingsSwitchRow(
@@ -669,10 +662,7 @@ class FormAndChoiceControlsTest {
                 "Expected muted leading icon in disabled row",
                 (8 until 28).any { x ->
                     (0 until disabledRowPixels.height).any { y ->
-                        val actual = disabledRowPixels[x, y]
-                        abs(disabledOnSurface.red - actual.red) <= COLOR_TOLERANCE &&
-                            abs(disabledOnSurface.green - actual.green) <= COLOR_TOLERANCE &&
-                            abs(disabledOnSurface.blue - actual.blue) <= COLOR_TOLERANCE
+                        isColorClose(disabledRowPixels[x, y], disabledOnSurface, COLOR_TOLERANCE)
                     }
                 },
             )
@@ -693,7 +683,7 @@ class FormAndChoiceControlsTest {
             hoveredPixels.assertPixel(hoveredPixels.width / 2, 1, hoverExpected)
             action.performMouseInput { exit() }
 
-            action.focus()
+            action.focus(assertSuccess = false).assertIsFocused()
             val focusedPixels = action.pixels()
             val x = focusedPixels.width / 2
             listOf(
@@ -784,7 +774,7 @@ class FormAndChoiceControlsTest {
     @Test
     fun trailingToolFilterMenuDismissesWhenButtonBecomesDisabled() {
         var enabled by mutableStateOf(true)
-        setOkouContent {
+        compose.setOkouContent {
             WorkspaceToolFilterButton(
                 active = false,
                 stateDescription = "All",
@@ -809,7 +799,7 @@ class FormAndChoiceControlsTest {
     fun disablingThePickerMovesFocusToItsFallbackWithoutRemovingTheRow() =
         compose.withKeyboardInput {
             val enabled = mutableStateOf(true)
-            setOkouContent {
+            compose.setOkouContent {
                 Column {
                     val fallback = remember { FocusRequester() }
                     SettingsRow(
@@ -827,7 +817,7 @@ class FormAndChoiceControlsTest {
                     ) {}
                 }
             }
-            val picker = text("Image model").focus()
+            val picker = text("Image model").focus(assertSuccess = false).assertIsFocused()
             compose.runOnIdle { enabled.value = false }
             picker.assertIsDisplayed().assertIsNotEnabled()
             text("Image generation").assertIsFocused()
@@ -838,7 +828,7 @@ class FormAndChoiceControlsTest {
         val colors = defaultLightPalette()
         val pending = mutableStateOf(false)
         var calls = 0
-        setOkouContent {
+        compose.setOkouContent {
             OkouConfirmationDialog(
                 title = "Disconnect account?",
                 confirm = "Disconnect",
@@ -855,7 +845,7 @@ class FormAndChoiceControlsTest {
                 Text("This account is used by a workflow.")
             }
         }
-        val confirm = text("Disconnect").focus()
+        val confirm = text("Disconnect").focus(assertSuccess = false).assertIsFocused()
         val original = confirm.bounds()
         val enabledAppearance = confirm.bitmap()
         confirm.performClick()
@@ -870,7 +860,7 @@ class FormAndChoiceControlsTest {
             pendingAppearance.sameAs(progress.bitmap()),
         )
         progress.performMouseInput { press() }
-        compose.mainClock.advanceTimeBy(150)
+        advance(150)
         assertTrue(
             "Pending confirmation should keep focus appearance during press",
             pendingAppearance.sameAs(progress.bitmap()),
@@ -910,7 +900,7 @@ class FormAndChoiceControlsTest {
             }
             val button = text("Decline")
             assertEquals(colors.error, textColor("Decline"))
-            button.focus().performClick()
+            button.focus(assertSuccess = false).assertIsFocused().performClick()
             compose.runOnIdle {
                 assertEquals(1, calls)
                 enabled.value = false
@@ -929,17 +919,7 @@ class FormAndChoiceControlsTest {
 
     private fun defaultLightPalette() = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
-    private fun setOkouContent(content: @Composable () -> Unit) {
-        compose.setContent { OkouTheme(dark = false, content = content) }
-    }
-
-    private fun tag(name: String) = compose.onNodeWithTag(name)
-
-    private fun text(label: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithText(label, useUnmergedTree = useUnmergedTree)
-
-    private fun dialogText(label: String) =
-        compose.onNode(hasText(label) and hasAnyAncestor(isDialog()))
+    private fun dialogText(label: String) = node(hasText(label) and hasAnyAncestor(isDialog()))
 
     private fun confirmedProject(id: String, name: String) =
         ConfirmedProject(id, name, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
@@ -967,11 +947,6 @@ class FormAndChoiceControlsTest {
             lastRefreshErrorCode = null,
         )
 
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-    private fun SemanticsNodeInteraction.focus() =
-        performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-
     private fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
     private fun SemanticsNodeInteraction.bitmap() = captureToImage().asAndroidBitmap()
@@ -987,15 +962,13 @@ class FormAndChoiceControlsTest {
     private fun SemanticsNodeInteraction.assertSelection(range: TextRange) =
         assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, range))
 
-    private fun PixelMap.assertPixel(x: Int, y: Int, expected: Color, label: String = "pixel") {
-        val actual = this[x, y]
-        assertTrue(
-            "$label expected $expected, got $actual",
-            abs(expected.red - actual.red) <= COLOR_TOLERANCE &&
-                abs(expected.green - actual.green) <= COLOR_TOLERANCE &&
-                abs(expected.blue - actual.blue) <= COLOR_TOLERANCE,
+    private fun PixelMap.assertPixel(x: Int, y: Int, expected: Color, label: String = "pixel") =
+        assertColorClose(
+            this[x, y],
+            expected,
+            COLOR_TOLERANCE,
+            "$label expected $expected, got ${this[x, y]}",
         )
-    }
 
     private fun PixelMap.assertHasColor(target: Color, label: String = "node") {
         assertTrue("Expected $target in $label", containsColor(target, COLOR_TOLERANCE))

@@ -46,10 +46,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.room.Room
-import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.SQLiteDriver
-import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -120,19 +116,7 @@ private fun confirmedChat(
     title: String = "Personal",
     pinnedAt: String? = null,
     pinOrder: String? = null,
-) =
-    ConfirmedChat(
-        id = id,
-        projectId = null,
-        title = title,
-        createdAt = CHAT_DATE,
-        updatedAt = CHAT_DATE,
-        sortAt = CHAT_DATE,
-        pinnedAt = pinnedAt,
-        archived = false,
-        renamedAt = null,
-        pinOrder = pinOrder,
-    )
+) = chatConfirmedChat(id = id, title = title, pinnedAt = pinnedAt, pinOrder = pinOrder)
 
 private fun chatSnapshot(
     url: String = "https://fixture.test/archive",
@@ -230,18 +214,6 @@ private fun laterChatEvent(id: String = AltEventId) =
         .replace(CHAT_DATE, "2026-11-14T00:00:00.000Z")
 
 private fun TestScope.step(settle: Boolean) = if (settle) advanceUntilIdle() else runCurrent()
-
-private fun TestScope.advance(ms: Long) {
-    advanceTimeBy(ms)
-    runCurrent()
-}
-
-private fun TestScope.assertAtBoundary(ms: Long, before: Int, after: Int, count: () -> Int) {
-    advance(ms - 1)
-    assertEquals(before, count())
-    advance(1)
-    assertEquals(after, count())
-}
 
 private fun gate() = CompletableDeferred<Unit>()
 
@@ -401,31 +373,15 @@ private suspend fun TestScope.withInterceptedCache(
 private fun ChatListModelTestFixture.interceptedCache(
     dispatcher: CoroutineDispatcher,
     onPrepare: (String) -> Unit,
-): ChatCacheStore {
-    val native = BundledSQLiteDriver()
-    val driver =
-        object : SQLiteDriver by native {
-            override fun open(fileName: String): SQLiteConnection {
-                val connection = native.open(fileName)
-                return object : SQLiteConnection by connection {
-                    override fun prepare(sql: String): SQLiteStatement {
-                        onPrepare(sql)
-                        return connection.prepare(sql)
-                    }
-                }
-            }
-        }
-    return ChatCacheStore(temporary.newFolder(), dispatcher) { file ->
-        Room.databaseBuilder(
-                ApplicationProvider.getApplicationContext(),
-                ChatCacheDatabase::class.java,
-                file.path,
-            )
-            .setDriver(driver)
-            .setQueryCoroutineContext(dispatcher)
-            .build()
-    }
-}
+): ChatCacheStore =
+    chatCacheStoreWithDriver(
+        temporary.newFolder(),
+        interceptingSqliteDriver { connection, sql ->
+            onPrepare(sql)
+            connection.prepare(sql)
+        },
+        dispatcher,
+    )
 
 internal abstract class ChatListModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
@@ -565,6 +521,96 @@ internal abstract class ChatListModelTestFixture {
         override suspend fun deleteProject(projectId: String, eventId: String) =
             deleteProjectWrite?.invoke(projectId, eventId)
                 ?: super.deleteProject(projectId, eventId)
+    }
+
+    protected val readIndicators = EmptyIndicators
+    protected val newerReadAt = "2026-11-13T00:00:01.000Z"
+    protected val nextTerminalId = "88888888-8888-4888-8888-888888888889"
+
+    protected fun TestScope.advance(ms: Long) {
+        advanceTimeBy(ms)
+        runCurrent()
+    }
+
+    protected fun TestScope.assertAtBoundary(
+        ms: Long,
+        before: Int,
+        after: Int? = null,
+        count: () -> Int,
+    ) {
+        advance(ms - 1)
+        assertEquals(before, count())
+        advance(1)
+        if (after != null) assertEquals(after, count())
+    }
+
+    protected inner class HistoryService(
+        gateHistoryRows: Boolean = false,
+    ) : Service() {
+        val readBoundaries = mutableListOf<String?>()
+        val submissions
+            get() = readBoundaries.size
+
+        val syncGate = CompletableDeferred<Unit>()
+        var mark: suspend () -> ReadState = { ReadState(CHAT_DATE) }
+        var markExplicitlyUnread: suspend () -> ReadState = { ReadState(null) }
+        var firstEventType = "run.completed"
+        var followingTerminal: String? = null
+        var beforeHistoryRows: suspend () -> Unit =
+            if (gateHistoryRows) ({ syncGate.await() }) else ({})
+
+        init {
+            val projectChat =
+                chatEventWire(
+                    id = "77777777-7777-4777-8777-777777777777",
+                    seq = 23,
+                    thread = CHAT_IN_PROJECT,
+                    extra = ",\"projectId\":\"$CHAT_PROJECT\"",
+                )
+            listRead = { page(chatEventWire(), projectChat) }
+            statusRead = { unreadIndicators(CHAT_IN_PROJECT, CHAT_DATE) }
+        }
+
+        fun succeedRead(at: String = CHAT_DATE) {
+            mark = {
+                statusRead = { EmptyIndicators }
+                ReadState(at)
+            }
+        }
+
+        override suspend fun historySnapshot(threadId: String): Nothing =
+            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+        override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
+            beforeHistoryRows()
+            val first = historyEventWire(thread = threadId, type = firstEventType)
+            val following = followingTerminal?.let { at ->
+                historyEventWire(
+                    id = nextTerminalId,
+                    seq = 38,
+                    thread = threadId,
+                    type = "run.completed",
+                    run = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    createdAt = at,
+                )
+            }
+            val events = listOfNotNull(first, following).map { HistoryEvent.decode(it) }
+            val last = events.last()
+            return HistoryPage(
+                events.filter { it.seqId > cursor.seqId },
+                HistoryCursor(last.id, last.seqId),
+                false,
+            )
+        }
+
+        override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+        override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
+            readBoundaries += throughEventId
+            return mark()
+        }
+
+        override suspend fun markUnread(threadId: String) = markExplicitlyUnread()
     }
 
     protected inner class ArchiveService : Service() {
@@ -4451,6 +4497,16 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
                 ))
             .toMutableList()
 
+    private fun Service.gatedPinEventsRead(
+        events: List<String>,
+        readback: CompletableDeferred<Unit>,
+    ) {
+        eventsRead = { since ->
+            if (since != null) readback.await()
+            page(events)
+        }
+    }
+
     @Test
     fun unreadFilterMovesNextToTheVisiblePinAndPreservesOtherRanks() {
         val first = outsideFirst
@@ -4532,10 +4588,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
         val requested = mutableListOf<String>()
         refreshedModelTest(
             setup = {
-                eventsRead = { since ->
-                    if (since != null) readback.await()
-                    page(events)
-                }
+                gatedPinEventsRead(events, readback)
                 pinReorderWrite = { threadId, pinOrder, eventId ->
                     requested.add(threadId)
                     if (threadId == rejected) {
@@ -4627,10 +4680,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
         var nextSeq = 21L
         refreshedModelTest(
             setup = {
-                eventsRead = { since ->
-                    if (since != null) readback.await()
-                    page(events)
-                }
+                gatedPinEventsRead(events, readback)
                 pinWrite = { threadId, pinOrder, eventId ->
                     writes += threadId to pinOrder
                     if (threadId == first) firstWrite.await() else secondWrite.await()
@@ -4705,10 +4755,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
         var nextSeq = 28L
         refreshedModelTest(
             setup = {
-                eventsRead = { since ->
-                    if (since != null) readback.await()
-                    page(events)
-                }
+                gatedPinEventsRead(events, readback)
                 projectSnapshotRead = { singleProjectSnapshot() }
                 pinReorderWrite = { threadId, pinOrder, eventId ->
                     reorderWrite.await()
@@ -4847,10 +4894,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
         val readback = gate()
         refreshedModelTest(
             setup = {
-                eventsRead = { since ->
-                    if (since != null) readback.await()
-                    page(events)
-                }
+                gatedPinEventsRead(events, readback)
                 projectSnapshotRead = { singleProjectSnapshot() }
                 pinReorderWrite = { _, _, _ -> throw lostResponse() }
             },
@@ -6791,24 +6835,5 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
                 assertEquals(published.threads, replayChats(checkNotNull(it.load()).checkpoint))
             }
         }
-    }
-}
-
-internal class ChatListDraftIdsUnitTest {
-    @Test
-    fun savedLocalDraftsFillTheListUntilTheIndexBecomesAuthoritative() {
-        val drafts =
-            mapOf(
-                "thread:$CHAT_PERSONAL" to EditableComposerDraft("Cached draft"),
-                "thread:$CHAT_IN_PROJECT" to EditableComposerDraft("\u00a0", dirty = true),
-                "thread:edited" to EditableComposerDraft("New edits", dirty = true),
-                "new:" to EditableComposerDraft("New chat draft", dirty = true),
-            )
-        assertEquals(setOf(CHAT_PERSONAL, "edited"), draftThreadIdsForList(null, drafts))
-        assertEquals(
-            setOf("remote-draft", "edited"),
-            draftThreadIdsForList(setOf(CHAT_IN_PROJECT, "remote-draft"), drafts),
-        )
-        assertEquals(setOf("edited"), draftThreadIdsForList(emptySet(), drafts))
     }
 }
